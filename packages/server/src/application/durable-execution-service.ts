@@ -74,6 +74,7 @@ export class DurableExecutionService {
     private readonly autoEvaluator?: ExecutionAutoEvaluator,
     private readonly autoEvalSampleRate = 0,
     private readonly random: () => number = Math.random,
+    private readonly logger?: { warn(data: Record<string, unknown>, message: string): void },
   ) {}
 
   enqueue(input: {
@@ -265,7 +266,11 @@ export class DurableExecutionService {
 
   private scheduleAutoEval(traceRunId: string | undefined): void {
     if (!traceRunId || !this.autoEvaluator || this.autoEvalSampleRate <= 0 || this.random() >= this.autoEvalSampleRate) return;
-    void this.autoEvaluator.run(traceRunId).catch(() => undefined);
+    // Auto-eval is best effort and must not fail the job, but a silent failure
+    // would starve the self-evolve regression monitor of judge scores.
+    void this.autoEvaluator.run(traceRunId).catch((error: unknown) => {
+      this.logger?.warn({ err: error, traceRunId }, 'auto-evaluation of a durable execution failed');
+    });
   }
 
   private recordEvidence(input: {
