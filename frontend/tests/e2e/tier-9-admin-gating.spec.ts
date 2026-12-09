@@ -74,11 +74,12 @@ test.describe('tier 9: admin gating (server-enforced)', () => {
     await clearClientState(page);
     await seedSession(page, admin);
     await page.goto('/app/settings', { waitUntil: 'domcontentloaded' });
-    await page.getByPlaceholder('openai').fill('simulated');
+    // The suite runs on the simulated provider, so change a setting that leaves execution alone.
+    await page.getByPlaceholder('365').fill('400');
     const saveResponse = page.waitForResponse((response) =>
-      response.url().includes('/api/settings/llm.provider') && response.request().method() === 'PUT',
+      response.url().includes('/api/settings/audit.retentionDays') && response.request().method() === 'PUT',
     );
-    await page.getByRole('button', { name: 'Save LLM provider' }).click();
+    await page.getByRole('button', { name: 'Save Audit retention (days)' }).click();
     expect((await saveResponse).status(), 'setting save response').toBe(200);
   });
 
