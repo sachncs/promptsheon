@@ -10,13 +10,13 @@ const pillars = [
     name: 'Operator',
     detail: 'execute the graph',
     icon: 'flask',
-    body: 'Schedule dependencies, route models, invoke tools, manage retries, reuse safe results, and materialize outcomes within resource budgets.',
+    body: 'Run the graph in dependency order, route to a configured model, invoke tools, retry transient provider failures, and stop a node that would exceed its spend cap.',
   },
   {
     name: 'Evaluator + Governor',
-    detail: 'learn under limits',
+    detail: 'measure under limits',
     icon: 'branch',
-    body: 'Measure quality and efficiency, discover what changed, enforce hard constraints, and promote only the mutations supported by evidence.',
+    body: 'Measure quality and cost, enforce spend caps and guardrails, and file revision proposals that still need an eval run, approval and the release gate.',
   },
 ];
 
@@ -32,11 +32,11 @@ const icons: Record<string, string> = {
     <div class="mx-auto max-w-3xl text-center">
       <div class="ps-reveal ps-eyebrow">The control plane</div>
       <h2 class="ps-reveal ps-display mt-4 text-display-lg" style="--reveal-delay: 80ms">
-        Build systems that learn how to improve.
+        Build agents you can measure and improve.
       </h2>
       <p class="ps-reveal mx-auto mt-5 max-w-2xl text-[17px] leading-relaxed text-[var(--ink-muted)] text-pretty" style="--reveal-delay: 160ms">
-        Promptsheon combines architecture, execution, measurement, and resource
-        governance into one adaptive runtime for agentic software.
+        Promptsheon combines specification, execution, measurement, and resource
+        governance in one self-hosted control plane for agentic software.
       </p>
     </div>
 

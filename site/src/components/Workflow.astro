@@ -12,29 +12,29 @@ const steps = [
   {
     step: '02',
     title: 'Execute',
-    body: 'The Operator schedules the graph, routes models, invokes tools, and produces a trace within its budget.',
+    body: 'The executor runs the graph in dependency order, applies guardrails, calls tools, and stops a node that would exceed its spend cap.',
     output: 'Execution trace + artifacts',
     tone: 'emerald',
   },
   {
     step: '03',
     title: 'Observe + evaluate',
-    body: 'Measure outcome quality, tokens, context, latency, cost, retries, tools, permissions, and human intervention.',
-    output: 'Evidence vector + decision',
+    body: 'Record per-node tokens, latency and cost in the trace, and score outputs with deterministic or LLM-judge scorers against a dataset.',
+    output: 'Scores + trace',
     tone: 'amber',
   },
   {
     step: '04',
-    title: 'Learn',
-    body: 'Compare like workloads, trace causality through lineage, and store reusable patterns about what improves an agent.',
-    output: 'Pattern + recommendation',
+    title: 'Propose',
+    body: 'When live scores fall below your minimum, the goal evolver drafts a revised prompt and keeps it only if it beats the active release on held-out cases.',
+    output: 'Mutation proposal',
     tone: 'rose',
   },
   {
     step: '05',
-    title: 'Mutate → validate → promote',
-    body: 'Test a targeted change through replay, benchmarks, shadow traffic, or controlled rollout before promotion.',
-    output: 'Candidate lineage + promotion',
+    title: 'Validate → approve → promote',
+    body: 'A proposal needs an independent eval-suite run, an approval, and the release gate. Nothing activates automatically.',
+    output: 'Approved release',
     tone: 'sky',
   },
 ];
@@ -81,9 +81,9 @@ const evidence = [
 
         <div class="ps-reveal mt-8 hidden lg:block" style="--reveal-delay: 220ms">
           <div class="rounded-2xl border border-[var(--line)] bg-[var(--bg-elevated)] p-5 shadow-soft">
-            <div class="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[var(--ink-subtle)]">Adaptive loop</div>
+            <div class="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[var(--ink-subtle)]">Evidence loop</div>
             <div class="mt-4 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
-              {['create', 'execute', 'observe', 'learn', 'promote'].map((state, idx) => (
+              {['create', 'execute', 'observe', 'propose', 'promote'].map((state, idx) => (
                 <>
                   <span class="rounded-md bg-[var(--bg-subtle)] px-2 py-1 font-mono text-[var(--ink)]">{state}</span>
                   {idx < 4 && <span class="text-[var(--ink-subtle)]">→</span>}
@@ -135,7 +135,7 @@ const evidence = [
       <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div class="ps-eyebrow">Evidence trail</div>
-          <h3 class="ps-display mt-3 text-display-sm">The release carries its evidence.</h3>
+          <h3 class="ps-display mt-3 text-display-sm">The release carries its evidence (example values).</h3>
         </div>
         <a class="ps-link text-[13px]" href={`${base}docs/architecture/`}>See the architecture <span aria-hidden="true">→</span></a>
       </div>

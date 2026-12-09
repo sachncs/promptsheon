@@ -9,11 +9,11 @@ const tiers = [
     cta: 'Get started',
     href: '#install',
     features: [
-      'All 76 REST endpoints',
+      'REST API with an OpenAPI document',
       'DAG editor, eval engine, audit chain',
-      'Multi-provider LLM',
-      'No telemetry',
-      'GitHub releases + signed tags',
+      'OpenAI, Anthropic, Bedrock, custom or simulated provider',
+      'No telemetry; OpenTelemetry export is opt-in',
+      'Configurable per-call and daily LLM spend caps',
     ],
     highlight: true,
   },
@@ -43,8 +43,9 @@ const tiers = [
         One tier. Self-hosted. Apache-2.0.
       </h2>
       <p class="ps-reveal mx-auto mt-5 max-w-2xl text-[17px] leading-relaxed text-[var(--ink-muted)] text-pretty" style="--reveal-delay: 160ms">
-        No per-seat pricing. No cloud bill. Run it on your own metal, behind your
-        own firewall. Pay only for the LLM tokens you actually use.
+        No per-seat pricing. No cloud bill. Run it on your own infrastructure,
+        behind your own firewall. You pay your LLM provider for tokens, and
+        spend caps bound what a run can cost.
       </p>
     </div>
 
