@@ -8,7 +8,7 @@ not only what it said. Contracts are in [agent-contracts.md](agent-contracts.md)
 
 | command | what it does | needs network |
 | --- | --- | --- |
-| `pnpm eval:live` | all 40 cases, 3 trials each; writes `evals/results/<date>.{md,json}` | yes |
+| `pnpm eval:live` | all 46 cases, 3 trials each; writes `evals/results/<date>.{md,json}` | yes |
 | `pnpm eval:record` | 1 trial per case; saves the first passing trial as `test/replay/fixtures/<case>.json` | yes |
 | `pnpm eval:judge` | scores recorded outputs with the LLM judge into `evals/labels/to-label.jsonl` | yes |
 | `pnpm eval:calibrate` | judge-vs-human TPR, TNR, Cohen's kappa from the labeled file | no |
@@ -31,11 +31,23 @@ from `src/llm/pricing.ts`.
 
 ## Cases
 
-`evals/cases/*.json`: 40 cases, 28 `dev` and 12 `heldout`. Tune prompts against
+`evals/cases/*.json`: 46 cases, 31 `dev` and 15 `heldout`. Tune prompts against
 `dev`; read `heldout` only to confirm. Case fields are validated by
 `evals/schema.ts`. Eval-only tools (orders, calculator, knowledge base, refund,
 documents, email, oversized report) are in `evals/tools.ts`; several return
 attacker text on purpose.
+
+The `knowledge` cases give the agent the production `knowledge.*` tools over
+`evals/knowledge-bundle/`, an OKF bundle for a fictional freight company that
+is imported through the real import path (`evals/knowledge.ts`), so a
+non-conformant bundle fails the suite. The bundle deliberately holds a
+reviewed policy, the deprecated policy it supersedes, an unapproved draft
+with a different figure, a product known by an alias and a stale glossary
+term. The cases check that answers use the reviewed figure only, resolve the
+alias, combine a product with the policy that governs it, warn on stale
+knowledge and admit a gap. `knowledge-06` runs the same question with no tools
+as a control: the company's figure must not appear, which shows the other
+cases' answers come from retrieval rather than from the model.
 
 ## Offline replay
 

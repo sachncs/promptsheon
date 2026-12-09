@@ -53,6 +53,7 @@ software—not another prompt notebook or opaque hosted runtime.
 | Pricing | Priced models: `claude-haiku-5-5` and the simulator. A model with no verified price is refused by the cost caps rather than treated as free. |
 | Planner, executor, compiler | Run against the configured model. Their offline tests use scripted models and recorded replay fixtures; live behaviour is measured by the [live evals](docs/evaluation/README.md). |
 | Evaluation gate | Release approval and canary rollback judge a release by its newest completed eval run. |
+| Organization knowledge | Agents look up reviewed concepts through the `knowledge.*` tools; a curator agent drafts concepts from documents and people verify them. With the `simulated` provider the curator splits a document by its headings instead. See [knowledge](docs/architecture/knowledge.md). |
 | Self-evolve | Real cycles on the goal evolver; see [self-evolve operations](docs/operations/self-evolve.md). |
 | Schedules | Cron-driven evaluations, canary rotations and self-evolve cycles; see [schedules](docs/operations/schedules.md). |
 
