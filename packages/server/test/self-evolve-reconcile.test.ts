@@ -1,10 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerSelfEvolveRoutes } from '../src/routes/self-evolve.js';
-import { EvolutionAgent } from '../src/agents/evolution/evolution.js';
 import type { CapabilityRepo } from '../src/repos/capability.js';
 import type { Capability } from '@promptsheon/shared';
-import { buildTestConfig } from './helpers/config.js';
 
 class StubRepo {
   private readonly items = new Map<string, Capability>();
@@ -42,7 +40,7 @@ describe('self-evolve routes', () => {
     app.addHook('onRequest', async (request) => {
       (request as unknown as { agentOrgId: string }).agentOrgId = 'org-test';
     });
-    registerSelfEvolveRoutes(app, new EvolutionAgent(buildTestConfig(), { cas: {} as never }), repo as unknown as CapabilityRepo);
+    registerSelfEvolveRoutes(app, repo as unknown as CapabilityRepo);
     await app.ready();
   });
 
