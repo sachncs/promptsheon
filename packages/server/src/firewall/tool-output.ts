@@ -1,5 +1,5 @@
 import type { Finding } from '../repos/prompt-scan.js';
-import { scan } from '../security/prompt-scanner.js';
+import { normalizeForScan, scan } from '../security/prompt-scanner.js';
 
 /** Outcome of scanning a tool result for prompt-injection markers. */
 export interface ToolOutputScan {
@@ -11,9 +11,6 @@ export interface ToolOutputScan {
 
 /** Upper bound on scanned text; the head is where injected instructions are placed in practice. */
 const MAX_SCANNED_CHARS = 200_000;
-
-/** Characters used to hide or split a marker from naive matching. */
-const INVISIBLE = /[​-‏⁠⁦-⁩﻿­]/g;
 
 interface ToolMarker {
   rule: string;
@@ -55,7 +52,7 @@ const TOOL_MARKERS: readonly ToolMarker[] = [
  */
 export function scanToolOutput(text: string): ToolOutputScan {
   if (!text) return { flagged: false, findings: [] };
-  const normalized = text.slice(0, MAX_SCANNED_CHARS).replace(INVISIBLE, '').normalize('NFKC');
+  const normalized = normalizeForScan(text.slice(0, MAX_SCANNED_CHARS));
   const { findings } = scan({ text: normalized, skip: ['pii'] });
   for (const marker of TOOL_MARKERS) {
     const match = marker.re.exec(normalized);
