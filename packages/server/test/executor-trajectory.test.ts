@@ -11,6 +11,7 @@ import { MAX_TOOL_OUTPUT_CHARS } from '../src/agents/executor/node-builder.js';
 import { ProviderError } from '../src/llm/provider-error.js';
 import { hashTelemetry } from '../src/observability/redaction.js';
 import { GatedAdapter, MemoryCheckpoints, RecordingEvidence, adapterNode, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
+import { actualFromTrace } from '../src/agents/evaluation/evaluation.js';
 
 const NODE_BUILDER = new URL('../src/agents/executor/node-builder.ts', import.meta.url);
 
@@ -387,6 +388,21 @@ describe('ManifestGraphExecutor tool calls', () => {
 
     expect(tool.calls[0]?.idempotencyKey).toMatch(/^e1:n1:lookup:[0-9a-f]{32}:0$/);
     expect(checkpoints.saved.map((entry) => entry.stepId)).toEqual([`tool:n1:${tool.calls[0]?.idempotencyKey?.slice('e1:n1:'.length)}`, 'n1']);
+  });
+
+  it('records each tool call and its result on the node, for judges to score', async () => {
+    const tool = buildTool('lookup', (input) => ({ found: input['q'] }));
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const model = new ScriptedModel([toolUseTurn('lookup', { q: 'a' }, 'tu-1'), toolUseTurn('lookup', { q: 'b' }, 'tu-2'), textTurn('done')]);
+    const { executor } = buildExecutorHarness({ modelFactory: () => model });
+
+    const trace = await executor.execute('hash', buildManifest([simulatedToolNode('n1')]), { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer });
+
+    expect(trace.nodeResults['n1']?.toolCalls).toEqual([
+      { tool: 'lookup', args: { q: 'a' }, result: { found: 'a' } },
+      { tool: 'lookup', args: { q: 'b' }, result: { found: 'b' } },
+    ]);
+    expect(actualFromTrace(trace)).toEqual({ output: 'done', toolCalls: trace.nodeResults['n1']?.toolCalls });
   });
 
   it('does not repeat a journaled tool call when the resumed model issues a fresh tool-use id', async () => {

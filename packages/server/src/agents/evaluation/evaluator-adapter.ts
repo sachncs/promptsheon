@@ -1,4 +1,5 @@
 import type { AppConfig } from '@promptsheon/shared';
+import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { EvaluatorRegistry } from './registry.js';
 import { EVALUATOR_NAMES, type EvaluatorName } from './registry.js';
 
@@ -13,6 +14,8 @@ export interface AdapterInput {
   context?: Record<string, unknown>;
   /** Optional override of the manifest's manifestHash. */
   manifestHash?: string;
+  /** Tool calls the agent made, for trajectory-oriented evaluators. */
+  toolCalls?: ToolCallRecord[];
 }
 
 /**
@@ -53,6 +56,7 @@ export class StrandsEvaluatorAdapter {
       expected: input.expected ?? '',
       inputs: input.inputs ?? {},
       context: { ...input.context, manifestHash: input.manifestHash },
+      ...(input.toolCalls ? { toolCalls: input.toolCalls } : {}),
     });
     return {
       score: result.score,

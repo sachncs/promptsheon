@@ -50,6 +50,24 @@ export interface CaseResult {
 /** Output of the system under evaluation, optionally with its trajectory. */
 export type ActualOutput = string | { output: string; toolCalls?: ToolCallRecord[]; transcript?: string };
 
+/** The parts of an execution trace a judge scores: each node's output and tool calls. */
+export interface ScorableTrace {
+  nodeResults: Record<string, { output: string; toolCalls?: ToolCallRecord[] }>;
+}
+
+/**
+ * The answer and trajectory of a run, for scoring: the non-empty node
+ * outputs joined in node order, and every tool call in the same order, so
+ * trajectory judges see what the agent did and not only what it said.
+ */
+export function actualFromTrace(trace: ScorableTrace): { output: string; toolCalls: ToolCallRecord[] } {
+  const nodes = Object.values(trace.nodeResults);
+  return {
+    output: nodes.map((node) => node.output).filter((output) => output.length > 0).join('\n\n'),
+    toolCalls: nodes.flatMap((node) => node.toolCalls ?? []),
+  };
+}
+
 type CaseScorer = (input: EvalInput) => Promise<{ passed: boolean; reasoning: string; errored?: boolean }>;
 
 function normaliseActual(actual: ActualOutput): { output: string; toolCalls?: ToolCallRecord[]; transcript?: string } {

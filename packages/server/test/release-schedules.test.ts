@@ -11,7 +11,8 @@ import { buildRepos } from '../src/repos/factory.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { EvaluationAgent } from '../src/agents/evaluation/evaluation.js';
 import { computeManifestHashFromJson } from '../src/repos/manifest.js';
-import { ReleaseEvaluationRunner, ReleaseEvaluationMisconfiguredError } from '../src/application/release-evaluation-runner.js';
+import { ReleaseEvaluationRunner, ReleaseEvaluationMisconfiguredError, type ReleaseCaseScorer } from '../src/application/release-evaluation-runner.js';
+import type { ActualOutput } from '../src/agents/evaluation/evaluation.js';
 import { CanaryRotationService, CANARY_STEP_PERCENT } from '../src/application/canary-rotation-service.js';
 import { ReleaseService } from '../src/application/release-service.js';
 import { createReleaseEvaluationGate } from '../src/application/release-evaluation.js';
@@ -104,6 +105,43 @@ describe('scheduled release evaluation and rotation', () => {
       expect(passed.score).toBe(1);
       const failed = runs.find((run) => run.status === 'failed')!;
       expect(failed.score).toBe(0.5);
+    });
+
+    it('hands the scorer the run\'s tool calls along with its output', async () => {
+      const { capabilityId } = seedOrg(db, 'a');
+      const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
+      seedDataset(repos, capabilityId, [YES]);
+      const toolCalls = [{ tool: 'issue_refund', args: { orderId: 'A1' }, result: { ok: true } }];
+      const executor = {
+        execute: async (manifestHash: string) => ({
+          executionId: 'e1', manifestHash, status: 'completed' as const, startedAt: '', endedAt: '',
+          nodeResults: { [NODE_ID]: { nodeId: NODE_ID, status: 'completed' as const, output: YES, latencyMs: 0, costUsd: 0, totalTokens: 0, error: '', toolCalls } },
+          totalCost: 0, totalLatencyMs: 0, totalTokens: 0,
+        }),
+      };
+      const seen: ActualOutput[] = [];
+      const agent = new EvaluationAgent(buildTestConfig());
+      const scorer: ReleaseCaseScorer = {
+        listEvaluators: () => agent.listEvaluators(),
+        runEval: (run, cases, getActual, onProgress, manifest, onCaseResult) =>
+          agent.runEval(run, cases, async (inputs) => {
+            const actual = await getActual(inputs);
+            seen.push(actual);
+            return actual;
+          }, onProgress, manifest, onCaseResult),
+      };
+      const store = {
+        findReleaseInOrg: (id: string, org: string) => repos.release.findByIdInOrg(id, org),
+        findDatasetsForCapabilityInOrg: (cap: string, org: string) => repos.dataset.findByCapabilityIdInOrg(cap, org),
+        findCases: (id: string) => repos.dataset.findCases(id),
+        createRun: (d: { releaseId: string; datasetId: string; scorer: string }, org: string) => repos.eval.createRun(d, org),
+        updateRun: (id: string, d: Parameters<typeof repos.eval.updateRun>[1]) => repos.eval.updateRun(id, d),
+        addResult: (d: Parameters<typeof repos.eval.addResult>[0]) => repos.eval.addResult(d),
+      };
+
+      await new ReleaseEvaluationRunner(store, scorer, executor).run(release.id, 'org-a');
+
+      expect(seen).toEqual([{ output: YES, toolCalls }]);
     });
 
     it('records case-level failures as results instead of throwing', async () => {

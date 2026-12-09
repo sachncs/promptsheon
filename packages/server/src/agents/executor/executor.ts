@@ -19,6 +19,7 @@ import { findRedTeamMatches } from '../../hardening/redteam.js';
 import { CircuitBreaker, ConcurrencyLimiter } from '../../application/execution-resilience.js';
 import type { CheckpointPort, ModelAdapter, ToolAuthorizer, ToolRegistry } from '../../application/execution-ports.js';
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
+import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { scanToolOutput } from '../../firewall/tool-output.js';
 import { findEgressLeak, labelUntrustedToolOutput, ToolEgressDeniedError } from './tool-boundary.js';
@@ -56,6 +57,12 @@ export interface NodeRunResult {
   costUsd: number;
   totalTokens: number;
   error: string;
+  /**
+   * Tool calls the node made, in completion order, with their results. Set
+   * for every node this run executed; judges score the trajectory with it.
+   * A node replayed from a checkpoint has none recorded.
+   */
+  toolCalls?: ToolCallRecord[];
 }
 
 /** Token classes accumulated by a Strands agent; priced through the shared price table. */
@@ -125,6 +132,8 @@ interface ToolCall {
   toolJournal: ReadonlyMap<string, string>;
   /** How many calls with each name and input this node attempt has made so far; see {@link toolCallKey}. */
   callOrdinals: Map<string, number>;
+  /** The node's trajectory, appended as each call finishes. */
+  trajectory: ToolCallRecord[];
 }
 
 /** Raised when the immutable execution wall-clock budget is exhausted. */
@@ -347,6 +356,7 @@ export class ManifestGraphExecutor {
 
     const runNode = async (node: Manifest['nodes'][number]): Promise<void> => {
       const nodeStartedAt = Date.now();
+      const trajectory: ToolCallRecord[] = [];
       trace.nodeResults[node.id] = {
         nodeId: node.id,
         status: 'running',
@@ -355,6 +365,7 @@ export class ManifestGraphExecutor {
         costUsd: 0,
         totalTokens: 0,
         error: '',
+        toolCalls: trajectory,
       };
       this.deps.hub.broadcast({
         type: 'status',
@@ -517,7 +528,7 @@ export class ManifestGraphExecutor {
             toolAdapters,
             ...(toolRegistry && toolAuthorizer && options.organizationId ? {
               invokeTool: (name, input, signal) => this.invokeTool({
-                name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal, callOrdinals,
+                name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal, callOrdinals, trajectory,
               }),
             } : {}),
           });
@@ -612,6 +623,7 @@ export class ManifestGraphExecutor {
           costUsd: cost,
           totalTokens,
           error: '',
+          toolCalls: trajectory,
         };
         trace.totalLatencyMs += latencyMs;
 
@@ -751,6 +763,7 @@ export class ManifestGraphExecutor {
     const journaled = call.toolJournal.get(journalStep);
     if (journaled !== undefined) {
       const replayed: unknown = JSON.parse(journaled);
+      call.trajectory.push({ tool: name, args: input, result: replayed });
       this.recordEvidence(options, manifestHash, node.id, 'tool.called', {
         name, success: true, replayed: true, inputHash, outputHash: hashTelemetry(replayed), outputLength: journaled.length,
       });
@@ -773,6 +786,7 @@ export class ManifestGraphExecutor {
             idempotencyKey: `${options.executionId}:${node.id}:${callKey}`,
           }, call.toolAuthorizer));
           const serialized = JSON.stringify(result) ?? 'null';
+          call.trajectory.push({ tool: name, args: input, result });
           const journalWritten = await this.journalToolResult(options, journalStep, name, serialized);
           this.recordEvidence(options, manifestHash, node.id, 'tool.called', {
             name, success: true, inputHash, outputHash: hashTelemetry(result), outputLength: serialized.length,

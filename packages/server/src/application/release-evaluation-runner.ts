@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ManifestSchema, type DatasetCase, type Dataset, type EvalRun, type Manifest, type Release } from '@promptsheon/shared';
-import type { ActualOutput, CaseResult } from '../agents/evaluation/evaluation.js';
+import { actualFromTrace, type ActualOutput, type CaseResult } from '../agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../agents/executor/executor.js';
 import { computeManifestHashFromJson } from '../repos/manifest.js';
 
@@ -126,7 +126,7 @@ export class ReleaseEvaluationRunner {
   ): Promise<EvalRun> {
     const evalRun = this.store.createRun({ releaseId: release.id, datasetId: dataset.id, scorer }, organizationId);
     if (!evalRun) throw new Error('evaluation run could not be created');
-    const getActual = async (inputs: Record<string, unknown>): Promise<string> => {
+    const getActual = async (inputs: Record<string, unknown>): Promise<ActualOutput> => {
       const trace = await this.executor.execute(hash, manifest, {
         executionId: randomUUID(),
         inputs,
@@ -134,10 +134,7 @@ export class ReleaseEvaluationRunner {
         organizationId,
       });
       if (trace.status !== 'completed') throw new Error(trace.error ?? `execution ${trace.status}`);
-      return Object.values(trace.nodeResults)
-        .map((node) => node.output)
-        .filter((output) => output.length > 0)
-        .join('\n\n');
+      return actualFromTrace(trace);
     };
     try {
       const result = await this.scorer.runEval(evalRun, cases, getActual, undefined, manifest, (caseResult) => {

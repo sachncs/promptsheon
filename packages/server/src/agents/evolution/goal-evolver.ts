@@ -12,7 +12,7 @@ import type { EvaluatorName } from '../evaluation/registry.js';
 import type { TraceRepo } from '../../repos/trace.js';
 import type { MutationProposalRepo } from '../../repos/mutation-proposal.js';
 import type { DatasetRepo } from '../../repos/dataset.js';
-import type { EvaluationAgent } from '../evaluation/evaluation.js';
+import { actualFromTrace, type EvaluationAgent } from '../evaluation/evaluation.js';
 import type { GoalEvolutionRepo } from '../../repos/goal-evolution.js';
 import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
 import { BudgetExceededError, CostMeter } from './cost-meter.js';
@@ -482,11 +482,8 @@ export class GoalBasedEvolutionAgent {
     const dataset = await this.scoreAgainstDatasets(context, manifest, hash, executionId);
     if (dataset) return dataset;
 
-    const nodeOutputs = Object.values(trace.nodeResults)
-      .map((n) => n.output)
-      .filter((o) => o && o.length > 0);
-    if (nodeOutputs.length === 0) return { score: 0, holdoutScore: null, failures: [] };
-    const actual = nodeOutputs.join('\n\n');
+    const { output: actual, toolCalls } = actualFromTrace(trace);
+    if (actual.length === 0) return { score: 0, holdoutScore: null, failures: [] };
     const goal = this.resolveGoal(manifest);
 
     const declaredScorers = manifest.evaluation.scorers.filter((s): s is EvaluatorName =>
@@ -503,6 +500,7 @@ export class GoalBasedEvolutionAgent {
           actual,
           expected: goal,
           inputs: { goal },
+          toolCalls,
         });
         return { score: suiteResult.aggregateScore, holdoutScore: null, failures: [] };
       }
@@ -516,6 +514,7 @@ export class GoalBasedEvolutionAgent {
         expected: goal,
         inputs: { goal },
         manifestHash: manifest.id,
+        toolCalls,
       });
       return { score: result.score, holdoutScore: null, failures: [] };
     } catch (error) {
@@ -546,16 +545,14 @@ export class GoalBasedEvolutionAgent {
     for (const [heldOut, group] of [[false, plan.train], [true, plan.holdout]] as const) {
       for (const testCase of group) {
         const caseTrace = await this.executeCase(context, manifest, hash, executionId, testCase);
-        const actual = Object.values(caseTrace.nodeResults)
-          .map((node) => node.output)
-          .filter((output) => output.length > 0)
-          .join('\n\n');
+        const { output: actual, toolCalls } = actualFromTrace(caseTrace);
         this.chargeJudge(context, NON_LLM_SCORERS.has(plan.scorer) ? 0 : 1);
         const result = await evaluation.evaluate({
           actual,
           expected: JSON.stringify(testCase.expected),
           inputs: testCase.inputs,
           context: { manifestHash: hash, datasetCaseId: testCase.id },
+          toolCalls,
         }, plan.scorer);
         if (!result) throw new Error(`evaluation scorer returned no result: ${plan.scorer}`);
         outcomes.push({ testCase, actual, score: result.score, heldOut });
