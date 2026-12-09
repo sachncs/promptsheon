@@ -1,8 +1,21 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { Capability } from '@promptsheon/shared';
 import type { EvolutionAgent } from '../agents/evolution/evolution.js';
 import type { CapabilityRepo } from '../repos/capability.js';
 import { parseBody, parseParams } from './validate.js';
+
+/**
+ * The capability-level self-evolve loop is not implemented: it had no real
+ * manifest or evaluation input and promoted nothing it validated. Governed
+ * evolution is served by POST /api/manifests/:hash/evolve.
+ */
+const SELF_EVOLVE_UNAVAILABLE = {
+  error: {
+    code: 'SELF_EVOLVE_NOT_IMPLEMENTED',
+    message: 'Self-evolve cycles are not available; use POST /api/manifests/:hash/evolve to propose a governed revision',
+  },
+};
 
 const RunCycleSchema = z.object({
   capabilityId: z.string().min(1),
@@ -16,6 +29,14 @@ function requireOrganization(request: FastifyRequest, reply: FastifyReply): stri
   return null;
 }
 
+function rejectRun(reply: FastifyReply, capability: Capability): FastifyReply {
+  if (!capability.selfEvolveEnabled) {
+    return reply.code(409).send({ error: { code: 'SELF_EVOLVE_DISABLED', message: 'Self-evolve is not enabled for this capability' } });
+  }
+  return reply.code(501).send(SELF_EVOLVE_UNAVAILABLE);
+}
+
+/** Registers the self-evolve state endpoints and the (unavailable) run endpoints. */
 export function registerSelfEvolveRoutes(
   app: FastifyInstance,
   evolutionAgent: EvolutionAgent,
@@ -32,10 +53,7 @@ export function registerSelfEvolveRoutes(
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Capability not found' } });
     }
 
-    const manifestHash = capability.selfEvolveTargetEnv;
-
-    const result = await evolutionAgent.runCycle(capabilityId, manifestHash, [], capability);
-    return reply.send(result);
+    return rejectRun(reply, capability);
   });
 
   app.get('/api/self-evolve/:capabilityId/state', async (request, reply) => {
@@ -47,8 +65,7 @@ export function registerSelfEvolveRoutes(
     if (!capabilityRepo.findByIdInOrg(capabilityId, organizationId)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Capability not found' } });
     }
-    const state = evolutionAgent.getState(capabilityId);
-    return reply.send(state ?? { status: 'idle', cycleCount: 0 });
+    return reply.send(evolutionAgent.getState(capabilityId));
   });
 
   /**
@@ -65,8 +82,7 @@ export function registerSelfEvolveRoutes(
     if (!capabilityRepo.findByIdInOrg(capabilityId, organizationId)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Capability not found' } });
     }
-    const state = evolutionAgent.getState(capabilityId);
-    return reply.send(state ?? { status: 'idle', cycleCount: 0 });
+    return reply.send(evolutionAgent.getState(capabilityId));
   });
 
   app.post('/api/capabilities/:capabilityId/self-evolve/run', async (request, reply) => {
@@ -79,12 +95,6 @@ export function registerSelfEvolveRoutes(
     if (!capability) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Capability not found' } });
     }
-    const result = await evolutionAgent.runCycle(
-      capabilityId,
-      capability.selfEvolveTargetEnv,
-      [],
-      capability,
-    );
-    return reply.send(result);
+    return rejectRun(reply, capability);
   });
 }
