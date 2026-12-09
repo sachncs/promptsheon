@@ -1,21 +1,5 @@
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
-import {
-  ManifestSchema,
-  SubCapabilityManifestSchema,
-  ManifestEdgeSchema,
-  GuardrailSpecSchema,
-  GUARDRAIL_TYPES,
-  GUARDRAIL_FAILURE_MODES,
-} from './validation.js';
-import { z } from 'zod';
-
-const RETRY_KINDS = ['constant', 'linear', 'exponential'] as const;
-const MEMORY_TYPES = ['stateless', 'session', 'persistent'] as const;
-const CONVERSATION_MANAGER_KINDS = ['sliding-window', 'summarizing'] as const;
-const STORAGE_KINDS = ['test', 'custom'] as const;
-
-export const GuardrailTypeSchema = z.enum(GUARDRAIL_TYPES);
-export const ManifestGuardrailFailureModeSchema = z.enum(GUARDRAIL_FAILURE_MODES);
+import { ManifestSchema } from './validation.js';
 
 export type BuildManifestOverrides = {
   id?: string;
@@ -139,5 +123,4 @@ export function buildValidManifest(overrides: BuildManifestOverrides = {}): Reco
   return manifest;
 }
 
-export { ManifestSchema, SubCapabilityManifestSchema, ManifestEdgeSchema, GuardrailSpecSchema };
-export { GUARDRAIL_TYPES, GUARDRAIL_FAILURE_MODES, RETRY_KINDS, MEMORY_TYPES, CONVERSATION_MANAGER_KINDS, STORAGE_KINDS };
+export { ManifestSchema };
