@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { GoalBasedEvolutionAgent } from '../agents/evolution/goal-evolver.js';
+import { EvolutionCapacityError, EvolutionInProgressError, type GoalBasedEvolutionAgent } from '../agents/evolution/goal-evolver.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import { parseBody, parseParams } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
@@ -8,7 +8,8 @@ import { NotFoundError } from '@promptsheon/shared';
 const EvolveSchema = z.object({
   maxIterations: z.number().int().min(1).max(20).optional().default(5),
   cooldownMs: z.number().int().min(0).max(60_000).optional().default(1000),
-  costBudget: z.number().min(0).max(1000).optional().default(10),
+  // Budgets are real dollars: the default must sit far below a typical monthly cap.
+  costBudget: z.number().min(0).max(100).optional().default(1),
 });
 const ManifestHashParamsSchema = z.object({ hash: z.string().trim().min(1).max(255) });
 
@@ -41,6 +42,12 @@ export function registerGoalEvolveRoutes(
       });
       return reply.send(result);
     } catch (e) {
+      if (e instanceof EvolutionInProgressError) {
+        return reply.code(409).send({ error: { code: 'EVOLUTION_IN_PROGRESS', message: 'An evolution is already running for this manifest' } });
+      }
+      if (e instanceof EvolutionCapacityError) {
+        return reply.code(429).send({ error: { code: 'EVOLUTION_CAPACITY', message: 'Too many evolutions are running; retry later' } });
+      }
       request.log.error({ err: e }, 'goal evolution failed');
       return reply.code(503).send({ error: { code: 'EVOLUTION_FAILED', message: 'Goal evolution failed' } });
     }

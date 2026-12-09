@@ -1,329 +1,422 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { GoalBasedEvolutionAgent } from '../src/agents/evolution/goal-evolver.js';
-import { ManifestGraphExecutor } from '../src/agents/executor/executor.js';
-import { SseHub } from '../src/sse/hub.js';
-import { applyMigrations } from '@promptsheon/shared';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import type Database from 'better-sqlite3';
 import type { AppConfig, Manifest } from '@promptsheon/shared';
-import type { ExecutionTrace, NodeRunResult } from '../src/agents/executor/executor.js';
+import { GoalBasedEvolutionAgent, EvolutionCapacityError, EvolutionInProgressError } from '../src/agents/evolution/goal-evolver.js';
+import type { EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
+import { splitCases } from '../src/agents/evolution/holdout.js';
+import type { ManifestGraphExecutor } from '../src/agents/executor/executor.js';
+import type { ExecutionTrace } from '../src/agents/executor/executor.js';
+import { GoalEvolutionRepo } from '../src/repos/goal-evolution.js';
+import { MutationProposalRepo } from '../src/repos/mutation-proposal.js';
+import { SseHub } from '../src/sse/hub.js';
 import { buildTestConfig } from './helpers/config.js';
+import { buildTestDb } from './helpers/db.js';
+import { buildLeafManifest, buildManifest, buildSubCapability } from './helpers/manifest.js';
+import { ScriptedModel, errorTurn, structuredOutputTurn } from './helpers/scripted-model.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
-
-function loadAllMigrations() {
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.up.sql'))
-    .map((f) => {
-      const version = parseInt(f.split('_')[0], 10);
-      const up = readFileSync(join(MIGRATIONS_DIR, f), 'utf-8');
-      return { version, name: f, up };
-    })
-    .filter((m) => m.version !== 0)
-    .sort((a, b) => a.version - b.version);
+function manifestWithPrompt(prompt: string, overrides: Partial<Manifest> = {}): Manifest {
+  const node = (id: string) => buildSubCapability(id, {
+    manifest: buildLeafManifest({ id: `${id}-manifest`, prompt: { systemPrompt: prompt, userTemplate: '{{input}}' } }),
+  });
+  return buildManifest([node('a'), node('b')], [], { evaluation: { datasets: [], scorers: [], passThreshold: 0.7 }, ...overrides });
 }
 
-function buildConfig(): AppConfig {
-  return buildTestConfig();
-}
-
-function buildManifest(overrides: Partial<Manifest> = {}): Manifest {
-  const leaf = {
-    id: 'm-leaf',
-    version: 1,
-    prompt: { systemPrompt: 'x', userTemplate: '{{input}}' },
-    model: { provider: 'simulated', modelId: 'promptsheon-simulator', temperature: 0.7, maxTokens: 100 },
-    runtime: { timeoutMs: 1000, nodeTimeoutMs: 1000, totalTimeoutMs: 5000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 },
-    context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
-    memory: { enabled: false, type: 'stateless' },
-    guardrails: { pre: [], post: [] },
-    tools: [], mcpServers: [],
-    evaluation: { datasets: [], scorers: [], passThreshold: 0.5 },
-    nodes: [], edges: [], metadata: {},
-    createdAt: '2026-01-01T00:00:00Z',
-    updatedAt: '2026-01-01T00:00:00Z',
-  };
-  return {
-    id: 'm', version: 1,
-    prompt: { systemPrompt: 'x', userTemplate: '{{input}}' },
-    model: { provider: 'simulated', modelId: 'promptsheon-simulator', temperature: 0.7, maxTokens: 100 },
-    runtime: { timeoutMs: 1000, nodeTimeoutMs: 1000, totalTimeoutMs: 5000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 },
-    context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
-    memory: { enabled: false, type: 'stateless' },
-    guardrails: { pre: [], post: [] },
-    tools: [], mcpServers: [],
-    evaluation: { datasets: [], scorers: [], passThreshold: 0.7 },
-    nodes: [
-      { id: 'a', name: 'A', description: '', goal: 'a', manifest: leaf, dependsOn: [], preGuardrails: [], postGuardrails: [], observability: { logInputs: true, logOutputs: true, trackLatency: true, trackCost: true }, hooks: { beforeInvocation: false, afterInvocation: false, beforeModelCall: false, afterModelCall: false, beforeToolCall: false, afterToolCall: false }, retry: { kind: 'exponential', maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 10000 }, conversationManager: { kind: 'sliding-window', windowSize: 20 }, state: { enabled: false, type: 'stateless' }, limits: {} },
-      { id: 'b', name: 'B', description: '', goal: 'b', manifest: leaf, dependsOn: [], preGuardrails: [], postGuardrails: [], observability: { logInputs: true, logOutputs: true, trackLatency: true, trackCost: true }, hooks: { beforeInvocation: false, afterInvocation: false, beforeModelCall: false, afterModelCall: false, beforeToolCall: false, afterToolCall: false }, retry: { kind: 'exponential', maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 10000 }, conversationManager: { kind: 'sliding-window', windowSize: 20 }, state: { enabled: false, type: 'stateless' }, limits: {} },
-    ],
-    edges: [],
-    metadata: {},
-    createdAt: '2026-01-01T00:00:00Z',
-    updatedAt: '2026-01-01T00:00:00Z',
-    ...overrides,
-  };
-}
-
+/** Executes by echoing node `a`'s system prompt, so scoring can key off the prompt. */
 class FakeExecutor {
-  calls = 0;
-  trace: ExecutionTrace = {
-    executionId: 'exec-1',
-    manifestHash: 'h',
-    status: 'completed',
-    startedAt: '2026-01-01T00:00:00Z',
-    endedAt: '2026-01-01T00:00:01Z',
-    nodeResults: { a: { nodeId: 'a', status: 'completed', output: 'ok', latencyMs: 100, costUsd: 0, totalTokens: 10, error: '' } },
-    totalCost: 0, totalLatencyMs: 100, totalTokens: 10,
-  };
+  calls: Array<{ hash: string; executionId: string; inputs: Record<string, unknown> }> = [];
+  costPerCall = 0;
+  delayMs = 0;
+  nodeStatus: 'completed' | 'failed' = 'failed';
 
-  async execute(_hash: string, _manifest: Manifest, _options: { executionId: string; inputs: Record<string, unknown> }): Promise<ExecutionTrace> {
-    this.calls += 1;
-    return this.trace;
+  async execute(hash: string, manifest: Manifest, options: { executionId: string; inputs: Record<string, unknown> }): Promise<ExecutionTrace> {
+    this.calls.push({ hash, executionId: options.executionId, inputs: options.inputs });
+    if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+    const output = manifest.nodes[0]?.manifest.prompt.systemPrompt ?? '';
+    return {
+      executionId: options.executionId,
+      manifestHash: hash,
+      status: 'completed',
+      startedAt: '2026-01-01T00:00:00Z',
+      endedAt: '2026-01-01T00:00:01Z',
+      nodeResults: {
+        a: { nodeId: 'a', status: this.nodeStatus, output, latencyMs: 100, costUsd: this.costPerCall, totalTokens: 10, error: this.nodeStatus === 'failed' ? 'weak' : '' },
+      },
+      totalCost: this.costPerCall,
+      totalLatencyMs: 100,
+      totalTokens: 10,
+    };
   }
 }
 
 class FakeCas {
   writes = 0;
-  async writeObject(obj: { type: string; data: Buffer }): Promise<string> {
+  async writeObject(): Promise<string> {
     this.writes += 1;
     return `cas-hash-${this.writes}`;
   }
 }
 
+interface DatasetCase { id: string; inputs: string; expected: string }
+
+function makeCases(count: number): DatasetCase[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `case-${index + 1}`,
+    inputs: JSON.stringify({ question: `marker-case-${index + 1}` }),
+    expected: JSON.stringify('answer'),
+  }));
+}
+
+/** Evaluation agent whose score is a function of the evaluated prompt and case. */
+function scriptedEvaluator(score: (prompt: string, caseId: string) => number, scorers: string[] = ['correctness']) {
+  const evaluated: Array<{ prompt: string; caseId: string }> = [];
+  return {
+    evaluated,
+    agent: {
+      listEvaluators: () => scorers,
+      evaluate: async (input: { actual: string; context?: Record<string, unknown> }) => {
+        const caseId = String(input.context?.['datasetCaseId']);
+        evaluated.push({ prompt: input.actual, caseId });
+        return { score: score(input.actual, caseId), passed: true, reasoning: 'scripted' };
+      },
+    },
+  };
+}
+
+function datasetRepo(cases: DatasetCase[]) {
+  return { findByIdInOrg: () => ({ id: 'ds' }), findCasesInOrg: () => cases };
+}
+
+function revision(systemPrompt: string) {
+  return structuredOutputTurn({ revisedSubManifest: { systemPrompt }, changes: ['edited'], reasoning: 'because' });
+}
+
+/** Config for the real reviser path: a priced provider/model, with the model injected. */
+function liveConfig(): AppConfig {
+  return buildTestConfig({ defaultProvider: 'anthropic', defaultModel: 'claude-haiku-5-5' });
+}
+
 describe('GoalBasedEvolutionAgent', () => {
   let hub: SseHub;
   let executor: FakeExecutor;
-  let agent: GoalBasedEvolutionAgent;
+  let db: Database.Database;
 
   beforeEach(() => {
     hub = new SseHub();
     executor = new FakeExecutor();
-    agent = new GoalBasedEvolutionAgent({
-      config: buildConfig(),
+    db = buildTestDb();
+  });
+
+  afterEach(() => {
+    hub.stop?.();
+    db.close();
+  });
+
+  function build(deps: Partial<ConstructorParameters<typeof GoalBasedEvolutionAgent>[0]> = {}): GoalBasedEvolutionAgent {
+    return new GoalBasedEvolutionAgent({
+      config: buildTestConfig(),
       hub,
       executor: executor as unknown as ManifestGraphExecutor,
       cas: new FakeCas() as never,
+      ...deps,
     });
-  });
+  }
 
-  afterEach(() => hub.stop?.());
+  const opts = { maxIterations: 3, cooldownMs: 0, costBudget: 100 };
 
-  describe('construction', () => {
-    it('constructs with required deps', () => {
-      expect(agent).toBeInstanceOf(GoalBasedEvolutionAgent);
-    });
-  });
-
-  describe('evolve', () => {
-    it('revises deterministically with the local simulator and no provider key', async () => {
-      const config = buildConfig();
-      config.llm.defaultProvider = 'simulated';
-      const localAgent = new GoalBasedEvolutionAgent({
-        config,
-        hub,
-        executor: executor as unknown as ManifestGraphExecutor,
-        cas: new FakeCas() as never,
-      });
-      const m = buildManifest({ evaluation: { datasets: [], scorers: [], passThreshold: 0.99 } });
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'failed', output: '', latencyMs: 100, costUsd: 0, totalTokens: 10, error: 'fail' },
-      };
-
-      const result = await localAgent.evolve('h', m, { maxIterations: 1, cooldownMs: 0, costBudget: 100 });
-
-      expect(result.passed).toBe(false);
-      expect(result.error).toBeUndefined();
-      expect(result.history[0]?.revised).toBe(true);
-    });
-
-    it('creates a pending proposal instead of activating a revision in proposal mode', async () => {
-      const config = buildConfig();
-      config.llm.defaultProvider = 'simulated';
-      const created: Array<{ sourceHash: string; candidateHash?: string; mutationKind: string }> = [];
-      const proposalRepo = {
-        create(input: { sourceHash: string; candidateHash?: string; mutationKind: string }) {
-          created.push(input);
-          return { id: 'proposal-1', ...input };
-        },
-        recordEvaluation() {
-          return { id: 'proposal-1', status: 'validated', ...created[0] };
-        },
-      };
-      const localAgent = new GoalBasedEvolutionAgent({
-        config,
-        hub,
-        executor: executor as unknown as ManifestGraphExecutor,
-        cas: new FakeCas() as never,
-        mutationProposalRepo: proposalRepo as never,
-      });
-      const m = buildManifest({ evaluation: { datasets: [], scorers: [], passThreshold: 0.99 } });
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'failed', output: '', latencyMs: 100, costUsd: 0, totalTokens: 10, error: 'fail' },
-      };
-
-      const result = await localAgent.evolve('h', m, {
-        maxIterations: 3,
-        cooldownMs: 0,
-        costBudget: 100,
-        approvalMode: 'proposal',
-        organizationId: 'org-test',
-      });
-
-      expect(result.pendingApproval).toBe(true);
-      expect(result.proposals?.map((proposal) => proposal.id)).toEqual(['proposal-1']);
-      expect(result.manifestHash).toBe('h');
-      expect(created[0]).toMatchObject({ sourceHash: 'h', mutationKind: 'prompt' });
-      expect(executor.calls).toBe(2);
-    });
-
-    it('returns immediately when DAG is invalid', async () => {
-      const result = await agent.evolve('h', buildManifest({ nodes: [] as never[], edges: [{ from: 'x', to: 'y', mapping: {} }] }), {
-        maxIterations: 5, cooldownMs: 0, costBudget: 100,
-      });
+  describe('validation and scoring', () => {
+    it('returns immediately when the DAG is invalid', async () => {
+      const result = await build().evolve('h', buildManifest([], [{ from: 'x', to: 'y', mapping: {} }]), opts);
       expect(result.passed).toBe(false);
       expect(result.error).toContain('invalid DAG');
       expect(result.iterations).toBe(0);
     });
 
-    it('returns passed: true when score >= passThreshold', async () => {
-      const m = buildManifest({ evaluation: { datasets: [], scorers: [], passThreshold: 0.5 } });
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'completed', output: 'ok', latencyMs: 100, costUsd: 0, totalTokens: 10, error: '' },
-        b: { nodeId: 'b', status: 'completed', output: 'ok', latencyMs: 100, costUsd: 0, totalTokens: 10, error: '' },
-      };
-      const result = await agent.evolve('h', m, { maxIterations: 3, cooldownMs: 0, costBudget: 100 });
-      expect(result.passed).toBe(true);
-      expect(result.iterations).toBe(1);
-      expect(executor.calls).toBe(1);
-    });
-
-    it('scores declared dataset cases with the configured evaluator', async () => {
-      const m = buildManifest({
-        evaluation: { datasets: ['dataset-1'], scorers: ['deterministic'], passThreshold: 0.99 },
-      });
-      const localAgent = new GoalBasedEvolutionAgent({
-        config: buildConfig(),
-        hub,
-        executor: executor as unknown as ManifestGraphExecutor,
-        cas: new FakeCas() as never,
-        datasetRepo: {
-          findByIdInOrg: () => ({ id: 'dataset-1' }),
-          findCasesInOrg: () => [{ id: 'case-1', inputs: '{}', expected: '"ok"' }],
-        } as never,
-        evaluationAgent: {
-          listEvaluators: () => ['deterministic'],
-          evaluate: async () => ({ score: 1, passed: true, reasoning: 'exact match' }),
-        } as never,
-      });
-
-      const result = await localAgent.evolve('h', m, { maxIterations: 1, cooldownMs: 0, costBudget: 100, organizationId: 'org-test' });
-
-      expect(result.passed).toBe(true);
-      expect(result.bestScore).toBe(1);
-      expect(executor.calls).toBe(2);
-    });
-
-    it('returns passed: false when score < passThreshold and max iterations reached', async () => {
-      const m = buildManifest({ evaluation: { datasets: [], scorers: [], passThreshold: 0.99 } });
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'completed', output: 'ok', latencyMs: 100, costUsd: 0, totalTokens: 10, error: '' },
-        b: { nodeId: 'b', status: 'failed', output: '', latencyMs: 100, costUsd: 0, totalTokens: 10, error: 'fail' },
-      };
-      agent.setReviseOverride(async (_manifest, _nodeId, _score) => ({
-        revisedSubManifest: { systemPrompt: 'revised' },
-        changes: ['updated system prompt'],
-        reasoning: 'better clarity',
-      }));
-      const result = await agent.evolve('h', m, { maxIterations: 2, cooldownMs: 0, costBudget: 100 });
-      expect(result.passed).toBe(false);
-      expect(result.iterations).toBe(2);
-      expect(result.error).toBeUndefined();
-    });
-
-    it('respects costBudget cap', async () => {
-      const m = buildManifest();
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'failed', output: '', latencyMs: 100, costUsd: 0, totalTokens: 10, error: 'fail' },
-      };
-      executor.trace.totalCost = 60;
-      agent.setReviseOverride(async (_manifest, _nodeId, _score) => ({
-        revisedSubManifest: { systemPrompt: 'revised' },
-        changes: ['updated system prompt'],
-        reasoning: 'better clarity',
-      }));
-      const result = await agent.evolve('h', m, { maxIterations: 10, cooldownMs: 0, costBudget: 50 });
-      expect(result.passed).toBe(false);
-      expect(result.error).toContain('cost budget');
-    });
-
-    it('rollback: restores manifest when revision throws', async () => {
-      const m = buildManifest();
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'failed', output: '', latencyMs: 100, costUsd: 0, totalTokens: 10, error: 'fail' },
-      };
-      let calls = 0;
-      agent.setReviseOverride(async () => {
-        calls += 1;
-        if (calls === 1) throw new Error('LLM rate limit');
-        return { revisedSubManifest: { systemPrompt: 'x' }, changes: ['c'], reasoning: 'r' };
-      });
-      const snap = agent.getSnapshot(0, m, 'h', 0);
-      expect(snap.iteration).toBe(0);
-      const result = await agent.evolve('h', m, { maxIterations: 3, cooldownMs: 0, costBudget: 100 });
-      expect(result.error).toContain('LLM rate limit');
-    });
-
     it('fails closed when the scorer is unavailable', async () => {
-      const config = buildConfig();
-      agent = new GoalBasedEvolutionAgent({
-        config,
-        hub,
-        executor: executor as unknown as ManifestGraphExecutor,
-        cas: new FakeCas() as never,
-      });
+      const config = buildTestConfig();
+      const agent = build({ config });
+      executor.nodeStatus = 'completed';
       // Judges are built per scoring call, so an unbuildable provider set
       // after construction stands in for a judge outage.
       config.llm.defaultProvider = 'unavailable-provider' as AppConfig['llm']['defaultProvider'];
-      const m = buildManifest();
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'completed', output: 'ok', latencyMs: 100, costUsd: 0, totalTokens: 10, error: '' },
-        b: { nodeId: 'b', status: 'completed', output: 'ok', latencyMs: 100, costUsd: 0, totalTokens: 10, error: '' },
-      };
-      const result = await agent.evolve('h', m, { maxIterations: 3, cooldownMs: 0, costBudget: 100 });
+      const result = await agent.evolve('h', manifestWithPrompt('p'), opts);
       expect(result.passed).toBe(false);
       expect(result.iterations).toBe(0);
       expect(result.error).toMatch(/^scoring unavailable: unsupported LLM provider/);
     });
 
-    it('honors manifest.metadata.primaryScorer override', async () => {
-      const m = buildManifest({ metadata: { primaryScorer: 'helpfulness' } });
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'completed', output: 'help me', latencyMs: 50, costUsd: 0, totalTokens: 5, error: '' },
-      };
-      const result = await agent.evolve('h', m, { maxIterations: 1, cooldownMs: 0, costBudget: 100 });
+    it('passes on the baseline and persists the real cost and history', async () => {
+      executor.nodeStatus = 'completed';
+      executor.costPerCall = 0.25;
+      const repo = new GoalEvolutionRepo(db);
+      const agent = build({ goalEvolutionRepo: repo });
+      const result = await agent.evolve('h', manifestWithPrompt('p', { evaluation: { datasets: [], scorers: [], passThreshold: 0.5 } }), opts);
+
+      expect(result).toMatchObject({ passed: true, iterations: 1, manifestHash: 'h', totalCost: 0.25 });
+      const saved = repo.findByManifestHash('h')?.state;
+      expect(saved?.totalCost).toBe(0.25);
+      expect(saved?.history).toHaveLength(1);
+    });
+
+    it.each(['primaryScorer', 'scorers'] as const)('honours the manifest scorer override (%s)', async (kind) => {
+      executor.nodeStatus = 'completed';
+      const manifest = kind === 'primaryScorer'
+        ? manifestWithPrompt('p', { metadata: { primaryScorer: 'helpfulness' } })
+        : manifestWithPrompt('p', { evaluation: { datasets: [], scorers: ['correctness'], passThreshold: 0.5 } });
+      const result = await build().evolve('h', manifest, { ...opts, maxIterations: 1 });
       expect(result.iterations).toBe(1);
     });
 
-    it('honors manifest.evaluation.scorers[0] when primaryScorer absent', async () => {
-      const m = buildManifest({ evaluation: { datasets: [], scorers: ['correctness'], passThreshold: 0.5 } });
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'completed', output: 'right answer', latencyMs: 50, costUsd: 0, totalTokens: 5, error: '' },
-      };
-      const result = await agent.evolve('h', m, { maxIterations: 1, cooldownMs: 0, costBudget: 100 });
-      expect(result.iterations).toBe(1);
+    it('aggregates several declared scorers', async () => {
+      executor.nodeStatus = 'completed';
+      const manifest = manifestWithPrompt('p', { evaluation: { datasets: [], scorers: ['helpfulness', 'coherence'], passThreshold: 0.5 } });
+      const result = await build().evolve('h', manifest, { ...opts, maxIterations: 1 });
+      expect(result.passed).toBe(true);
+    });
+  });
+
+  describe('direct mode', () => {
+    function datasetAgent(score: (prompt: string, caseId: string) => number, extra: Partial<ConstructorParameters<typeof GoalBasedEvolutionAgent>[0]> = {}) {
+      const evaluator = scriptedEvaluator(score);
+      const agent = build({
+        datasetRepo: datasetRepo(makeCases(2)) as never,
+        evaluationAgent: evaluator.agent as never,
+        ...extra,
+      });
+      return { agent, evaluator };
+    }
+    const datasetManifest = (threshold = 0.95) => manifestWithPrompt('v1', { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: threshold } });
+    const direct = { ...opts, organizationId: 'org-1' };
+
+    it('revises with the local simulator and no provider key', async () => {
+      const result = await build().evolve('h', manifestWithPrompt('x', { evaluation: { datasets: [], scorers: [], passThreshold: 0.99 } }), { ...opts, maxIterations: 2 });
+      expect(result.error).toBeUndefined();
+      expect(result.history.map((entry) => entry.revised)).toEqual([false, true]);
     });
 
-    it('aggregates multiple scorers via EvalSuiteRunner (no primaryScorer needed)', async () => {
-      const m = buildManifest({ evaluation: { datasets: [], scorers: ['helpfulness', 'coherence'], passThreshold: 0.5 } });
-      executor.trace.nodeResults = {
-        a: { nodeId: 'a', status: 'completed', output: 'good answer', latencyMs: 50, costUsd: 0, totalTokens: 5, error: '' },
-        b: { nodeId: 'b', status: 'completed', output: 'good answer', latencyMs: 50, costUsd: 0, totalTokens: 5, error: '' },
-      };
-      const result = await agent.evolve('h', m, { maxIterations: 1, cooldownMs: 0, costBudget: 100 });
-      expect(result.iterations).toBe(1);
+    it('adopts a candidate that improves on held-out cases and passes', async () => {
+      const { agent } = datasetAgent((prompt) => (prompt === 'v2' ? 1 : 0.3), {
+        reviserModel: new ScriptedModel([revision('v2')]),
+        config: liveConfig(),
+      });
+      const result = await agent.evolve('h', datasetManifest(), direct);
+
+      expect(result.passed).toBe(true);
+      expect(result.bestScore).toBe(1);
+      expect(result.manifestHash).toBe('cas-hash-1');
+      expect(result.iterations).toBe(2);
+    });
+
+    it('returns the best scored manifest, never the last unscored or worse revision', async () => {
+      const { agent } = datasetAgent((prompt) => (prompt === 'v1' ? 0.6 : 0.2), {
+        reviserModel: new ScriptedModel([revision('v2'), revision('v3')]),
+        config: liveConfig(),
+      });
+      const result = await agent.evolve('h', datasetManifest(), direct);
+
+      expect(result.passed).toBe(false);
+      expect(result.manifestHash).toBe('h');
+      expect(result.bestManifestHash).toBe('h');
+      expect(result.bestScore).toBeCloseTo(0.6);
+      expect(result.history.map((entry) => entry.manifestHash)).toContain(result.manifestHash);
+    });
+
+    it('does not revise on the final iteration, so every returned manifest was scored', async () => {
+      const { agent } = datasetAgent(() => 0.5, { reviserModel: new ScriptedModel([revision('v2')]), config: liveConfig() });
+      const result = await agent.evolve('h', datasetManifest(), { ...direct, maxIterations: 2 });
+
+      expect(result.history).toHaveLength(2);
+      expect(new Set(result.history.map((entry) => entry.manifestHash))).toContain(result.manifestHash);
+    });
+
+    it('records the real manifest hash of each iteration in persisted history', async () => {
+      const repo = new GoalEvolutionRepo(db);
+      const { agent } = datasetAgent((prompt) => (prompt === 'v1' ? 0.4 : prompt === 'v2' ? 0.6 : 0.8), {
+        reviserModel: new ScriptedModel([revision('v2'), revision('v3')]),
+        config: liveConfig(),
+        goalEvolutionRepo: repo,
+      });
+      await agent.evolve('h', datasetManifest(0.99), direct);
+
+      const saved = repo.findByManifestHash('h')?.state;
+      expect(saved?.history.map((entry) => entry.manifestHash)).toEqual(['h', 'cas-hash-1', 'cas-hash-2']);
+      expect(saved?.bestHash).toBe('cas-hash-2');
+    });
+
+    it('surfaces a reviser failure as the run error and keeps the baseline', async () => {
+      const { agent } = datasetAgent(() => 0.3, {
+        reviserModel: new ScriptedModel([errorTurn(new Error('LLM rate limit'))]),
+        config: liveConfig(),
+      });
+      const result = await agent.evolve('h', datasetManifest(), direct);
+
+      expect(result.error).toContain('LLM rate limit');
+      expect(result.manifestHash).toBe('h');
+    });
+
+    it('rejects a revision that returns the current prompt unchanged', async () => {
+      const { agent } = datasetAgent(() => 0.3, { reviserModel: new ScriptedModel([revision('v1')]), config: liveConfig() });
+      const result = await agent.evolve('h', datasetManifest(), direct);
+      expect(result.error).toContain('unchanged');
+    });
+  });
+
+  describe('held-out evaluation', () => {
+    const cases = makeCases(6);
+    const { holdout, train } = splitCases(cases, 0.3);
+    const heldOutIds = new Set(holdout.map((testCase) => testCase.id));
+    const manifest = manifestWithPrompt('v1', { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: 0.95 } });
+    const proposalOptions = { ...opts, organizationId: 'org-1', approvalMode: 'proposal' as const };
+
+    it('never shows held-out cases to the reviser', async () => {
+      const reviser = new ScriptedModel([revision('v2')]);
+      const evaluator = scriptedEvaluator(() => 0.2);
+      const agent = new GoalBasedEvolutionAgent({
+        config: liveConfig(),
+        hub,
+        executor: executor as unknown as ManifestGraphExecutor,
+        cas: new FakeCas() as never,
+        datasetRepo: datasetRepo(cases) as never,
+        evaluationAgent: evaluator.agent as never,
+        reviserModel: reviser,
+      });
+      await agent.evolve('h', manifest, { ...opts, organizationId: 'org-1', maxIterations: 2 });
+
+      const prompt = JSON.stringify(reviser.calls[0]?.messages);
+      for (const testCase of cases) {
+        if (heldOutIds.has(testCase.id)) expect(prompt).not.toContain(`marker-${testCase.id}`);
+      }
+      expect(train.some((testCase) => prompt.includes(`marker-${testCase.id}`))).toBe(true);
+    });
+
+    function proposalAgent(score: (prompt: string, caseId: string) => number) {
+      const repo = new MutationProposalRepo(db);
+      const agent = new GoalBasedEvolutionAgent({
+        config: liveConfig(),
+        hub,
+        executor: executor as unknown as ManifestGraphExecutor,
+        cas: new FakeCas() as never,
+        datasetRepo: datasetRepo(cases) as never,
+        evaluationAgent: scriptedEvaluator(score).agent as never,
+        reviserModel: new ScriptedModel([revision('v2'), revision('v3')]),
+        mutationProposalRepo: repo,
+      });
+      return { agent, repo };
+    }
+
+    it('files no proposal when a candidate gains only on training cases', async () => {
+      const { agent, repo } = proposalAgent((prompt, caseId) => (prompt === 'v1' || heldOutIds.has(caseId) ? 0.5 : 1));
+      const result = await agent.evolve('h', manifest, proposalOptions);
+
+      expect(result.pendingApproval).toBe(false);
+      expect(repo.listInOrg('org-1')).toHaveLength(0);
+    });
+
+    it('files no proposal for an improvement inside the margin', async () => {
+      const { agent, repo } = proposalAgent((prompt) => (prompt === 'v1' ? 0.5 : 0.52));
+      await agent.evolve('h', manifest, proposalOptions);
+      expect(repo.listInOrg('org-1')).toHaveLength(0);
+    });
+
+    it('files a proposal whose evaluation stays pending until an independent suite run is attached', async () => {
+      const { agent, repo } = proposalAgent((prompt) => (prompt === 'v1' ? 0.5 : 0.8));
+      const result = await agent.evolve('h', manifest, proposalOptions);
+
+      expect(result.pendingApproval).toBe(true);
+      const proposal = result.proposals?.[0];
+      expect(proposal).toMatchObject({ sourceHash: 'h', candidateHash: 'cas-hash-1', evaluationStatus: 'pending', evaluationRunId: null, status: 'proposed' });
+      expect(proposal?.changes['evaluation']).toMatchObject({ source: 'self-reported', baselineHoldoutScore: 0.5, candidateHoldoutScore: 0.8 });
+      expect(repo.decide({ id: proposal!.id, organizationId: 'org-1', status: 'approved', reviewerId: 'api', reason: 'self-graded' })).toBeNull();
+    });
+  });
+
+  describe('cost budget', () => {
+    const datasetManifest = manifestWithPrompt('v1', { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: 0.95 } });
+
+    it('stops before an execution that would start past the budget', async () => {
+      executor.costPerCall = 0.4;
+      const agent = build({
+        datasetRepo: datasetRepo(makeCases(4)) as never,
+        evaluationAgent: scriptedEvaluator(() => 0.1).agent as never,
+      });
+      const result = await agent.evolve('h', datasetManifest, { maxIterations: 5, cooldownMs: 0, costBudget: 1, organizationId: 'org-1' });
+
+      expect(result.error).toContain('cost budget');
+      expect(result.totalCost).toBeCloseTo(1.2);
+      expect(executor.calls).toHaveLength(3);
+    });
+
+    it('counts judge calls against the budget', async () => {
+      const evaluator = scriptedEvaluator(() => 0.1);
+      const agent = build({
+        config: liveConfig(),
+        datasetRepo: datasetRepo(makeCases(4)) as never,
+        evaluationAgent: evaluator.agent as never,
+      });
+      // One judge call is estimated at ~$0.00115, so a $0.002 budget allows only one.
+      const result = await agent.evolve('h', datasetManifest, { maxIterations: 5, cooldownMs: 0, costBudget: 0.002, organizationId: 'org-1' });
+
+      expect(result.error).toContain('cost budget');
+      expect(evaluator.evaluated).toHaveLength(1);
+      expect(result.totalCost).toBeGreaterThan(0.001);
+      expect(result.totalCost).toBeLessThanOrEqual(0.002);
+    });
+
+    it('counts the reviser call and candidate execution against the budget', async () => {
+      executor.costPerCall = 0.3;
+      const reviser = new ScriptedModel([revision('v2'), revision('v3')]);
+      const agent = build({
+        config: liveConfig(),
+        reviserModel: reviser,
+        datasetRepo: datasetRepo(makeCases(2)) as never,
+        evaluationAgent: scriptedEvaluator(() => 0.1).agent as never,
+      });
+      const result = await agent.evolve('h', datasetManifest, { maxIterations: 6, cooldownMs: 0, costBudget: 1, organizationId: 'org-1' });
+
+      expect(result.error).toContain('cost budget');
+      expect(result.totalCost).toBeGreaterThan(1);
+      expect(result.totalCost).toBeLessThan(1.5);
+      // Baseline + candidates stop once spend crosses the budget, not at maxIterations.
+      expect(reviser.remainingTurns).toBe(1);
+      expect(executor.calls.length).toBeLessThan(6);
+    });
+
+    it('refuses to enforce a budget for an unpriced judge model', async () => {
+      const config = buildTestConfig({ defaultProvider: 'anthropic', defaultModel: 'unpriced-model' });
+      executor.nodeStatus = 'completed';
+      const result = await build({ config }).evolve('h', manifestWithPrompt('p'), opts);
+      expect(result.error).toContain('no verified price');
+    });
+  });
+
+  describe('concurrency', () => {
+    it('rejects a second evolution of the same manifest while one is running', async () => {
+      executor.delayMs = 40;
+      executor.nodeStatus = 'completed';
+      const agent = build();
+      const first = agent.evolve('h', manifestWithPrompt('p'), { ...opts, maxIterations: 1 });
+
+      await expect(agent.evolve('h', manifestWithPrompt('p'), opts)).rejects.toBeInstanceOf(EvolutionInProgressError);
+      await expect(first).resolves.toBeDefined();
+      await expect(agent.evolve('h', manifestWithPrompt('p'), { ...opts, maxIterations: 1 })).resolves.toBeDefined();
+    });
+
+    it('enforces the configured concurrent-run limit across manifests', async () => {
+      executor.delayMs = 40;
+      executor.nodeStatus = 'completed';
+      const agent = build();
+      const running: Promise<EvolutionResult> = agent.evolve('h1', manifestWithPrompt('p'), { ...opts, maxIterations: 1 });
+
+      await expect(agent.evolve('h2', manifestWithPrompt('p'), opts)).rejects.toBeInstanceOf(EvolutionCapacityError);
+      await running;
+    });
+
+    it('releases the lock when a run ends in an error', async () => {
+      executor.nodeStatus = 'completed';
+      const config = buildTestConfig();
+      const agent = build({ config });
+      config.llm.defaultProvider = 'unavailable-provider' as AppConfig['llm']['defaultProvider'];
+      await agent.evolve('h', manifestWithPrompt('p'), opts);
+      await expect(agent.evolve('h', manifestWithPrompt('p'), opts)).resolves.toBeDefined();
     });
   });
 });
