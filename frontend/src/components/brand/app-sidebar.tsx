@@ -106,9 +106,20 @@ const groups: NavGroup[] = [
   },
 ];
 
-function isNavItemActive(pathname: string, href: string): boolean {
+function matchesNavHref(pathname: string, href: string): boolean {
   if (href === '/app') return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+const allNavHrefs = groups.flatMap((group) => group.items.map((item) => item.href));
+
+/**
+ * An item is active when it is the most specific nav entry matching the
+ * path, so /app/settings does not light up beside /app/settings/retention.
+ */
+function isNavItemActive(pathname: string, href: string): boolean {
+  if (!matchesNavHref(pathname, href)) return false;
+  return !allNavHrefs.some((other) => other.length > href.length && matchesNavHref(pathname, other));
 }
 
 function NavGroupSection({

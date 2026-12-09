@@ -95,7 +95,7 @@ export default function SigningKeysPage() {
       />
 
       <Surface padded={false}>
-        <SurfaceHeader className="px-5 pt-5" title="Active keys" description="Deactivated keys are removed from this list but remain valid for past signatures." />
+        <SurfaceHeader className="px-5 pt-5" title="Signing keys" description="Deactivated keys can no longer sign, but they still verify the signatures they made." />
         {rows.length > 0 ? (
           <DataTable
             className="rounded-none border-0 border-t border-border-subtle"
@@ -107,13 +107,18 @@ export default function SigningKeysPage() {
               { key: 'createdBy', header: 'Added by', render: (r) => r.createdBy },
               { key: 'createdAt', header: 'Added', render: (r) => formatDate(r.createdAt) },
               {
+                key: 'status',
+                header: 'Status',
+                render: (r) => (r.deactivatedAt === null ? 'Active' : `Deactivated ${formatDate(r.deactivatedAt)}`),
+              },
+              {
                 key: 'actions',
                 header: '',
-                render: (r) => (
+                render: (r) => (r.deactivatedAt === null ? (
                   <Button size="sm" variant="outline" aria-label={`Deactivate ${r.label}`} onClick={() => setPendingDeactivation(r)}>
                     Deactivate
                   </Button>
-                ),
+                ) : null),
               },
             ]}
           />

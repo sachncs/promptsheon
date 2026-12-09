@@ -2687,7 +2687,7 @@ export const vaultApi = {
 
 export const signingKeysApi = {
   list: async (organizationId: string): Promise<SigningKey[]> => {
-    const r = await client.get<unknown>(`/orgs/${encodeURIComponent(organizationId)}/signing-keys`);
+    const r = await client.get<unknown>(`/orgs/${encodeURIComponent(organizationId)}/signing-keys`, { params: { includeDeactivated: 'true' } });
     const parsed = SigningKeyListSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid signing keys.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
