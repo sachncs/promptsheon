@@ -15,6 +15,13 @@ import { buildTestConfig } from './helpers/config.js';
 
 const GOOD = '{"score": 0.8, "passed": true, "reasoning": "close enough"}';
 
+describe('parseJudgeJson with unbalanced prose braces', () => {
+  it('finds the object after a stray opening brace in prose', () => {
+    const text = `Note: the { bracket was never closed. ${GOOD}`;
+    expect(parseJudgeOutput(text).score).toBe(0.8);
+  });
+});
+
 describe('parseJudgeOutput', () => {
   it('parses bare JSON', () => {
     expect(parseJudgeOutput(GOOD)).toEqual({ score: 0.8, passed: true, reasoning: 'close enough' });
