@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CostLimitConfig } from '../src/hardening/cost-caps.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestDb } from './helpers/db.js';
-import { ScriptedModel, textTurn, toolUseTurn } from './helpers/scripted-model.js';
+import { ModelThrottledError } from '@strands-agents/sdk';
+import { ScriptedModel, errorTurn, textTurn, toolUseTurn } from './helpers/scripted-model.js';
 import { buildLeafManifest, buildManifest, buildSubCapability } from './helpers/manifest.js';
 import { ScriptedAdapter } from './helpers/scripted-adapter.js';
 import { MAX_TOOL_OUTPUT_CHARS } from '../src/agents/executor/node-builder.js';
@@ -471,5 +472,33 @@ describe('ManifestGraphExecutor tool calls', () => {
     expect(evidence.payloads('tool.called')[0]).toMatchObject({
       name: 'lookup', success: true, outputHash: hashTelemetry(huge), outputLength: JSON.stringify(huge).length,
     });
+  });
+});
+
+describe('ManifestGraphExecutor failure classification', () => {
+  const statusError = (status: number): Error => Object.assign(new Error(`provider status ${status}`), { status });
+
+  it.each([429, 529, 503])('flags a run failed by provider status %i as retryable', async (status) => {
+    const { executor } = buildExecutorHarness({ modelAdapter: new ScriptedAdapter([statusError(status)]) });
+    const trace = await executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e1', inputs: {} });
+    expect(trace.status).toBe('failed');
+    expect(trace.retryable).toBe(true);
+  });
+
+  it('does not flag client errors, blocks or mixed failures as retryable', async () => {
+    const run = async (steps: ConstructorParameters<typeof ScriptedAdapter>[0], nodes = [adapterNode('a')]) => {
+      const { executor } = buildExecutorHarness({ modelAdapter: new ScriptedAdapter(steps) });
+      return executor.execute('hash', buildManifest(nodes, [], { runtime: { ...buildLeafManifest().runtime, concurrencyLimit: 2 } }), { executionId: 'e1', inputs: {} });
+    };
+    expect((await run([statusError(400)])).retryable).toBeUndefined();
+    expect((await run([new Error('plain')])).retryable).toBeUndefined();
+    expect((await run([statusError(429), statusError(400)], [adapterNode('a'), adapterNode('b')])).retryable).toBeUndefined();
+  });
+
+  it('flags a throttled Strands model call as retryable', async () => {
+    const { executor } = buildExecutorHarness({ modelFactory: () => new ScriptedModel([errorTurn(new ModelThrottledError('slow down'))]) });
+    const trace = await executor.execute('hash', buildManifest([simulatedToolNode('n1')]), { executionId: 'e1', inputs: {} });
+    expect(trace.status).toBe('failed');
+    expect(trace.retryable).toBe(true);
   });
 });

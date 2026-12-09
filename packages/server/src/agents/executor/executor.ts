@@ -2,6 +2,7 @@ import type { AppConfig, Manifest } from '@promptsheon/shared';
 import { Agent, type AgentResult, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { SseHub } from '../../sse/hub.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
+import { isTransientProviderError } from './error-classification.js';
 import { buildNodePrompt, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
 import { validateDag } from './dag-validator.js';
 import { runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
@@ -29,6 +30,11 @@ export interface ExecutionTrace {
   error?: string;
   /** True when the wall-clock budget, not a node or the caller, ended the run. */
   timedOut?: boolean;
+  /**
+   * True when the run failed and every failed node hit a transient provider
+   * or tool error (throttling, 5xx, network), so re-running later can succeed.
+   */
+  retryable?: boolean;
 }
 
 export interface NodeRunResult {
@@ -285,6 +291,7 @@ export class ManifestGraphExecutor {
         .filter((edge) => edge.to === node.id)
         .flatMap((edge) => resolveEdgeInputs(edge, trace.nodeResults[edge.from]?.output ?? ''));
 
+    const transientFailures: boolean[] = [];
     const settleFailure = (node: Manifest['nodes'][number], status: 'failed' | 'cancelled', message: string, nodeStartedAt: number): void => {
       const result = trace.nodeResults[node.id]!;
       result.status = status;
@@ -538,6 +545,7 @@ export class ManifestGraphExecutor {
           settleFailure(node, 'cancelled', 'execution cancelled', nodeStartedAt);
         } else {
           settleFailure(node, 'failed', message, nodeStartedAt);
+          transientFailures.push(isTransientProviderError(e));
         }
         const failure = trace.nodeResults[node.id]!;
         if (failure.status === 'cancelled') {
@@ -603,6 +611,7 @@ export class ManifestGraphExecutor {
       throw error;
     } finally {
       clearTimeout(budgetTimer);
+      if (trace.status === 'failed' && !timedOut && transientFailures.length > 0 && transientFailures.every(Boolean)) trace.retryable = true;
       trace.endedAt = new Date().toISOString();
       this.deps.hub.broadcast({
         type: 'complete',
