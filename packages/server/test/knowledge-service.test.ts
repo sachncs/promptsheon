@@ -48,13 +48,24 @@ describe('KnowledgeService', () => {
   });
 
   it('ranks reviewed and fresh knowledge above unverified and stale knowledge', () => {
-    const reviewed = service.author(ORG, input({ id: 'a', title: 'Refund rules reviewed' }), ALICE);
-    service.verify(ORG, 'a', 'human:bob', reviewed.revision);
-    service.author(ORG, input({ id: 'b', title: 'Refund rules unverified' }), ALICE);
-    service.author(ORG, input({ id: 'c', title: 'Refund rules stale', staleAfter: '2026-12-01T00:00:00Z' }), ALICE);
+    const reviewed = service.author(ORG, input({ id: 'z', title: 'Refund rules reviewed' }), ALICE);
+    service.verify(ORG, 'z', 'human:bob', reviewed.revision);
+    service.author(ORG, input({ id: 'm', title: 'Refund rules unverified' }), ALICE);
+    service.author(ORG, input({ id: 'a', title: 'Refund rules stale', staleAfter: '2026-12-01T00:00:00Z' }), ALICE);
     const hits = service.search(ORG, 'refund rules');
-    expect(hits.map((hit) => hit.id)).toEqual(['a', 'b', 'c']);
+    expect(hits.map((hit) => hit.id)).toEqual(['z', 'm', 'a']);
     expect(hits[2]).toMatchObject({ stale: true });
+  });
+
+  it('orders by relevance and trust even when every concept shares the query term', () => {
+    // IDs deliberately sort opposite to the expected ranking.
+    service.author(ORG, input({ id: 'a-faq', title: 'Shipping FAQ', body: 'Claims are covered by the claims policy.' }), ALICE);
+    const policy = service.author(ORG, input({ id: 'z-claims', title: 'Claims policy', body: 'File claims within 9 days.' }), ALICE);
+    service.author(ORG, input({ id: 'm-claims', title: 'Claims policy draft copy', body: 'Unreviewed claims notes.' }), ALICE);
+    service.verify(ORG, 'z-claims', ALICE, policy.revision);
+    const hits = service.search(ORG, 'claims');
+    expect(hits.map((hit) => hit.id)).toEqual(['z-claims', 'm-claims', 'a-faq']);
+    expect(hits.every((hit) => hit.score > 0)).toBe(true);
   });
 
   it('rejects a change that introduces a hierarchy cycle or an ambiguous term', () => {

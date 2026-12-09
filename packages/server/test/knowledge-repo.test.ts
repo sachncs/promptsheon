@@ -76,6 +76,26 @@ describe('KnowledgeRepo', () => {
     expect(repo.search(ORG, 'invoice', 5).map((match) => match.conceptId)).toEqual(['faq']);
   });
 
+  it('still ranks naming above mentioning when most concepts share the term', () => {
+    // FTS5 bm25 floors IDF for a term in half or more of the rows, which
+    // would score all of these alike and fall back to ID order.
+    repo.save(ORG, concept({ id: 'a/mentions', title: 'Shipping tiers', body: 'Claims follow the claims policy.' }), { action: 'create', actor: 'human:u1' });
+    repo.save(ORG, concept({ id: 'b/also-mentions', title: 'Express', body: 'See the claims policy for claims.' }), { action: 'create', actor: 'human:u1' });
+    repo.save(ORG, concept({ id: 'z/claims', title: 'Claims policy', body: 'File within 9 days.' }), { action: 'create', actor: 'human:u1' });
+    const ranked = repo.search(ORG, 'claims', 5);
+    expect(ranked[0]?.conceptId).toBe('z/claims');
+    expect(ranked.every((match) => match.score > 0)).toBe(true);
+  });
+
+  it('ranks independently of other organizations\' knowledge', () => {
+    repo.save(ORG, concept({ id: 'policies/refunds', title: 'Refund policy', body: 'Refunds within 17 days.' }), { action: 'create', actor: 'human:u1' });
+    const before = repo.search(ORG, 'refund', 5);
+    for (let index = 0; index < 20; index += 1) {
+      repo.save('org-noise', concept({ id: `noise/n${index}`, title: `Refund note ${index}`, body: 'refund refund' }), { action: 'create', actor: 'human:u1' });
+    }
+    expect(repo.search(ORG, 'refund', 5)).toEqual(before);
+  });
+
   it('scopes reads and search to the organization', () => {
     repo.save(ORG, concept({ id: 'secret', title: 'Merger plan' }), { action: 'create', actor: 'human:u1' });
     expect(repo.get('org-b', 'secret')).toBeNull();

@@ -52,11 +52,18 @@ export const MAX_CONCEPTS_PER_ORG = 5_000;
 /** Most search terms used from one query. */
 const MAX_QUERY_TERMS = 16;
 /**
- * bm25 column weights, in knowledge_fts column order: the two UNINDEXED
- * keys, then title, aliases, tags, description, body. Naming a concept
+ * Field weights for ranking, in knowledge_fts column order: naming a concept
  * outweighs mentioning it.
  */
-const BM25_WEIGHTS = '0, 0, 10, 8, 4, 3, 1';
+const FIELD_WEIGHTS = { title: 10, aliases: 8, tags: 4, description: 3, body: 1 } as const;
+type SearchField = keyof typeof FIELD_WEIGHTS;
+const SEARCH_FIELDS = Object.keys(FIELD_WEIGHTS) as SearchField[];
+/** BM25 term-frequency saturation. */
+const BM25_K1 = 1.2;
+/** Most full-text candidates rescored per query. */
+const MAX_SEARCH_CANDIDATES = 500;
+/** FTS5 bm25 weights (two UNINDEXED key columns first), used only to choose candidates. */
+const CANDIDATE_BM25_WEIGHTS = ['0', '0', ...SEARCH_FIELDS.map((field) => String(FIELD_WEIGHTS[field]))].join(', ');
 
 interface ConceptRow {
   organization_id: string;
@@ -117,8 +124,47 @@ export function conceptContentHash(concept: KnowledgeConcept): string {
  * quoted so user text can never inject FTS5 syntax. Null when no words.
  */
 export function toFtsQuery(query: string): string | null {
-  const terms = (query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, MAX_QUERY_TERMS);
+  const terms = searchTerms(query);
   return terms.length === 0 ? null : terms.map((term) => `"${term}"*`).join(' OR ');
+}
+
+/**
+ * Lower-cased, diacritic-free words of `text`, matching how the FTS index
+ * (unicode61, remove_diacritics 2) tokenizes it.
+ */
+function tokens(text: string): string[] {
+  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** Distinct search terms of a query, in order, at most {@link MAX_QUERY_TERMS}. */
+function searchTerms(query: string): string[] {
+  return [...new Set(tokens(query))].slice(0, MAX_QUERY_TERMS);
+}
+
+/**
+ * BM25F relevance of one concept's fields to `terms`, where `documentFrequency`
+ * counts the organization's concepts matching each term and `corpusSize` its
+ * concept count. Every term is a prefix match, as in the FTS query. IDF uses
+ * the always-positive form so a term most concepts share still ranks naming
+ * above mentioning. Concepts are short by design, so length is not normalised.
+ */
+export function relevance(
+  terms: readonly string[],
+  fields: Readonly<Record<SearchField, string>>,
+  documentFrequency: ReadonlyMap<string, number>,
+  corpusSize: number,
+): number {
+  const fieldTokens = SEARCH_FIELDS.map((field) => [FIELD_WEIGHTS[field], tokens(fields[field])] as const);
+  let score = 0;
+  for (const term of terms) {
+    const weightedFrequency = fieldTokens.reduce(
+      (sum, [weight, words]) => sum + weight * words.filter((word) => word.startsWith(term)).length, 0);
+    if (weightedFrequency === 0) continue;
+    const frequency = documentFrequency.get(term) ?? 0;
+    const idf = Math.log(1 + (corpusSize - frequency + 0.5) / (frequency + 0.5));
+    score += idf * (weightedFrequency * (BM25_K1 + 1)) / (weightedFrequency + BM25_K1);
+  }
+  return score;
 }
 
 /** Options for {@link KnowledgeRepo.save}. */
@@ -231,15 +277,29 @@ export class KnowledgeRepo {
     return write.immediate();
   }
 
-  /** Full-text matches for `query`, best first. Empty when the query has no words. */
+  /**
+   * Full-text matches for `query`, best first. Empty when the query has no
+   * words. Scoring uses this organization's concepts only, so no other
+   * tenant's knowledge shifts the ranking.
+   */
   search(organizationId: string, query: string, limit: number): KnowledgeMatch[] {
-    const expression = toFtsQuery(query);
-    if (!expression) return [];
-    const rows = this.db.prepare(`SELECT concept_id, bm25(knowledge_fts, ${BM25_WEIGHTS}) AS rank
+    const terms = searchTerms(query);
+    if (terms.length === 0) return [];
+    const matching = this.db.prepare(
+      'SELECT count(*) AS n FROM knowledge_fts WHERE knowledge_fts MATCH ? AND organization_id = ?');
+    const documentFrequency = new Map(terms.map((term) => {
+      const row = matching.get(`"${term}"*`, organizationId) as { n: number };
+      return [term, row.n] as const;
+    }));
+    const rows = this.db.prepare(`SELECT concept_id, title, aliases, tags, description, body
         FROM knowledge_fts WHERE knowledge_fts MATCH ? AND organization_id = ?
-        ORDER BY rank LIMIT ?`).all(expression, organizationId, limit) as Array<{ concept_id: string; rank: number }>;
-    // bm25 is lower-is-better; negate so callers can rank by "higher is better".
-    return rows.map((row) => ({ conceptId: row.concept_id, score: -row.rank }));
+        ORDER BY bm25(knowledge_fts, ${CANDIDATE_BM25_WEIGHTS}), concept_id LIMIT ?`)
+      .all(toFtsQuery(query), organizationId, MAX_SEARCH_CANDIDATES) as Array<Record<SearchField, string> & { concept_id: string }>;
+    const corpusSize = this.count(organizationId);
+    return rows
+      .map((row) => ({ conceptId: row.concept_id, score: relevance(terms, row, documentFrequency, corpusSize) }))
+      .sort((a, b) => b.score - a.score || a.conceptId.localeCompare(b.conceptId))
+      .slice(0, limit);
   }
 
   /** The newest log entries of an organization, newest first. */
