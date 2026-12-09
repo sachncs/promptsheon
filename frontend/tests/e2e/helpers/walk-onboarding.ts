@@ -1,4 +1,4 @@
-import type { Page, BrowserContext } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 const UNIQUE = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -85,44 +85,4 @@ export async function walkOnboarding(page: Page): Promise<void> {
   // Finish → /app
   await page.getByRole('button', { name: /open the control plane|open dashboard/i }).click();
   await page.waitForURL(/\/app(\/|$)/, { timeout: 15_000 });
-}
-
-/**
- * Wipes the localStorage session on a fresh page so a test can
- * re-bootstrap from scratch. Idempotent.
- */
-export async function clearClientState(page: Page): Promise<void> {
-  await page.context().clearCookies();
-  await page.goto('/');
-  await page.evaluate(() => {
-    try { window.localStorage.clear(); } catch { /* ignore */ }
-  });
-}
-
-/**
- * Seed the same localStorage session shape that AdminStep.onSuccess
- * produces, so tests can skip the 4-step onboarding when they only
- * need authenticated reads.
- *
- * The session stores the organization metadata used by the UI. In a
- * protected environment, authenticated API calls also require the
- * bootstrap-issued Bearer API key.
- */
-export async function seedSession(
-  context: BrowserContext,
-  baseUrl: string,
-  orgId: string,
-  userId: string,
-  orgName: string,
-  userName: string,
-): Promise<void> {
-  const page = await context.newPage();
-  await page.goto(baseUrl);
-  await page.evaluate(([id, oid, on, un]) => {
-    window.localStorage.setItem('promptsheon:session:v1', JSON.stringify({
-      userId: id, userName: un, userEmail: 'e2e@promptsheon.test',
-      orgId: oid, orgName: on, completedAt: new Date().toISOString(),
-    }));
-  }, [userId, orgId, orgName, userName]);
-  await page.close();
 }
