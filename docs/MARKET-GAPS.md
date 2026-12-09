@@ -90,7 +90,7 @@ Sourced from `frontend/src/app/`, `packages/server/src/routes/`, and `packages/s
 
 ### Security + ops
 - Webhook receiver with HMAC + replay protection.
-- AES-256-GCM vault with KMS abstraction (`AwsSecretsManagerKms`, etc.).
+- AES-256-GCM vault with KMS abstraction (the `Kms` interface; no cloud adapters ship).
 - Per-org residency (`local | us | eu | ap | sa | me | af`).
 - Chaos engineering hooks.
 - Admin gates on 14 management routes; role-escalation cap.

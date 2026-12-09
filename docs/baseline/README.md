@@ -1,8 +1,7 @@
-# Phase 0 baseline evidence
+# Baseline evidence
 
-This directory records the evidence used to start the production hardening
-program. It is intentionally versioned so later phases can compare changes
-against a known baseline.
+This directory records measured evidence about the repository. It is
+versioned so later changes can be compared against a known baseline.
 
 - [Capability matrix](capability-matrix.md)
 - [Repository inventory](inventory.json)
