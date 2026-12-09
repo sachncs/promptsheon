@@ -84,7 +84,8 @@ export function adapterNode(id: string, overrides: Partial<SubCapabilityManifest
 
 /** Adapter whose invocations wait for `release()` or for the request signal to abort. */
 export class GatedAdapter {
-  readonly provider = SCRIPTED_PROVIDER;
+  constructor(readonly provider = SCRIPTED_PROVIDER) {}
+
   readonly started: string[] = [];
   private readonly gates: Array<() => void> = [];
 

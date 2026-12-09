@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Manifest } from '@promptsheon/shared';
+import { GuardrailSpecSchema, type GuardrailSpec, type Manifest } from '@promptsheon/shared';
 import type { AgentSpecificationRecord } from '../repos/agent-specification.js';
 import type { ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics } from '../repos/execution-job.js';
 import { DurableExecutionWorker, type ExecutionWorkerOptions } from './durable-execution-worker.js';
@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { ExecutionCheckpointRepo } from '../repos/execution-checkpoint.js';
 import { ExecutionTimeoutError } from '../agents/executor/executor.js';
 import { ExecutionWorkError } from './durable-execution-worker.js';
-import type { ToolAuthorizer, ToolRegistry } from './execution-ports.js';
+import type { CheckpointPort, ToolAuthorizer, ToolRegistry } from './execution-ports.js';
 import type { EvidenceRecorder } from '../observability/evidence-sink.js';
 import type { TraceRepo } from '../repos/trace.js';
 import type { UserQuotaRepo, UserQuotaViolation } from '../repos/user-quota.js';
@@ -45,10 +45,7 @@ interface ManifestRunner {
     toolAuthorizer?: ToolAuthorizer;
     traceRunId?: string;
     signal?: AbortSignal;
-    checkpoints?: {
-      list(executionId: string): Promise<Array<{ stepId: string; state: 'completed' | 'failed'; output: string }>>;
-      save(input: { executionId: string; stepId: string; state: 'completed' | 'failed'; output: string; metadata: Record<string, unknown> }): Promise<unknown>;
-    };
+    checkpoints?: CheckpointPort;
   }): Promise<unknown>;
 }
 
@@ -189,6 +186,7 @@ export class DurableExecutionService {
             signal: context.signal,
             checkpoints: context.checkpoint,
           });
+          assertRunSucceeded(result);
           const totals = executionTotals(result);
           if (totals.totalTokens > record.specification.resourceBudget.maxInputTokens + record.specification.resourceBudget.maxOutputTokens) {
             throw new ExecutionWorkError('token budget exhausted');
@@ -304,14 +302,62 @@ function executionTotals(value: unknown): { totalTokens: number; costUsd: number
   };
 }
 
-function toManifest(record: AgentSpecificationRecord): Manifest {
-  const specification = record.specification;
-  const guardrails = specification.guardrails.map((guardrail) => ({
-    type: 'blocklist' as const,
+/**
+ * Failure of a run the executor returned instead of throwing. The executor
+ * reports node failures, blocks and cancellation on the trace, so the job
+ * state must mirror them rather than assume a returned trace succeeded.
+ */
+function assertRunSucceeded(result: unknown): void {
+  if (!result || typeof result !== 'object') return;
+  const record = result as Record<string, unknown>;
+  const status = record['status'];
+  if (status !== 'failed' && status !== 'cancelled') return;
+  const message = typeof record['error'] === 'string' ? record['error'] : `execution ${status}`;
+  if (status === 'cancelled') throw new ExecutionWorkError(message);
+  throw new ExecutionWorkError(message, record['retryable'] === true, record['timedOut'] === true);
+}
+
+const GUARDRAIL_TYPE_CONFIG_KEYS = [
+  ['pattern', 'regex'],
+  ['terms', 'blocklist'],
+  ['allowedKeys', 'schema'],
+] as const;
+
+/**
+ * Chooses the executable guardrail type for a specification guardrail: an
+ * explicit `config.type` wins, otherwise the shape of its config decides, and
+ * a free-text rule with nothing machine-checkable is an `llm-judge` guardrail.
+ */
+function guardrailSpec(guardrail: AgentSpecificationRecord['specification']['guardrails'][number]): GuardrailSpec {
+  const declared = GuardrailSpecSchema.shape.type.safeParse(guardrail.config['type']);
+  const inferred = GUARDRAIL_TYPE_CONFIG_KEYS.find(([key]) => key in guardrail.config)?.[1];
+  return GuardrailSpecSchema.parse({
+    type: declared.success ? declared.data : inferred ?? 'llm-judge',
     config: { rule: guardrail.rule, ...guardrail.config },
     enabled: true,
     onFailure: guardrail.failureMode,
-  }));
+  });
+}
+
+/**
+ * Splits specification guardrails into the executor's input and output
+ * phases. `content` and `policy` rules apply to both; `tool` rules are
+ * enforced by the tool authorizer (`permissions.allowedTools`), not here.
+ */
+function guardrailPhases(guardrails: AgentSpecificationRecord['specification']['guardrails']): { pre: GuardrailSpec[]; post: GuardrailSpec[] } {
+  const pre: GuardrailSpec[] = [];
+  const post: GuardrailSpec[] = [];
+  for (const guardrail of guardrails) {
+    const spec = guardrailSpec(guardrail);
+    if (guardrail.kind === 'input' || guardrail.kind === 'content' || guardrail.kind === 'policy') pre.push(spec);
+    if (guardrail.kind === 'output' || guardrail.kind === 'content' || guardrail.kind === 'policy') post.push(spec);
+  }
+  return { pre, post };
+}
+
+function toManifest(record: AgentSpecificationRecord): Manifest {
+  const specification = record.specification;
+  const guardrails = guardrailPhases(specification.guardrails);
   const leaf: Manifest = {
     id: `${record.hash}:leaf`,
     version: 1,
@@ -340,7 +386,7 @@ function toManifest(record: AgentSpecificationRecord): Manifest {
       type: specification.memoryPolicy.mode === 'persistent' ? 'persistent' : specification.memoryPolicy.mode === 'session' ? 'session' : 'stateless',
       retentionSec: specification.memoryPolicy.retentionSeconds || undefined,
     },
-    guardrails: { pre: guardrails.filter((_, index) => specification.guardrails[index]?.kind === 'input'), post: guardrails.filter((_, index) => specification.guardrails[index]?.kind === 'output') },
+    guardrails,
     tools: specification.capabilities.tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, config: {} })),
     mcpServers: [],
     evaluation: { datasets: specification.evaluationPolicy.suites, scorers: [], passThreshold: specification.evaluationPolicy.requiredScore },
