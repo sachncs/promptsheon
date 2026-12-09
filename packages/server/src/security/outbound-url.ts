@@ -131,7 +131,7 @@ export async function fetchOutbound(
   throw new OutboundRequestError(`outbound request blocked: more than ${MAX_OUTBOUND_REDIRECTS} redirects`);
 }
 
-function withoutCredentialHeaders(headers: HeadersInit | undefined): Headers {
+function withoutCredentialHeaders(headers: RequestInit['headers']): Headers {
   const stripped = new Headers(headers);
   for (const name of CREDENTIAL_HEADERS) stripped.delete(name);
   return stripped;
