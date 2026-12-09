@@ -1,5 +1,5 @@
 import type { AppConfig, Manifest } from '@promptsheon/shared';
-import { Agent, type Model } from '@strands-agents/sdk';
+import { Agent, MaxTokensError, type Model } from '@strands-agents/sdk';
 import { z } from 'zod';
 import { createModel } from '../model.js';
 import { extractText } from '../utils.js';
@@ -120,6 +120,11 @@ Output just the prompt text, no JSON.`;
     try {
       return extractText(await agent.invoke(prompt));
     } catch (error) {
+      // A reply cut off at max_tokens (e.g. adaptive thinking used the budget)
+      // is a bad answer from a reachable model, not an outage.
+      if (error instanceof MaxTokensError) {
+        throw new CompilerOutputError('compiler reply was truncated at the token limit', { cause: error });
+      }
       throw new CompilerUnavailableError('compiler model call failed', { cause: error });
     }
   }
