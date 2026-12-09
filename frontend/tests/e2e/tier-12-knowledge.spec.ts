@@ -12,12 +12,12 @@ test.describe('tier 12: knowledge', () => {
     await page.getByLabel(/^title/i).first().fill(title);
     await page.getByLabel(/document text/i).fill('# Refund window\nRefunds within 17 days of purchase.\n# Annual plans\nRefunded pro rata after day 17.');
     await page.getByRole('button', { name: 'Propose concepts' }).click();
-    await expect(page.getByText('2 draft concepts proposed')).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: '2 draft concepts proposed' })).toBeVisible();
 
     const detail = page.getByRole('article', { name: 'Concept Refund window' });
     await expect(detail.getByText('draft', { exact: true })).toBeVisible();
     await detail.getByRole('button', { name: 'Verify and publish to agents' }).click();
-    await expect(page.getByText('Concept verified')).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'Concept verified' })).toBeVisible();
     await expect(detail.getByText('human-reviewed', { exact: true })).toBeVisible();
     await expect(detail.getByText('stable', { exact: true })).toBeVisible();
   });
