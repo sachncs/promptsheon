@@ -1,0 +1,65 @@
+import type { Manifest, SubCapabilityManifest } from '@promptsheon/shared';
+
+/** Credential-free simulator model policy used by default. */
+const SIMULATOR_MODEL: Manifest['model'] = {
+  provider: 'simulated',
+  modelId: 'promptsheon-simulator',
+  temperature: 0,
+  maxTokens: 100,
+};
+
+/** Leaf manifest (no nodes) on the simulator; `overrides` replace top-level fields. */
+export function buildLeafManifest(overrides: Partial<Manifest> = {}): Manifest {
+  return {
+    id: 'm1',
+    version: 1,
+    prompt: { systemPrompt: 'x', userTemplate: '{{input}}' },
+    model: { ...SIMULATOR_MODEL },
+    runtime: {
+      timeoutMs: 1000,
+      nodeTimeoutMs: 1000,
+      totalTimeoutMs: 5000,
+      maxRetries: 0,
+      canaryPercent: 0,
+      concurrencyLimit: 1,
+    },
+    context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
+    memory: { enabled: false, type: 'stateless' },
+    guardrails: { pre: [], post: [] },
+    tools: [],
+    mcpServers: [],
+    evaluation: { datasets: [], scorers: [], passThreshold: 0.5 },
+    nodes: [],
+    edges: [],
+    metadata: { capabilityId: 'cap1' },
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+/** DAG node wrapping a leaf manifest; `overrides` replace node fields. */
+export function buildSubCapability(id: string, overrides: Partial<SubCapabilityManifest> = {}): SubCapabilityManifest {
+  return {
+    id,
+    name: id,
+    description: '',
+    goal: `goal of ${id}`,
+    manifest: buildLeafManifest({ id: `${id}-manifest` }),
+    dependsOn: [],
+    preGuardrails: [],
+    postGuardrails: [],
+    observability: { logInputs: true, logOutputs: true, trackLatency: true, trackCost: true },
+    hooks: {},
+    retry: { kind: 'constant', maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 },
+    conversationManager: { kind: 'sliding-window' },
+    state: { enabled: false, type: 'stateless' },
+    limits: {},
+    ...overrides,
+  };
+}
+
+/** Manifest with the given DAG nodes and edges on the simulator. */
+export function buildManifest(nodes: SubCapabilityManifest[], edges: Manifest['edges'] = [], overrides: Partial<Manifest> = {}): Manifest {
+  return buildLeafManifest({ nodes, edges, ...overrides });
+}
