@@ -15,6 +15,7 @@ import { CostBudgetRepo } from './budget.js';
 import { TraceRepo } from './trace.js';
 import { TraceScoreRepo } from './trace-score.js';
 import { SelfEvolveCycleRepo } from './self-evolve-cycle.js';
+import { KnowledgeRepo } from './knowledge.js';
 import { UserAnalyticsRepo } from './user-analytics.js';
 import { TeamRepo, SsoConfigRepo } from './team.js';
 import { PromptScanRepo } from './prompt-scan.js';
@@ -74,6 +75,7 @@ export interface Repos {
   trace: TraceRepo;
   traceScore: TraceScoreRepo;
   selfEvolveCycle: SelfEvolveCycleRepo;
+  knowledge: KnowledgeRepo;
   userAnalytics: UserAnalyticsRepo;
   team: TeamRepo;
   orgTeam: OrgTeamRepo;
@@ -143,6 +145,7 @@ export function buildRepos(db: Database.Database): Repos {
     trace: new TraceRepo(db),
     traceScore: new TraceScoreRepo(db),
     selfEvolveCycle: new SelfEvolveCycleRepo(db),
+    knowledge: new KnowledgeRepo(db),
     userAnalytics: new UserAnalyticsRepo(db),
     team: new TeamRepo(db),
     orgTeam: new OrgTeamRepo(db),
