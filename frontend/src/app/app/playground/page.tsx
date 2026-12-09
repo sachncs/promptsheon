@@ -15,6 +15,7 @@ import { StatusPill } from '@/components/brand/status-pill';
 import { EmptyState } from '@/components/brand/empty-state';
 import { getErrorMessage } from '@/lib/errors';
 import { DEFAULT_LLM_MODEL } from '@promptsheon/shared/config';
+import { formatUsd } from '@/lib/utils';
 
 interface Variant {
   prompt: string;
@@ -313,7 +314,7 @@ function ResultBlock({ run }: { run: PlaygroundRun }) {
         <span>·</span>
         <span>{run.completionTokens.toLocaleString()} completion tokens</span>
         <span>·</span>
-        <span>${run.costUsd.toFixed(4)}</span>
+        <span>{formatUsd(run.costUsd)}</span>
         <span>·</span>
         <span>{run.latencyMs} ms</span>
         {run.cacheHit && (

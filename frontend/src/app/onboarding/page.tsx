@@ -491,7 +491,7 @@ function LlmStep({
         <Field
           label="Model name"
           htmlFor="model-id"
-          hint={provider === 'custom' ? 'The exact model id your endpoint expects.' : 'Pick any model your provider offers; this is just a sensible default.'}
+          hint={provider === 'custom' ? 'The exact model id your endpoint expects.' : 'Cost caps need a model with a known price, such as claude-haiku-5-5; other models are refused unless the server allows unpriced models.'}
         >
           <Input
             id="model-id"

@@ -12,6 +12,7 @@ import { HashChip } from '@/components/brand/hash-chip';
 import { StatusPill } from '@/components/brand/status-pill';
 import { EmptyState } from '@/components/brand/empty-state';
 import { QueryError } from '@/components/brand/query-error';
+import { formatUsd } from '@/lib/utils';
 
 export default function TraceDetailPage() {
   const session = useRequireSession();
@@ -104,7 +105,7 @@ export default function TraceDetailPage() {
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-5 pb-5 text-sm md:grid-cols-4">
           <SummaryCell label="Duration" value={durationMs === null ? 'Running' : `${durationMs} ms`} Icon={Clock} />
           <SummaryCell label="Tokens" value={run.totalTokens.toLocaleString()} Icon={Cpu} />
-          <SummaryCell label="Cost" value={`$${run.totalCostUsd.toFixed(4)}`} Icon={DollarSign} />
+          <SummaryCell label="Cost" value={formatUsd(run.totalCostUsd)} Icon={DollarSign} />
           <SummaryCell label="Spans" value={String(spans.length)} Icon={GitBranch} />
         </dl>
         {run.executionId && (
@@ -269,7 +270,7 @@ function SpanNode({
               <span className="text-xs text-text-muted">· {span.totalTokens.toLocaleString()} tokens</span>
             )}
             {typeof span.costUsd === 'number' && span.costUsd > 0 && (
-              <span className="text-xs text-text-muted">· ${span.costUsd.toFixed(4)}</span>
+              <span className="text-xs text-text-muted">· {formatUsd(span.costUsd)}</span>
             )}
           </div>
           {span.inputText && (

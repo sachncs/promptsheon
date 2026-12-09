@@ -15,6 +15,7 @@ import { EmptyState } from '@/components/brand/empty-state';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
+import { formatUsd } from '@/lib/utils';
 
 const STATUS_KIND: Record<SelfEvolveState['status'], StatusKind> = {
   idle: 'neutral',
@@ -137,7 +138,7 @@ export default function SelfEvolvePage() {
             <StatCard label="Cycles" value={String(s.cycleCount)} hint="finished cycles, any outcome" icon={RefreshCw} />
             <StatCard label="Release score" value={formatScore(s.lastEvalScore)} hint="measured by the latest cycle" icon={TrendingUp} />
             <StatCard label="Candidate score" value={formatScore(last?.candidateScore)} hint="best revision in the latest cycle" icon={Activity} />
-            <StatCard label="Last cycle cost" value={last ? `$${last.costUsd.toFixed(4)}` : '—'} hint="executions, judging and revising" icon={DollarSign} />
+            <StatCard label="Last cycle cost" value={last ? formatUsd(last.costUsd) : '—'} hint="executions, judging and revising" icon={DollarSign} />
           </div>
 
           <Surface>
@@ -191,7 +192,7 @@ export default function SelfEvolvePage() {
                       </td>
                       <td className="py-1.5">{formatScore(cycle.baselineScore)}</td>
                       <td className="py-1.5">{formatScore(cycle.candidateScore)}</td>
-                      <td className="py-1.5">${cycle.costUsd.toFixed(4)}</td>
+                      <td className="py-1.5">{formatUsd(cycle.costUsd)}</td>
                     </tr>
                   ))}
                 </tbody>

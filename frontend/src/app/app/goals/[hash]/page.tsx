@@ -11,6 +11,7 @@ import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { StatusPill } from '@/components/brand/status-pill';
 import { HashChip } from '@/components/brand/hash-chip';
 import { QueryError } from '@/components/brand/query-error';
+import { formatUsd } from '@/lib/utils';
 
 export default function GoalDetailPage() {
   const session = useRequireSession();
@@ -68,7 +69,7 @@ export default function GoalDetailPage() {
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-wider text-text-subtle">Total cost</dt>
-                <dd className="mt-1 font-mono text-text-default">${data.totalCost.toFixed(4)}</dd>
+                <dd className="mt-1 font-mono text-text-default">{formatUsd(data.totalCost)}</dd>
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-wider text-text-subtle">Source manifest</dt>
@@ -99,7 +100,7 @@ export default function GoalDetailPage() {
                       kind={h.score >= 0.7 ? 'active' : 'review'}
                       label={`${(h.score * 100).toFixed(1)}%`}
                     />
-                    <span className="text-text-muted">${h.cost.toFixed(4)}</span>
+                    <span className="text-text-muted">{formatUsd(h.cost)}</span>
                     {h.revised && (
                       <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[10px] uppercase tracking-wider text-brand-highlight">
                         revised

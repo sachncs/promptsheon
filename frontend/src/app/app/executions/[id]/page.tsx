@@ -14,6 +14,7 @@ import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
 import { EmptyState } from '@/components/brand/empty-state';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
+import { formatUsd } from '@/lib/utils';
 
 export default function ExecutionDetailPage() {
   const session = useRequireSession();
@@ -118,7 +119,7 @@ export default function ExecutionDetailPage() {
             />
             <StatCard
               label="Cost"
-              value={`$${data.costUsd.toFixed(4)}`}
+              value={formatUsd(data.costUsd)}
               icon={DollarSign}
               hint="micros / 1,000,000"
             />

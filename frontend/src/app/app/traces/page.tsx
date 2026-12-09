@@ -14,6 +14,7 @@ import { EmptyState } from '@/components/brand/empty-state';
 import { ThemedSelect } from '@/components/brand/themed-select';
 import { QueryError } from '@/components/brand/query-error';
 import type { LucideIcon } from 'lucide-react';
+import { formatUsd } from '@/lib/utils';
 
 export default function TracesPage() {
   const session = useRequireSession();
@@ -112,7 +113,7 @@ export default function TracesPage() {
         />
         <SummaryTile
           label="Cost (7d)"
-          value={`$${sumCost.toFixed(4)}`}
+          value={formatUsd(sumCost)}
           hint="per execution, raw-string SHA256 cost"
           Icon={Coins}
         />
@@ -305,7 +306,7 @@ function TraceRow({ run }: { run: TraceRunSummary }) {
             <span>·</span>
             <span>{run.totalTokens.toLocaleString()} tokens</span>
             <span>·</span>
-            <span>${run.totalCostUsd.toFixed(4)}</span>
+            <span>{formatUsd(run.totalCostUsd)}</span>
             {run.executionId && (
               <>
                 <span>·</span>

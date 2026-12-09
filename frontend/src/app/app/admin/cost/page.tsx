@@ -12,6 +12,7 @@ import { DataTable } from '@/components/brand/data-table';
 import { EmptyState } from '@/components/brand/empty-state';
 import { BarChart } from '@/components/brand/bar-chart';
 import { QueryError } from '@/components/brand/query-error';
+import { formatUsd } from '@/lib/utils';
 
 export default function CostPage() {
   const session = useRequireSession();
@@ -70,7 +71,7 @@ export default function CostPage() {
         <StatCard label="Rollup rows" value={String(rows.length)} hint="last 30 d" icon={Activity} />
         <StatCard
           label="Total cost"
-          value={`$${(totalMicros / 1_000_000).toFixed(4)}`}
+          value={formatUsd(totalMicros / 1_000_000)}
           hint="micros / 1_000_000"
         />
         <StatCard
@@ -93,7 +94,7 @@ export default function CostPage() {
           ) : (
             <BarChart
               data={byCapability}
-              format={(n) => `$${(n / 1_000_000).toFixed(4)}`}
+              format={(n) => formatUsd(n / 1_000_000)}
             />
           )}
         </Surface>
@@ -109,7 +110,7 @@ export default function CostPage() {
           ) : (
             <BarChart
               data={byDay}
-              format={(n) => `$${(n / 1_000_000).toFixed(4)}`}
+              format={(n) => formatUsd(n / 1_000_000)}
             />
           )}
         </Surface>
@@ -140,7 +141,7 @@ export default function CostPage() {
               {
                 key: 'cost',
                 header: 'Cost',
-                render: (r) => `$${(r.costMicros / 1_000_000).toFixed(4)}`,
+                render: (r) => formatUsd(r.costMicros / 1_000_000),
               },
             ]}
           />

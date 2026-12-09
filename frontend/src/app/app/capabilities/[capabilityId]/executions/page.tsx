@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/brand/empty-state';
 import { Play } from 'lucide-react';
 import Link from 'next/link';
 import { QueryError } from '@/components/brand/query-error';
+import { formatUsd } from '@/lib/utils';
 
 export default function ExecutionsPage() {
   const params = useParams<{ capabilityId: string }>();
@@ -83,7 +84,7 @@ export default function ExecutionsPage() {
                 key: 'cost',
                 header: 'Cost',
                 render: (r) => {
-                  return `$${r.costUsd.toFixed(4)}`;
+                  return formatUsd(r.costUsd);
                 },
               },
               {

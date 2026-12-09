@@ -13,6 +13,7 @@ import { ThemedSelect } from '@/components/brand/themed-select';
 import { StatCard } from '@/components/brand/stat-card';
 import type { LucideIcon } from 'lucide-react';
 import { QueryError } from '@/components/brand/query-error';
+import { formatUsd } from '@/lib/utils';
 
 export default function AnalyticsPage() {
   const session = useRequireSession();
@@ -84,7 +85,7 @@ export default function AnalyticsPage() {
         />
         <Tile
           label="Total cost"
-          value={`$${(totals.data?.totals.cost ?? 0).toFixed(4)}`}
+          value={formatUsd(totals.data?.totals.cost ?? 0)}
           hint="per run, raw-string cost"
           Icon={Coins}
         />
@@ -115,7 +116,7 @@ export default function AnalyticsPage() {
                   <span className="font-mono text-xs text-text-muted">{u.actorId.slice(0, 12)}…</span>
                   <span className="font-mono text-text-default">{u.tokens.toLocaleString()} tokens</span>
                   <span className="text-text-muted">·</span>
-                  <span className="font-mono text-text-default">${u.cost.toFixed(4)}</span>
+                  <span className="font-mono text-text-default">{formatUsd(u.cost)}</span>
                   <span className="text-text-muted">·</span>
                   <span className="text-xs text-text-muted">{u.runs} runs over {u.days} days</span>
                 </button>
@@ -165,7 +166,7 @@ export default function AnalyticsPage() {
                       <td className="py-2 font-mono text-xs text-text-muted">{day.day}</td>
                       <td className="py-2 text-text-default">{day.runs}</td>
                       <td className="py-2 font-mono text-text-default">{day.tokens.toLocaleString()}</td>
-                      <td className="py-2 font-mono text-text-default">${day.cost.toFixed(4)}</td>
+                      <td className="py-2 font-mono text-text-default">{formatUsd(day.cost)}</td>
                     </tr>
                   ))}
                 </tbody>
