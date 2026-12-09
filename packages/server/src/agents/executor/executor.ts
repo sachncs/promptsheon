@@ -1,5 +1,5 @@
 import type { AppConfig, Manifest } from '@promptsheon/shared';
-import { Agent } from '@strands-agents/sdk';
+import { Agent, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { SseHub } from '../../sse/hub.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { validateDag } from './dag-validator.js';
@@ -139,6 +139,8 @@ export class ManifestGraphExecutor {
       providerConcurrencyLimit?: number;
       toolConcurrencyLimit?: number;
       evidence?: EvidenceRecorder;
+      /** Overrides provider model construction for the Strands path (used to inject scripted models). */
+      modelFactory?: (node: Manifest['nodes'][number]) => Model<BaseModelConfig>;
     },
   ) {}
 
@@ -375,10 +377,11 @@ export class ManifestGraphExecutor {
             ? node.manifest.tools.map((tool) => toolRegistry.get(tool.name)).filter((tool): tool is NonNullable<typeof tool> => tool !== null)
             : [];
           const agent = await buildHarnessNodeAgent(node, this.deps.config, {
+            ...(this.deps.modelFactory ? { model: this.deps.modelFactory(node) } : {}),
             ...(perNodeHookCtx ? { metricsHookCtx: perNodeHookCtx } : {}),
             toolAdapters,
             ...(toolRegistry && toolAuthorizer && options.organizationId ? {
-              invokeTool: (name, input, signal) => {
+              invokeTool: (name, input, signal, _toolUseId) => {
                 const toolKey = `${provider}:${name}`;
                 const toolBreaker = this.toolCircuitBreakers.get(toolKey) ?? new CircuitBreaker(`durable-tool:${toolKey}`);
                 this.toolCircuitBreakers.set(toolKey, toolBreaker);

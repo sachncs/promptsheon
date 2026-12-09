@@ -1,5 +1,17 @@
-import { Agent, FunctionTool, Graph, AfterInvocationEvent, BeforeInvocationEvent, BeforeToolCallEvent } from '@strands-agents/sdk';
-import type { Graph as GraphType, HookCallback } from '@strands-agents/sdk';
+import {
+  Agent,
+  AfterInvocationEvent,
+  BeforeInvocationEvent,
+  BeforeToolCallEvent,
+  ConstantBackoff,
+  DefaultModelRetryStrategy,
+  ExponentialBackoff,
+  FunctionTool,
+  Graph,
+  LinearBackoff,
+  SlidingWindowConversationManager,
+} from '@strands-agents/sdk';
+import type { BaseModelConfig, Graph as GraphType, HookCallback, Model } from '@strands-agents/sdk';
 import { createHarness } from '@strands-agents/harness';
 import type { AppConfig, Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 import { createModel } from '../model.js';
@@ -18,11 +30,35 @@ export function registerTool(name: string, agent: Agent): void {
   toolRegistry.set(name, agent);
 }
 
+/**
+ * Invokes a registered tool on behalf of a model tool call. Implementations
+ * own authorization, tenancy and accounting; `toolUseId` identifies the model
+ * call so the executor can derive an idempotency key.
+ */
+export type NodeToolInvoker = (
+  name: string,
+  input: Record<string, unknown>,
+  signal: AbortSignal,
+  toolUseId: string,
+) => Promise<unknown>;
+
+/**
+ * Upper bound, in UTF-16 code units, of a tool result fed back to the model.
+ * Larger results are truncated so one tool cannot exhaust the context window.
+ */
+export const MAX_TOOL_OUTPUT_CHARS = 32_768;
+
 export interface BuildNodeAgentOptions {
+  /** Pre-built model for the node; defaults to the provider named by the node manifest. */
+  model?: Model<BaseModelConfig>;
   metricsHookCtx?: MetricsHookContext;
   extraHooks?: HookCallback<BeforeInvocationEvent | AfterInvocationEvent>[];
   toolAdapters?: readonly ToolAdapter[];
-  invokeTool?: (name: string, input: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+  /**
+   * Authorized tool entry point. When absent, every adapter tool call is
+   * rejected: tools never run without an authorization boundary.
+   */
+  invokeTool?: NodeToolInvoker;
 }
 
 /**
@@ -50,7 +86,7 @@ export function buildNodeAgent(
   const retry = buildRetryStrategy(node.retry);
   const agent = new Agent({
     id: node.id,
-    model: createModel(config, node.manifest.model),
+    model: options.model ?? createModel(config, node.manifest.model),
     systemPrompt: node.manifest.prompt.systemPrompt,
     tools: buildNodeTools(node, options),
     ...(conv ? { conversationManager: conv } : {}),
@@ -74,7 +110,7 @@ export async function buildHarnessNodeAgent(
   const retry = buildRetryStrategy(node.retry);
   const agent = await createHarness({
     id: node.id,
-    model: createModel(config, node.manifest.model),
+    model: options.model ?? createModel(config, node.manifest.model),
     systemPrompt: node.manifest.prompt.systemPrompt,
     tools: buildNodeTools(node, options),
     builtinTools: [],
@@ -102,11 +138,12 @@ function buildNodeTools(node: SubCapabilityManifest, options: BuildNodeAgentOpti
       description: tool.description,
       inputSchema: tool.inputSchema,
       callback: async (input, context) => {
+        if (!options.invokeTool) {
+          throw new Error(`tool authorization unavailable: ${tool.name} was not invoked`);
+        }
         const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
-        const output = options.invokeTool
-          ? options.invokeTool(tool.name, record, context.cancelSignal)
-          : tool.invoke(record, { organizationId: '', executionId: '', signal: context.cancelSignal });
-        return JSON.stringify(await output) ?? 'null';
+        const output = await options.invokeTool(tool.name, record, context.cancelSignal, context.toolUse.toolUseId);
+        return capToolOutput(JSON.stringify(output) ?? 'null');
       },
     }));
 
@@ -114,6 +151,12 @@ function buildNodeTools(node: SubCapabilityManifest, options: BuildNodeAgentOpti
     ...node.manifest.tools.map((tool) => toolRegistry.get(tool.name)).filter((tool): tool is Agent => tool !== undefined),
     ...adapterTools,
   ];
+}
+
+function capToolOutput(serialized: string): string {
+  if (serialized.length <= MAX_TOOL_OUTPUT_CHARS) return serialized;
+  const omitted = serialized.length - MAX_TOOL_OUTPUT_CHARS;
+  return `${serialized.slice(0, MAX_TOOL_OUTPUT_CHARS)}...[truncated ${omitted} characters]`;
 }
 
 function configureNodeAgent(agent: Agent, node: SubCapabilityManifest, options: BuildNodeAgentOptions): void {
@@ -149,24 +192,23 @@ export function buildInvocationLimits(config: { turns?: number; outputTokens?: n
 
 function buildConversationManager(config: { kind: 'sliding-window' | 'summarizing'; windowSize?: number }) {
   if (config.kind === 'sliding-window') {
-    return new (require('@strands-agents/sdk').SlidingWindowConversationManager)({
-      windowSize: config.windowSize ?? 20,
-    });
+    return new SlidingWindowConversationManager({ windowSize: config.windowSize ?? 20 });
   }
   return undefined;
 }
 
+/**
+ * Maps the manifest retry spec onto the SDK's model retry strategy. The SDK
+ * only retries errors it classifies as throttling, so this bounds provider
+ * back-pressure retries without re-running tool turns.
+ */
 function buildRetryStrategy(config: { kind: 'constant' | 'linear' | 'exponential'; maxAttempts: number; baseDelayMs: number; maxDelayMs: number }) {
-  const { ConstantBackoff, LinearBackoff, ExponentialBackoff } = require('@strands-agents/sdk');
-  switch (config.kind) {
-    case 'constant':
-      return new ConstantBackoff({ maxAttempts: config.maxAttempts, baseDelayMs: config.baseDelayMs, maxDelayMs: config.baseDelayMs });
-    case 'linear':
-      return new LinearBackoff({ maxAttempts: config.maxAttempts, baseDelayMs: config.baseDelayMs, maxDelayMs: config.maxDelayMs });
-    case 'exponential':
-    default:
-      return new ExponentialBackoff({ maxAttempts: config.maxAttempts, baseDelayMs: config.baseDelayMs, maxDelayMs: config.maxDelayMs });
-  }
+  const backoff = config.kind === 'constant'
+    ? new ConstantBackoff({ delayMs: config.baseDelayMs })
+    : config.kind === 'linear'
+      ? new LinearBackoff({ baseMs: config.baseDelayMs, maxMs: config.maxDelayMs })
+      : new ExponentialBackoff({ baseMs: config.baseDelayMs, maxMs: config.maxDelayMs });
+  return new DefaultModelRetryStrategy({ maxAttempts: Math.max(1, config.maxAttempts), backoff });
 }
 
 /**
