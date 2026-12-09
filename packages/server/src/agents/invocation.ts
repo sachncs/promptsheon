@@ -3,6 +3,7 @@ import type { AppConfig, Execution } from '@promptsheon/shared';
 import { createModel } from './model.js';
 import { extractText } from './utils.js';
 
+/** Runs a capability version through a single conversational agent and records the result as an Execution. */
 export class InvocationAgent {
   private agent: Agent;
 
