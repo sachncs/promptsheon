@@ -3,11 +3,14 @@ import { AnthropicModel } from '@strands-agents/sdk/models/anthropic';
 import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import type { AppConfig } from '@promptsheon/shared';
 import { SimulatedModel } from './simulated-model.js';
+import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
 
 /** Per-node override of the configured default provider and model. */
 export interface ModelPolicyOverride {
   provider: string;
   modelId: string;
+  /** Output budget including adaptive thinking; defaults to {@link DEFAULT_MAX_TOKENS}. */
+  maxTokens?: number;
 }
 
 /** Raised when a manifest or config names a provider this server cannot build. */
@@ -29,6 +32,9 @@ export class UnsupportedProviderError extends Error {
 export function createModel(config: AppConfig, override?: ModelPolicyOverride): Model<BaseModelConfig> {
   const provider = override?.provider ?? config.llm.defaultProvider;
   const modelId = override?.modelId ?? config.llm.defaultModel;
+  // Always pin the output budget: SDK defaults are large (64k) and change
+  // between versions, which would make per-call cost unbounded.
+  const maxTokens = override?.maxTokens ?? DEFAULT_MAX_TOKENS;
   const baseUrl = config.llm.baseUrl;
   const credentials = config.llm.credentials;
 
@@ -38,12 +44,14 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
     case 'openai':
       return new OpenAIModel({
         modelId,
+        maxTokens,
         ...(credentials?.openaiApiKey ? { apiKey: credentials.openaiApiKey } : {}),
         ...(baseUrl ? { clientConfig: { baseURL: baseUrl } } : {}),
       });
     case 'anthropic':
       return new AnthropicModel({
         modelId,
+        maxTokens,
         ...(credentials?.anthropicApiKey ? { apiKey: credentials.anthropicApiKey } : {}),
         ...(baseUrl ? { clientConfig: { baseURL: baseUrl } } : {}),
       });
@@ -53,12 +61,14 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
       if (!baseUrl) throw new Error("provider 'custom' requires llm.baseUrl");
       return new AnthropicModel({
         modelId,
+        maxTokens,
         ...(credentials?.customApiKey ? { apiKey: credentials.customApiKey } : {}),
         clientConfig: { baseURL: baseUrl },
       });
     case 'bedrock':
       return new BedrockModel({
         modelId,
+        maxTokens,
         ...(credentials?.bedrock
           ? {
               region: credentials.bedrock.region,
