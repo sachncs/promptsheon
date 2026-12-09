@@ -1,4 +1,3 @@
-import { computeCostUsd } from './pricing.js';
 import { z } from 'zod';
 import {
   BedrockRuntimeClient,
@@ -6,7 +5,26 @@ import {
   type ConverseCommandOutput,
 } from '@aws-sdk/client-bedrock-runtime';
 import type { LlmCredentials } from '@promptsheon/shared';
-import { safeErrorMessage } from '../observability/error-message.js';
+import { computeCostUsd } from './pricing.js';
+import {
+  estimateTokens,
+  mapAnthropicStopReason,
+  mapBedrockStopReason,
+  mapOpenAiFinishReason,
+  rejectsSamplingParameters,
+  type LlmStopReason,
+  type LlmStreamChunk,
+} from './completion-types.js';
+import { fetchProvider, readProviderJson } from './provider-http.js';
+import {
+  DEFAULT_RETRY_POLICY,
+  ProviderError,
+  classifyHttpStatus,
+  type RetryPolicy,
+} from './provider-error.js';
+import { parseAnthropicStream, parseOpenAiStream } from './streams.js';
+
+export type { LlmStopReason, LlmStreamChunk } from './completion-types.js';
 
 export const LlmProbeRequestSchema = z.object({
   provider: z.enum(['openai', 'anthropic', 'bedrock', 'custom', 'simulated']),
@@ -37,74 +55,195 @@ export interface LlmProbeResult {
   skipReason?: string;
 }
 
+/**
+ * Default output budget. Adaptive-thinking models spend `max_tokens` on
+ * reasoning before the answer, so a small default truncates real outputs.
+ */
+export const DEFAULT_MAX_TOKENS = 8192;
+
+/** Per-attempt timeout for completions and streams. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+
+const PROBE_TIMEOUT_MS = 8_000;
+
 export interface LlmCompleteRequest {
   prompt: string;
   model: string;
+  /** Sampling temperature; omitted from the wire request for models that reject it. */
   temperature: number;
   provider: string;
-  signal?: AbortSignal;
+  /** Output token budget including reasoning; defaults to {@link DEFAULT_MAX_TOKENS}. */
+  maxTokens?: number;
+  signal?: AbortSignal | undefined;
   baseUrl?: string;
   apiKey?: string;
 }
 
 export interface LlmCompleteResult {
   content: string;
+  /** Total prompt tokens, including prompt-cache reads and writes. */
   promptTokens: number;
   completionTokens: number;
+  /** Prompt tokens served from the prompt cache, when the provider reports them. */
+  cacheReadTokens?: number;
+  /** Prompt tokens written to the prompt cache, when the provider reports them. */
+  cacheWriteTokens?: number;
+  /** Cost from the shared price table; 0 for a model without a verified price. */
   costUsd: number;
   model: string;
+  /** Why generation stopped. Only `end_turn` and `stop_sequence` are complete answers. */
+  stopReason: LlmStopReason;
+}
+
+/** Construction options for {@link LlmRouter}. */
+export interface LlmRouterOptions {
+  /** Per-attempt request timeout; defaults to {@link DEFAULT_REQUEST_TIMEOUT_MS}. */
+  timeoutMs?: number;
+  /** Retry policy for transient failures; defaults to {@link DEFAULT_RETRY_POLICY}. */
+  retry?: RetryPolicy;
 }
 
 interface ProviderCompletion {
   content: string;
+  stopReason: LlmStopReason;
   promptTokens?: number;
   completionTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
 }
 
+const TokenCount = z.number().nonnegative();
+
 const UsageSchema = z.object({
-  prompt_tokens: z.number().nonnegative().optional(),
-  completion_tokens: z.number().nonnegative().optional(),
-  input_tokens: z.number().nonnegative().optional(),
-  output_tokens: z.number().nonnegative().optional(),
+  prompt_tokens: TokenCount.optional(),
+  completion_tokens: TokenCount.optional(),
+  input_tokens: TokenCount.optional(),
+  output_tokens: TokenCount.optional(),
+  cache_creation_input_tokens: TokenCount.nullish(),
+  cache_read_input_tokens: TokenCount.nullish(),
 }).optional();
 
 const OpenAiCompletionSchema = z.object({
-  choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1),
+  choices: z.array(z.object({
+    message: z.object({ content: z.string().nullish() }),
+    finish_reason: z.string().nullish(),
+  })).min(1),
   usage: UsageSchema,
 });
 
 const AnthropicCompletionSchema = z.object({
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
+  stop_reason: z.string().nullish(),
   usage: UsageSchema,
 });
 
-function parseProviderJson<T>(raw: unknown, schema: z.ZodType<T>, message: string): T {
+type WireFormat = 'openai' | 'anthropic';
+
+/** Where and how to call one HTTP provider. */
+interface WireTarget {
+  provider: string;
+  format: WireFormat;
+  label: string;
+  url: string;
+  headers: Record<string, string>;
+}
+
+/** Custom endpoints that speak the Anthropic Messages protocol are recognised by host name. */
+function isAnthropicStyleBase(baseUrl: string): boolean {
+  return /anthropic|minimax/i.test(baseUrl);
+}
+
+function withApiVersion(baseUrl: string, resource: 'chat/completions' | 'messages' | 'models'): string {
+  return baseUrl.endsWith('/v1') ? `${baseUrl}/${resource}` : `${baseUrl}/v1/${resource}`;
+}
+
+function configurationError(provider: string, message: string): ProviderError {
+  return new ProviderError({ provider, kind: 'configuration', message });
+}
+
+function parseCompletion<T>(raw: unknown, schema: z.ZodType<T>, provider: string, label: string): T {
   const parsed = schema.safeParse(raw);
-  if (!parsed.success) throw new Error(message);
+  if (!parsed.success) {
+    throw new ProviderError({ provider, kind: 'protocol', message: `${label} returned an invalid completion payload` });
+  }
   return parsed.data;
 }
 
-export interface LlmStreamChunk {
-  text: string;
-  done?: boolean;
-  promptTokens?: number;
-  completionTokens?: number;
+/** Fields shared by the Anthropic and OpenAI usage blocks, folded into one shape. */
+function foldUsage(usage: z.infer<typeof UsageSchema>): Pick<ProviderCompletion, 'promptTokens' | 'completionTokens' | 'cacheReadTokens' | 'cacheWriteTokens'> {
+  if (!usage) return {};
+  const cacheRead = usage.cache_read_input_tokens ?? undefined;
+  const cacheWrite = usage.cache_creation_input_tokens ?? undefined;
+  const input = usage.input_tokens ?? usage.prompt_tokens;
+  const output = usage.output_tokens ?? usage.completion_tokens;
+  return {
+    ...(input === undefined ? {} : { promptTokens: input + (cacheRead ?? 0) + (cacheWrite ?? 0) }),
+    ...(output === undefined ? {} : { completionTokens: output }),
+    ...(cacheRead === undefined ? {} : { cacheReadTokens: cacheRead }),
+    ...(cacheWrite === undefined ? {} : { cacheWriteTokens: cacheWrite }),
+  };
+}
+
+/**
+ * A refusal, content-filter stop or tool call is not an answer to a plain
+ * text prompt; surfacing it as an empty success would hide the failure.
+ */
+function assertUsableStop(provider: string, stopReason: LlmStopReason): void {
+  if (stopReason === 'refusal' || stopReason === 'content_filter') {
+    throw new ProviderError({ provider, kind: 'refusal', message: `${provider} declined to answer (stop reason: ${stopReason})` });
+  }
+  if (stopReason === 'tool_use') {
+    throw new ProviderError({ provider, kind: 'unexpected_output', message: `${provider} requested a tool call but no tools were offered` });
+  }
+}
+
+/** Maps an AWS SDK failure onto a {@link ProviderError}, keeping the SDK's HTTP status. */
+function bedrockError(cause: unknown): ProviderError {
+  if (cause instanceof ProviderError) return cause;
+  const status = (cause as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode;
+  const message = cause instanceof Error ? cause.message : String(cause);
+  if (typeof status === 'number') {
+    return new ProviderError({ provider: 'bedrock', kind: classifyHttpStatus(status), message: `Bedrock responded ${status}: ${message}`, statusCode: status, cause });
+  }
+  return new ProviderError({ provider: 'bedrock', kind: 'network', message: `Bedrock request failed: ${message}`, cause });
 }
 
 export class LlmRouter {
+  private readonly timeoutMs: number;
+  private readonly retry: RetryPolicy;
+
   constructor(
     private readonly credentials?: LlmCredentials,
     private readonly baseUrl?: string,
     private readonly bedrockClient?: Pick<BedrockRuntimeClient, 'send'>,
-  ) {}
+    options: LlmRouterOptions = {},
+  ) {
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.retry = options.retry ?? DEFAULT_RETRY_POLICY;
+  }
 
   async probe(req: LlmProbeRequest): Promise<LlmProbeResult> {
     const started = Date.now();
     switch (req.provider) {
       case 'openai':
-        return this.probeOpenai(req, started);
+        await this.probeHttp({
+          provider: 'openai',
+          label: 'OpenAI',
+          url: `${(req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '')}/v1/models`,
+          method: 'GET',
+          headers: { Authorization: `Bearer ${req.apiKey}` },
+        });
+        return { latencyMs: Date.now() - started, model: req.model };
       case 'anthropic':
-        return this.probeAnthropic(req, started);
+        // baseUrl lets operators point at any Anthropic-compatible endpoint
+        // (LiteLLM, MiniMax, custom proxy); then ANTHROPIC_BASE_URL, then the API.
+        await this.probeHttp(this.anthropicProbe(
+          'anthropic',
+          'Anthropic',
+          `${(req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? 'https://api.anthropic.com').replace(/\/$/, '')}/v1/messages`,
+          req,
+        ));
+        return { latencyMs: Date.now() - started, model: req.model };
       case 'bedrock':
         return this.probeBedrock(req, started);
       case 'custom':
@@ -117,143 +256,102 @@ export class LlmRouter {
   /**
    * Issue a real completion against the named provider. Used by the
    * gateway after the cache misses and by the playground endpoint.
-   * Token counts come from the provider's usage block, falling back to
-   * a character estimate; cost comes from the shared price table in
-   * `pricing.ts` and is 0 for models without a verified price.
+   *
+   * Transient failures are retried with backoff; every failure is a
+   * {@link ProviderError}. Token counts come from the provider's usage block
+   * (falling back to a character estimate) and cost from the shared price
+   * table in `pricing.ts`. A refusal or unexpected tool call throws; a
+   * `max_tokens` truncation is returned with `stopReason` set so callers can
+   * decide, and must not be cached as a complete answer.
    */
   async complete(req: LlmCompleteRequest): Promise<LlmCompleteResult> {
-    const started = Date.now();
-    const estimatedPromptTokens = LlmRouter.estimateTokens(req.prompt);
     let result: ProviderCompletion;
     switch (req.provider) {
       case 'openai':
-        result = await this.completeOpenai(req);
-        break;
       case 'anthropic':
-        result = await this.completeAnthropic(req);
+      case 'custom':
+        result = await this.completeHttp(req);
         break;
       case 'bedrock':
         result = await this.completeBedrock(req);
         break;
-      case 'custom':
-        result = await this.completeCustom(req);
-        break;
       case 'simulated':
-        result = { content: `[simulation:${req.model}] ${req.prompt}` };
+        result = { content: `[simulation:${req.model}] ${req.prompt}`, stopReason: 'end_turn' };
         break;
       default:
-        throw new Error(`unknown provider: ${req.provider}`);
+        throw configurationError(req.provider, `unknown provider: ${req.provider}`);
     }
-    const content = result.content;
-    const promptTokens = result.promptTokens ?? estimatedPromptTokens;
-    const completionTokens = result.completionTokens ?? LlmRouter.estimateTokens(content);
-    const costUsd = computeCostUsd(req.model, { inputTokens: promptTokens, outputTokens: completionTokens }) ?? 0;
-    void started;
+    assertUsableStop(req.provider, result.stopReason);
+    const promptTokens = result.promptTokens ?? estimateTokens(req.prompt);
+    const completionTokens = result.completionTokens ?? estimateTokens(result.content);
+    const cacheRead = result.cacheReadTokens ?? 0;
+    const cacheWrite = result.cacheWriteTokens ?? 0;
+    const costUsd = computeCostUsd(req.model, {
+      inputTokens: Math.max(0, promptTokens - cacheRead - cacheWrite),
+      outputTokens: completionTokens,
+      cacheReadInputTokens: cacheRead,
+      cacheWriteInputTokens: cacheWrite,
+    }) ?? 0;
     return {
-      content,
+      content: result.content,
       promptTokens,
       completionTokens,
+      ...(result.cacheReadTokens === undefined ? {} : { cacheReadTokens: result.cacheReadTokens }),
+      ...(result.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: result.cacheWriteTokens }),
       costUsd,
       model: req.model,
+      stopReason: result.stopReason,
     };
   }
 
   /**
    * Stream provider output as soon as it is available. Providers that do not
    * expose a streaming protocol are represented as one deterministic chunk.
+   * The final chunk carries the provider's usage and stop reason; a stream
+   * that ends early or reports an error raises a {@link ProviderError}.
    */
   async *stream(req: LlmCompleteRequest): AsyncIterable<LlmStreamChunk> {
     switch (req.provider) {
       case 'openai':
-        yield* this.streamOpenAi(req);
-        return;
-      case 'custom':
-        if (/anthropic|minimax/i.test(req.baseUrl ?? this.baseUrl ?? '')) {
-          yield* this.streamAnthropic(req);
-        } else {
-          yield* this.streamOpenAi(req);
-        }
-        return;
       case 'anthropic':
-        yield* this.streamAnthropic(req);
+      case 'custom': {
+        const target = this.target(req);
+        const response = await fetchProvider({
+          provider: req.provider,
+          label: target.label,
+          url: target.url,
+          headers: target.headers,
+          body: JSON.stringify(this.requestBody(req, target.format, true)),
+          signal: req.signal,
+          timeoutMs: this.timeoutMs,
+          retry: this.retry,
+        });
+        yield* target.format === 'anthropic'
+          ? parseAnthropicStream(response, req.provider)
+          : parseOpenAiStream(response, req.provider);
         return;
+      }
       case 'simulated': {
         const content = `[simulation:${req.model}] ${req.prompt}`;
-        const promptTokens = LlmRouter.estimateTokens(req.prompt);
-        yield { text: content, promptTokens, completionTokens: LlmRouter.estimateTokens(content), done: true };
+        yield { text: content, promptTokens: estimateTokens(req.prompt), completionTokens: estimateTokens(content), done: true, stopReason: 'end_turn' };
         return;
       }
       case 'bedrock': {
         const result = await this.complete(req);
-        yield { text: result.content, promptTokens: result.promptTokens, completionTokens: result.completionTokens, done: true };
+        yield {
+          text: result.content,
+          promptTokens: result.promptTokens,
+          completionTokens: result.completionTokens,
+          ...(result.cacheReadTokens === undefined ? {} : { cacheReadTokens: result.cacheReadTokens }),
+          ...(result.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: result.cacheWriteTokens }),
+          stopReason: result.stopReason,
+          done: true,
+        };
         return;
       }
       default:
-        throw new Error(`unknown provider: ${req.provider}`);
+        throw configurationError(req.provider, `unknown provider: ${req.provider}`);
     }
-  }
-
-  private async *streamOpenAi(req: LlmCompleteRequest): AsyncIterable<LlmStreamChunk> {
-    const base = (req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '');
-    const apiKey = req.apiKey ?? this.credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'] ?? '';
-    if (!apiKey) throw new Error('OpenAI API key missing');
-    const response = await fetch(`${base}/v1/chat/completions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ model: req.model, temperature: req.temperature, stream: true, messages: [{ role: 'user', content: req.prompt }] }),
-      signal: req.signal ?? AbortSignal.timeout(60_000),
-    });
-    if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new Error(`OpenAI responded ${response.status}: ${safeErrorMessage(body)}`);
-    }
-    yield* parseOpenAiStream(response, req.prompt);
-  }
-
-  private async *streamAnthropic(req: LlmCompleteRequest): AsyncIterable<LlmStreamChunk> {
-    const base = (req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? 'https://api.anthropic.com').replace(/\/$/, '');
-    const apiKey = req.apiKey ?? this.credentials?.anthropicApiKey ?? process.env['ANTHROPIC_API_KEY'] ?? '';
-    if (!apiKey) throw new Error('Anthropic API key missing');
-    const response = await fetch(`${base}/v1/messages`, {
-      method: 'POST',
-      headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: req.model, max_tokens: 1024, temperature: req.temperature, stream: true, messages: [{ role: 'user', content: req.prompt }] }),
-      signal: req.signal ?? AbortSignal.timeout(60_000),
-    });
-    if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new Error(`Anthropic responded ${response.status}: ${safeErrorMessage(body)}`);
-    }
-    yield* parseAnthropicStream(response, req.prompt);
-  }
-
-  private async completeOpenai(req: LlmCompleteRequest): Promise<ProviderCompletion> {
-    const base = (req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '');
-    const apiKey = req.apiKey ?? this.credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'] ?? '';
-    if (!apiKey) throw new Error('OpenAI API key missing');
-    const res = await fetch(`${base}/v1/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: req.model,
-        temperature: req.temperature,
-        messages: [{ role: 'user', content: req.prompt }],
-      }),
-      signal: req.signal ?? AbortSignal.timeout(60_000),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`OpenAI responded ${res.status}: ${safeErrorMessage(body)}`);
-    }
-    const data = parseProviderJson(await res.json(), OpenAiCompletionSchema, 'OpenAI returned an invalid completion payload');
-    return {
-      content: data.choices[0]?.message.content ?? '',
-      ...(typeof data.usage?.prompt_tokens === 'number' ? { promptTokens: data.usage.prompt_tokens } : {}),
-      ...(typeof data.usage?.completion_tokens === 'number' ? { completionTokens: data.usage.completion_tokens } : {}),
-    };
   }
 
   /**
@@ -262,101 +360,78 @@ export class LlmRouter {
    * Agent path returns accurate counts.
    */
   static estimateTokens(text: string): number {
-    if (!text) return 0;
-    return Math.ceil(text.length / 4);
+    return estimateTokens(text);
   }
 
-  private async completeAnthropic(req: LlmCompleteRequest): Promise<ProviderCompletion> {
-    const base = (req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? 'https://api.anthropic.com').replace(/\/$/, '');
-    const apiKey = req.apiKey ?? this.credentials?.anthropicApiKey ?? process.env['ANTHROPIC_API_KEY'] ?? '';
-    if (!apiKey) throw new Error('Anthropic API key missing');
-    const res = await fetch(`${base}/v1/messages`, {
-      method: 'POST',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: req.model,
-        max_tokens: 1024,
-        temperature: req.temperature,
-        messages: [{ role: 'user', content: req.prompt }],
-      }),
-      signal: req.signal ?? AbortSignal.timeout(60_000),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Anthropic responded ${res.status}: ${safeErrorMessage(body)}`);
+  /** Resolves endpoint, credentials and wire format for an HTTP provider. */
+  private target(req: LlmCompleteRequest): WireTarget {
+    switch (req.provider) {
+      case 'openai': {
+        const base = (req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '');
+        const apiKey = req.apiKey ?? this.credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'] ?? '';
+        if (!apiKey) throw configurationError('openai', 'OpenAI API key missing');
+        return { provider: 'openai', format: 'openai', label: 'OpenAI', url: `${base}/v1/chat/completions`, headers: openAiHeaders(apiKey) };
+      }
+      case 'anthropic': {
+        const base = (req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? 'https://api.anthropic.com').replace(/\/$/, '');
+        const apiKey = req.apiKey ?? this.credentials?.anthropicApiKey ?? process.env['ANTHROPIC_API_KEY'] ?? '';
+        if (!apiKey) throw configurationError('anthropic', 'Anthropic API key missing');
+        return { provider: 'anthropic', format: 'anthropic', label: 'Anthropic', url: `${base}/v1/messages`, headers: anthropicHeaders(apiKey) };
+      }
+      default: {
+        const base = (req.baseUrl ?? this.baseUrl ?? '').replace(/\/$/, '');
+        const apiKey = req.apiKey ?? this.credentials?.customApiKey ?? '';
+        if (!base || !apiKey) throw configurationError('custom', 'Custom provider requires baseUrl + apiKey');
+        return isAnthropicStyleBase(base)
+          ? { provider: 'custom', format: 'anthropic', label: 'Custom', url: withApiVersion(base, 'messages'), headers: anthropicHeaders(apiKey) }
+          : { provider: 'custom', format: 'openai', label: 'Custom', url: withApiVersion(base, 'chat/completions'), headers: openAiHeaders(apiKey) };
+      }
     }
-    const data = parseProviderJson(await res.json(), AnthropicCompletionSchema, 'Anthropic returned an invalid completion payload');
+  }
+
+  private requestBody(req: LlmCompleteRequest, format: WireFormat, stream: boolean): Record<string, unknown> {
+    const sampling = rejectsSamplingParameters(req.model) ? {} : { temperature: req.temperature };
+    const messages = [{ role: 'user', content: req.prompt }];
+    if (format === 'anthropic') {
+      return { model: req.model, max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, ...sampling, ...(stream ? { stream: true } : {}), messages };
+    }
     return {
-      content: (data.content ?? [])
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text ?? '')
-      .join(''),
-      ...(typeof data.usage?.input_tokens === 'number' ? { promptTokens: data.usage.input_tokens } : {}),
-      ...(typeof data.usage?.output_tokens === 'number' ? { completionTokens: data.usage.output_tokens } : {}),
+      model: req.model,
+      ...sampling,
+      ...(req.maxTokens === undefined ? {} : { max_tokens: req.maxTokens }),
+      ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+      messages,
     };
   }
 
-  private async completeCustom(req: LlmCompleteRequest): Promise<ProviderCompletion> {
-    const base = (req.baseUrl ?? this.baseUrl ?? '').replace(/\/$/, '');
-    const apiKey = req.apiKey ?? this.credentials?.customApiKey ?? '';
-    if (!base || !apiKey) throw new Error('Custom provider requires baseUrl + apiKey');
-    const isAnthropicStyle = /anthropic|minimax/i.test(base);
-    if (isAnthropicStyle) {
-      const res = await fetch(withApiVersion(base, 'messages'), {
-        method: 'POST',
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: req.model,
-          max_tokens: 1024,
-          temperature: req.temperature,
-          messages: [{ role: 'user', content: req.prompt }],
-        }),
-        signal: req.signal ?? AbortSignal.timeout(60_000),
-      });
-      if (!res.ok) {
-        const body = await res.text().catch(() => '');
-        throw new Error(`Custom responded ${res.status}: ${safeErrorMessage(body)}`);
-      }
-      const data = parseProviderJson(await res.json(), AnthropicCompletionSchema, 'Custom provider returned an invalid completion payload');
+  private async completeHttp(req: LlmCompleteRequest): Promise<ProviderCompletion> {
+    const target = this.target(req);
+    const response = await fetchProvider({
+      provider: target.provider,
+      label: target.label,
+      url: target.url,
+      headers: target.headers,
+      body: JSON.stringify(this.requestBody(req, target.format, false)),
+      signal: req.signal,
+      timeoutMs: this.timeoutMs,
+      retry: this.retry,
+    });
+    const raw = await readProviderJson(response, target.provider, target.label);
+    if (target.format === 'anthropic') {
+      const data = parseCompletion(raw, AnthropicCompletionSchema, target.provider, target.label);
       return {
-        content: (data.content ?? [])
-        .filter((b) => b.type === 'text')
-        .map((b) => b.text ?? '')
-        .join(''),
-        ...(typeof data.usage?.input_tokens === 'number' ? { promptTokens: data.usage.input_tokens } : {}),
-        ...(typeof data.usage?.output_tokens === 'number' ? { completionTokens: data.usage.output_tokens } : {}),
+        // Thinking and other non-text blocks are not part of the answer.
+        content: data.content.filter((block) => block.type === 'text').map((block) => block.text ?? '').join(''),
+        stopReason: mapAnthropicStopReason(data.stop_reason),
+        ...foldUsage(data.usage),
       };
     }
-    const res = await fetch(withApiVersion(base, 'chat/completions'), {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: req.model,
-        temperature: req.temperature,
-        messages: [{ role: 'user', content: req.prompt }],
-      }),
-      signal: req.signal ?? AbortSignal.timeout(60_000),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Custom responded ${res.status}: ${safeErrorMessage(body)}`);
-    }
-    const data = parseProviderJson(await res.json(), OpenAiCompletionSchema, 'Custom provider returned an invalid completion payload');
+    const data = parseCompletion(raw, OpenAiCompletionSchema, target.provider, target.label);
+    const choice = data.choices[0];
     return {
-      content: data.choices[0]?.message.content ?? '',
-      ...(typeof data.usage?.prompt_tokens === 'number' ? { promptTokens: data.usage.prompt_tokens } : {}),
-      ...(typeof data.usage?.completion_tokens === 'number' ? { completionTokens: data.usage.completion_tokens } : {}),
+      content: choice?.message.content ?? '',
+      stopReason: mapOpenAiFinishReason(choice?.finish_reason),
+      ...foldUsage(data.usage),
     };
   }
 
@@ -364,7 +439,7 @@ export class LlmRouter {
     const credentials = this.credentials?.bedrock;
     const region = credentials?.region ?? process.env['AWS_REGION'] ?? process.env['AWS_DEFAULT_REGION'];
     if (!region && !this.bedrockClient) {
-      throw new Error('Bedrock region is required; configure llm.credentials.bedrock.region or AWS_REGION');
+      throw configurationError('bedrock', 'Bedrock region is required; configure llm.credentials.bedrock.region or AWS_REGION');
     }
 
     const client = this.bedrockClient ?? new BedrockRuntimeClient({
@@ -378,66 +453,55 @@ export class LlmRouter {
           }
         : {}),
     });
-    const response: ConverseCommandOutput = await client.send(new ConverseCommand({
-      modelId: req.model,
-      messages: [{ role: 'user', content: [{ text: req.prompt }] }],
-      inferenceConfig: {
-        temperature: req.temperature,
-        maxTokens: 1024,
-      },
-    }));
+    let response: ConverseCommandOutput;
+    try {
+      response = await client.send(
+        new ConverseCommand({
+          modelId: req.model,
+          messages: [{ role: 'user', content: [{ text: req.prompt }] }],
+          inferenceConfig: {
+            maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
+            ...(rejectsSamplingParameters(req.model) ? {} : { temperature: req.temperature }),
+          },
+        }),
+        req.signal ? { abortSignal: req.signal } : undefined,
+      );
+    } catch (cause) {
+      throw bedrockError(cause);
+    }
+    const usage = response.usage;
+    const cacheRead = usage?.cacheReadInputTokens;
+    const cacheWrite = usage?.cacheWriteInputTokens;
     return {
       content: (response.output?.message?.content ?? [])
-      .flatMap((block) => 'text' in block && typeof block.text === 'string' ? [block.text] : [])
-      .join(''),
-      ...(typeof response.usage?.inputTokens === 'number' ? { promptTokens: response.usage.inputTokens } : {}),
-      ...(typeof response.usage?.outputTokens === 'number' ? { completionTokens: response.usage.outputTokens } : {}),
+        .flatMap((block) => 'text' in block && typeof block.text === 'string' ? [block.text] : [])
+        .join(''),
+      stopReason: mapBedrockStopReason(response.stopReason),
+      ...(typeof usage?.inputTokens === 'number' ? { promptTokens: usage.inputTokens + (cacheRead ?? 0) + (cacheWrite ?? 0) } : {}),
+      ...(typeof usage?.outputTokens === 'number' ? { completionTokens: usage.outputTokens } : {}),
+      ...(typeof cacheRead === 'number' ? { cacheReadTokens: cacheRead } : {}),
+      ...(typeof cacheWrite === 'number' ? { cacheWriteTokens: cacheWrite } : {}),
     };
   }
 
-  private async probeOpenai(req: LlmProbeRequest, started: number): Promise<LlmProbeResult> {
-    const base = (req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '');
-    const res = await fetch(`${base}/v1/models`, {
-      headers: { Authorization: `Bearer ${req.apiKey}` },
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`OpenAI responded ${res.status}: ${safeErrorMessage(body)}`);
-    }
-    return { latencyMs: Date.now() - started, model: req.model };
+  private probeHttp(request: { provider: string; label: string; url: string; method?: 'GET' | 'POST'; headers: Record<string, string>; body?: string }): Promise<Response> {
+    return fetchProvider({ ...request, timeoutMs: PROBE_TIMEOUT_MS });
   }
 
-  private async probeAnthropic(req: LlmProbeRequest, started: number): Promise<LlmProbeResult> {
-    // baseUrl lets operators point at any Anthropic-compatible
-    // endpoint (LiteLLM, MiniMax, custom proxy) without code changes.
-    // Falls back to ANTHROPIC_BASE_URL env var, then api.anthropic.com.
-    const base = (req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? 'https://api.anthropic.com').replace(/\/$/, '');
-    const res = await fetch(`${base}/v1/messages`, {
-      method: 'POST',
-      headers: {
-        'x-api-key': req.apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: req.model,
-        max_tokens: 16,
-        messages: [{ role: 'user', content: 'ping' }],
-      }),
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Anthropic responded ${res.status}: ${safeErrorMessage(body)}`);
-    }
-    return { latencyMs: Date.now() - started, model: req.model };
+  private anthropicProbe(provider: string, label: string, url: string, req: LlmProbeRequest) {
+    return {
+      provider,
+      label,
+      url,
+      headers: anthropicHeaders(req.apiKey ?? ''),
+      body: JSON.stringify({ model: req.model, max_tokens: 16, messages: [{ role: 'user', content: 'ping' }] }),
+    };
   }
 
   private probeBedrock(req: LlmProbeRequest, started: number): Promise<LlmProbeResult> {
-    if (!req.bedrock) throw new Error('Bedrock credentials are required');
+    if (!req.bedrock) throw configurationError('bedrock', 'Bedrock credentials are required');
     if (!/^[a-z]{2}-[a-z]+-\d+$/.test(req.bedrock.region)) {
-      throw new Error('Bedrock region looks invalid (expected format: us-east-1)');
+      throw configurationError('bedrock', 'Bedrock region looks invalid (expected format: us-east-1)');
     }
     return Promise.resolve({
       latencyMs: Date.now() - started,
@@ -448,98 +512,30 @@ export class LlmRouter {
   }
 
   private async probeCustom(req: LlmProbeRequest, started: number): Promise<LlmProbeResult> {
-    if (!req.baseUrl) throw new Error('Custom provider requires a baseUrl');
+    if (!req.baseUrl) throw configurationError('custom', 'Custom provider requires a baseUrl');
     const base = req.baseUrl.replace(/\/$/, '');
     // Custom providers use the Anthropic probe format (POST /v1/messages
     // with x-api-key) or the OpenAI-compatible model-list probe. Accept
     // either a host URL or an OpenAI base URL that already includes /v1.
-    const isAnthropicStyle = /anthropic|minimax/i.test(base) || base.includes('anthropic');
-    if (isAnthropicStyle) {
-      const res = await fetch(withApiVersion(base, 'messages'), {
-        method: 'POST',
-        headers: {
-          'x-api-key': req.apiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: req.model,
-          max_tokens: 16,
-          messages: [{ role: 'user', content: 'ping' }],
-        }),
-        signal: AbortSignal.timeout(8_000),
+    if (isAnthropicStyleBase(base)) {
+      await this.probeHttp(this.anthropicProbe('custom', 'Custom endpoint', withApiVersion(base, 'messages'), req));
+    } else {
+      await this.probeHttp({
+        provider: 'custom',
+        label: 'Custom endpoint',
+        url: withApiVersion(base, 'models'),
+        method: 'GET',
+        headers: { Authorization: `Bearer ${req.apiKey}` },
       });
-      if (!res.ok) {
-        const body = await res.text().catch(() => '');
-        throw new Error(`Custom endpoint responded ${res.status}: ${safeErrorMessage(body)}`);
-      }
-      return { latencyMs: Date.now() - started, model: req.model };
-    }
-    // OpenAI-style: GET /v1/models
-    const res = await fetch(withApiVersion(base, 'models'), {
-      headers: { Authorization: `Bearer ${req.apiKey}` },
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Custom endpoint responded ${res.status}: ${safeErrorMessage(body)}`);
     }
     return { latencyMs: Date.now() - started, model: req.model };
   }
 }
 
-async function* sseData(response: Response): AsyncIterable<string> {
-  if (!response.body) throw new Error('streaming provider returned an empty body');
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  try {
-    while (true) {
-      const part = await reader.read();
-      buffer += decoder.decode(part.value, { stream: !part.done });
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() ?? '';
-      for (const line of lines) {
-        if (line.startsWith('data:')) yield line.slice(5).trim();
-      }
-      if (part.done) break;
-    }
-    if (buffer.startsWith('data:')) yield buffer.slice(5).trim();
-  } finally {
-    reader.releaseLock();
-  }
+function openAiHeaders(apiKey: string): Record<string, string> {
+  return { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' };
 }
 
-async function* parseOpenAiStream(response: Response, prompt: string): AsyncIterable<LlmStreamChunk> {
-  const promptTokens = LlmRouter.estimateTokens(prompt);
-  for await (const data of sseData(response)) {
-    if (!data || data === '[DONE]') {
-      yield { text: '', promptTokens, done: true };
-      return;
-    }
-    const parsed = JSON.parse(data) as { choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }> };
-    const text = parsed.choices?.[0]?.delta?.content ?? '';
-    if (text) yield { text };
-  }
-  yield { text: '', promptTokens, done: true };
-}
-
-async function* parseAnthropicStream(response: Response, prompt: string): AsyncIterable<LlmStreamChunk> {
-  const promptTokens = LlmRouter.estimateTokens(prompt);
-  for await (const data of sseData(response)) {
-    if (!data || data === '[DONE]') continue;
-    const parsed = JSON.parse(data) as { type?: string; delta?: { type?: string; text?: string }; message?: { usage?: { input_tokens?: number } }; usage?: { output_tokens?: number } };
-    if (parsed.type === 'content_block_delta' && parsed.delta?.type === 'text_delta' && parsed.delta.text) {
-      yield { text: parsed.delta.text };
-    }
-    if (parsed.type === 'message_delta' || parsed.type === 'message_stop') {
-      yield { text: '', promptTokens: parsed.message?.usage?.input_tokens ?? promptTokens, completionTokens: parsed.usage?.output_tokens, done: true };
-      return;
-    }
-  }
-  yield { text: '', promptTokens, done: true };
-}
-
-function withApiVersion(baseUrl: string, resource: 'chat/completions' | 'messages' | 'models'): string {
-  return baseUrl.endsWith('/v1') ? `${baseUrl}/${resource}` : `${baseUrl}/v1/${resource}`;
+function anthropicHeaders(apiKey: string): Record<string, string> {
+  return { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
 }

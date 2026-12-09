@@ -24,7 +24,7 @@ describe('LlmRouter', () => {
     expect(command).toBeInstanceOf(ConverseCommand);
     expect(command.input).toMatchObject({
       modelId: 'amazon.nova-lite-v1:0',
-      inferenceConfig: { temperature: 0.2, maxTokens: 1024 },
+      inferenceConfig: { temperature: 0.2, maxTokens: 8192 },
     });
   });
 
