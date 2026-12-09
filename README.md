@@ -54,7 +54,7 @@ software—not another prompt notebook or opaque hosted runtime.
 | Planner, executor, compiler | Run against the configured model. Their offline tests use scripted models and recorded replay fixtures; live behaviour is measured by the [live evals](docs/evaluation/README.md). |
 | Evaluation gate | Release approval and canary rollback judge a release by its newest completed eval run. |
 | Self-evolve | Real cycles on the goal evolver; see [self-evolve operations](docs/operations/self-evolve.md). |
-| Schedules | Only the `self-evolve` schedule kind has a handler. `eval` and `release-rotation` schedules have none and are disabled on their first fire. |
+| Schedules | Cron-driven evaluations, canary rotations and self-evolve cycles; see [schedules](docs/operations/schedules.md). |
 
 ## Quickstart
 

@@ -16,9 +16,21 @@ import { Badge } from '@/components/ui/badge';
 import { QueryError } from '@/components/brand/query-error';
 
 const KIND_OPTIONS = [
-  { value: 'eval', label: 'Eval run' },
-  { value: 'self-evolve', label: 'Self-evolve cycle' },
-  { value: 'release-rotation', label: 'Release rotation' },
+  {
+    value: 'eval',
+    label: 'Eval run',
+    description: "Runs the release's own manifest on every case of its capability's datasets and records a scored eval run for each dataset.",
+  },
+  {
+    value: 'self-evolve',
+    label: 'Self-evolve cycle',
+    description: "Starts a self-evolve cycle for the release's capability; a revision that beats the active release is filed as a proposal for review.",
+  },
+  {
+    value: 'release-rotation',
+    label: 'Release rotation',
+    description: 'Raises a canary by 25 points when its latest evaluation passes, and promotes it to active at 100%. Failing canaries are left to automatic rollback.',
+  },
 ] as const;
 
 type ScheduleKind = typeof KIND_OPTIONS[number]['value'];
@@ -125,6 +137,7 @@ export default function SchedulesPage() {
                 ariaLabel="Schedule kind"
                 triggerClassName="w-full"
               />
+              <p className="mt-2 text-xs text-text-subtle">{KIND_OPTIONS.find((option) => option.value === kind)?.description}</p>
             </div>
           </div>
           <div>
