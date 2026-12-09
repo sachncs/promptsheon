@@ -3,7 +3,7 @@ import type { FastifyReply } from 'fastify';
 import { SseHub } from './hub.js';
 import { SseServerClient } from './client.js';
 
-export type StreamEventName =
+type StreamEventName =
   | 'execution_start'
   | 'node_start'
   | 'node_complete'

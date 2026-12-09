@@ -1,5 +1,5 @@
 /** Name of the HttpOnly cookie used by the browser control plane session. */
-export const BROWSER_SESSION_COOKIE = 'promptsheon_session';
+const BROWSER_SESSION_COOKIE = 'promptsheon_session';
 
 const COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 

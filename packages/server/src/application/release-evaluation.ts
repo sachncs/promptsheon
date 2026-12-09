@@ -12,7 +12,7 @@ export const MINIMUM_RELEASE_EVALUATION_SCORE = 0.7;
  * - `pending`: no run has completed yet, but at least one is still running.
  * - `none`: the release has never been evaluated.
  */
-export type EvaluationVerdict = 'pass' | 'fail' | 'pending' | 'none';
+type EvaluationVerdict = 'pass' | 'fail' | 'pending' | 'none';
 
 /** A verdict together with the run that decided it, when one did. */
 export interface EvaluationAssessment {

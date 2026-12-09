@@ -1,6 +1,5 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { camelize } from './base.js';
 
 export interface Team {
   id: string;

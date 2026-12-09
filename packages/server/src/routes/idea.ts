@@ -8,7 +8,7 @@ const MAX_CONSTRAINTS = 20;
 const MAX_EXAMPLE_JSON_LENGTH = 10_000;
 
 /** Request body of `POST /api/ideas/plan`; array lengths and example sizes are bounded. */
-export const PlanIdeaSchema = z.object({
+const PlanIdeaSchema = z.object({
   idea: z.string().min(1).max(10000),
   constraints: z.array(z.string().max(500)).max(MAX_CONSTRAINTS).optional(),
   examples: z.array(z.object({

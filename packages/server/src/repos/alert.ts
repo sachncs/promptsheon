@@ -1,6 +1,6 @@
 import type { AlertRule, Alert } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
-import { BaseRepo, camelize } from './base.js';
+import { camelize } from './base.js';
 
 function toAlertRule(row: Record<string, unknown>): AlertRule {
   const value = camelize(row) as unknown as AlertRule;

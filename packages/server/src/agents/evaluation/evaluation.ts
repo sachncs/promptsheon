@@ -33,7 +33,7 @@ function parseEvaluationExpected(raw: string): unknown {
 }
 
 /** Per-case verdict. `error` means the case could not be scored at all. */
-export type CaseOutcome = 'pass' | 'fail' | 'error';
+type CaseOutcome = 'pass' | 'fail' | 'error';
 
 /** What one case run reports to `onCaseResult`. */
 export interface CaseResult {

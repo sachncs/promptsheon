@@ -1,7 +1,7 @@
 import type { Finding, PromptVerdict } from '../repos/prompt-scan.js';
 import { scan } from './prompt-scanner.js';
 
-export interface BenchmarkCase {
+interface BenchmarkCase {
   id: string;
   category: string;
   name: string;
@@ -18,7 +18,7 @@ export interface BenchmarkDataset {
   cases: BenchmarkCase[];
 }
 
-export interface CaseResult {
+interface CaseResult {
   id: string;
   category: string;
   name: string;

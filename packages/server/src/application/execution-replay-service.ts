@@ -3,7 +3,7 @@ import type { Execution, Manifest, ReplayDiffSummary } from '@promptsheon/shared
 import { ExecutionRepo } from '../repos/execution.js';
 import { ManifestRepo } from '../repos/manifest.js';
 import { TraceRepo } from '../repos/trace.js';
-import type { ExecutionTrace, ManifestGraphExecutor, ExecuteOptions } from '../agents/executor/index.js';
+import type { ExecutionTrace, ExecuteOptions } from '../agents/executor/index.js';
 import { safeErrorMessage } from '../observability/error-message.js';
 
 export interface ReplayExecutor {
@@ -250,4 +250,3 @@ export class ReplayManifestMissingError extends Error {
 
 // Make the executor type structurally compatible with the real one
 // without forcing the service to import Strands types.
-export type { ManifestGraphExecutor };

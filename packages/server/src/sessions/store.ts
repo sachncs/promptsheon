@@ -1,5 +1,3 @@
-import { InMemoryStorage, LocalFileStorage } from '@strands-agents/sdk/storage';
-import { SessionManager, type Storage } from '@strands-agents/sdk';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -106,13 +104,3 @@ export class SessionStore {
     await fs.writeFile(path, JSON.stringify(state, null, 2), 'utf-8');
   }
 }
-
-/**
- * Wrap a Strands SessionManager around our SessionStore for
- * integration with Strands Agent's sessionManager hook.
- */
-export function createStrandsSessionManager(sessionId: string, storage: Storage = new InMemoryStorage()): SessionManager {
-  return new SessionManager({ sessionId, storage });
-}
-
-export { LocalFileStorage, InMemoryStorage };

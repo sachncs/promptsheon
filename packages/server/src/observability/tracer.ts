@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type Database from 'better-sqlite3';
 import type { TraceRepo, TraceSpan, TraceRun } from '../repos/trace.js';
 import {
   context as otelContext,
@@ -144,27 +143,6 @@ export class Tracer {
   private otelEnded = false;
 }
 
-/**
- * Convenience constructor: open a new trace and return a Tracer
- * bound to it. Caller is responsible for calling .finalize().
- */
-export function startTrace(
-  repo: TraceRepo,
-  input: {
-    organizationId: string;
-    actorId?: string | null;
-    executionId?: string | null;
-    sessionId?: string | null;
-    environment?: string;
-    name: string;
-    model?: string | null;
-    attributes?: Record<string, unknown>;
-  },
-): Tracer {
-  const run = repo.startRun(input);
-  return new Tracer(run, repo);
-}
-
 function toOtelAttributes(attributes: Record<string, unknown> | undefined): Attributes {
   const result: Attributes = {};
   for (const [key, value] of Object.entries(attributes ?? {})) {
@@ -189,11 +167,3 @@ function toOtelSpanKind(kind: 'internal' | 'llm' | 'tool' | 'retrieval' | 'agent
     default: return SpanKind.INTERNAL;
   }
 }
-
-/**
- * _db arg is unused — kept for symmetry with other utilities
- * that may want to wrap open + start. Currently the only reason
- * to import this file is to attach a Tracer to a running
- * execution; nothing else needs the bare db handle.
- */
-export type _db = Database.Database;

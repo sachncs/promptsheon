@@ -12,14 +12,6 @@ const VaultSetSchema = z.object({
   value: z.string().min(1),
 });
 
-const ExportRequestSchema = z.object({
-  organizationId: z.string(),
-});
-
-const PurgeRequestSchema = z.object({
-  organizationId: z.string(),
-});
-
 const CostQuerySchema = z.object({
   organizationId: z.string(),
   days: z.coerce.number().int().min(1).max(365).optional(),

@@ -131,7 +131,7 @@ function toVersion(row: VersionRow): EvalSuiteVersion {
 export class EvalSuiteRepo {
   constructor(private db: Database.Database) {}
 
-  private capabilityScope(organizationId: string): string {
+  private capabilityScope(): string {
     return `
       JOIN capabilities c ON c.id = s.capability_id
       JOIN projects p ON p.id = c.project_id
@@ -158,7 +158,7 @@ export class EvalSuiteRepo {
     const rows = this.db
       .prepare(
         `SELECT s.* FROM eval_suites s
-         ${this.capabilityScope(organizationId)}${capabilityFilter}
+         ${this.capabilityScope()}${capabilityFilter}
          ORDER BY s.created_at DESC`,
       )
       .all(...params) as SuiteRow[];
@@ -169,7 +169,7 @@ export class EvalSuiteRepo {
     const rows = this.db
       .prepare(
         `SELECT s.* FROM eval_suites s
-         ${this.capabilityScope(organizationId)} AND s.repository_id = ?
+         ${this.capabilityScope()} AND s.repository_id = ?
          ORDER BY s.created_at DESC`,
       )
       .all(organizationId, repositoryId) as SuiteRow[];
@@ -187,7 +187,7 @@ export class EvalSuiteRepo {
     const row = this.db
       .prepare(
         `SELECT s.* FROM eval_suites s
-         ${this.capabilityScope(organizationId)} AND s.id = ?`,
+         ${this.capabilityScope()} AND s.id = ?`,
       )
       .get(organizationId, id) as SuiteRow | undefined;
     return row ? toSuite(row) : null;
@@ -290,11 +290,6 @@ export class EvalSuiteRepo {
     };
   }
 
-  // Marker to silence unused-import on platforms where GraderSpec is not
-  // resolved transitively. The actual usage is via toVersion's
-  // JSON.parse roundtrip above.
-  private _types: GraderSpec[] = [];
-
   listVersions(suiteId: string): EvalSuiteVersion[] {
     const rows = this.db
       .prepare(
@@ -316,7 +311,7 @@ export class EvalSuiteRepo {
       .prepare(
         `SELECT v.* FROM eval_suite_versions v
          JOIN eval_suites s ON s.id = v.suite_id
-         ${this.capabilityScope(organizationId)} AND v.id = ?`,
+         ${this.capabilityScope()} AND v.id = ?`,
       )
       .get(organizationId, id) as VersionRow | undefined;
     return row ? toVersion(row) : null;
@@ -334,7 +329,7 @@ export class EvalSuiteRepo {
       .prepare(
         `SELECT v.* FROM eval_suite_versions v
          JOIN eval_suites s ON s.id = v.suite_id
-         ${this.capabilityScope(organizationId)} AND s.id = ? AND v.version = ?`,
+         ${this.capabilityScope()} AND s.id = ? AND v.version = ?`,
       )
       .get(organizationId, suiteId, version) as VersionRow | undefined;
     return row ? toVersion(row) : null;

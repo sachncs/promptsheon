@@ -14,7 +14,7 @@
  * surface; this class is the state owner.
  */
 
-export type FailureKind = 'timeout' | 'crash' | 'rate-limit';
+type FailureKind = 'timeout' | 'crash' | 'rate-limit';
 
 export interface FailureSpec {
   kind: FailureKind;

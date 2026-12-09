@@ -15,7 +15,7 @@ export interface GoalSummary {
   lastUpdated: string;
 }
 
-export interface GoalDetail {
+interface GoalDetail {
   manifestHash: string;
   bestScore: number;
   bestManifestHash: string;

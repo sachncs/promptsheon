@@ -9,7 +9,7 @@ import type { LlmRouter, LlmCompleteRequest } from '../llm/router.js';
  * single trace_run. The eval library writes one of these to the
  * trace_scores table for every (run, evaluator) pair.
  */
-export interface EvalResult {
+interface EvalResult {
   evaluator: string;
   name: string;
   value: number | null;
@@ -31,7 +31,7 @@ export interface Evaluator {
   run(ctx: EvaluatorContext): Promise<EvalResult>;
 }
 
-export interface EvaluatorContext {
+interface EvaluatorContext {
   traceRunId: string;
   spans: ReadonlyArray<{
     name: string;

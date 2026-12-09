@@ -37,7 +37,6 @@ import { registerApiKeyRoutes } from './api-keys.js';
 import { registerBootstrapRoutes } from './bootstrap.js';
 import type { LlmRouter } from '../llm/router.js';
 import { registerRepoRoutes, type RepoDeps } from './repo.js';
-import { RepositoryService } from '../application/repository-service.js';
 import { registerContentsRoutes, type ContentsDeps } from './contents.js';
 import { registerCommitRoutes, type CommitDeps } from './commits.js';
 import { registerMergeRequestRoutes, type MRDeps } from './mr.js';

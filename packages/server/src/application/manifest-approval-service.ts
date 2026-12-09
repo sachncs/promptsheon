@@ -1,7 +1,7 @@
 import type { Manifest } from '@promptsheon/shared';
 
 /** A persisted maker-checker vote returned by the approval workflow. */
-export interface ManifestApproval {
+interface ManifestApproval {
   userId: string;
   vote: string;
   comment: string;

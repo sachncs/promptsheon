@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import type { Manifest } from '@promptsheon/shared';
 
 /** A durable snapshot of one evolution iteration. */
-export interface GoalEvolutionSnapshotRecord {
+interface GoalEvolutionSnapshotRecord {
   iteration: number;
   manifestHash: string;
   manifest: Manifest;

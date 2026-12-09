@@ -4,7 +4,7 @@ import type { UserRepo } from '../repos/user.js';
 import type { VaultRepo } from '../repos/vault.js';
 import type { SettingsResolver } from '../settings/resolver.js';
 
-export type LlmProvider = 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
+type LlmProvider = 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
 
 export interface LlmSettingsInput {
   provider: LlmProvider;

@@ -55,5 +55,5 @@ export class StrandsEvaluatorAdapter {
   }
 }
 
-export { EvaluatorRegistry, EVALUATOR_NAMES };
+export { EvaluatorRegistry };
 export type { EvaluatorName };

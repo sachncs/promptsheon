@@ -21,13 +21,13 @@ export interface ExecutionWorkHandler {
   run(job: ExecutionJob, context: ExecutionWorkContext): Promise<unknown>;
 }
 
-export interface ExecutionWorkContext {
+interface ExecutionWorkContext {
   signal: AbortSignal;
   checkpoint: CheckpointPort;
 }
 
 /** Longest provider-requested retry delay honoured; a hostile or broken `retry-after` cannot park a job indefinitely. */
-export const MAX_RETRY_AFTER_MS = 5 * 60_000;
+const MAX_RETRY_AFTER_MS = 5 * 60_000;
 
 /** Error metadata used by the worker to decide whether a failed attempt is retryable. */
 export class ExecutionWorkError extends Error {

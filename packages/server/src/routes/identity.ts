@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { cedarGate } from '../policy/gate.js';
-import { NotFoundError } from '@promptsheon/shared';
 import type { IdentityService } from '../application/identity-service.js';
 import { parseParams } from './validate.js';
 

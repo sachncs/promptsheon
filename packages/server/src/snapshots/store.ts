@@ -1,7 +1,6 @@
-import { mkdtemp, readFile, unlink, writeFile, mkdir, rename } from 'node:fs/promises';
+import { readFile, unlink, writeFile, mkdir, rename } from 'node:fs/promises';
 import { readdirSync, statSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { Snapshot, Agent } from '@strands-agents/sdk';
 
@@ -150,14 +149,4 @@ function isStoredSnapshotMeta(value: unknown): value is StoredSnapshotMeta {
     && typeof candidate.byteSize === 'number'
     && Number.isSafeInteger(candidate.byteSize)
     && candidate.byteSize >= 0;
-}
-
-/**
- * Convenience factory for tmpdir-backed storage (for tests).
- */
-export async function createTmpSnapshotStore(): Promise<SnapshotStore> {
-  const dir = await mkdtemp(join(tmpdir(), 'snapshot-test-'));
-  const store = new SnapshotStore({ storageDir: dir });
-  await store.init();
-  return store;
 }

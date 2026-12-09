@@ -28,7 +28,7 @@ export const DEFAULT_ALPHA = 0.05;
 export const DEFAULT_BAYES_SAMPLES = 10_000;
 
 /** Seed used when the caller does not supply one, so reports are reproducible. */
-export const DEFAULT_SEED = 0x5eed;
+const DEFAULT_SEED = 0x5eed;
 
 const Z_95 = 1.959964;
 
@@ -53,9 +53,9 @@ export interface VariantStats {
 export type Interval = [number, number];
 
 /** Outcome of one pairwise comparison. */
-export type PairVerdict = 'significant' | 'not_significant' | 'inconclusive';
+type PairVerdict = 'significant' | 'not_significant' | 'inconclusive';
 
-export interface PairwiseSignificance {
+interface PairwiseSignificance {
   a: string;
   b: string;
   /** Two-sided Fisher exact p-value for equal pass-rates. */
@@ -83,7 +83,7 @@ export interface BayesianSummary {
   credibleIntervalB: Interval;
 }
 
-export type ReportVerdict = 'winner' | 'no_difference' | 'inconclusive';
+type ReportVerdict = 'winner' | 'no_difference' | 'inconclusive';
 
 export interface SignificanceReport {
   variants: VariantStats[];

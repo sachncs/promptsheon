@@ -28,7 +28,7 @@ import { createPrivateKey, createPublicKey, sign, verify, KeyObject } from 'node
  * itself is constant-time for the underlying ed25519 primitive.
  */
 
-export interface SvidPayload {
+interface SvidPayload {
   iss: string;
   sub: string;
   org: string;
