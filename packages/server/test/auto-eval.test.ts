@@ -193,25 +193,29 @@ describe('AutoEval LLM judge', () => {
   }
 
   it('judges with the configured provider and the requested model', async () => {
-    const { traceRepo, scoreRepo, router, requests, run, judgeRow } = setup('```json\n{"score": 0.9, "rationale": "good"}\n```');
+    const { traceRepo, scoreRepo, router, requests, run, judgeRow } = setup('```json\n{"score": 0.9, "passed": true, "reasoning": "good"}\n```');
     const autoEval = new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } });
     await autoEval.run(run.id, { judgeModel: 'claude-haiku-5-5' });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ provider: 'anthropic', model: 'claude-haiku-5-5' });
     expect(judgeRow()).toMatchObject({ value: 0.9, label: 'pass', rationale: 'good' });
+    // The shared judge contract and the transcript reach the judge in one request.
+    expect(requests[0]?.prompt).toContain('Respond with a single JSON object');
+    expect(requests[0]?.prompt).toContain('"transcript":"the answer"');
   });
 
   it('lets the caller override the provider', async () => {
-    const { traceRepo, scoreRepo, router, requests, run } = setup('{"score": 0.2}');
+    const { traceRepo, scoreRepo, router, requests, run } = setup('{"score": 0.2, "passed": false, "reasoning": "weak"}');
     const autoEval = new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } });
     await autoEval.run(run.id, { judgeModel: 'm', judgeProvider: 'custom' });
     expect(requests[0]?.provider).toBe('custom');
   });
 
   it.each([
-    ['out-of-range score', '{"score": 7, "rationale": "x"}'],
+    ['out-of-range score', '{"score": 7, "passed": true, "reasoning": "x"}'],
+    ['a pass that contradicts its score', '{"score": 0.1, "passed": true, "reasoning": "x"}'],
     ['prose without JSON', 'I would say it is fine.'],
-    ['missing score', '{"rationale": "x"}'],
+    ['missing score', '{"passed": true, "reasoning": "x"}'],
   ])('records judge_error with no value for %s', async (_label, content) => {
     const { traceRepo, scoreRepo, router, run, judgeRow } = setup(content);
     await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } }).run(run.id, { judgeModel: 'm' });

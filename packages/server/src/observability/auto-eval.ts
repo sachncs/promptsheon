@@ -1,8 +1,7 @@
-import { z } from 'zod';
-import { JUDGE_PASS_THRESHOLD, parseJudgeJson } from '../evaluation/judge.js';
+import { LlmJudge } from '../evaluation/judge.js';
 import type { TraceRepo } from '../repos/trace.js';
 import type { TraceScoreRepo } from '../repos/trace-score.js';
-import type { LlmRouter, LlmCompleteRequest } from '../llm/router.js';
+import type { LlmRouter } from '../llm/router.js';
 
 /**
  * EvalResult — the output of a single evaluator run against a
@@ -147,11 +146,6 @@ class TokenCostEvaluator implements Evaluator {
   }
 }
 
-const JudgeScoreSchema = z.object({
-  score: z.number().finite().min(0).max(1),
-  rationale: z.string().optional(),
-});
-
 /** Where and with what an auto-eval judge call runs. */
 interface JudgeTarget {
   provider: string;
@@ -159,41 +153,38 @@ interface JudgeTarget {
 }
 
 /**
- * LLM-as-judge evaluator. It goes through the router (so spend is metered)
- * against the configured provider and model, and records a `judge_error`
- * row, never a score, when the reply is unusable.
+ * LLM-as-judge evaluator for sampled traces: the shared {@link LlmJudge},
+ * reached through the router so its spend is metered, against the configured
+ * provider and model. An unusable reply records a `judge_error` row, never a
+ * score.
  */
 class LlmJudgeEvaluator implements Evaluator {
   readonly name = 'llm-judge';
   readonly kind = 'llm' as const;
-  constructor(
-    private readonly deps: { router: Pick<LlmRouter, 'complete'>; prompt: string; target: JudgeTarget },
-  ) {}
+  private readonly judge: LlmJudge;
+
+  constructor(deps: { router: Pick<LlmRouter, 'complete'>; prompt: string; target: JudgeTarget }) {
+    this.judge = new LlmJudge(deps.prompt, async (systemPrompt, payload) => {
+      const reply = await deps.router.complete({
+        prompt: `${systemPrompt}\n\n${payload}`,
+        model: deps.target.model,
+        provider: deps.target.provider,
+        // Required by the router type; it omits it on the wire for models that reject sampling parameters.
+        temperature: 0,
+      });
+      return reply.content;
+    });
+  }
+
   async run(ctx: EvaluatorContext): Promise<EvalResult> {
-    const request: LlmCompleteRequest = {
-      prompt: [
-        this.deps.prompt,
-        '',
-        '--- Begin transcript ---',
-        ctx.outputText ?? '',
-        '--- End transcript ---',
-        '',
-        'Reply with JSON of the shape {"score": <0-1 number>, "rationale": "<short reason>"}. No other text.',
-      ].join('\n'),
-      model: this.deps.target.model,
-      provider: this.deps.target.provider,
-      // Required by the router type; it omits it on the wire for models that reject sampling parameters.
-      temperature: 0,
-    };
     try {
-      const reply = await this.deps.router.complete(request);
-      const judged = parseJudgeJson(reply.content, JudgeScoreSchema);
+      const verdict = await this.judge.judge({ transcript: ctx.outputText ?? '' });
       return {
         evaluator: this.name,
         name: 'judge_score',
-        value: judged.score,
-        label: judged.score >= JUDGE_PASS_THRESHOLD ? 'pass' : 'fail',
-        rationale: judged.rationale ?? null,
+        value: verdict.score,
+        label: verdict.passed ? 'pass' : 'fail',
+        rationale: verdict.reasoning,
       };
     } catch (err) {
       return {

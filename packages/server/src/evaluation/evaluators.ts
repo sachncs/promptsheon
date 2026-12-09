@@ -1,6 +1,6 @@
 import type { AppConfig } from '@promptsheon/shared';
 import { createModel } from '../agents/model.js';
-import { LlmJudge, type JudgeModelFactory } from './judge.js';
+import { LlmJudge, strandsJudgeTransport, type JudgeModelFactory } from './judge.js';
 
 /** One tool invocation made by the agent under evaluation. */
 export interface ToolCallRecord {
@@ -83,7 +83,7 @@ export function createJudgeEvaluator(
   if (config.llm.defaultProvider === 'simulated') {
     return { name, evaluate: async (input) => simulatedResult(name, input) };
   }
-  return new JudgeEvaluator(name, new LlmJudge(instruction, modelFactory));
+  return new JudgeEvaluator(name, new LlmJudge(instruction, strandsJudgeTransport(modelFactory)));
 }
 
 /** Deterministic, credential-free scorer used when the provider is `simulated`. */

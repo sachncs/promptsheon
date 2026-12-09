@@ -6,6 +6,7 @@ import {
   LlmJudge,
   parseJudgeJson,
   parseJudgeOutput,
+  strandsJudgeTransport,
 } from '../src/evaluation/judge.js';
 import { buildEvaluatorRegistry } from '../src/evaluation/evaluators.js';
 import { EvaluatorRegistry } from '../src/agents/evaluation/registry.js';
@@ -79,7 +80,7 @@ describe('parseJudgeJson', () => {
 describe('LlmJudge', () => {
   it('sends the payload with trajectory fields and the output contract, without sampling parameters', async () => {
     const model = new ScriptedModel([textTurn(GOOD)]);
-    const judge = new LlmJudge('Judge the trajectory.', () => model);
+    const judge = new LlmJudge('Judge the trajectory.', strandsJudgeTransport(() => model));
     const toolCalls = [{ tool: 'search', args: { q: 'cats' } }];
 
     const verdict = await judge.judge({ actual: 'a', expected: 'b', inputs: {}, toolCalls, transcript: 'user: hi' });
@@ -95,17 +96,17 @@ describe('LlmJudge', () => {
 
   it('parses a fenced reply from the model', async () => {
     const model = new ScriptedModel([textTurn('```json\n' + GOOD + '\n```')]);
-    await expect(new LlmJudge('x', () => model).judge({})).resolves.toMatchObject({ score: 0.8 });
+    await expect(new LlmJudge('x', strandsJudgeTransport(() => model)).judge({})).resolves.toMatchObject({ score: 0.8 });
   });
 
   it('surfaces unusable output as JudgeParseError', async () => {
     const model = new ScriptedModel([textTurn('no idea')]);
-    await expect(new LlmJudge('x', () => model).judge({})).rejects.toBeInstanceOf(JudgeParseError);
+    await expect(new LlmJudge('x', strandsJudgeTransport(() => model)).judge({})).rejects.toBeInstanceOf(JudgeParseError);
   });
 
   it('propagates provider failures', async () => {
     const model = new ScriptedModel([errorTurn(new Error('overloaded'))]);
-    await expect(new LlmJudge('x', () => model).judge({})).rejects.toThrow('overloaded');
+    await expect(new LlmJudge('x', strandsJudgeTransport(() => model)).judge({})).rejects.toThrow('overloaded');
   });
 });
 

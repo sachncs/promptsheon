@@ -126,28 +126,39 @@ export function parseJudgeOutput(text: string): JudgeVerdict {
 }
 
 /**
- * The single LLM-as-judge implementation. Every provider-backed evaluator
- * and scorer delegates here, so prompt contract, parsing and sampling policy
- * change in one place.
+ * Sends one judging request, a system prompt and a payload, and returns the
+ * model's reply text. Transports differ only in how they reach a model.
+ */
+export type JudgeTransport = (systemPrompt: string, payload: string) => Promise<string>;
+
+/**
+ * Reaches the judge model through a Strands agent. A fresh agent per call
+ * keeps judgements independent of one another.
+ */
+export function strandsJudgeTransport(modelFactory: JudgeModelFactory): JudgeTransport {
+  return async (systemPrompt, payload) => {
+    const agent = new Agent({ model: modelFactory(), systemPrompt, printer: false });
+    return extractText(await agent.invoke(payload));
+  };
+}
+
+/**
+ * The single LLM-as-judge implementation. Every provider-backed evaluator,
+ * scorer and trace auto-eval delegates here, so prompt contract, parsing and
+ * sampling policy change in one place.
  *
- * No temperature is sent: newer Claude models reject it. Run-to-run
+ * No temperature is chosen here: newer Claude models reject it. Run-to-run
  * stability comes from repeated trials, not from sampling parameters.
  */
 export class LlmJudge {
   constructor(
     private readonly instruction: string,
-    private readonly modelFactory: JudgeModelFactory,
+    private readonly transport: JudgeTransport,
   ) {}
 
   /** Scores `payload` (serialised as JSON for the judge) and returns a validated verdict. */
   async judge(payload: object): Promise<JudgeVerdict> {
-    // A fresh agent per call keeps judgements independent of one another.
-    const agent = new Agent({
-      model: this.modelFactory(),
-      systemPrompt: `${this.instruction}\n\n${JUDGE_OUTPUT_CONTRACT}`,
-      printer: false,
-    });
-    const result = await agent.invoke(JSON.stringify(payload));
-    return parseJudgeOutput(extractText(result));
+    const reply = await this.transport(`${this.instruction}\n\n${JUDGE_OUTPUT_CONTRACT}`, JSON.stringify(payload));
+    return parseJudgeOutput(reply);
   }
 }
