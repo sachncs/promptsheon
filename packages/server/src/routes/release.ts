@@ -392,7 +392,14 @@ export function registerReleaseRoutes(
       return reply.code(400).send({ error: { code: 'INVALID_ROLLBACK', message: 'Cannot rollback to the current release' } });
     }
 
-    const result = repo.rollbackAtomicallyInOrg(current.id, target.id, organizationId);
+    if (target.capabilityId !== current.capabilityId || target.environment !== current.environment) {
+      return reply.code(409).send({ error: { code: 'INVALID_ROLLBACK_TARGET', message: 'Rollback target must belong to the same capability and environment' } });
+    }
+
+    const result = repo.rollbackAtomicallyInOrg(current.id, target.id, organizationId, {
+      actorId: actorOf(request),
+      reason: `manual rollback to ${target.id}`,
+    });
     if (!result) {
       return reply.code(500).send({ error: { code: 'ROLLBACK_FAILED', message: 'Atomic rollback failed' } });
     }
