@@ -575,6 +575,61 @@
       "path": "/api/incidents/:id/decide"
     },
     {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "GET",
+      "path": "/api/knowledge/concepts"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "GET",
+      "path": "/api/knowledge/concept"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "PUT",
+      "path": "/api/knowledge/concept"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "POST",
+      "path": "/api/knowledge/concept/verify"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "POST",
+      "path": "/api/knowledge/concept/deprecate"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "GET",
+      "path": "/api/knowledge/search"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "GET",
+      "path": "/api/knowledge/browse"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "GET",
+      "path": "/api/knowledge/log"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "POST",
+      "path": "/api/knowledge/curate"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "GET",
+      "path": "/api/knowledge/bundle"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "POST",
+      "path": "/api/knowledge/bundle"
+    },
+    {
       "file": "packages/server/src/routes/manifest-approval.ts",
       "method": "POST",
       "path": "/api/manifests/:hash/approve"
@@ -1375,6 +1430,7 @@
     "packages/server/src/application/execution-service.ts",
     "packages/server/src/application/health-service.ts",
     "packages/server/src/application/identity-service.ts",
+    "packages/server/src/application/knowledge-service.ts",
     "packages/server/src/application/llm-settings-service.ts",
     "packages/server/src/application/manifest-approval-service.ts",
     "packages/server/src/application/mutation-evaluation-service.ts",
@@ -1415,6 +1471,7 @@
     "packages/server/src/repos/goal-evolution.ts",
     "packages/server/src/repos/idempotency.ts",
     "packages/server/src/repos/incident.ts",
+    "packages/server/src/repos/knowledge.ts",
     "packages/server/src/repos/llm-response-cache.ts",
     "packages/server/src/repos/manifest.ts",
     "packages/server/src/repos/mr.ts",
@@ -1434,6 +1491,7 @@
     "packages/server/src/repos/search.ts",
     "packages/server/src/repos/self-evolve-cycle.ts",
     "packages/server/src/repos/signing-key.ts",
+    "packages/server/src/repos/sql-time.ts",
     "packages/server/src/repos/system-config.ts",
     "packages/server/src/repos/tag.ts",
     "packages/server/src/repos/team.ts",
@@ -1522,7 +1580,9 @@
     "packages/shared/db/migrations/071_user_quota_reservations.up.sql",
     "packages/shared/db/migrations/072_goal_evolution_state.up.sql",
     "packages/shared/db/migrations/073_cost_ledger.up.sql",
-    "packages/shared/db/migrations/074_self_evolve_cycles.up.sql"
+    "packages/shared/db/migrations/074_self_evolve_cycles.up.sql",
+    "packages/shared/db/migrations/075_iso_utc_timestamps.up.sql",
+    "packages/shared/db/migrations/076_knowledge.up.sql"
   ],
   "frontendRoutes": [
     {
@@ -1668,6 +1728,10 @@
     {
       "file": "frontend/src/app/app/goals/page.tsx",
       "route": "/app/goals"
+    },
+    {
+      "file": "frontend/src/app/app/knowledge/page.tsx",
+      "route": "/app/knowledge"
     },
     {
       "file": "frontend/src/app/app/manifests/[versionId]/page.tsx",
@@ -1846,7 +1910,9 @@
     "execution cancel <id>",
     "execution metrics",
     "evidence list",
-    "evidence trace <id>"
+    "evidence trace <id>",
+    "knowledge export <dir>",
+    "knowledge import <dir>"
   ],
   "sdkMethods": [
     "listRepos",
@@ -1905,6 +1971,7 @@
     "packages/server/src/agents/executor/prompt.ts",
     "packages/server/src/agents/executor/spend-guard.ts",
     "packages/server/src/agents/executor/tool-boundary.ts",
+    "packages/server/src/agents/knowledge/curator.ts",
     "packages/server/src/agents/model.ts",
     "packages/server/src/agents/planner/errors.ts",
     "packages/server/src/agents/planner/index.ts",
