@@ -8,6 +8,7 @@ import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
 import type { AppendEvidenceInput } from '../src/repos/evidence.js';
 import { TraceRepo } from '../src/repos/trace.js';
 import { UserQuotaRepo } from '../src/repos/user-quota.js';
+import { ToolRegistry, type ToolAuthorizer } from '../src/application/execution-ports.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +72,50 @@ describe('DurableExecutionService', () => {
       metadata: { agentHash, workspaceId: 'ws1' },
     });
     expect(executedManifest?.nodes[0]?.name).toBe('Simulator assistant');
+  });
+
+  it('authorizes only the tools the specification allows, for its own job, narrowed by an organization authorizer', async () => {
+    const agentHash = 'e'.repeat(64);
+    const specification = AgentSpecificationSchema.parse({
+      role: 'Tool user',
+      objective: 'Use one declared tool.',
+      prompt: { system: 'Use tools.' },
+      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
+      permissions: { allowedTools: ['kb_search', 'send_email'] },
+      lifecycle: { owner: 'test-team' },
+    });
+    const decide = async (organizationAuthorizer?: ToolAuthorizer) => {
+      const decisions: Record<string, boolean> = {};
+      const service = new DurableExecutionService(
+        new ExecutionJobRepo(db),
+        { get: async () => ({ hash: agentHash, workspaceId: 'ws1', schemaVersion: '1.0', parentHash: null, author: 'test', changeReason: 'test', status: 'published' as const, createdAt: '2026-01-01', publishedAt: '2026-01-01', specification }) },
+        {
+          execute: async (_hash, _manifest, options) => {
+            const authorizer = options.toolAuthorizer;
+            if (!authorizer) throw new Error('no tool authorizer was supplied');
+            for (const tool of ['kb_search', 'send_email', 'issue_refund']) {
+              decisions[tool] = await authorizer.authorize(tool, options.organizationId ?? '', options.executionId);
+            }
+            decisions['other-job'] = await authorizer.authorize('kb_search', options.organizationId ?? '', 'another-job');
+            decisions['other-org'] = await authorizer.authorize('kb_search', 'org2', options.executionId);
+            return { totalTokens: 0, totalCost: 0, totalLatencyMs: 1 };
+          },
+        },
+        new ExecutionCheckpointRepo(db),
+        new ToolRegistry(),
+        organizationAuthorizer,
+      );
+      const worker = service.createWorker({ workerId: 'authz-test', pollMs: 2, leaseMs: 500, maxBackoffMs: 1, random: () => 0 });
+      const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash, inputs: { input: 'hi' }, idempotencyKey: `authz-${organizationAuthorizer ? 'org' : 'spec'}` });
+      worker.start();
+      await waitFor(() => new ExecutionJobRepo(db).get('org1', job.id).state === 'completed');
+      await worker.stop();
+      return decisions;
+    };
+
+    expect(await decide()).toEqual({ kb_search: true, send_email: true, issue_refund: false, 'other-job': false, 'other-org': false });
+    const narrowed = await decide({ authorize: async (tool) => tool !== 'send_email' });
+    expect(narrowed).toMatchObject({ kb_search: true, send_email: false, issue_refund: false });
   });
 
   it('samples completed traces for asynchronous automatic evaluation', async () => {

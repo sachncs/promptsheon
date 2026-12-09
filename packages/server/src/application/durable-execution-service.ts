@@ -176,8 +176,11 @@ export class DurableExecutionService {
                 this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: false } });
                 return false;
               }
-              const allowed = this.toolAuthorizer?.authorize(toolName, organizationId, executionId) ?? true;
-              const result = await allowed;
+              // The published specification's allowlist is the policy and denies by
+              // default; an organization authorizer, when configured, can only narrow it.
+              const result = this.toolAuthorizer
+                ? await this.toolAuthorizer.authorize(toolName, organizationId, executionId)
+                : true;
               this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: result } });
               return result;
             },
