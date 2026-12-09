@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Organization knowledge: revisioned concepts stored as Open Knowledge Format
+  bundles with a typed ontology (aliases, relations), trust tiers, review and
+  freshness rules. Drafts stay hidden from agents until reviewed; authoring is
+  not review. Agents pull knowledge through tools, search ranks with
+  organization-local BM25F statistics, a curation agent turns documents into
+  drafts, and the console has a knowledge page. `promptsheon knowledge export`
+  and `knowledge import` move a bundle to and from a directory; six eval cases
+  measure whether agents answer from it.
+- Executor: each node records its tool calls and results, and release
+  evaluation and goal evolution give them to trajectory judges.
+- `eval` and `release-rotation` schedules, signing-key and data-retention
+  settings pages, and `model.called` evidence for every tool-loop model call.
 - Self-evolve cycles: a capability's active release is measured against its
   dataset and minimum score, and the goal evolver files a mutation proposal for
   a revision that beats it on held-out cases. Nothing activates automatically.
@@ -22,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has a single table in `llm/pricing.ts` (`claude-haiku-5-5` and the simulator).
 - Typed `ProviderError` with bounded retries; durable jobs honour the
   provider's retry verdict and `retry-after`.
-- Live evaluation harness (`pnpm eval:live`) with 40 cases, a spend ledger,
+- Live evaluation harness (`pnpm eval:live`) with 46 cases, a spend ledger,
   Wilson intervals, recorded replay fixtures that run in `pnpm test`, and LLM
   judge calibration tooling.
 - `pnpm knip` for unused files, exports and dependencies; CI jobs for coverage,
@@ -31,6 +43,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   self-evolve and runbooks.
 
 ### Changed
+- **Breaking for CLI scripts:** `promptsheon eval gate <repoId> <trials.json>`
+  now gates on the trials in the file and exits with the new code 9
+  (`GATE_FAILED`) when the gate fails; it used to post a sample trial and
+  exit 0.
+- **Breaking for API callers:** an eval-suite run needs at least one trial;
+  it no longer grades an invented one. A suite passes only when its mean
+  clears the threshold and no trial was vetoed by a hard grader or left
+  unscored.
+- Agent specifications are refused at `validate` and `create` with
+  `MODEL_UNPRICED` when no run could price their model, and with
+  `GUARDRAIL_UNENFORCEABLE` when an input, output, content or policy
+  guardrail has no checkable config.
+- The gateway no longer falls back to another provider after a client error,
+  refusal or unexpected tool call.
+- Trace auto-eval uses the shared LLM judge and its reply contract.
+- The default model is `claude-haiku-5-5`; models without a verified price are
+  refused unless `llm.allowUnpricedModels` is set, for streaming too.
+- Server tests are type-checked as part of `pnpm typecheck`, and CI runs every
+  browser spec.
 - `.env.example` targets Anthropic `claude-haiku-5-5` and lists the spend caps
   and self-evolve settings.
 - Release promotion and canary rollback judge a release by its newest
@@ -51,6 +82,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A durable job resumed after a crash repeated tool calls it had already made:
+  the journal and idempotency key now identify a call by tool, input and
+  order, not by the provider's tool-use id.
+- Spend on a refused, truncated or cancelled answer that the provider billed
+  was lost; it now reaches the trace and the cost ledger.
+- Eval-suite regex graders accepted patterns that backtrack catastrophically.
+- OpenAI-format cached prompt tokens were priced at the full input rate.
+- Goal evolution read an aggregate with an errored scorer as a real score.
+- CLI dry runs printed the API key.
+- Signing-key management was open to non-admins.
+- Cost caps and a turn limit now bind across executor tool loops.
+- Knowledge imports kept reviews whose reviewed content had changed.
+- Stored timestamps are ISO-8601 UTC.
 - `GET /api/analytics/cost` and the budget forecast returned every tenant's
   spend; they are now scoped to the requesting organization.
 

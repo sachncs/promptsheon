@@ -41,7 +41,7 @@ Model behaviour is tested in three tiers. Only the first two run in
 |---|---|---|---|
 | Deterministic scripted | Executor, planner, compiler and evolver logic against scripted models (`test/helpers`), including provider failures, truncation and refusals | `pnpm test` | none |
 | Replay fixtures | Recorded live runs (`packages/server/test/replay/fixtures`) played back through the real executor, asserting the same trajectory checks | `pnpm test` | none |
-| Live evals | The real model on 40 cases (28 `dev`, 12 `heldout`) with trajectory checks and Wilson intervals | `pnpm --dir packages/server eval:live` | spend, capped |
+| Live evals | The real model on 46 cases (31 `dev`, 15 `heldout`) with trajectory checks and Wilson intervals | `pnpm --dir packages/server eval:live` | spend, capped |
 
 Rules:
 
