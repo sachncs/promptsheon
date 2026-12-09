@@ -1894,6 +1894,7 @@
     "packages/server/src/agents/evolution/goal-evolver.ts",
     "packages/server/src/agents/evolution/holdout.ts",
     "packages/server/src/agents/evolution/run-lock.ts",
+    "packages/server/src/agents/executor/call-cost-meter.ts",
     "packages/server/src/agents/executor/dag-validator.ts",
     "packages/server/src/agents/executor/error-classification.ts",
     "packages/server/src/agents/executor/executor.ts",
