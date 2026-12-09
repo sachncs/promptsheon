@@ -275,7 +275,8 @@ export interface SignificanceOptions {
  * The alpha is Bonferroni-corrected across all pairs. A winner needs the
  * strictly highest pass-rate and a significant result against every other
  * variant; a tie at the top or any under-sampled comparison yields no winner,
- * and the latter reports `inconclusive`.
+ * and the latter reports `inconclusive`. A variant with no conclusive case also
+ * blocks a winner and reports `inconclusive`.
  */
 export function buildSignificanceReport(
   variants: VariantStats[],
@@ -333,9 +334,15 @@ export function buildSignificanceReport(
   const top = ranked[0]!;
   const tiedAtTop = ranked.length > 1 && ranked[1]!.passRate === top.passRate;
   const topPairs = pairwise.filter((p) => p.a === top.label || p.b === top.label);
+  // A variant with no conclusive case (for example all errors) is unknown,
+  // not beaten, so it blocks a winner instead of vanishing from the report.
+  const hasUnknownVariant = variants.some((v) => v.cases === 0);
   const winner =
-    !tiedAtTop && topPairs.length > 0 && topPairs.every((p) => p.significant) ? top.label : null;
-  const underSampled = observed.length < 2 || pairwise.some((p) => p.verdict === 'inconclusive');
+    !hasUnknownVariant && !tiedAtTop && topPairs.length > 0 && topPairs.every((p) => p.significant)
+      ? top.label
+      : null;
+  const underSampled =
+    hasUnknownVariant || observed.length < 2 || pairwise.some((p) => p.verdict === 'inconclusive');
 
   return {
     variants: observed,
