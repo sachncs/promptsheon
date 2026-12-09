@@ -30,6 +30,10 @@ export interface LlmCallMetadata {
   outputText?: string;
 }
 
+/**
+ * One timed step of a trace, with status, attributes and optional LLM call details. Ends exactly
+ * once.
+ */
 export class Span {
   readonly id: string;
   readonly start: number;
@@ -98,6 +102,10 @@ export class Span {
   private readonly attributes: Record<string, unknown> = {};
 }
 
+/**
+ * Creates a trace run and its spans and persists them, finalising the run with its status and
+ * totals.
+ */
 export class Tracer {
   readonly run: TraceRun;
   readonly repo: TraceRepo;

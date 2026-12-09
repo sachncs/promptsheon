@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { SystemConfig } from '@promptsheon/shared';
 
+/** SQLite repository for the `system_config` table, using prepared statements. */
 export class SystemConfigRepo {
   constructor(private db: Database.Database) {}
 

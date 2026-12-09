@@ -36,6 +36,7 @@ const FileParamsSchema = z.object({
   '*': z.string().min(1).max(1000),
 });
 
+/** Collaborators injected into the contents route registration. */
 export interface ContentsDeps {
   repositoryService: RepositoryService;
   branchRepo: BranchRepo;
@@ -46,6 +47,10 @@ function repositoryForRequest(repositoryService: RepositoryService, request: Fas
   return repositoryService.get(id, request.orgContext?.orgId);
 }
 
+/**
+ * Registers the contents HTTP routes on the Fastify app. Serves `GET /api/repos/:id/contents`, `GET
+ * /api/repos/:id/contents/*`, `PUT /api/repos/:id/contents/*`, `DELETE /api/repos/:id/contents/*`.
+ */
 export function registerContentsRoutes(app: FastifyInstance, deps: ContentsDeps): void {
   app.get('/api/repos/:id/contents', async (request, reply) => {
     const parsedParams = parseParams(reply, RepositoryParamsSchema, request.params);

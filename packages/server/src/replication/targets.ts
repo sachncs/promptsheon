@@ -35,6 +35,7 @@
  */
 import type Database from 'better-sqlite3';
 
+/** One audit entry shipped to a replica with its source row id and previous hash. */
 export interface AuditFrame {
   /** Monotonic id assigned by the primary's audit_entries.rowid. */
   rowid: number;
@@ -54,6 +55,7 @@ export interface AuditFrame {
   };
 }
 
+/** Destination of audit replication: ships frames, reports the last applied row id and closes. */
 export interface ReplicationTarget {
   /** Ship one frame. Must be idempotent at the replica. */
   ship(frame: AuditFrame): Promise<void>;
@@ -178,6 +180,7 @@ export interface LagSample {
   lagMs: number;
 }
 
+/** Tracks when entries were emitted and applied to report replication lag. */
 export class LagTracker {
   private samples: LagSample[] = [];
 

@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 
+/** One page of results with the total number of matching rows. */
 export interface Paginated<T> {
   items: T[];
   total: number;
@@ -28,6 +29,10 @@ export function camelize<T extends Record<string, unknown>>(row: T): T {
   return out as T;
 }
 
+/**
+ * Generic base for repositories over one table keyed by `id`. Looks rows up by id and maps
+ * snake_case columns to camelCase fields.
+ */
 export class BaseRepo<T extends { id: string }> {
   constructor(
     protected db: Database.Database,

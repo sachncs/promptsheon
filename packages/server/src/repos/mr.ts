@@ -43,6 +43,7 @@ interface CommentRow {
   created_at: string;
 }
 
+/** SQLite repository for the `merge_requests` table, using prepared statements. */
 export class MergeRequestRepo {
   constructor(private db: Database.Database) {}
 

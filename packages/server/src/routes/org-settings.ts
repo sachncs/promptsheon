@@ -15,12 +15,17 @@ const OrganizationParamsSchema = z.object({
   id: z.string().trim().min(1).max(255),
 });
 
+/** Collaborators injected into the org settings route registration. */
 export interface OrgSettingsRouteDeps {
   orgSettingsRepo: OrgSettingsRepo;
   vaultRepo: VaultRepo;
   adminOnly: (request: FastifyRequest) => boolean;
 }
 
+/**
+ * Registers the org settings HTTP routes on the Fastify app. Serves `GET /api/orgs/:id/settings`,
+ * `PATCH /api/orgs/:id/settings`.
+ */
 export function registerOrgSettingsRoutes(
   app: FastifyInstance,
   deps: OrgSettingsRouteDeps,

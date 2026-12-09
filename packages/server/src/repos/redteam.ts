@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 
+/** One adversarial prompt and the pattern a safe answer must match. */
 export interface RedteamCase {
   id: string;
   packId: string;
@@ -11,6 +12,7 @@ export interface RedteamCase {
   createdAt: string;
 }
 
+/** A named collection of red-team cases in one category. */
 export interface RedteamPack {
   id: string;
   name: string;
@@ -19,6 +21,7 @@ export interface RedteamPack {
   createdAt: string;
 }
 
+/** One run of a pack with the resistance score and per-case results. */
 export interface RedteamRun {
   id: string;
   packId: string;
@@ -85,6 +88,7 @@ function toRun(r: RunRow): RedteamRun {
   };
 }
 
+/** SQLite repository for the `redteam_packs` table, using prepared statements. */
 export class RedteamRepo {
   constructor(private db: Database.Database) {}
 

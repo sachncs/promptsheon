@@ -13,6 +13,10 @@ const AppendSchema = z.object({
   })),
 });
 
+/**
+ * Registers the session HTTP routes on the Fastify app. Serves `POST /api/sessions`, `GET
+ * /api/sessions/:id`, `POST /api/sessions/:id/messages`, `DELETE /api/sessions/:id`.
+ */
 export function registerSessionRoutes(app: FastifyInstance, deps: { store: SessionStore }) {
   app.post('/api/sessions', async (request, reply) => {
     const parsed = parseBody(reply, CreateSessionSchema, request.body);

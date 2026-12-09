@@ -46,6 +46,10 @@ function requireOrganization(
   return null;
 }
 
+/**
+ * Registers the execution HTTP routes on the Fastify app. Serves `GET /api/executions`, `GET
+ * /api/executions/:id`, `POST /api/executions`, `POST /api/executions/:id/replay` and 1 more.
+ */
 export function registerExecutionRoutes(
   app: FastifyInstance,
   deps: {

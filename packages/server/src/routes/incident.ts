@@ -25,11 +25,16 @@ const IncidentListQuerySchema = z.object({
 });
 const IncidentParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 
+/** Collaborators injected into the incident route registration. */
 export interface IncidentDeps {
   incidentRepo: IncidentRepo;
   actorId: () => string;
 }
 
+/**
+ * Registers the incident HTTP routes on the Fastify app. Serves `GET /api/incidents`, `POST
+ * /api/incidents/propose`, `POST /api/incidents/:id/decide`.
+ */
 export function registerIncidentRoutes(app: FastifyInstance, deps: IncidentDeps): void {
   app.get('/api/incidents', async (request, reply) => {
     const parsed = parseQuery(reply, IncidentListQuerySchema, request.query);

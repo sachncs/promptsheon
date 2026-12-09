@@ -30,6 +30,10 @@ function requireOrganization(request: FastifyRequest, reply: FastifyReply): stri
   return null;
 }
 
+/**
+ * Registers the dataset HTTP routes on the Fastify app. Serves `GET /api/datasets`, `GET
+ * /api/datasets/:id`, `POST /api/datasets`, `DELETE /api/datasets/:id` and 3 more.
+ */
 export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
   app.get('/api/datasets', async (request, reply) => {
     const organizationId = requireOrganization(request, reply);

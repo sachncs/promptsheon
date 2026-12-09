@@ -19,7 +19,9 @@ export const IdeaDecompositionSchema = z.object({
   goalCandidate: z.string().min(1).describe('Candidate top-level goal string (refined by GoalExtractor)'),
 });
 
+/** One independently executable piece of a decomposed idea. */
 export type SubIdea = z.infer<typeof SubIdeaSchema>;
+/** Output of the idea decomposer stage: the sub-ideas an idea splits into. */
 export type IdeaDecomposition = z.infer<typeof IdeaDecompositionSchema>;
 
 /**
@@ -30,6 +32,7 @@ export const GoalSpecSchema = z.object({
   acceptanceCriteria: z.array(z.string()).min(1).max(5).describe('Specific testable conditions that mean "goal achieved"'),
 });
 
+/** Output of the goal extractor stage: the measurable goal of the plan. */
 export type GoalSpec = z.infer<typeof GoalSpecSchema>;
 
 /**

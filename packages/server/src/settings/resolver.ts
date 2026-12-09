@@ -1,6 +1,7 @@
 import type { SystemConfigRepo } from '../repos/system-config.js';
 import type { SettingsNotifier } from './notifier.js';
 
+/** Reads and writes settings with conflict-free merging and notifies subscribers on change. */
 export class SettingsResolver {
   private cache = new Map<string, unknown>();
   private cacheExpiry = new Map<string, number>();

@@ -12,6 +12,10 @@ const ListAlertsQuerySchema = z.object({
 });
 const AlertParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 
+/**
+ * Registers the alert HTTP routes on the Fastify app. Serves `GET /api/alert-rules`, `GET
+ * /api/alert-rules/:id`, `POST /api/alert-rules`, `PUT /api/alert-rules/:id` and 3 more.
+ */
 export function registerAlertRoutes(app: FastifyInstance, repo: AlertRepo) {
   app.get('/api/alert-rules', async (_request, reply) => {
     return reply.send(repo.findRules());

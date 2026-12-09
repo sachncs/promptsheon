@@ -16,6 +16,7 @@
 
 type FailureKind = 'timeout' | 'crash' | 'rate-limit';
 
+/** A failure to inject for a node: its kind, message, optional delay and how many times it fires. */
 export interface FailureSpec {
   kind: FailureKind;
   /** Human-readable error message (used for crash + rate-limit). */
@@ -26,6 +27,10 @@ export interface FailureSpec {
   hitCount?: number;
 }
 
+/**
+ * Registry of injected failures keyed by node id, consumed by the executor to test resilience.
+ * Empty by default, which injects nothing.
+ */
 export class ChaosConfig {
   private failures = new Map<string, FailureSpec & { hits: number }>();
 

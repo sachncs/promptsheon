@@ -218,14 +218,17 @@ const REGISTRY: Evaluator[] = [
   new TokenCostEvaluator(0.05),
 ];
 
+/** Lists the evaluators that score sampled traces. */
 export function listBuiltInEvaluators(): Evaluator[] {
   return [...REGISTRY];
 }
 
+/** Adds an evaluator to the auto-eval registry, replacing one with the same name. */
 export function registerEvaluator(evaluator: Evaluator): void {
   REGISTRY.push(evaluator);
 }
 
+/** Restores the built-in evaluator set. Intended for tests. */
 export function resetEvaluators(): void {
   // Test helper: drop everything except builtins.
   REGISTRY.length = 0;

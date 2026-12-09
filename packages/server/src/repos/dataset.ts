@@ -2,6 +2,7 @@ import type { Dataset, DatasetCase } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { BaseRepo, camelize, type Paginated } from './base.js';
 
+/** SQLite repository for the `datasets` table, using prepared statements. */
 export class DatasetRepo extends BaseRepo<Dataset> {
   constructor(db: Database.Database) {
     super(db, 'datasets');

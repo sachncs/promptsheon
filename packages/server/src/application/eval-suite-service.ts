@@ -65,6 +65,10 @@ export interface EvalSuiteRunStore {
   failRun(id: string, error: string, finishedAt?: string): void;
 }
 
+/**
+ * Outcome of running a suite: `suite-not-found`, `version-not-found`, or `success` carrying the run
+ * id and its results.
+ */
 export type EvalSuiteRunResult =
   | { kind: 'suite-not-found' }
   | { kind: 'version-not-found' }
@@ -84,6 +88,10 @@ export type EvalSuiteRunResult =
       };
     };
 
+/**
+ * Result of the evaluation gate over a set of suites: overall pass, aggregate score, any
+ * regressions and the per-suite results.
+ */
 export interface EvalGateSummary {
   ok: boolean;
   score: number;

@@ -38,6 +38,10 @@ export type NodeToolInvoker = (
  */
 export const MAX_TOOL_OUTPUT_CHARS = 32_768;
 
+/**
+ * Per-node dependencies for building a Strands agent: the model, metrics hook context, extra hooks,
+ * tool adapters and the tool invoker that applies breakers and limits.
+ */
 export interface BuildNodeAgentOptions {
   /** Pre-built model for the node; defaults to the provider named by the node manifest. */
   model?: Model<BaseModelConfig>;
@@ -168,6 +172,10 @@ function configureNodeAgent(agent: Agent, node: SubCapabilityManifest, options: 
 
 }
 
+/**
+ * Converts a node's turn and token limits into the invocation limits the agent enforces, leaving
+ * unset limits unset.
+ */
 export function buildInvocationLimits(config: { turns?: number; outputTokens?: number; totalTokens?: number }): { turns?: number; outputTokens?: number; totalTokens?: number } | undefined {
   if (!config.turns && !config.outputTokens && !config.totalTokens) return undefined;
   return {

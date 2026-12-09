@@ -48,6 +48,7 @@ function organizationIdOf(request: OrgRequest): string | null {
   return request.orgContext?.orgId ?? request.agentOrgId ?? null;
 }
 
+/** Collaborators injected into the mutation proposal route registration. */
 export interface MutationProposalDeps {
   mutationProposalRepo: MutationProposalRepo;
   promotionService: MutationPromotionService;
@@ -55,6 +56,11 @@ export interface MutationProposalDeps {
   actorId: (request: OrgRequest) => string;
 }
 
+/**
+ * Registers the mutation proposal HTTP routes on the Fastify app. Serves `GET
+ * /api/mutation-proposals`, `POST /api/mutation-proposals`, `GET /api/mutation-proposals/:id`,
+ * `POST /api/mutation-proposals/:id/validate` and 3 more.
+ */
 export function registerMutationProposalRoutes(app: FastifyInstance, deps: MutationProposalDeps): void {
   registerFallbackRouteDoc('get', '/api/mutation-proposals');
   registerFallbackRouteDoc('post', '/api/mutation-proposals');

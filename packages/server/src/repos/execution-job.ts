@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { assertExecutionTransition, type ExecutionState } from '@promptsheon/shared';
 import { NotFoundError } from '@promptsheon/shared';
 
+/**
+ * A durable execution job: what to run (agent hash and input), its lifecycle state, attempts,
+ * lease, result or error and timestamps.
+ */
 export interface ExecutionJob {
   id: string;
   organizationId: string;
@@ -25,6 +29,7 @@ export interface ExecutionJob {
   completedAt: string | null;
 }
 
+/** Job counts per state and the age of the oldest queued job. */
 export interface ExecutionQueueMetrics {
   queued: number;
   running: number;
@@ -36,6 +41,7 @@ export interface ExecutionQueueMetrics {
   oldestQueuedAt: string | null;
 }
 
+/** Raised when an idempotency key is reused with a different agent or input. HTTP 409. */
 export class IdempotencyConflictError extends Error {
   readonly statusCode = 409;
 
@@ -45,6 +51,7 @@ export class IdempotencyConflictError extends Error {
   }
 }
 
+/** Raised when the queue is full and a job cannot be admitted. HTTP 429. */
 export class ExecutionQueueCapacityError extends Error {
   readonly statusCode = 429;
 

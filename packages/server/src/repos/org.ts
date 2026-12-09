@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Org, OrgMember, OrgRole, Team, TeamMember } from '@promptsheon/shared';
 import { BaseRepo } from './base.js';
 
+/** SQLite repository for the `orgs` table, using prepared statements. */
 export class OrgRepo extends BaseRepo<Org> {
   constructor(db: Database.Database) {
     super(db, 'orgs');
@@ -56,6 +57,7 @@ export class OrgRepo extends BaseRepo<Org> {
   }
 }
 
+/** SQLite repository for the `teams` table, using prepared statements. */
 export class TeamRepo extends BaseRepo<Team> {
   constructor(db: Database.Database) {
     super(db, 'teams');
@@ -77,6 +79,7 @@ export class TeamRepo extends BaseRepo<Team> {
   }
 }
 
+/** SQLite repository for the `org_members` table, using prepared statements. */
 export class MembershipRepo {
   constructor(private db: Database.Database) {}
 

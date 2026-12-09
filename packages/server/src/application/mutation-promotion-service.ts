@@ -5,6 +5,10 @@ import type { ManifestRepo } from '../repos/manifest.js';
 import type { MutationProposalRepo } from '../repos/mutation-proposal.js';
 import type { ReleaseRepo } from '../repos/release.js';
 
+/**
+ * Raised when a mutation proposal cannot be promoted, for example because its evaluation or
+ * approval requirement is unmet.
+ */
 export class MutationPromotionError extends Error {
   constructor(message: string) {
     super(message);
@@ -12,6 +16,7 @@ export class MutationPromotionError extends Error {
   }
 }
 
+/** A promoted proposal together with the release created from it. */
 export interface MutationPromotionResult {
   proposal: MutationProposal;
   release: Release;

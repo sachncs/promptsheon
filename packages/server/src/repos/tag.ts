@@ -24,6 +24,7 @@ function toTag(row: TagRow): Tag {
   };
 }
 
+/** SQLite repository for the `tags` table, using prepared statements. */
 export class TagRepo {
   constructor(private db: Database.Database) {}
 

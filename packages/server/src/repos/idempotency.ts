@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 
+/** A stored response replayed when a request repeats its idempotency key before it expires. */
 export interface IdempotencyRecord {
   key: string;
   expiresAt: string;
@@ -8,6 +9,7 @@ export interface IdempotencyRecord {
   body: Buffer;
 }
 
+/** SQLite repository for the `idempotency_cache` table, using prepared statements. */
 export class IdempotencyRepo {
   constructor(private db: Database.Database) {}
 

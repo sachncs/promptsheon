@@ -32,6 +32,7 @@ const BudgetListQuerySchema = z.object({
 });
 const BudgetParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 
+/** Collaborators injected into the budget route registration. */
 export interface BudgetDeps {
   budgetRepo: CostBudgetRepo;
   forecastService: CostForecastService;
@@ -54,6 +55,10 @@ function assertOrgScope(
   return true;
 }
 
+/**
+ * Registers the budget HTTP routes on the Fastify app. Serves `GET /api/admin/budgets`, `POST
+ * /api/admin/budgets`, `PATCH /api/admin/budgets/:id`, `DELETE /api/admin/budgets/:id` and 1 more.
+ */
 export function registerBudgetRoutes(app: FastifyInstance, deps: BudgetDeps): void {
   /**
    * List the org's budgets.

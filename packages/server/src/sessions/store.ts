@@ -3,11 +3,13 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Message, type Message as MessageType } from '@strands-agents/sdk';
 
+/** A message to append to a session: role and content. */
 export interface SessionMessageInput {
   role: 'user' | 'assistant';
   content: Array<{ text: string }>;
 }
 
+/** Stored session: its messages and application state with timestamps. */
 export interface SessionState {
   sessionId: string;
   messages: MessageType[];

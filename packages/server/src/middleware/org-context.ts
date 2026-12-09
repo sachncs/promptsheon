@@ -9,6 +9,7 @@ declare module 'fastify' {
   }
 }
 
+/** Authenticated user, organization and role attached to a request. */
 export interface OrgContext {
   userId: string;
   orgId: string;
@@ -80,6 +81,10 @@ export function requireRole(allowedRoles: OrgRole[]) {
   };
 }
 
+/**
+ * Returns the request's organization context. Throws when authentication did not establish one, so
+ * a handler can never run unscoped.
+ */
 export function getOrgContext(request: FastifyRequest): OrgContext {
   const ctx = request.orgContext;
   if (!ctx) throw new Error('orgContext not set on request');

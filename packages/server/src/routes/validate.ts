@@ -2,14 +2,20 @@ import type { z } from 'zod';
 import type { FastifyReply } from 'fastify';
 import { NotFoundError } from '@promptsheon/shared';
 
+/** Successful validation result carrying the parsed data. */
 export interface Parsed<T> {
   ok: true;
   data: T;
 }
+/** Failed validation; the 422 response has already been sent. */
 export interface Failed {
   ok: false;
 }
 
+/**
+ * Validates a request body with a Zod schema. On failure sends `422 VALIDATION_ERROR` and returns
+ * `{ ok: false }`, so the handler must return immediately.
+ */
 export function parseBody<S extends z.ZodTypeAny>(
   reply: FastifyReply,
   schema: S,
@@ -18,6 +24,7 @@ export function parseBody<S extends z.ZodTypeAny>(
   return parse(reply, schema, body);
 }
 
+/** Validates a query string with a Zod schema, with the same contract as {@link parseBody}. */
 export function parseQuery<S extends z.ZodTypeAny>(
   reply: FastifyReply,
   schema: S,

@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 
+/** A team within an organization. */
 export interface Team {
   id: string;
   organizationId: string;
@@ -11,6 +12,7 @@ export interface Team {
   updatedAt: string;
 }
 
+/** A user's membership and role in a team. */
 export interface TeamMember {
   teamId: string;
   userId: string;

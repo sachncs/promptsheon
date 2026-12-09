@@ -39,6 +39,7 @@ export const EVALUATOR_NAMES = [
   'llm-judge',
 ] as const;
 
+/** Name of a registered evaluator, derived from the registry so an unknown name cannot type-check. */
 export type EvaluatorName = typeof EVALUATOR_NAMES[number];
 
 /**

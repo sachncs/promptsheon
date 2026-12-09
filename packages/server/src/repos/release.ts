@@ -54,6 +54,7 @@ export interface RollbackTransitionContext {
   reason: string;
 }
 
+/** SQLite repository for the `releases` table, using prepared statements. */
 export class ReleaseRepo extends BaseRepo<Release> {
   constructor(db: Database.Database) {
     super(db, 'releases');

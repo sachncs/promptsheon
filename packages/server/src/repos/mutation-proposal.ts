@@ -65,6 +65,7 @@ function toProposal(row: MutationProposalRow): MutationProposal {
   };
 }
 
+/** SQLite repository for the `mutation_proposals` table, using prepared statements. */
 export class MutationProposalRepo {
   constructor(private readonly db: Database.Database) {}
 

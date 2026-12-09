@@ -34,11 +34,16 @@ function orgOf(request: FastifyRequest): string | null {
   return request.orgContext?.orgId ?? request.agentOrgId ?? null;
 }
 
+/** Network policy for eval runs: hosts they may call and whether private addresses are allowed. */
 export interface EvalRouteConfig {
   allowedHosts: string[];
   allowPrivateNetworks: boolean;
 }
 
+/**
+ * Registers the eval HTTP routes on the Fastify app. Serves `GET /api/eval-runs`, `GET
+ * /api/eval-runs/:id`, `POST /api/eval-runs`, `GET /api/eval-runs/:id/results` and 3 more.
+ */
 export function registerEvalRoutes(
   app: FastifyInstance,
   repo: EvalRepo,

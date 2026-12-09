@@ -39,6 +39,7 @@ const WebhookParamsSchema = z.object({
   id: z.string().uuid(),
 });
 
+/** Storage port for managing outgoing webhooks of an organization. */
 export class WebhookCrudStore {
   private readonly items = new Map<string, OutgoingWebhook>();
 
@@ -91,6 +92,10 @@ function orgOf(request: FastifyRequest): string | null {
   return request.orgContext?.orgId ?? request.agentOrgId ?? null;
 }
 
+/**
+ * Registers the webhook crud HTTP routes on the Fastify app. Serves `GET /api/webhooks`, `POST
+ * /api/webhooks`, `PUT /api/webhooks/:id`, `DELETE /api/webhooks/:id`.
+ */
 export function registerWebhookCrudRoutes(
   app: FastifyInstance,
   deps: { auditChain: AuditChain; repo?: OutgoingWebhookRepo; store?: WebhookCrudStore },

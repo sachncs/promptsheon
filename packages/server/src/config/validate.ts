@@ -25,6 +25,10 @@ function validateOrigin(value: string): void {
   }
 }
 
+/**
+ * Rejects configuration that is unsafe or inconsistent, such as missing production secrets or
+ * non-positive spend caps. Throws with the name of the offending variable.
+ */
 export function validateConfig(config: AppConfig): void {
   const isProduction = config.server.nodeEnv === 'production';
 

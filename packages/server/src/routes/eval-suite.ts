@@ -94,6 +94,7 @@ const CreateSuiteSchema = z.object({
     .optional(),
 });
 
+/** Zod schema for the body that starts a suite run. */
 export const RunSuiteSchema = z.object({
   suiteVersionId: z.string().optional(),
   releaseId: z.string().optional(),
@@ -170,6 +171,7 @@ const SuiteIdParamsSchema = z.object({
   id: z.string().min(1).max(200),
 });
 
+/** Collaborators injected into the eval suite route registration. */
 export interface EvalSuiteRouteDeps {
   suiteRepo: EvalSuiteRepo;
   humanReviewRepo: HumanReviewRepo;
@@ -177,6 +179,11 @@ export interface EvalSuiteRouteDeps {
   runStore?: EvalSuiteRunStore;
 }
 
+/**
+ * Registers the eval suite HTTP routes on the Fastify app. Serves `GET /api/eval-suites`, `POST
+ * /api/eval-suites`, `GET /api/eval-suites/:id/runs`, `GET /api/eval-suites/:id/runs/:runId` and 6
+ * more.
+ */
 export function registerEvalSuiteRoutes(
   app: FastifyInstance,
   deps: EvalSuiteRouteDeps,

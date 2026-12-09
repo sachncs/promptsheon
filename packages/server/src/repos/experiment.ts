@@ -7,6 +7,7 @@ import {
   type VariantStats,
 } from '../analysis/significance.js';
 
+/** One arm of an experiment on a release, with its configuration and traffic weight. */
 export interface ExperimentVariant {
   id: string;
   releaseId: string;
@@ -16,6 +17,7 @@ export interface ExperimentVariant {
   createdAt: string;
 }
 
+/** The outcome of one case under one variant. */
 export interface ExperimentAssignment {
   id: string;
   experimentId: string;
@@ -65,6 +67,7 @@ function toAssignment(r: AssignmentRow): ExperimentAssignment {
   };
 }
 
+/** SQLite repository for the `experiment_variants` table, using prepared statements. */
 export class ExperimentRepo {
   constructor(private db: Database.Database) {}
 

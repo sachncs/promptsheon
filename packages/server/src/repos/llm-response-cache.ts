@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 
+/** A cached completion with the request fields that identify it and its token and cost accounting. */
 export interface PersistedLlmResponse {
   hash: string;
   prompt: string;

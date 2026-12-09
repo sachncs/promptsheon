@@ -74,6 +74,10 @@ interface PairwiseSignificance {
   significant: boolean;
 }
 
+/**
+ * Monte Carlo summary of two variants: the probability that A beats B and a 95% credible interval
+ * on each pass-rate.
+ */
 export interface BayesianSummary {
   /** P(A > B) estimated from posterior draws. */
   probABeatsB: number;
@@ -85,6 +89,10 @@ export interface BayesianSummary {
 
 type ReportVerdict = 'winner' | 'no_difference' | 'inconclusive';
 
+/**
+ * Full statistical comparison of an experiment: per-variant counts, pairwise tests, Bayesian
+ * summaries, the winner (if one is justified), a verdict and the Bonferroni-adjusted alpha.
+ */
 export interface SignificanceReport {
   variants: VariantStats[];
   /** Pairs (i, j) for i<j. */

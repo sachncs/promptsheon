@@ -128,6 +128,10 @@ function toVersion(row: VersionRow): EvalSuiteVersion {
   };
 }
 
+/**
+ * SQLite repository for evaluation suites, their immutable versions and runs, scoped to an
+ * organization through the capability chain.
+ */
 export class EvalSuiteRepo {
   constructor(private db: Database.Database) {}
 
@@ -438,6 +442,7 @@ interface ReviewRow {
   notes: string | null;
 }
 
+/** SQLite repository for the `human_review_queue` table, using prepared statements. */
 export class HumanReviewRepo {
   constructor(private db: Database.Database) {}
 

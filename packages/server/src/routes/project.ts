@@ -21,6 +21,10 @@ function requireOrganization(request: FastifyRequest, reply: FastifyReply): stri
   return null;
 }
 
+/**
+ * Registers the project HTTP routes on the Fastify app. Serves `GET /api/projects`, `GET
+ * /api/projects/:id`, `POST /api/projects`, `PUT /api/projects/:id` and 1 more.
+ */
 export function registerProjectRoutes(app: FastifyInstance, service: ProjectService) {
   app.get('/api/projects', async (request, reply) => {
     const organizationId = requireOrganization(request, reply);

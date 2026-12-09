@@ -37,6 +37,7 @@ const MergeRequestListQuerySchema = z.object({
 const RepositoryParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 const MergeRequestParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 
+/** Collaborators injected into the mr route registration. */
 export interface MRDeps {
   repositoryService: RepositoryService;
   branchRepo: BranchRepo;
@@ -47,6 +48,11 @@ function repositoryForRequest(repositoryService: RepositoryService, request: Fas
   return repositoryService.get(id, request.orgContext?.orgId);
 }
 
+/**
+ * Registers the merge request HTTP routes on the Fastify app. Serves `GET
+ * /api/repos/:id/merge-requests`, `GET /api/merge-requests/:id`, `POST
+ * /api/repos/:id/merge-requests`, `POST /api/merge-requests/:id/decisions` and 3 more.
+ */
 export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): void {
   app.get('/api/repos/:id/merge-requests', async (request, reply) => {
     const parsedParams = parseParams(reply, RepositoryParamsSchema, request.params);

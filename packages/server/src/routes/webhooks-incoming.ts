@@ -80,6 +80,7 @@ function mapPayloadToInputs(mapping: Record<string, string>, payload: unknown): 
   return inputs;
 }
 
+/** Registers the webhook HTTP routes on the Fastify app. Serves `POST /api/webhooks/incoming/:id`. */
 export function registerWebhookRoutes(
   app: FastifyInstance,
   deps: {

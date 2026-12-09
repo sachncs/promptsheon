@@ -2,6 +2,7 @@ import type { Precondition } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { BaseRepo, camelize } from './base.js';
 
+/** SQLite repository for the `preconditions` table, using prepared statements. */
 export class PreconditionRepo extends BaseRepo<Precondition> {
   constructor(db: Database.Database) {
     super(db, 'preconditions');

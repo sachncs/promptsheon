@@ -11,6 +11,10 @@ const UpdateScheduleSchema = z.object({
 });
 const ScheduleParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 
+/**
+ * Registers the schedule HTTP routes on the Fastify app. Serves `GET /api/schedules`, `GET
+ * /api/schedules/:id`, `POST /api/schedules`, `PUT /api/schedules/:id` and 1 more.
+ */
 export function registerScheduleRoutes(app: FastifyInstance, service: ScheduleService) {
   app.get('/api/schedules', async (request, reply) => {
     const parsed = parseQuery(reply, PaginationSchema, request.query);

@@ -8,6 +8,7 @@ const ListQuerySchema = z.object({
 });
 const GoalParamsSchema = z.object({ hash: z.string().trim().min(1).max(255) });
 
+/** Best score and iteration count the goal evolver reached for a manifest. */
 export interface GoalSummary {
   manifestHash: string;
   bestScore: number;

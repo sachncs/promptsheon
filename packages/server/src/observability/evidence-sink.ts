@@ -8,11 +8,16 @@ const NON_DROPPABLE: ReadonlySet<EvidenceEventType> = new Set([
   'error.observed',
 ]);
 
+/** Port that records an evidence event and can flush pending ones. */
 export interface EvidenceRecorder {
   record(input: AppendEvidenceInput): void;
   flush(): Promise<void>;
 }
 
+/**
+ * Counts of evidence events queued, accepted, dropped and failed to write; a non-zero `dropped` or
+ * `writeFailures` means evidence was lost.
+ */
 export interface EvidenceSinkMetrics {
   queued: number;
   accepted: number;

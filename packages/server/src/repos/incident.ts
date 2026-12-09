@@ -1,8 +1,10 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 
+/** Review state of an incident proposal: `open`, `accepted` or `rejected`. */
 export type IncidentStatus = 'open' | 'accepted' | 'rejected';
 
+/** A failure proposed as a new evaluation case, with its source, severity and review outcome. */
 export interface IncidentProposal {
   id: string;
   suiteId: string;
@@ -56,6 +58,7 @@ function toProp(r: Row): IncidentProposal {
   };
 }
 
+/** SQLite repository for the `eval_incident_proposals` table, using prepared statements. */
 export class IncidentRepo {
   constructor(private db: Database.Database) {}
 

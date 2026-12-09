@@ -11,6 +11,7 @@ interface BenchmarkCase {
   notes?: string;
 }
 
+/** A versioned set of security test cases. */
 export interface BenchmarkDataset {
   title: string;
   version: string;
@@ -32,6 +33,7 @@ interface CaseResult {
   notes?: string;
 }
 
+/** Result of a security benchmark run: totals, pass rate and breakdown by category and verdict. */
 export interface BenchmarkSummary {
   datasetTitle: string;
   datasetVersion: string;

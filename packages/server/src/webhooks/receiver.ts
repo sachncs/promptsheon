@@ -1,5 +1,9 @@
 import { verifyWebhookSignature, parseSignatureHeader } from './verify.js';
 
+/**
+ * A registered webhook receiver: URL, subscribed events, active flag, signing secret and timestamp
+ * tolerance.
+ */
 export interface WebhookEndpoint {
   id: string;
   url: string;
@@ -9,6 +13,7 @@ export interface WebhookEndpoint {
   toleranceSec?: number;
 }
 
+/** Maps an endpoint and event type to the manifest to run and how the payload becomes its inputs. */
 export interface RoutingConfig {
   endpointId: string;
   eventType: string;
@@ -16,6 +21,7 @@ export interface RoutingConfig {
   inputMapping: Record<string, string>;
 }
 
+/** A received webhook with whether its signature was valid and the execution it was routed to. */
 export interface WebhookEvent {
   id: string;
   endpointId: string;

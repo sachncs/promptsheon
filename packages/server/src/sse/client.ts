@@ -1,6 +1,7 @@
 import type { SseClient, SseEvent } from '@promptsheon/shared';
 import type { FastifyReply } from 'fastify';
 
+/** One connected SSE client that frames and sends events and can be closed. */
 export class SseServerClient implements SseClient {
   id: string;
   private reply: FastifyReply;

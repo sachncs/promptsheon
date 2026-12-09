@@ -27,6 +27,7 @@ function toApiKey(row: Record<string, unknown>): ApiKey {
   };
 }
 
+/** SQLite repository for the `api_keys` table, using prepared statements. */
 export class ApiKeyRepo extends BaseRepo<ApiKey> {
   constructor(db: Database.Database) {
     super(db, 'api_keys');

@@ -14,6 +14,10 @@ function organizationIdOf(request: { orgContext?: { orgId?: string }; agentOrgId
   return request.orgContext?.orgId ?? request.agentOrgId ?? null;
 }
 
+/**
+ * Registers the manifest hash HTTP routes on the Fastify app. Serves `POST /api/manifests`, `GET
+ * /api/manifests/:hash`, `POST /api/manifests/validate`.
+ */
 export function registerManifestHashRoutes(app: FastifyInstance, deps: { manifestRepo: ManifestRepo; promptScanRepo?: PromptScanRepo }) {
   app.post('/api/manifests', async (request, reply) => {
     let merged: Record<string, unknown>;

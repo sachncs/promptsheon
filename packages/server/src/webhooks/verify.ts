@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+/** Body, signature, secret, timestamp and tolerance used to verify a webhook HMAC. */
 export interface VerifyOptions {
   body: Buffer;
   signature: string;

@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 
+/** Per-environment patch applied over a release manifest. */
 export interface ReleaseOverlay {
   releaseId: string;
   environment: string;

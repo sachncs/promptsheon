@@ -17,6 +17,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const TOKEN_PREFIX = 'psk_';
 
+/** Agent, organization, scope and lifetime of an API key to mint. */
 export interface MintApiKeyOptions {
   agentId: string;
   orgId: string;
@@ -28,6 +29,7 @@ export interface MintApiKeyOptions {
   scope?: string;
 }
 
+/** A freshly minted key: the secret token (shown once), its stored hash and its identity and expiry. */
 export interface ApiKeyMaterial {
   /** Raw token. Shown to the agent exactly once at mint time. */
   token: string;
@@ -42,6 +44,10 @@ export interface ApiKeyMaterial {
   scope: string;
 }
 
+/**
+ * Stored key record used to verify a presented token: its hash, identity, scope, expiry and
+ * revocation time.
+ */
 export interface ApiKeyVerification {
   hash: string;
   agentId: string;
@@ -53,6 +59,10 @@ export interface ApiKeyVerification {
 
 const SAFE_AGENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
+/**
+ * Generates a random API key and returns the token with its SHA-256 hash. Only the hash is stored;
+ * the token cannot be recovered later.
+ */
 export function mintApiKey(opts: MintApiKeyOptions): ApiKeyMaterial {
   if (!SAFE_AGENT_ID.test(opts.agentId)) {
     throw new Error(`invalid agentId: ${opts.agentId}`);
@@ -75,6 +85,7 @@ export function mintApiKey(opts: MintApiKeyOptions): ApiKeyMaterial {
   };
 }
 
+/** Lower-case hex SHA-256 digest of a string. */
 export function sha256Hex(input: string): string {
   return createHash('sha256').update(input).digest('hex');
 }

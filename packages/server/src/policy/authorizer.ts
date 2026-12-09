@@ -6,6 +6,7 @@ import * as cedar from '@cedar-policy/cedar-wasm';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_POLICY_PATH = resolve(HERE, '..', '..', 'policies', 'promptsheon.cedar');
 
+/** Principal, action, resource and context of a Cedar authorization query. */
 export interface CedarRequest {
   /**
    * Principal entity UID in our namespace, e.g.
@@ -21,6 +22,7 @@ export interface CedarRequest {
   context?: Record<string, unknown>;
 }
 
+/** Cedar decision: whether the request is allowed and the policies that determined it. */
 export interface CedarResult {
   /**
    * The decision the policy made. Default-deny makes `allow: false`

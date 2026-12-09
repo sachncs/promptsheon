@@ -12,6 +12,7 @@ const InjectSchema = z.object({
 
 const ClearSchema = z.object({ nodeId: z.string().min(1) });
 
+/** Collaborators injected into the chaos route registration. */
 export interface ChaosRouteDeps {
   chaos: ChaosConfig;
   /** Returns true if the caller is authorised to inject/clear. */

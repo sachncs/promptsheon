@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { BaseRepo, camelize } from './base.js';
 
+/** One user's runs, tokens and cost for one day. */
 export interface UserDailyUsage {
   day: string;
   runs: number;
@@ -8,6 +9,7 @@ export interface UserDailyUsage {
   cost: number;
 }
 
+/** One user's runs, tokens and cost over a period. */
 export interface UserRollup {
   actorId: string;
   runs: number;

@@ -17,6 +17,7 @@ export interface PolicyCase {
   expected: 'allow' | 'deny';
 }
 
+/** Outcome of running policy test cases: total, passing, failing and the mismatches. */
 export interface PolicyEvalResult {
   totalCases: number;
   pass: number;

@@ -29,6 +29,10 @@ export interface RegressionResult {
   residualStdDev: number;
 }
 
+/**
+ * Ordinary least-squares fit of `y` on `x`. Returns `null` when the points cannot determine a line
+ * (fewer than two distinct `x` values).
+ */
 export function linearRegression(
   points: ReadonlyArray<{ x: number; y: number }>,
 ): RegressionResult | null {
@@ -93,6 +97,7 @@ export function buildDailySeries(
   return series;
 }
 
+/** Calendar window a budget period covers, with its length in days and the index of today within it. */
 export interface PeriodBounds {
   start: string;
   end: string;
@@ -147,6 +152,7 @@ function isoForDate(year: number, month0: number, day: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Options for a spend forecast; `windowDays` bounds how much history the regression uses. */
 export interface ForecastOptions {
   /** Window of historical days to fit. Defaults to 30. */
   windowDays?: number;

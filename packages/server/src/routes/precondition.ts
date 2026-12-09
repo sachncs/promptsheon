@@ -24,6 +24,10 @@ function requireOrganization(request: FastifyRequest, reply: FastifyReply): stri
   return null;
 }
 
+/**
+ * Registers the precondition HTTP routes on the Fastify app. Serves `GET /api/preconditions`, `GET
+ * /api/preconditions/:id`, `POST /api/preconditions`, `PUT /api/preconditions/:id` and 1 more.
+ */
 export function registerPreconditionRoutes(app: FastifyInstance, repo: PreconditionRepo) {
   app.get('/api/preconditions', async (request, reply) => {
     const organizationId = requireOrganization(request, reply);

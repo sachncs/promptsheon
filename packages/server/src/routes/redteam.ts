@@ -18,11 +18,16 @@ const RedteamPackParamsSchema = z.object({
   id: z.string().trim().min(1).max(255),
 });
 
+/** Collaborators injected into the redteam route registration. */
 export interface RedteamDeps {
   redteamRepo: RedteamRepo;
   adminOnly: (request: FastifyRequest) => boolean;
 }
 
+/**
+ * Registers the redteam HTTP routes on the Fastify app. Serves `GET /api/redteam/packs`, `GET
+ * /api/redteam/packs/:id/cases`, `GET /api/redteam/seeds`, `POST /api/redteam/runs` and 1 more.
+ */
 export function registerRedteamRoutes(app: FastifyInstance, deps: RedteamDeps): void {
   app.get('/api/redteam/packs', async (_request, reply) => {
     return reply.send(deps.redteamRepo.listPacks());

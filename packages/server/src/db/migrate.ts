@@ -4,6 +4,10 @@ import { fileURLToPath } from 'url';
 import type Database from 'better-sqlite3';
 import { applyMigrations, type MigrationSql } from '@promptsheon/shared';
 
+/**
+ * Applies every pending migration in order and records it. Safe to run on every boot; already
+ * applied migrations are skipped.
+ */
 export async function runMigrations(db: Database.Database): Promise<void> {
   const currentDir = dirname(fileURLToPath(import.meta.url));
   const migrationDir = join(currentDir, '..', '..', '..', 'shared', 'db', 'migrations');

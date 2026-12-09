@@ -2,9 +2,12 @@ import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { BaseRepo } from './base.js';
 
+/** Overall result of scanning a prompt: `clean`, `warn` or `block`. */
 export type PromptVerdict = 'clean' | 'warn' | 'block';
+/** Severity of one finding: `info`, `warn` or `block`. */
 export type FindingSeverity = 'info' | 'warn' | 'block';
 
+/** One rule match in a scanned prompt, with its location and a snippet. */
 export interface Finding {
   rule: string;
   severity: FindingSeverity;
@@ -13,6 +16,7 @@ export interface Finding {
   snippet?: string;
 }
 
+/** A stored prompt scan: what was scanned, the verdict and its findings. */
 export interface PromptScan {
   id: string;
   organizationId: string;

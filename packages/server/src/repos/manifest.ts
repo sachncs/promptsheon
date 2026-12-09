@@ -529,6 +529,7 @@ interface EdgeRow {
   field_mapping: string;
 }
 
+/** Counts of manifests scanned, migrated, skipped and failed by a cutover run. */
 export interface CutoverReport {
   scanned: number;
   migrated: number;

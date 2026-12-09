@@ -31,6 +31,10 @@ function actorOf(request: FastifyRequest): string {
   return request.userId ?? 'system';
 }
 
+/**
+ * Registers the user HTTP routes on the Fastify app. Serves `GET /api/users`, `GET /api/users/me`,
+ * `GET /api/users/:id`, `POST /api/users` and 1 more.
+ */
 export function registerUserRoutes(
   app: FastifyInstance,
   deps: { userRepo: UserRepo; auditChain: AuditChain; membershipRepo?: MembershipRepo },

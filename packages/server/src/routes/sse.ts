@@ -8,6 +8,7 @@ const SseChannelParamsSchema = z.object({
   channel: z.string().trim().min(1).max(255),
 });
 
+/** Registers the sse HTTP routes on the Fastify app. Serves `GET /api/events/:channel`. */
 export function registerSseRoutes(app: FastifyInstance, sseHub: SseHub) {
   app.get('/api/events/:channel', async (request, reply) => {
     const parsedParams = parseParams(reply, SseChannelParamsSchema, request.params);

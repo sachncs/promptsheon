@@ -11,11 +11,16 @@ const RetentionSchema = z.object({
 const OrganizationParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 const SweepQuerySchema = z.object({ retentionClass: z.string().trim().min(1).max(80).optional() });
 
+/** Collaborators injected into the retention route registration. */
 export interface RetentionRouteDeps {
   sweeper: RetentionSweeper;
   adminOnly: (request: FastifyRequest) => boolean;
 }
 
+/**
+ * Registers the retention HTTP routes on the Fastify app. Serves `GET /api/orgs/:id/retention`,
+ * `PUT /api/orgs/:id/retention`, `POST /api/orgs/:id/retention/sweep`.
+ */
 export function registerRetentionRoutes(app: FastifyInstance, deps: RetentionRouteDeps): void {
   app.get('/api/orgs/:id/retention', async (request, reply) => {
     const parsedParams = parseParams(reply, OrganizationParamsSchema, request.params);

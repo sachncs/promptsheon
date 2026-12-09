@@ -21,6 +21,10 @@ function requireOrganization(request: FastifyRequest, reply: FastifyReply): stri
   return null;
 }
 
+/**
+ * Registers the capability HTTP routes on the Fastify app. Serves `GET /api/capabilities`, `GET
+ * /api/capabilities/:id`, `POST /api/capabilities`, `PUT /api/capabilities/:id` and 1 more.
+ */
 export function registerCapabilityRoutes(app: FastifyInstance, service: CapabilityService) {
   app.get('/api/capabilities', async (request, reply) => {
     const organizationId = requireOrganization(request, reply);

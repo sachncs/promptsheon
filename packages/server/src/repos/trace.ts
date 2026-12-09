@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BaseRepo, camelize } from './base.js';
 import { redactTelemetry } from '../observability/redaction.js';
 
+/** A trace of one execution: who ran it, when, its status and total tokens and cost. */
 export interface TraceRun {
   id: string;
   organizationId: string;
@@ -20,6 +21,7 @@ export interface TraceRun {
   model: string | null;
 }
 
+/** One step within a trace, with timing, model, token usage, cost and its input and output text. */
 export interface TraceSpan {
   id: string;
   traceRunId: string;
@@ -39,6 +41,7 @@ export interface TraceSpan {
   outputText: string | null;
 }
 
+/** Aggregate runs, errors, latency, tokens, cost and models over a set of traces. */
 export interface TraceOperationalSummary {
   runs: number;
   errors: number;
@@ -48,6 +51,7 @@ export interface TraceOperationalSummary {
   models: Array<{ model: string; runs: number; errors: number; tokens: number; cost: number }>;
 }
 
+/** Usage and error statistics for one prompt with the risk signals derived from them. */
 export interface TracePromptRisk {
   promptKey: string;
   runs: number;
@@ -135,6 +139,7 @@ function rowToSpan(s: TraceSpanRow): TraceSpan {
   };
 }
 
+/** Fields needed to open a trace run. */
 export interface CreateTraceRunInput {
   organizationId: string;
   actorId?: string | null;
@@ -146,6 +151,7 @@ export interface CreateTraceRunInput {
   model?: string | null;
 }
 
+/** Fields needed to record a span. */
 export interface CreateTraceSpanInput {
   id?: string;
   traceRunId: string;
