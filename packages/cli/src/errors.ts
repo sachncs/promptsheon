@@ -41,13 +41,6 @@ export class NotFoundError extends CliError {
   }
 }
 
-export class ConflictError extends CliError {
-  constructor(message: string) {
-    super(EXIT.CONFLICT, message);
-    this.name = 'ConflictError';
-  }
-}
-
 export class AuthError extends CliError {
   constructor(message = 'PROMPTSHEON_API_KEY missing or rejected') {
     super(EXIT.AUTH_ERROR, message);
