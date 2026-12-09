@@ -53,6 +53,14 @@ export interface EvolutionSnapshot {
   timestamp: string;
 }
 
+/** Raised when the configured scorer cannot produce a score for a run. */
+export class ScoringUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super(`scoring unavailable: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'ScoringUnavailableError';
+  }
+}
+
 export interface EvolutionResult {
   passed: boolean;
   manifestHash: string;
@@ -208,7 +216,15 @@ Be conservative: small targeted edits, preserve what works.`,
       const iterCost = trace.totalCost;
       totalCost += iterCost;
 
-      const score = await this.scoreAgainstGoal(trace, currentManifest, options.organizationId, currentHash, executionId);
+      let score: number;
+      try {
+        score = await this.scoreAgainstGoal(trace, currentManifest, options.organizationId, currentHash, executionId);
+      } catch (error) {
+        // Without a trustworthy score there is nothing to evolve against;
+        // stop rather than spend on revisions judged by nothing.
+        lastError = (error as Error).message;
+        break;
+      }
       const passed = score >= currentManifest.evaluation.passThreshold;
 
       history.push({
@@ -437,10 +453,9 @@ Be conservative: small targeted edits, preserve what works.`,
         manifestHash: manifest.id,
       });
       return result.score;
-    } catch {
-      const nodeCount = Object.keys(trace.nodeResults).length;
-      const completed = Object.values(trace.nodeResults).filter((n) => n.status === 'completed').length;
-      return nodeCount === 0 ? 0 : completed / nodeCount;
+    } catch (error) {
+      // Fail closed: a judge outage must never be read as a passing score.
+      throw new ScoringUnavailableError(error);
     }
   }
 
