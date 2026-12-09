@@ -221,6 +221,8 @@ async function main() {
     repos.userQuota,
     autoEval,
     config.server.autoEvalSampleRate ?? 0,
+    Math.random,
+    app.log,
   );
   const durableWorker = durableExecution.createWorker();
   durableWorker.start();
