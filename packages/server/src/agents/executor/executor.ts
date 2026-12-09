@@ -2,6 +2,7 @@ import type { AppConfig, Manifest } from '@promptsheon/shared';
 import { Agent, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { SseHub } from '../../sse/hub.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
+import { buildNodePrompt, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
 import { validateDag } from './dag-validator.js';
 import { runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
 import { NotFoundError } from '@promptsheon/shared';
@@ -26,6 +27,8 @@ export interface ExecutionTrace {
   totalLatencyMs: number;
   totalTokens: number;
   error?: string;
+  /** True when the wall-clock budget, not a node or the caller, ended the run. */
+  timedOut?: boolean;
 }
 
 export interface NodeRunResult {
@@ -65,6 +68,14 @@ export class ExecutionTimeoutError extends Error {
   constructor() {
     super('execution wall-clock budget exhausted');
     this.name = 'ExecutionTimeoutError';
+  }
+}
+
+/** A policy check (guardrail, red-team, cost cap) stopped a node; carries the reason shown to operators. */
+class NodeBlockedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NodeBlockedError';
   }
 }
 
@@ -157,7 +168,7 @@ export class ManifestGraphExecutor {
           manifestHash,
           manifestRepo: this.deps.manifestRepo,
           traceRepo: this.deps.traceRepo,
-          traceRunId: (options as { traceRunId?: string }).traceRunId,
+          traceRunId: options.traceRunId,
         }
       : undefined;
     // Validate the DAG before execution. Avoid constructing a second
@@ -193,34 +204,50 @@ export class ManifestGraphExecutor {
         .map((checkpoint) => [checkpoint.stepId, checkpoint.output]),
     );
 
+    // One signal covers caller cancellation and the wall-clock budget so that
+    // a timeout stops every in-flight sibling, not only the node that noticed.
+    const budgetController = new AbortController();
+    let timedOut = false;
+    const expireBudget = (): void => {
+      if (timedOut) return;
+      timedOut = true;
+      trace.timedOut = true;
+      budgetController.abort(new ExecutionTimeoutError());
+    };
+    const budgetTimer = setTimeout(expireBudget, manifest.runtime.totalTimeoutMs);
+    const runSignal = options.signal ? AbortSignal.any([options.signal, budgetController.signal]) : budgetController.signal;
+    const assertWithinBudget = (): void => {
+      if (Date.now() - executionStartedAtMs >= manifest.runtime.totalTimeoutMs) expireBudget();
+      if (timedOut) throw new ExecutionTimeoutError();
+    };
+
     this.deps.hub.broadcast({
       type: 'status',
       data: { kind: 'execution_start', executionId: options.executionId, manifestHash, manifestName: manifest.id, startedAt },
       timestamp: startedAt,
     });
 
-    const runNode = async (node: Manifest['nodes'][number]): Promise<void> => {
-      if (Date.now() - executionStartedAtMs >= manifest.runtime.totalTimeoutMs) {
-        throw new ExecutionTimeoutError();
-      }
-      if (options.signal?.aborted) {
+    const upstreamFor = (node: Manifest['nodes'][number]): UpstreamInput[] =>
+      manifest.edges
+        .filter((edge) => edge.to === node.id)
+        .flatMap((edge) => resolveEdgeInputs(edge, trace.nodeResults[edge.from]?.output ?? ''));
+
+    const settleFailure = (node: Manifest['nodes'][number], status: 'failed' | 'cancelled', message: string, nodeStartedAt: number): void => {
+      const result = trace.nodeResults[node.id]!;
+      result.status = status;
+      result.error = message;
+      result.latencyMs = Date.now() - nodeStartedAt;
+      if (status === 'failed') {
+        trace.status = 'failed';
+        trace.error ??= `node ${node.id} failed: ${message}`;
+      } else if (trace.status === 'completed') {
         trace.status = 'cancelled';
-        return;
+        trace.error ??= `execution cancelled during node ${node.id}`;
       }
+    };
+
+    const runNode = async (node: Manifest['nodes'][number]): Promise<void> => {
       const nodeStartedAt = Date.now();
-      const recoveredOutput = recovered.get(node.id);
-      if (recoveredOutput !== undefined) {
-        trace.nodeResults[node.id] = {
-          nodeId: node.id,
-          status: 'completed',
-          output: recoveredOutput,
-          latencyMs: 0,
-          costUsd: 0,
-          totalTokens: 0,
-          error: '',
-        };
-        return;
-      }
       trace.nodeResults[node.id] = {
         nodeId: node.id,
         status: 'running',
@@ -236,74 +263,61 @@ export class ManifestGraphExecutor {
         timestamp: new Date().toISOString(),
       });
 
-      const preCheck = runAllGuardrails(node.preGuardrails, {
-        manifest,
-        nodeId: node.id,
-        executionId: options.executionId,
-        values: [JSON.stringify(options.inputs)],
-        phase: 'pre',
-      }, broadcast);
-      this.recordEvidence(options, manifestHash, node.id, 'guardrail.decided', {
-        phase: 'pre',
-        allowed: preCheck.allowed,
-        guardrailCount: node.preGuardrails.length,
-      });
+      try {
+        assertWithinBudget();
+        runSignal.throwIfAborted();
+        const upstream = upstreamFor(node);
+        const preCheck = runAllGuardrails(node.preGuardrails, {
+          manifest,
+          nodeId: node.id,
+          executionId: options.executionId,
+          values: [JSON.stringify(options.inputs)],
+          phase: 'pre',
+        }, broadcast);
+        this.recordEvidence(options, manifestHash, node.id, 'guardrail.decided', {
+          phase: 'pre',
+          allowed: preCheck.allowed,
+          guardrailCount: node.preGuardrails.length,
+        });
 
-      // Red-team scan: any of the configured patterns matching an
-      // input value fails the node with a 4xx-class error. The
-      // pattern set is global (config-driven) — see `hardening/redteam.ts`.
-      if (this.deps.costCap) {
-        const redteamHits = findRedTeamMatches(JSON.stringify(options.inputs));
+        // Red-team scan: any configured pattern matching the inputs blocks
+        // the node. The pattern set is global — see `hardening/redteam.ts` —
+        // so the scan never depends on optional cost-cap configuration.
+        const redteamHits = findRedTeamMatches(JSON.stringify(options.inputs)).map((hit) => hit.pattern.name);
         if (redteamHits.length > 0) {
-          trace.nodeResults[node.id]!.status = 'failed';
-          trace.nodeResults[node.id]!.error = `red-team: ${redteamHits.join(', ')}`;
-          trace.status = 'failed';
-          trace.error = `red-team pattern matched on node ${node.id}: ${redteamHits.join(', ')}`;
           this.deps.hub.broadcast({
             type: 'error',
             data: { kind: 'redteam_blocked', executionId: options.executionId, nodeId: node.id, patterns: redteamHits },
             timestamp: new Date().toISOString(),
           });
-          return;
+          throw new NodeBlockedError(`red-team pattern matched: ${redteamHits.join(', ')}`);
         }
-      }
 
-      // Pre-invocation cost-cap check. Per-org / per-capability / per-invocation.
-      if (this.deps.costCap) {
-        const estimatedTokens = JSON.stringify(options.inputs).length / 4;
-        const estimatedCost = computeCostUsd(node.manifest.model.modelId, { inputTokens: estimatedTokens, outputTokens: 0 }) ?? 0;
-        const capResult = checkCostCap(
-          {
-            orgId: this.deps.costOrgId ?? 'unknown',
-            capabilityId: this.deps.costCapabilityId ?? manifest.metadata['capabilityId'] as string ?? 'unknown',
-            estimatedCostUsd: estimatedCost,
-            config: this.deps.costCap,
-          },
-          { allowFailover: false },
-        );
-        if (!capResult.allowed) {
-          trace.nodeResults[node.id]!.status = 'failed';
-          trace.nodeResults[node.id]!.error = `cost-cap: ${capResult.reason}`;
-          trace.status = 'failed';
-          trace.error = `cost cap exceeded on node ${node.id}: ${capResult.reason}`;
-          this.deps.hub.broadcast({
-            type: 'error',
-            data: { kind: 'cost_cap_blocked', executionId: options.executionId, nodeId: node.id, reason: capResult.reason },
-            timestamp: new Date().toISOString(),
-          });
-          return;
+        // Pre-invocation cost-cap check. Per-org / per-capability / per-invocation.
+        if (this.deps.costCap) {
+          const estimatedTokens = JSON.stringify(options.inputs).length / 4;
+          const estimatedCost = computeCostUsd(node.manifest.model.modelId, { inputTokens: estimatedTokens, outputTokens: 0 }) ?? 0;
+          const capResult = checkCostCap(
+            {
+              orgId: this.deps.costOrgId ?? 'unknown',
+              capabilityId: this.deps.costCapabilityId ?? manifest.metadata['capabilityId'] as string ?? 'unknown',
+              estimatedCostUsd: estimatedCost,
+              config: this.deps.costCap,
+            },
+            { allowFailover: false },
+          );
+          if (!capResult.allowed) {
+            this.deps.hub.broadcast({
+              type: 'error',
+              data: { kind: 'cost_cap_blocked', executionId: options.executionId, nodeId: node.id, reason: capResult.reason },
+              timestamp: new Date().toISOString(),
+            });
+            throw new NodeBlockedError(`cost-cap: ${capResult.reason}`);
+          }
         }
-      }
 
-      if (!preCheck.allowed) {
-        trace.nodeResults[node.id]!.status = 'failed';
-        trace.nodeResults[node.id]!.error = 'pre-guardrail blocked';
-        trace.status = 'failed';
-        trace.error = `pre-guardrail blocked for node ${node.id}`;
-        return;
-      }
+        if (!preCheck.allowed) throw new NodeBlockedError('pre-guardrail blocked');
 
-      try {
         const chaosFailure = this.deps.chaos?.shouldFail(node.id);
         if (chaosFailure) {
           if (chaosFailure.kind === 'timeout' && chaosFailure.delayMs) {
@@ -322,7 +336,8 @@ export class ManifestGraphExecutor {
         this.providerCircuitBreakers.set(provider, breaker);
         const providerLimiter = this.providerLimiters.get(provider) ?? new ConcurrencyLimiter(this.deps.providerConcurrencyLimit ?? 8);
         this.providerLimiters.set(provider, providerLimiter);
-        const prompt = this.buildPrompt(node, options.inputs, preCheck.redactedValues[0] as string | undefined);
+        const redactedInputs = preCheck.redactedValues[0];
+        const prompt = buildNodePrompt(node, typeof redactedInputs === 'string' ? redactedInputs : JSON.stringify(options.inputs), upstream);
         let result: unknown;
         if (this.deps.modelAdapter && node.manifest.tools.length === 0 && (this.deps.modelAdapter.provider === '*' || this.deps.modelAdapter.provider === provider)) {
           const modelStartedAt = Date.now();
@@ -340,8 +355,8 @@ export class ManifestGraphExecutor {
               input: prompt,
               maxOutputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? 4096,
               temperature: node.manifest.model.temperature ?? 0,
-              signal: options.signal ?? new AbortController().signal,
-            })), options.signal);
+              signal: runSignal,
+            })), runSignal);
             this.closeSpan(modelSpan, 'ok', {
               model: node.manifest.model.modelId,
               promptTokens: response.promptTokens,
@@ -354,7 +369,7 @@ export class ManifestGraphExecutor {
             throw error;
           }
           this.recordEvidence(options, manifestHash, node.id, 'model.called', {
-          provider,
+            provider,
             model: node.manifest.model.modelId,
             promptLength: prompt.length,
             inputHash: hashTelemetry(prompt),
@@ -414,16 +429,14 @@ export class ManifestGraphExecutor {
           this.liveAgents.set(agentKey, agent);
           try {
             result = await providerLimiter.run(
-              () => breaker.execute(() => agent.invoke(prompt, { ...(limits ? { limits } : {}), ...(options.signal ? { cancelSignal: options.signal } : {}) })),
-              options.signal,
+              () => breaker.execute(() => agent.invoke(prompt, { ...(limits ? { limits } : {}), cancelSignal: runSignal })),
+              runSignal,
             );
           } finally {
             this.liveAgents.delete(agentKey);
           }
         }
-        if (Date.now() - executionStartedAtMs >= manifest.runtime.totalTimeoutMs) {
-          throw new ExecutionTimeoutError();
-        }
+        assertWithinBudget();
         const outputText = this.extractText(result);
         const metrics = (result as { metrics?: { accumulatedUsage?: NodeUsage } }).metrics;
         const totalTokens = metrics?.accumulatedUsage?.totalTokens ?? 0;
@@ -442,8 +455,10 @@ export class ManifestGraphExecutor {
           outputLength: outputText.length,
           outputHash: hashTelemetry(outputText),
         });
+        if (!postCheck.allowed) throw new NodeBlockedError('post-guardrail blocked');
 
-        const finalOutput = postCheck.redactedValues[0] as string ?? outputText;
+        const redactedOutput = postCheck.redactedValues[0];
+        const finalOutput = typeof redactedOutput === 'string' ? redactedOutput : outputText;
         const latencyMs = Date.now() - nodeStartedAt;
         const usage = metrics?.accumulatedUsage;
         const cost = usage?.costUsd
@@ -485,52 +500,86 @@ export class ManifestGraphExecutor {
           timestamp: new Date().toISOString(),
         });
       } catch (e) {
-        const err = e as Error;
-        const latencyMs = Date.now() - nodeStartedAt;
-        trace.nodeResults[node.id]!.status = 'failed';
-        trace.nodeResults[node.id]!.error = err.message;
-        trace.nodeResults[node.id]!.latencyMs = latencyMs;
-        trace.status = 'failed';
-        trace.error = `node ${node.id} failed: ${err.message}`;
+        const message = e instanceof Error ? e.message : String(e);
+        if (timedOut) {
+          settleFailure(node, 'failed', new ExecutionTimeoutError().message, nodeStartedAt);
+        } else if (options.signal?.aborted) {
+          settleFailure(node, 'cancelled', 'execution cancelled', nodeStartedAt);
+        } else {
+          settleFailure(node, 'failed', message, nodeStartedAt);
+        }
+        const failure = trace.nodeResults[node.id]!;
+        if (failure.status === 'cancelled') {
+          this.deps.hub.broadcast({
+            type: 'status',
+            data: { kind: 'node_cancelled', executionId: options.executionId, nodeId: node.id },
+            timestamp: new Date().toISOString(),
+          });
+          return;
+        }
         this.deps.hub.broadcast({
           type: 'error',
-          data: { kind: 'node_failed', executionId: options.executionId, nodeId: node.id, error: err.message },
+          data: { kind: 'node_failed', executionId: options.executionId, nodeId: node.id, error: failure.error },
           timestamp: new Date().toISOString(),
         });
-        return;
+        await this.saveFailedCheckpoint(options, node.id, failure.error);
       }
     };
 
     const pending = new Map(manifest.nodes.map((node) => [node.id, node]));
-    const completed = new Set<string>(recovered.keys());
-    while (pending.size > 0 && trace.status === 'completed') {
-      if (options.signal?.aborted) {
-        trace.status = 'cancelled';
-        break;
-      }
-      const ready = [...pending.values()].filter((node) =>
-        manifest.edges.filter((edge) => edge.to === node.id).every((edge) => completed.has(edge.from)),
-      );
-      if (ready.length === 0) {
-        trace.status = 'failed';
-        trace.error = 'DAG scheduler could not resolve dependencies';
-        break;
-      }
-      const batch = ready.slice(0, Math.max(1, manifest.runtime.concurrencyLimit));
-      await Promise.all(batch.map(async (node) => {
-        await runNode(node);
-        pending.delete(node.id);
-        if (trace.nodeResults[node.id]?.status === 'completed') completed.add(node.id);
-      }));
+    const completed = new Set<string>();
+    for (const node of manifest.nodes) {
+      const output = recovered.get(node.id);
+      if (output === undefined) continue;
+      trace.nodeResults[node.id] = { nodeId: node.id, status: 'completed', output, latencyMs: 0, costUsd: 0, totalTokens: 0, error: '' };
+      pending.delete(node.id);
+      completed.add(node.id);
     }
-
-    trace.endedAt = new Date().toISOString();
-    this.deps.hub.broadcast({
-      type: 'complete',
-      data: { kind: 'execution_complete', executionId: options.executionId, status: trace.status, totalCost: trace.totalCost, totalLatencyMs: trace.totalLatencyMs, endedAt: trace.endedAt },
-      timestamp: trace.endedAt,
-    });
+    try {
+      while (pending.size > 0 && trace.status === 'completed') {
+        if (runSignal.aborted) {
+          trace.status = timedOut ? 'failed' : 'cancelled';
+          trace.error ??= timedOut ? new ExecutionTimeoutError().message : 'execution cancelled';
+          break;
+        }
+        const ready = [...pending.values()].filter((node) =>
+          manifest.edges.filter((edge) => edge.to === node.id).every((edge) => completed.has(edge.from)),
+        );
+        if (ready.length === 0) {
+          trace.status = 'failed';
+          trace.error = 'DAG scheduler could not resolve dependencies';
+          break;
+        }
+        const batch = ready.slice(0, Math.max(1, manifest.runtime.concurrencyLimit));
+        await Promise.all(batch.map(async (node) => {
+          await runNode(node);
+          pending.delete(node.id);
+          if (trace.nodeResults[node.id]?.status === 'completed') completed.add(node.id);
+        }));
+      }
+    } catch (error) {
+      trace.status = 'failed';
+      trace.error ??= error instanceof Error ? error.message : String(error);
+      throw error;
+    } finally {
+      clearTimeout(budgetTimer);
+      trace.endedAt = new Date().toISOString();
+      this.deps.hub.broadcast({
+        type: 'complete',
+        data: { kind: 'execution_complete', executionId: options.executionId, status: trace.status, totalCost: trace.totalCost, totalLatencyMs: trace.totalLatencyMs, endedAt: trace.endedAt },
+        timestamp: trace.endedAt,
+      });
+    }
     return trace;
+  }
+
+  /** Persists a failed step so operators can see why a resume re-runs it; never masks the original failure. */
+  private async saveFailedCheckpoint(options: ExecuteOptions, nodeId: string, error: string): Promise<void> {
+    try {
+      await options.checkpoints?.save({ executionId: options.executionId, stepId: nodeId, state: 'failed', output: '', metadata: { error } });
+    } catch {
+      // The node failure is already recorded on the trace; a failed-checkpoint write must not replace it.
+    }
   }
 
   private recordEvidence(
@@ -601,12 +650,6 @@ export class ManifestGraphExecutor {
    */
   getLiveAgent(executionId: string, nodeId: string): Agent | null {
     return this.liveAgents.get(`${executionId}:${nodeId}`) ?? null;
-  }
-
-  private buildPrompt(node: Manifest['nodes'][number], inputs: Record<string, unknown>, redactedJson: string | undefined): string {
-    const userTemplate = node.manifest.prompt.userTemplate || '{{input}}';
-    const filled = userTemplate.replace(/\{\{input\}\}/g, redactedJson ?? JSON.stringify(inputs));
-    return `${node.manifest.prompt.systemPrompt}\n\n# User input\n${filled}`;
   }
 
   private extractText(result: unknown): string {
