@@ -105,4 +105,8 @@ export function validateConfig(config: AppConfig): void {
   if (!Number.isInteger(config.selfEvolve.maxConcurrent) || config.selfEvolve.maxConcurrent < 1) {
     throw new Error('PROMPTSHEON_SELF_EVOLVE_MAX_CONCURRENT must be a positive integer');
   }
+  const cycleBudget = config.selfEvolve.cycleBudgetUsd;
+  if (cycleBudget !== undefined && (!Number.isFinite(cycleBudget) || cycleBudget <= 0)) {
+    throw new Error('PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD must be a positive finite number');
+  }
 }

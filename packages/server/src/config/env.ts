@@ -117,6 +117,7 @@ export function loadConfig(): AppConfig {
       enabled: envBool('PROMPTSHEON_SELF_EVOLVE_ENABLED', false),
       defaultCooldownSec: envInt('PROMPTSHEON_SELF_EVOLVE_COOLDOWN_SEC', 900),
       maxConcurrent: envInt('PROMPTSHEON_SELF_EVOLVE_MAX_CONCURRENT', 3),
+      cycleBudgetUsd: envFloat('PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD', 1),
     },
   };
 }
