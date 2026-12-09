@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import { SQL_NOW } from './sql-time.js';
 
 /** Metadata of a stored secret. The plaintext is never part of this record. */
 export interface VaultSecret {
@@ -84,7 +85,7 @@ export class LocalKms implements Kms {
     const fingerprint = createHash('sha256').update(key).digest('hex').slice(0, 32);
     this.db
       .prepare(
-        `INSERT INTO vault_keyring (label, fingerprint, ciphertext, active) VALUES (?, ?, ?, 0)`,
+        `INSERT INTO vault_keyring (label, fingerprint, ciphertext, active, created_at) VALUES (?, ?, ?, 0, ${SQL_NOW})`,
       )
       .run(label, fingerprint, key.toString('base64'));
     return { fingerprint, key };
@@ -161,14 +162,14 @@ export class VaultRepo {
       this.db
         .prepare(
           `UPDATE vault_secrets SET ciphertext = ?, fingerprint = ?,
-             rotated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+             rotated_at = ${SQL_NOW} WHERE id = ?`,
         )
         .run(cipher, fp, id);
     } else {
       this.db
         .prepare(
-          `INSERT INTO vault_secrets (id, organization_id, name, ciphertext, fingerprint, created_by)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO vault_secrets (id, organization_id, name, ciphertext, fingerprint, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ${SQL_NOW})`,
         )
         .run(id, orgId, name, cipher, fp, createdBy);
     }
@@ -196,15 +197,15 @@ export class VaultRepo {
       throw new Error('KMS must produce a 32-byte AES-256 key');
     }
     const tx = this.db.transaction(() => {
-      this.db.prepare('UPDATE vault_secrets SET rotated_at = CURRENT_TIMESTAMP').run();
+      this.db.prepare(`UPDATE vault_secrets SET rotated_at = ${SQL_NOW}`).run();
       this.db
         .prepare(
           `INSERT INTO vault_keyring (label, fingerprint, ciphertext, active, created_at)
-           VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP)`,
+           VALUES (?, ?, ?, 1, ${SQL_NOW})`,
         )
         .run(label, next.fingerprint, next.key.toString('base64'));
       this.db
-        .prepare('UPDATE vault_keyring SET active = 0, rotated_at = CURRENT_TIMESTAMP WHERE fingerprint = ?')
+        .prepare(`UPDATE vault_keyring SET active = 0, rotated_at = ${SQL_NOW} WHERE fingerprint = ?`)
         .run(activeFingerprint);
     });
     tx();
@@ -224,7 +225,7 @@ export class VaultRepo {
         const plain = decrypt(r.ciphertext, fromKey);
         const reEnc = encrypt(plain, toKey);
         this.db
-          .prepare('UPDATE vault_secrets SET ciphertext = ?, fingerprint = ?, rotated_at = CURRENT_TIMESTAMP WHERE id = ?')
+          .prepare(`UPDATE vault_secrets SET ciphertext = ?, fingerprint = ?, rotated_at = ${SQL_NOW} WHERE id = ?`)
           .run(reEnc, toFingerprint, r.id);
         n++;
       }

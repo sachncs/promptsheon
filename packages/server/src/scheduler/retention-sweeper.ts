@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { EvidenceRepo } from '../repos/evidence.js';
+import { SQL_NOW } from '../repos/sql-time.js';
 
 const DEFAULT_RETENTION_DAYS = 90;
 
@@ -69,8 +70,8 @@ export class RetentionSweeper {
   setRetentionDaysFor(orgId: string, days: number): void {
     this.db
       .prepare(
-        `INSERT INTO system_config (key, value, updated_by) VALUES (?, ?, 'system')
-         ON CONFLICT (key) DO UPDATE SET value = excluded.value, write_ts = write_ts + 1`,
+        `INSERT INTO system_config (key, value, updated_by, updated_at) VALUES (?, ?, 'system', ${SQL_NOW})
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = ${SQL_NOW}, write_ts = write_ts + 1`,
       )
       .run(`org.retention.days.${orgId}`, String(days));
   }

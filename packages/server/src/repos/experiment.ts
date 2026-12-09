@@ -6,6 +6,7 @@ import {
   type SignificanceReport,
   type VariantStats,
 } from '../analysis/significance.js';
+import { SQL_NOW } from './sql-time.js';
 
 /** One arm of an experiment on a release, with its configuration and traffic weight. */
 export interface ExperimentVariant {
@@ -94,8 +95,8 @@ export class ExperimentRepo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO experiment_variants (id, release_id, label, config, weight)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO experiment_variants (id, release_id, label, config, weight, created_at)
+         VALUES (?, ?, ?, ?, ?, ${SQL_NOW})`,
       )
       .run(id, input.releaseId, input.label, input.config, input.weight);
     return this.findVariant(id)!;
@@ -110,8 +111,8 @@ export class ExperimentRepo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO experiment_assignments (id, experiment_id, case_id, variant_id, outcome)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO experiment_assignments (id, experiment_id, case_id, variant_id, outcome, created_at)
+         VALUES (?, ?, ?, ?, ?, ${SQL_NOW})`,
       )
       .run(id, input.experimentId, input.caseId, input.variantId, input.outcome);
     return {

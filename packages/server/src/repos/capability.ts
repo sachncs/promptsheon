@@ -2,6 +2,7 @@ import type { Capability } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { BaseRepo, type Paginated } from './base.js';
+import { SQL_NOW } from './sql-time.js';
 
 const OwningOrgSchema = z.object({ owning_org_id: z.string() });
 
@@ -130,7 +131,7 @@ export class CapabilityRepo extends BaseRepo<Capability> {
     const existing = this.findById(id);
     if (!existing) return null;
     const merged = { ...existing, ...data };
-    this.db.prepare(`UPDATE capabilities SET project_id = ?, name = ?, description = ?, self_evolve_enabled = ?, self_evolve_min_score = ?, self_evolve_max_revisions = ?, self_evolve_cooldown_sec = ?, self_evolve_target_env = ?, self_evolve_dataset_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+    this.db.prepare(`UPDATE capabilities SET project_id = ?, name = ?, description = ?, self_evolve_enabled = ?, self_evolve_min_score = ?, self_evolve_max_revisions = ?, self_evolve_cooldown_sec = ?, self_evolve_target_env = ?, self_evolve_dataset_id = ?, updated_at = ${SQL_NOW} WHERE id = ?`)
       .run(merged.projectId, merged.name, merged.description, merged.selfEvolveEnabled ? 1 : 0, merged.selfEvolveMinScore, merged.selfEvolveMaxRevisions, merged.selfEvolveCooldownSec, merged.selfEvolveTargetEnv, merged.selfEvolveDatasetId, id);
     return merged;
   }
@@ -139,7 +140,7 @@ export class CapabilityRepo extends BaseRepo<Capability> {
     const existing = this.findByIdInOrg(id, organizationId);
     if (!existing) return null;
     const merged = { ...existing, ...data };
-    this.db.prepare(`UPDATE capabilities SET project_id = ?, name = ?, description = ?, self_evolve_enabled = ?, self_evolve_min_score = ?, self_evolve_max_revisions = ?, self_evolve_cooldown_sec = ?, self_evolve_target_env = ?, self_evolve_dataset_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND EXISTS (SELECT 1 FROM projects p JOIN workspaces w ON w.id = p.workspace_id WHERE p.id = capabilities.project_id AND w.org_id = ?)`)
+    this.db.prepare(`UPDATE capabilities SET project_id = ?, name = ?, description = ?, self_evolve_enabled = ?, self_evolve_min_score = ?, self_evolve_max_revisions = ?, self_evolve_cooldown_sec = ?, self_evolve_target_env = ?, self_evolve_dataset_id = ?, updated_at = ${SQL_NOW} WHERE id = ? AND EXISTS (SELECT 1 FROM projects p JOIN workspaces w ON w.id = p.workspace_id WHERE p.id = capabilities.project_id AND w.org_id = ?)`)
       .run(merged.projectId, merged.name, merged.description, merged.selfEvolveEnabled ? 1 : 0, merged.selfEvolveMinScore, merged.selfEvolveMaxRevisions, merged.selfEvolveCooldownSec, merged.selfEvolveTargetEnv, merged.selfEvolveDatasetId, id, organizationId);
     return merged;
   }

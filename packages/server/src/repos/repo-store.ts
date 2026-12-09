@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { SQL_NOW } from './sql-time.js';
 
 /** A file in a repository tree: path, blob id and size. */
 export interface RepoEntry {
@@ -64,10 +65,10 @@ export class RepoStore {
     this.db
       .prepare(
         `INSERT INTO repo_trees (repository_id, ref, path, blob_oid, updated_at)
-         VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+         VALUES (?, ?, ?, ?, ${SQL_NOW})
          ON CONFLICT (repository_id, ref, path) DO UPDATE SET
            blob_oid = excluded.blob_oid,
-           updated_at = CURRENT_TIMESTAMP`,
+           updated_at = ${SQL_NOW}`,
       )
       .run(repositoryId, ref, path, oid);
 
@@ -129,10 +130,10 @@ export class RepoStore {
     this.db
       .prepare(
         `INSERT INTO repo_pinned_trees (repository_id, ref, tree_oid, committed_at)
-         VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+         VALUES (?, ?, ?, ${SQL_NOW})
          ON CONFLICT (repository_id, ref) DO UPDATE SET
            tree_oid = excluded.tree_oid,
-           committed_at = CURRENT_TIMESTAMP`,
+           committed_at = ${SQL_NOW}`,
       )
       .run(repositoryId, ref, oid);
 

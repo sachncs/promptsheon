@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash, generateKeyPairSync, createPublicKey } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import type { SigningKey, SigningKeyCreateInput } from '@promptsheon/shared';
+import { SQL_NOW } from './sql-time.js';
 
 interface Row {
   id: string;
@@ -94,14 +95,14 @@ export class SigningKeyRepo {
 
   deactivate(id: string): SigningKey | null {
     this.db
-      .prepare('UPDATE signing_keys SET deactivated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .prepare(`UPDATE signing_keys SET deactivated_at = ${SQL_NOW} WHERE id = ?`)
       .run(id);
     return this.findById(id);
   }
 
   deactivateInOrg(id: string, organizationId: string): SigningKey | null {
     this.db
-      .prepare('UPDATE signing_keys SET deactivated_at = CURRENT_TIMESTAMP WHERE id = ? AND organization_id = ?')
+      .prepare(`UPDATE signing_keys SET deactivated_at = ${SQL_NOW} WHERE id = ? AND organization_id = ?`)
       .run(id, organizationId);
     return this.findByIdInOrg(id, organizationId);
   }

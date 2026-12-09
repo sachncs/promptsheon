@@ -8,6 +8,7 @@ import type {
   EvalSuiteTrialResult,
   GraderSpec,
 } from '@promptsheon/shared';
+import { SQL_NOW } from './sql-time.js';
 
 interface SuiteRow {
   id: string;
@@ -471,8 +472,8 @@ export class HumanReviewRepo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO human_review_queue (id, case_id, suite_id, suite_run_id)
-         VALUES (?, ?, ?, ?)`,
+        `INSERT INTO human_review_queue (id, case_id, suite_id, suite_run_id, submitted_at)
+         VALUES (?, ?, ?, ?, ${SQL_NOW})`,
       )
       .run(id, caseId, suiteId, suiteRunId);
     return {

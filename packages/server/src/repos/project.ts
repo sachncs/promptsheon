@@ -2,6 +2,7 @@ import type { Project } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { BaseRepo, type Paginated } from './base.js';
+import { SQL_NOW } from './sql-time.js';
 
 const ProjectRowSchema = z.object({
   id: z.string(),
@@ -97,7 +98,7 @@ export class ProjectRepo extends BaseRepo<Project> {
     if (!existing) return null;
     const name = data.name ?? existing.name;
     const description = data.description ?? existing.description;
-    this.db.prepare(`UPDATE projects SET name = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+    this.db.prepare(`UPDATE projects SET name = ?, description = ?, updated_at = ${SQL_NOW} WHERE id = ?`)
       .run(name, description, id);
     return { ...existing, name, description };
   }
@@ -107,7 +108,7 @@ export class ProjectRepo extends BaseRepo<Project> {
     if (!existing) return null;
     const name = data.name ?? existing.name;
     const description = data.description ?? existing.description;
-    this.db.prepare(`UPDATE projects SET name = ?, description = ?, updated_at = CURRENT_TIMESTAMP
+    this.db.prepare(`UPDATE projects SET name = ?, description = ?, updated_at = ${SQL_NOW}
       WHERE id = ? AND EXISTS (SELECT 1 FROM workspaces WHERE id = projects.workspace_id AND org_id = ?)`)
       .run(name, description, id, organizationId);
     return { ...existing, name, description };

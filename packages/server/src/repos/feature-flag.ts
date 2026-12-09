@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { FeatureFlag } from '@promptsheon/shared';
+import { SQL_NOW } from './sql-time.js';
 
 interface FeatureFlagRow {
   name: string;
@@ -57,12 +58,12 @@ export class FeatureFlagRepo {
     this.db
       .prepare(
         `INSERT INTO feature_flags (name, enabled, description, value, updated_at)
-           VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+           VALUES (?, ?, ?, ?, ${SQL_NOW})
          ON CONFLICT(name) DO UPDATE SET
            enabled = excluded.enabled,
            description = CASE WHEN excluded.description <> '' THEN excluded.description ELSE feature_flags.description END,
            value = excluded.value,
-           updated_at = CURRENT_TIMESTAMP`,
+           updated_at = ${SQL_NOW}`,
       )
       .run(input.name, input.enabled ? 1 : 0, input.description ?? '', serializeValue(input.value ?? null));
     const row = this.db
@@ -73,7 +74,7 @@ export class FeatureFlagRepo {
 
   setEnabled(name: string, enabled: boolean): boolean {
     const result = this.db
-      .prepare('UPDATE feature_flags SET enabled = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?')
+      .prepare(`UPDATE feature_flags SET enabled = ?, updated_at = ${SQL_NOW} WHERE name = ?`)
       .run(enabled ? 1 : 0, name);
     return result.changes > 0;
   }

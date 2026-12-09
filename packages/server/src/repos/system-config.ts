@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { SystemConfig } from '@promptsheon/shared';
+import { SQL_NOW } from './sql-time.js';
 
 /** SQLite repository for the `system_config` table, using prepared statements. */
 export class SystemConfigRepo {
@@ -14,14 +15,14 @@ export class SystemConfigRepo {
     if (existing) {
       this.db.prepare(`
         UPDATE system_config
-        SET value = ?, updated_at = CURRENT_TIMESTAMP, updated_by = ?,
+        SET value = ?, updated_at = ${SQL_NOW}, updated_by = ?,
             tombstone = ?, write_ts = write_ts + 1
         WHERE key = ?
       `).run(value, updatedBy ?? 'system', tombstone ? 1 : 0, key);
     } else {
       this.db.prepare(`
-        INSERT INTO system_config (key, value, updated_by, tombstone)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO system_config (key, value, updated_by, tombstone, updated_at)
+        VALUES (?, ?, ?, ?, ${SQL_NOW})
       `).run(key, value, updatedBy ?? 'system', tombstone ? 1 : 0);
     }
     return true;

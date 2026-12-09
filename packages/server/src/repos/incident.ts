@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
+import { SQL_NOW } from './sql-time.js';
 
 /** Review state of an incident proposal: `open`, `accepted` or `rejected`. */
 export type IncidentStatus = 'open' | 'accepted' | 'rejected';
@@ -101,8 +102,8 @@ export class IncidentRepo {
     this.db
       .prepare(
         `INSERT INTO eval_incident_proposals (id, suite_id, case_id, source_kind, source_ref,
-            input_text, expected_text, severity, status, proposed_by, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+            input_text, expected_text, severity, status, proposed_by, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ${SQL_NOW})`,
       )
       .run(
         id,
@@ -128,7 +129,7 @@ export class IncidentRepo {
     this.db
       .prepare(
         `UPDATE eval_incident_proposals
-         SET status = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, notes = ?
+         SET status = ?, reviewed_by = ?, reviewed_at = ${SQL_NOW}, notes = ?
          WHERE id = ?`,
       )
       .run(status, reviewerId, notes, id);

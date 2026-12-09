@@ -1,6 +1,7 @@
 import type { ApiKey } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { BaseRepo } from './base.js';
+import { SQL_NOW } from './sql-time.js';
 
 function toApiKey(row: Record<string, unknown>): ApiKey {
   const requiredString = (key: string): string => {
@@ -83,7 +84,7 @@ export class ApiKeyRepo extends BaseRepo<ApiKey> {
   }
 
   updateLastUsed(id: string): void {
-    this.db.prepare('UPDATE api_keys SET last_used = CURRENT_TIMESTAMP WHERE id = ?').run(id);
+    this.db.prepare(`UPDATE api_keys SET last_used = ${SQL_NOW} WHERE id = ?`).run(id);
   }
 
   revoke(id: string): boolean {

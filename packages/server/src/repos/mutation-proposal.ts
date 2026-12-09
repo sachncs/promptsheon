@@ -8,6 +8,7 @@ import type {
   MutationProposalStatus,
   MutationRisk,
 } from '@promptsheon/shared';
+import { SQL_NOW } from './sql-time.js';
 
 interface MutationProposalRow {
   id: string;
@@ -112,8 +113,8 @@ export class MutationProposalRepo {
       `INSERT INTO mutation_proposals
        (id, organization_id, source_hash, candidate_hash, mutation_kind, changes_json,
        rationale, expected_outcome, author_type, author_id, risk, confidence,
-       baseline_score, candidate_score, evaluation_status, evaluation_run_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       baseline_score, candidate_score, evaluation_status, evaluation_run_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SQL_NOW}, ${SQL_NOW})`,
     ).run(
       id,
       input.organizationId,
@@ -150,7 +151,7 @@ export class MutationProposalRepo {
       : 'failed';
     this.db.prepare(
       `UPDATE mutation_proposals
-       SET baseline_score = ?, candidate_score = ?, evaluation_status = ?, evaluation_run_id = COALESCE(?, evaluation_run_id), updated_at = CURRENT_TIMESTAMP
+       SET baseline_score = ?, candidate_score = ?, evaluation_status = ?, evaluation_run_id = COALESCE(?, evaluation_run_id), updated_at = ${SQL_NOW}
        WHERE id = ? AND organization_id = ? AND status = 'proposed'`,
     ).run(
       input.baselineScore,
@@ -175,7 +176,7 @@ export class MutationProposalRepo {
       : " AND status IN ('proposed', 'validated')";
     const result = this.db.prepare(
       `UPDATE mutation_proposals
-       SET status = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, decision_reason = ?
+       SET status = ?, reviewed_by = ?, reviewed_at = ${SQL_NOW}, decision_reason = ?
        WHERE id = ? AND organization_id = ?${candidateRequirement}`,
     ).run(input.status, input.reviewerId, input.reason, input.id, input.organizationId);
     if (result.changes === 0) return null;
@@ -185,7 +186,7 @@ export class MutationProposalRepo {
   markValidated(id: string, organizationId: string): MutationProposal | null {
     this.db.prepare(
       `UPDATE mutation_proposals
-       SET status = 'validated', updated_at = CURRENT_TIMESTAMP
+       SET status = 'validated', updated_at = ${SQL_NOW}
        WHERE id = ? AND organization_id = ? AND status = 'proposed' AND candidate_hash IS NOT NULL`,
     ).run(id, organizationId);
     return this.findInOrg(id, organizationId);
@@ -194,7 +195,7 @@ export class MutationProposalRepo {
   markPromoted(id: string, organizationId: string, releaseId: string): MutationProposal | null {
     this.db.prepare(
       `UPDATE mutation_proposals
-       SET promoted_release_id = ?, promoted_at = CURRENT_TIMESTAMP
+       SET promoted_release_id = ?, promoted_at = ${SQL_NOW}
        WHERE id = ? AND organization_id = ? AND status = 'approved' AND promoted_release_id IS NULL`,
     ).run(releaseId, id, organizationId);
     return this.findInOrg(id, organizationId);

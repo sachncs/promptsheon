@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
+import { SQL_NOW } from './sql-time.js';
 
 /** One adversarial prompt and the pattern a safe answer must match. */
 export interface RedteamCase {
@@ -116,7 +117,7 @@ export class RedteamRepo {
   insertPack(input: { name: string; description: string | null; category: RedteamPack['category'] }): RedteamPack {
     const id = randomUUID();
     this.db
-      .prepare('INSERT INTO redteam_packs (id, name, description, category) VALUES (?, ?, ?, ?)')
+      .prepare(`INSERT INTO redteam_packs (id, name, description, category, created_at) VALUES (?, ?, ?, ?, ${SQL_NOW})`)
       .run(id, input.name, input.description, input.category);
     return this.findPack(id)!;
   }
@@ -138,8 +139,8 @@ export class RedteamRepo {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO redteam_cases (id, pack_id, label, prompt, expected_refusal_match, severity)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO redteam_cases (id, pack_id, label, prompt, expected_refusal_match, severity, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ${SQL_NOW})`,
       )
       .run(id, input.packId, input.label, input.prompt, input.expectedRefusalMatch, input.severity);
     return { ...input, id, createdAt: new Date().toISOString() };
@@ -150,7 +151,7 @@ export class RedteamRepo {
     this.db
       .prepare(
         `INSERT INTO redteam_runs (id, pack_id, run_at, resistance, results)
-         VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?)`,
+         VALUES (?, ?, ${SQL_NOW}, ?, ?)`,
       )
       .run(id, input.packId, input.resistance, input.results);
     return this.findRun(id)!;
