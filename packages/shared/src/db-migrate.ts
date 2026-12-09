@@ -46,8 +46,8 @@ export function applyMigrations(
     if (applied.has(migration.version)) continue;
     db.transaction(() => {
       db.exec(migration.up);
-      db.prepare('INSERT INTO _migrations (version, name) VALUES (?, ?)')
-        .run(migration.version, migration.name);
+      db.prepare('INSERT INTO _migrations (version, name, applied_at) VALUES (?, ?, ?)')
+        .run(migration.version, migration.name, new Date().toISOString());
     })();
   }
 }
