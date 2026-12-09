@@ -27,7 +27,12 @@ pnpm --filter @promptsheon/server build
 | `PROMPTSHEON_LLM_API_KEY_ENV` | OPENAI_API_KEY | Env var name holding the API key |
 | `PROMPTSHEON_LLM_MAX_RETRIES` | 5 | Max LLM retry attempts |
 | `PROMPTSHEON_LLM_TIMEOUT_MS` | 120000 | LLM request timeout |
-| `PROMPTSHEON_SELF_EVOLVE_ENABLED` | false | Enable self-evolution |
+| `PROMPTSHEON_COST_PER_INVOCATION_USD` | 5 | Reject one model call estimated above this (USD) |
+| `PROMPTSHEON_COST_ORG_DAILY_USD` | 100 | Rolling 24 h spend cap per organization |
+| `PROMPTSHEON_COST_CAPABILITY_DAILY_USD` | 50 | Rolling 24 h spend cap per capability |
+| `PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE` | 0 | Fraction (0 to 1) of live traces scored by the LLM judge |
+| `PROMPTSHEON_SELF_EVOLVE_ENABLED` | false | Allow self-evolve cycles (capabilities opt in separately) |
+| `PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD` | 1 | Spend cap of one self-evolve cycle |
 | `PROMPTSHEON_SELF_EVOLVE_COOLDOWN_SEC` | 900 | Default cooldown between cycles |
 | `PROMPTSHEON_SELF_EVOLVE_MAX_CONCURRENT` | 3 | Max concurrent cycles |
 | `PROMPTSHEON_FIPS_MODE` | false | Enforce FIPS-validated crypto for the audit chain |
@@ -56,24 +61,22 @@ Key endpoints:
 
 - `GET /api/health` — Health check
 - `GET /api/ready` — Readiness probe with a SQLite integrity check
-- `POST /api/invoke` — Invoke a capability via Strands agent
+- `POST /api/ideas/plan` — Plan a manifest DAG from a free-form idea
+- `POST /v1/chat/completions` — OpenAI-compatible gateway
 - `POST /api/executions` — Execute a capability (streams over SSE when `Accept: text/event-stream`)
 - `POST /api/eval/run` — Run an evaluation
-- `POST /api/self-evolve/run` — Trigger self-evolution cycle
+- `POST /api/capabilities/:id/self-evolve/run` — Start a self-evolve cycle (202; proposals still need approval)
 - `GET /api/events/:channel` — SSE event stream
 
 ## Architecture
 
-The numbers below are generated from `pnpm stats` (see
-`scripts/stats.sh`); regenerate before tagging a release.
-
 - `src/index.ts` — Fastify app bootstrap, wires DB, repos, agents, middleware, routes, scheduler
-- `src/routes/` — 56 route modules (REST + SSE endpoints, see `src/routes/index.ts`)
-- `src/middleware/` — 5 middleware modules (auth, cors, org-context, admin, error mapping)
-- `src/agents/` — 7 Strands AI agent subsystems (invocation, evaluation, evolution/goal, compiler, planner, executor, replay)
-- `src/repos/` — 43 repository modules (better-sqlite3)
+- `src/routes/` — route modules (REST + SSE endpoints, see `src/routes/index.ts`)
+- `src/middleware/` — auth, org-context, admin and error mapping
+- `src/agents/` — Strands agent subsystems: evaluation, evolution (goal evolver), compiler, planner, executor
+- `src/repos/` — repository modules (better-sqlite3, prepared statements)
 - `src/policy/` — Cedar policy loader + authorizer gate
-- `src/scheduler/` — Polling scheduler, alert checker, retention sweeper, webhook delivery
+- `src/scheduler/` — Polling scheduler, canary rollback and self-evolve monitors, retention sweeper
 - `src/audit/` — Hash-linked append-only audit chain
 - `src/sse/` — Server-Sent Events pub/sub hub
 - `src/firewall/` — Prompt firewall sidecar (Fastify plugin + standalone CLI)
@@ -84,10 +87,9 @@ The numbers below are generated from `pnpm stats` (see
 pnpm test
 ```
 
-Counts (regenerate with `scripts/stats.sh`):
-
-- `packages/server`: 86 test files, 619 vitest cases.
-- `packages/shared`: 4 test files, 37 vitest cases.
+`pnpm test` is offline: scripted-model tests plus replay of recorded live
+runs. Live evals (`pnpm eval:live`) are manual and budget-capped; see
+[`docs/TESTING-POLICY.md`](../../docs/TESTING-POLICY.md).
 
 The server tests live in [`test/`](test/) and cover DB,
 CAS, audit, settings, routes, policy, gateway, scheduler,
