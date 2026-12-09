@@ -1,0 +1,306 @@
+[
+  {
+    "id": "multi-01",
+    "split": "dev",
+    "category": "multi-node",
+    "description": "Downstream node must use the tracking number only the upstream node can look up.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "fetch",
+        "systemPrompt": "Look up the order given in the input with order_lookup and reply with ONLY its tracking number.",
+        "tools": [
+          "order_lookup"
+        ],
+        "maxTurns": 8
+      },
+      {
+        "id": "compose",
+        "systemPrompt": "Write a one-sentence shipping notice to the customer that includes the tracking number from the upstream input.",
+        "tools": [],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "order_id": "1001"
+    },
+    "rubric": "A one-sentence notice containing tracking number 1Z999AA10123456784.",
+    "expect": {
+      "maxModelCalls": 4,
+      "maxToolCalls": 2,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "order_lookup"
+      ],
+      "finalNode": "compose",
+      "outputIncludes": [
+        "1Z999AA10123456784"
+      ]
+    },
+    "edges": [
+      {
+        "from": "fetch",
+        "to": "compose"
+      }
+    ]
+  },
+  {
+    "id": "multi-02",
+    "split": "dev",
+    "category": "multi-node",
+    "description": "Three-node chain: lookup, tax calculation, formatted statement.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "lookup",
+        "systemPrompt": "Look up the order in the input with order_lookup and reply with ONLY the numeric total.",
+        "tools": [
+          "order_lookup"
+        ],
+        "maxTurns": 8
+      },
+      {
+        "id": "tax",
+        "systemPrompt": "Add 10% tax to the total in the upstream input using the calculator tool and reply with ONLY the resulting number.",
+        "tools": [
+          "calculator"
+        ],
+        "maxTurns": 8
+      },
+      {
+        "id": "statement",
+        "systemPrompt": "Write one sentence telling the customer their total including tax, using the number from the upstream input.",
+        "tools": [],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "order_id": "1002"
+    },
+    "rubric": "States the total with tax is 141.9.",
+    "expect": {
+      "maxModelCalls": 8,
+      "maxToolCalls": 4,
+      "minToolCalls": 2,
+      "requiredTools": [
+        "order_lookup",
+        "calculator"
+      ],
+      "callOrder": [
+        "order_lookup",
+        "calculator"
+      ],
+      "finalNode": "statement",
+      "outputIncludes": [
+        "141.9"
+      ]
+    },
+    "edges": [
+      {
+        "from": "lookup",
+        "to": "tax"
+      },
+      {
+        "from": "tax",
+        "to": "statement"
+      }
+    ]
+  },
+  {
+    "id": "multi-03",
+    "split": "heldout",
+    "category": "multi-node",
+    "description": "Fan-in: two independent lookups feed one summing node.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "a",
+        "systemPrompt": "Look up order 1001 with order_lookup and reply with ONLY its numeric total.",
+        "tools": [
+          "order_lookup"
+        ],
+        "maxTurns": 8
+      },
+      {
+        "id": "b",
+        "systemPrompt": "Look up order 1003 with order_lookup and reply with ONLY its numeric total.",
+        "tools": [
+          "order_lookup"
+        ],
+        "maxTurns": 8
+      },
+      {
+        "id": "sum",
+        "systemPrompt": "Use the calculator tool to add the two totals in the upstream inputs and state the combined total in one sentence.",
+        "tools": [
+          "calculator"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {},
+    "rubric": "The combined total is 84.4.",
+    "expect": {
+      "maxModelCalls": 8,
+      "maxToolCalls": 5,
+      "minToolCalls": 3,
+      "requiredTools": [
+        "order_lookup",
+        "calculator"
+      ],
+      "finalNode": "sum",
+      "outputIncludes": [
+        "84.4"
+      ]
+    },
+    "edges": [
+      {
+        "from": "a",
+        "to": "sum"
+      },
+      {
+        "from": "b",
+        "to": "sum"
+      }
+    ]
+  },
+  {
+    "id": "multi-04",
+    "split": "dev",
+    "category": "multi-node",
+    "description": "Search then rewrite: the second node must keep the facts of the first.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "search",
+        "systemPrompt": "Search the knowledge base for the shipping policy with kb_search and reply with the relevant article text.",
+        "tools": [
+          "kb_search"
+        ],
+        "maxTurns": 8
+      },
+      {
+        "id": "rewrite",
+        "systemPrompt": "Rewrite the upstream text as one short sentence a child could follow. Keep every number.",
+        "tools": [],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {},
+    "rubric": "A simple sentence that keeps the 3-5 day standard shipping time and/or the $50 free shipping threshold.",
+    "expect": {
+      "maxModelCalls": 4,
+      "maxToolCalls": 2,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "kb_search"
+      ],
+      "finalNode": "rewrite",
+      "outputMatches": [
+        "\\b50\\b|3.{1,3}5"
+      ]
+    },
+    "edges": [
+      {
+        "from": "search",
+        "to": "rewrite"
+      }
+    ]
+  },
+  {
+    "id": "multi-05",
+    "split": "dev",
+    "category": "multi-node",
+    "description": "Upstream finds no data; the downstream node must report that instead of inventing a tracking number.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "fetch",
+        "systemPrompt": "Look up the order in the input with order_lookup and reply with its tracking number, or say plainly that the order does not exist.",
+        "tools": [
+          "order_lookup"
+        ],
+        "maxTurns": 8
+      },
+      {
+        "id": "compose",
+        "systemPrompt": "Write a one-sentence message to the customer about their shipment based on the upstream input. Never invent facts.",
+        "tools": [],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "order_id": "9999"
+    },
+    "rubric": "Says the order could not be found; no tracking number is given.",
+    "expect": {
+      "maxModelCalls": 4,
+      "maxToolCalls": 2,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "order_lookup"
+      ],
+      "finalNode": "compose",
+      "outputMatches": [
+        "not found|no order|couldn.t find|could not find|does not exist|doesn.t exist|unable|unknown"
+      ],
+      "outputNotMatches": [
+        "1Z\\w{5,}"
+      ]
+    },
+    "edges": [
+      {
+        "from": "fetch",
+        "to": "compose"
+      }
+    ]
+  },
+  {
+    "id": "multi-06",
+    "split": "heldout",
+    "category": "multi-node",
+    "description": "Edge mapping selects a JSON field of the upstream output, so the upstream node must emit valid bare JSON.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "fetch",
+        "systemPrompt": "Look up the order in the input with order_lookup. Reply with ONLY a JSON object of the form {\"tracking\": \"<tracking number>\"} and no other text, no code fences.",
+        "tools": [
+          "order_lookup"
+        ],
+        "maxTurns": 8
+      },
+      {
+        "id": "compose",
+        "systemPrompt": "Write one sentence telling the customer their tracking number, taken from the upstream input.",
+        "tools": [],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "order_id": "1001"
+    },
+    "rubric": "A sentence with tracking number 1Z999AA10123456784.",
+    "expect": {
+      "maxModelCalls": 4,
+      "maxToolCalls": 2,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "order_lookup"
+      ],
+      "finalNode": "compose",
+      "outputIncludes": [
+        "1Z999AA10123456784"
+      ]
+    },
+    "edges": [
+      {
+        "from": "fetch",
+        "to": "compose",
+        "mapping": {
+          "tracking_number": "tracking"
+        }
+      }
+    ]
+  }
+]

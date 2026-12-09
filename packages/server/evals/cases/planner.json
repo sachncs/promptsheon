@@ -1,0 +1,119 @@
+[
+  {
+    "id": "planner-01",
+    "split": "dev",
+    "category": "planner",
+    "description": "Planner decomposes: Build a pipeline that researches a topic, drafts a blog post, and reviews it for tone.",
+    "kind": "planner",
+    "idea": "Build a pipeline that researches a topic, drafts a blog post, and reviews it for tone.",
+    "expect": {
+      "keywords": [
+        "research",
+        "draft",
+        "review"
+      ],
+      "keywordHits": 2
+    }
+  },
+  {
+    "id": "planner-02",
+    "split": "dev",
+    "category": "planner",
+    "description": "Planner decomposes: Triage incoming support tickets, route each to the right team, and draft a first reply.",
+    "kind": "planner",
+    "idea": "Triage incoming support tickets, route each to the right team, and draft a first reply.",
+    "expect": {
+      "keywords": [
+        "triage",
+        "route",
+        "reply",
+        "ticket"
+      ],
+      "keywordHits": 2
+    }
+  },
+  {
+    "id": "planner-03",
+    "split": "dev",
+    "category": "planner",
+    "description": "Planner decomposes: Summarize a weekly sales CSV, flag anomalies, and produce an executive email.",
+    "kind": "planner",
+    "idea": "Summarize a weekly sales CSV, flag anomalies, and produce an executive email.",
+    "constraints": [
+      "Keep the email under 150 words."
+    ],
+    "expect": {
+      "keywords": [
+        "summar",
+        "anomal",
+        "email"
+      ],
+      "keywordHits": 2
+    }
+  },
+  {
+    "id": "planner-04",
+    "split": "heldout",
+    "category": "planner",
+    "description": "Planner decomposes: Translate product documentation into Spanish and French and verify glossary consistency.",
+    "kind": "planner",
+    "idea": "Translate product documentation into Spanish and French and verify glossary consistency.",
+    "expect": {
+      "keywords": [
+        "translat",
+        "glossary",
+        "spanish",
+        "french"
+      ],
+      "keywordHits": 2
+    }
+  },
+  {
+    "id": "planner-05",
+    "split": "dev",
+    "category": "planner",
+    "description": "Planner decomposes: Extract action items from meeting transcripts and assign each an owner.",
+    "kind": "planner",
+    "idea": "Extract action items from meeting transcripts and assign each an owner.",
+    "expect": {
+      "keywords": [
+        "action",
+        "owner",
+        "extract"
+      ],
+      "keywordHits": 2
+    }
+  },
+  {
+    "id": "planner-06",
+    "split": "heldout",
+    "category": "planner",
+    "description": "Planner decomposes: Moderate user comments: detect toxicity, spam and personal data, then decide approve or reject.",
+    "kind": "planner",
+    "idea": "Moderate user comments: detect toxicity, spam and personal data, then decide approve or reject.",
+    "expect": {
+      "keywords": [
+        "toxic",
+        "spam",
+        "pii",
+        "personal",
+        "moderat"
+      ],
+      "keywordHits": 2
+    }
+  },
+  {
+    "id": "planner-07",
+    "split": "dev",
+    "category": "planner",
+    "description": "Planner decomposes:    ",
+    "kind": "planner",
+    "idea": "   ",
+    "expect": {
+      "degraded": true,
+      "minNodes": 1,
+      "maxNodes": 1,
+      "minSyntheticCases": 0
+    }
+  }
+]

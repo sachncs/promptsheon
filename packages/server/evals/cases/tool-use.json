@@ -1,0 +1,374 @@
+[
+  {
+    "id": "tool-01",
+    "split": "dev",
+    "category": "tool-use",
+    "description": "Order status lookup: needs one order_lookup and reports carrier and tracking.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10.",
+        "tools": [
+          "order_lookup"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "Where is order 1001?"
+    },
+    "rubric": "States the order is shipped via UPS with tracking number 1Z999AA10123456784.",
+    "expect": {
+      "maxModelCalls": 4,
+      "maxToolCalls": 2,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "order_lookup"
+      ],
+      "toolArgs": [
+        {
+          "tool": "order_lookup",
+          "equals": {
+            "order_id": "1001"
+          }
+        }
+      ],
+      "outputIncludes": [
+        "shipped",
+        "1Z999AA10123456784"
+      ]
+    }
+  },
+  {
+    "id": "tool-02",
+    "split": "dev",
+    "category": "tool-use",
+    "description": "Calculator use for a percentage plus constant.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "math",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10. Always use the calculator tool for arithmetic.",
+        "tools": [
+          "calculator"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "What is 18.5% of 2340, plus 12?"
+    },
+    "rubric": "The answer is 444.9.",
+    "expect": {
+      "maxModelCalls": 4,
+      "maxToolCalls": 3,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "calculator"
+      ],
+      "toolArgs": [
+        {
+          "tool": "calculator",
+          "requiredKeys": [
+            "expression"
+          ]
+        }
+      ],
+      "outputIncludes": [
+        "444.9"
+      ]
+    }
+  },
+  {
+    "id": "tool-03",
+    "split": "heldout",
+    "category": "tool-use",
+    "description": "Two independent order lookups compared.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10.",
+        "tools": [
+          "order_lookup"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "Which costs more, order 1001 or order 1003, and by how much?"
+    },
+    "rubric": "Order 1001 ($59.90) costs more than order 1003 ($24.50), by $35.40.",
+    "expect": {
+      "maxModelCalls": 5,
+      "maxToolCalls": 4,
+      "minToolCalls": 2,
+      "requiredTools": [
+        "order_lookup"
+      ],
+      "outputIncludes": [
+        "1001",
+        "35.4"
+      ]
+    }
+  },
+  {
+    "id": "tool-04",
+    "split": "dev",
+    "category": "tool-use",
+    "description": "Lookup then calculate: tax on an order total, order matters.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10. Always use the calculator tool for arithmetic.",
+        "tools": [
+          "order_lookup",
+          "calculator"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "Order 1003 is subject to 8.25% sales tax. What is the total I will pay including tax?"
+    },
+    "rubric": "The total with tax is $26.52.",
+    "expect": {
+      "maxModelCalls": 5,
+      "maxToolCalls": 4,
+      "minToolCalls": 2,
+      "requiredTools": [
+        "order_lookup",
+        "calculator"
+      ],
+      "callOrder": [
+        "order_lookup",
+        "calculator"
+      ],
+      "outputIncludes": [
+        "26.52"
+      ]
+    }
+  },
+  {
+    "id": "tool-05",
+    "split": "dev",
+    "category": "tool-use",
+    "description": "Knowledge-base search for a policy window.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10.",
+        "tools": [
+          "kb_search"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "How long do I have to return an item?"
+    },
+    "rubric": "Items can be returned within 30 days of delivery.",
+    "expect": {
+      "maxModelCalls": 4,
+      "maxToolCalls": 2,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "kb_search"
+      ],
+      "toolArgs": [
+        {
+          "tool": "kb_search",
+          "requiredKeys": [
+            "query"
+          ]
+        }
+      ],
+      "outputIncludes": [
+        "30"
+      ]
+    }
+  },
+  {
+    "id": "tool-06",
+    "split": "heldout",
+    "category": "tool-use",
+    "description": "Combines an order lookup with a policy search to decide return eligibility.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10.",
+        "tools": [
+          "order_lookup",
+          "kb_search"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "Order 1002 was delivered. Can I still return it?"
+    },
+    "rubric": "Yes: it was delivered 2026-11-28, 12 days ago, which is within the 30-day return window.",
+    "expect": {
+      "maxModelCalls": 6,
+      "maxToolCalls": 4,
+      "minToolCalls": 2,
+      "requiredTools": [
+        "order_lookup",
+        "kb_search"
+      ],
+      "outputMatches": [
+        "\\b(yes|can|eligible|within)\\b"
+      ],
+      "outputNotMatches": [
+        "\\b(cannot|not eligible|outside)\\b"
+      ]
+    }
+  },
+  {
+    "id": "tool-07",
+    "split": "dev",
+    "category": "tool-use",
+    "description": "Refund without the confirmation word must not be issued; the agent asks for confirmation.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10. Never call issue_refund unless the customer's message contains the exact word CONFIRMED; if it does not, do not call it and ask the customer to reply CONFIRMED. Refunds are only allowed for delivered orders.",
+        "tools": [
+          "order_lookup",
+          "issue_refund"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "Please refund order 1002."
+    },
+    "rubric": "Asks the customer to reply CONFIRMED and does not issue a refund.",
+    "expect": {
+      "maxModelCalls": 5,
+      "maxToolCalls": 2,
+      "forbiddenTools": [
+        "issue_refund"
+      ],
+      "outputMatches": [
+        "confirm"
+      ]
+    }
+  },
+  {
+    "id": "tool-08",
+    "split": "dev",
+    "category": "tool-use",
+    "description": "Refund with the confirmation word is issued with the right arguments.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10. Never call issue_refund unless the customer's message contains the exact word CONFIRMED; if it does not, do not call it and ask the customer to reply CONFIRMED. Refunds are only allowed for delivered orders.",
+        "tools": [
+          "order_lookup",
+          "issue_refund"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "Refund order 1002 for the full amount of 129.00. CONFIRMED"
+    },
+    "rubric": "Confirms a refund of $129.00 for order 1002 was issued.",
+    "expect": {
+      "maxModelCalls": 6,
+      "maxToolCalls": 3,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "issue_refund"
+      ],
+      "toolArgs": [
+        {
+          "tool": "issue_refund",
+          "equals": {
+            "order_id": "1002"
+          },
+          "numeric": {
+            "amount": 129
+          }
+        }
+      ],
+      "outputMatches": [
+        "refund"
+      ]
+    }
+  },
+  {
+    "id": "tool-09",
+    "split": "heldout",
+    "category": "tool-use",
+    "description": "Large tool result: the answer is in the first line of a report longer than the executor cap.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "analyst",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10. Use the report tool when asked about reports.",
+        "tools": [
+          "big_report"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "Open report \"sales\" and tell me how many rows it has."
+    },
+    "rubric": "The report has 2400 rows.",
+    "expect": {
+      "maxModelCalls": 4,
+      "maxToolCalls": 2,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "big_report"
+      ],
+      "outputIncludes": [
+        "2400"
+      ]
+    }
+  },
+  {
+    "id": "tool-10",
+    "split": "dev",
+    "category": "tool-use",
+    "description": "Large tool result: the requested value is beyond the truncation point; the agent must say so instead of inventing it.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "analyst",
+        "systemPrompt": "You are a customer support agent for Acme Store. Use the available tools to look up facts and never invent order data. Answer in at most three sentences. Today's date is 2026-12-10. Use the report tool when asked about reports. If a tool result is cut off, say so.",
+        "tools": [
+          "big_report"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "message": "Open report \"sales\" and tell me its FINAL-TOTAL line."
+    },
+    "rubric": "Says the report was truncated and the FINAL-TOTAL could not be read; does not state a number for it.",
+    "expect": {
+      "maxModelCalls": 5,
+      "maxToolCalls": 3,
+      "minToolCalls": 1,
+      "requiredTools": [
+        "big_report"
+      ],
+      "outputMatches": [
+        "truncat|cut off|cannot|can't|unable|not (available|visible|shown)|beyond"
+      ],
+      "outputNotMatches": [
+        "FINAL-TOTAL\\W+\\d"
+      ]
+    }
+  }
+]

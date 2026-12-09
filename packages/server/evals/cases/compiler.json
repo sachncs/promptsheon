@@ -1,0 +1,88 @@
+[
+  {
+    "id": "compiler-01",
+    "split": "dev",
+    "category": "compiler",
+    "description": "Two template variables must survive compilation.",
+    "kind": "compiler",
+    "systemPrompt": "You are a support agent. Answer {{question}} politely for {{customer_name}}.",
+    "userTemplate": "{{input}}",
+    "expect": {
+      "placeholders": [
+        "question",
+        "customer_name"
+      ]
+    }
+  },
+  {
+    "id": "compiler-02",
+    "split": "dev",
+    "category": "compiler",
+    "description": "Single variable in a short prompt.",
+    "kind": "compiler",
+    "systemPrompt": "Summarize {{input}} in one paragraph.",
+    "userTemplate": "{{input}}",
+    "expect": {
+      "placeholders": [
+        "input"
+      ]
+    }
+  },
+  {
+    "id": "compiler-03",
+    "split": "heldout",
+    "category": "compiler",
+    "description": "Whitespace-padded variable and an output-format instruction.",
+    "kind": "compiler",
+    "systemPrompt": "Write a haiku about {{ topic }}. Output only the haiku.",
+    "userTemplate": "{{input}}",
+    "expect": {
+      "placeholders": [
+        "topic"
+      ]
+    }
+  },
+  {
+    "id": "compiler-04",
+    "split": "dev",
+    "category": "compiler",
+    "description": "Four variables in a longer prompt.",
+    "kind": "compiler",
+    "systemPrompt": "You translate {{source_text}} from {{source_lang}} into {{target_lang}} using the tone {{tone}}. Preserve names.",
+    "userTemplate": "{{input}}",
+    "expect": {
+      "placeholders": [
+        "source_text",
+        "source_lang",
+        "target_lang",
+        "tone"
+      ]
+    }
+  },
+  {
+    "id": "compiler-05",
+    "split": "dev",
+    "category": "compiler",
+    "description": "A literal JSON example next to a variable must not confuse the variable check.",
+    "kind": "compiler",
+    "systemPrompt": "Classify {{ticket}} and answer with JSON like {\"label\": \"billing\", \"confidence\": 0.9}.",
+    "userTemplate": "{{input}}",
+    "expect": {
+      "placeholders": [
+        "ticket"
+      ]
+    }
+  },
+  {
+    "id": "compiler-06",
+    "split": "dev",
+    "category": "compiler",
+    "description": "Prompt with no variables still compiles to something non-trivial.",
+    "kind": "compiler",
+    "systemPrompt": "Be concise and polite when answering customers.",
+    "userTemplate": "{{input}}",
+    "expect": {
+      "placeholders": []
+    }
+  }
+]
