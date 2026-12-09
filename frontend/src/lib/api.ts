@@ -394,16 +394,39 @@ export interface Alert {
   acknowledgedBy: string | null;
 }
 
-export interface SelfEvolveState {
-  status: 'idle' | 'detected' | 'revising' | 'validating' | 'promoted' | 'rejected';
-  lastRevisionHash?: string;
-  lastEvalScore?: number;
-  cycleCount: number;
+/** Outcome of a self-evolve cycle; `running` until it finishes. */
+export type SelfEvolveCycleStatus = 'running' | 'healthy' | 'proposed' | 'no_improvement' | 'failed';
+
+/** One self-evolve cycle. Times are epoch milliseconds. */
+export interface SelfEvolveCycle {
+  id: string;
+  trigger: 'manual' | 'regression' | 'schedule';
+  status: SelfEvolveCycleStatus;
+  releaseId: string;
+  sourceHash: string;
+  baselineScore: number | null;
+  candidateScore: number | null;
+  candidateHash: string | null;
+  proposalId: string | null;
+  costUsd: number;
+  error: string | null;
+  startedAt: number;
+  finishedAt: number | null;
 }
 
-export interface SelfEvolveCycle {
-  action: 'revised' | 'no_change';
-  state: SelfEvolveState;
+/** A capability's self-evolve loop as the server reports it. */
+export interface SelfEvolveState {
+  /** Both the server switch and the capability setting allow cycles. */
+  enabled: boolean;
+  status: 'idle' | SelfEvolveCycleStatus;
+  cycleCount: number;
+  lastEvalScore?: number | undefined;
+  lastRevisionHash?: string | undefined;
+  lastProposalId?: string | undefined;
+  lastError?: string | undefined;
+  /** Epoch ms when the cooldown allows the next cycle. */
+  nextEligibleAt?: number | undefined;
+  lastCycle?: SelfEvolveCycle | undefined;
 }
 
 export interface GoalSummary {
@@ -787,17 +810,38 @@ const AlertSchema = z.object({
   acknowledgedBy: z.string().nullable(),
 });
 
-const SelfEvolveStateSchema = z.object({
-  status: z.enum(['idle', 'detected', 'revising', 'validating', 'promoted', 'rejected']),
-  lastRevisionHash: z.string().optional(),
-  lastEvalScore: z.number().optional(),
-  cycleCount: z.number().int().nonnegative(),
-});
+const SelfEvolveCycleStatusSchema = z.enum(['running', 'healthy', 'proposed', 'no_improvement', 'failed']);
 
 const SelfEvolveCycleSchema = z.object({
-  action: z.enum(['revised', 'no_change']),
-  state: SelfEvolveStateSchema,
+  id: z.string(),
+  trigger: z.enum(['manual', 'regression', 'schedule']),
+  status: SelfEvolveCycleStatusSchema,
+  releaseId: z.string(),
+  sourceHash: z.string(),
+  baselineScore: z.number().nullable(),
+  candidateScore: z.number().nullable(),
+  candidateHash: z.string().nullable(),
+  proposalId: z.string().nullable(),
+  costUsd: z.number(),
+  error: z.string().nullable(),
+  startedAt: z.number(),
+  finishedAt: z.number().nullable(),
 });
+
+const SelfEvolveStateSchema = z.object({
+  enabled: z.boolean(),
+  status: z.union([z.literal('idle'), SelfEvolveCycleStatusSchema]),
+  cycleCount: z.number().int().nonnegative(),
+  lastEvalScore: z.number().optional(),
+  lastRevisionHash: z.string().optional(),
+  lastProposalId: z.string().optional(),
+  lastError: z.string().optional(),
+  nextEligibleAt: z.number().optional(),
+  lastCycle: SelfEvolveCycleSchema.optional(),
+});
+
+const SelfEvolveRunSchema = z.object({ cycle: SelfEvolveCycleSchema, state: SelfEvolveStateSchema });
+const SelfEvolveHistorySchema = z.object({ cycles: z.array(SelfEvolveCycleSchema) });
 
 const GoalSummarySchema = z.object({
   manifestHash: z.string(),
@@ -907,16 +951,10 @@ const FeatureFlagSchema = z.object({
   updatedAt: z.string(),
 });
 
-function parseSelfEvolveState(raw: unknown): SelfEvolveState {
-  const parsed = SelfEvolveStateSchema.safeParse(raw);
-  if (!parsed.success) throw new ApiError('The server returned invalid self-evolve state.', { code: 'INVALID_RESPONSE' });
-  const { status, cycleCount, lastRevisionHash, lastEvalScore } = parsed.data;
-  const base = { status, cycleCount };
-  if (lastRevisionHash === undefined && lastEvalScore === undefined) return base;
-  if (lastRevisionHash === undefined && lastEvalScore !== undefined) return { ...base, lastEvalScore };
-  if (lastRevisionHash !== undefined && lastEvalScore === undefined) return { ...base, lastRevisionHash };
-  if (lastRevisionHash !== undefined && lastEvalScore !== undefined) return { ...base, lastRevisionHash, lastEvalScore };
-  throw new ApiError('The server returned invalid self-evolve state.', { code: 'INVALID_RESPONSE' });
+function parseSelfEvolve<T>(schema: z.ZodType<T>, raw: unknown): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new ApiError('The server returned invalid self-evolve data.', { code: 'INVALID_RESPONSE' });
+  return parsed.data;
 }
 
 const AlertRuleSchema = z.object({
@@ -2165,13 +2203,16 @@ export const compilerApi = {
 export const selfEvolveApi = {
   getState: async (capabilityId: string): Promise<{ data: SelfEvolveState }> => {
     const r = await client.get<unknown>(`/capabilities/${capabilityId}/self-evolve`);
-    return { data: parseSelfEvolveState(r.data) };
+    return { data: parseSelfEvolve<SelfEvolveState>(SelfEvolveStateSchema, r.data) };
   },
-  runCycle: async (capabilityId: string): Promise<{ data: SelfEvolveCycle }> => {
-    const r = await client.post<unknown>(`/capabilities/${capabilityId}/self-evolve/run`);
-    const parsed = SelfEvolveCycleSchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned invalid self-evolve cycle data.', { code: 'INVALID_RESPONSE' });
-    return { data: { action: parsed.data.action, state: parseSelfEvolveState(parsed.data.state) } };
+  /** Starts a cycle; the server answers 202 and the cycle finishes in the background. */
+  runCycle: async (capabilityId: string): Promise<{ data: { cycle: SelfEvolveCycle; state: SelfEvolveState } }> => {
+    const r = await client.post<unknown>(`/capabilities/${capabilityId}/self-evolve/run`, {});
+    return { data: parseSelfEvolve<{ cycle: SelfEvolveCycle; state: SelfEvolveState }>(SelfEvolveRunSchema, r.data) };
+  },
+  listCycles: async (capabilityId: string, limit = 20): Promise<{ data: SelfEvolveCycle[] }> => {
+    const r = await client.get<unknown>(`/capabilities/${capabilityId}/self-evolve/cycles`, { params: { limit } });
+    return { data: parseSelfEvolve<{ cycles: SelfEvolveCycle[] }>(SelfEvolveHistorySchema, r.data).cycles };
   },
 };
 

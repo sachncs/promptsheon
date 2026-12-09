@@ -1,23 +1,68 @@
 'use client';
 
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Play, RefreshCw, TrendingUp } from 'lucide-react';
-import { ApiError, selfEvolveApi } from '@/lib/api';
+import { Activity, DollarSign, Play, RefreshCw, TrendingUp } from 'lucide-react';
+import { selfEvolveApi, type SelfEvolveCycle, type SelfEvolveState } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { StatCard } from '@/components/brand/stat-card';
-import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
+import { StatusPill, type StatusKind } from '@/components/brand/status-pill';
 import { EmptyState } from '@/components/brand/empty-state';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
 
-/** Server codes meaning a cycle can never run for this capability right now. */
-const RUN_UNAVAILABLE_CODES = new Set(['SELF_EVOLVE_NOT_IMPLEMENTED', 'SELF_EVOLVE_DISABLED']);
+const STATUS_KIND: Record<SelfEvolveState['status'], StatusKind> = {
+  idle: 'neutral',
+  running: 'pending',
+  healthy: 'active',
+  proposed: 'review',
+  no_improvement: 'warning',
+  failed: 'error',
+};
+
+const STATUS_LABEL: Record<SelfEvolveState['status'], string> = {
+  idle: 'No cycles yet',
+  running: 'Running',
+  healthy: 'Release meets the minimum score',
+  proposed: 'Revision proposed for review',
+  no_improvement: 'No revision beat the release',
+  failed: 'Failed',
+};
+
+const TRIGGER_LABEL: Record<SelfEvolveCycle['trigger'], string> = {
+  manual: 'Manual',
+  regression: 'Live score regression',
+  schedule: 'Schedule',
+};
+
+/** Refresh quickly while a cycle runs, slowly otherwise. */
+const RUNNING_REFRESH_MS = 3000;
+const IDLE_REFRESH_MS = 15000;
+
+function formatScore(value: number | null | undefined): string {
+  return value === null || value === undefined ? '—' : value.toFixed(3);
+}
+
+function formatTime(epochMs: number | null): string {
+  return epochMs === null ? '—' : new Date(epochMs).toLocaleString();
+}
+
+/** Why the Run button is unavailable right now, or null when a cycle may start. */
+function runBlocker(state: SelfEvolveState, now: number): string | null {
+  if (!state.enabled) {
+    return 'Self-evolve is off. Enable it in the capability settings; the server also needs PROMPTSHEON_SELF_EVOLVE_ENABLED=true.';
+  }
+  if (state.status === 'running') return 'A cycle is running.';
+  if (state.nextEligibleAt !== undefined && state.nextEligibleAt > now) {
+    return `Cooling down until ${new Date(state.nextEligibleAt).toLocaleTimeString()}.`;
+  }
+  return null;
+}
 
 export default function SelfEvolvePage() {
   const session = useRequireSession();
@@ -25,107 +70,141 @@ export default function SelfEvolvePage() {
   const capabilityId = params.capabilityId;
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const [unavailable, setUnavailable] = useState<string | null>(null);
 
   const state = useQuery({
     queryKey: ['self-evolve', capabilityId],
     queryFn: () => selfEvolveApi.getState(capabilityId).then((r) => r.data),
     enabled: Boolean(capabilityId) && Boolean(session),
-    refetchInterval: 5000,
+    refetchInterval: (query) => (query.state.data?.status === 'running' ? RUNNING_REFRESH_MS : IDLE_REFRESH_MS),
+  });
+
+  const cycles = useQuery({
+    queryKey: ['self-evolve', capabilityId, 'cycles'],
+    queryFn: () => selfEvolveApi.listCycles(capabilityId).then((r) => r.data),
+    enabled: Boolean(capabilityId) && Boolean(session),
+    refetchInterval: state.data?.status === 'running' ? RUNNING_REFRESH_MS : IDLE_REFRESH_MS,
   });
 
   const runCycle = useMutation({
     mutationFn: () => selfEvolveApi.runCycle(capabilityId),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['self-evolve', capabilityId] });
       setError(null);
+      void qc.invalidateQueries({ queryKey: ['self-evolve', capabilityId] });
     },
-    onError: (err) => {
-      if (err instanceof ApiError && err.code !== undefined && RUN_UNAVAILABLE_CODES.has(err.code)) {
-        setUnavailable(err.message);
-        return;
-      }
-      setError(getErrorMessage(err));
-    },
+    // The server explains every refusal: disabled, cooldown, running, revision limit, no active release.
+    onError: (err) => setError(getErrorMessage(err)),
   });
 
   if (!session) return null;
 
   const s = state.data;
-  const isLoading = state.isLoading;
+  // Judge the cooldown at the last refresh; the periodic refetch re-enables Run once it has passed.
+  const blocker = s ? runBlocker(s, state.dataUpdatedAt) : null;
+  const last = s?.lastCycle;
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Self-evolve"
         title="Self-evolution loop"
-        subtitle="Monitors live eval scores of the active release; on regression, re-plans and re-releases with cooldown."
+        subtitle="Measures the active release against the capability's dataset and minimum score. When it falls short, revises the weakest node and files the revision as a mutation proposal; nothing goes live without evaluation and approval."
         actions={
-          <Button
-            onClick={() => runCycle.mutate()}
-            disabled={runCycle.isPending || unavailable !== null}
-          >
+          <Button onClick={() => runCycle.mutate()} disabled={!s || runCycle.isPending || blocker !== null} title={blocker ?? undefined}>
             <Play className="mr-1.5 size-3.5" />
-            {runCycle.isPending ? 'Running…' : 'Run cycle'}
+            {runCycle.isPending ? 'Starting…' : 'Run cycle'}
           </Button>
         }
       />
 
       {state.isError ? (
         <QueryError message={state.error} onRetry={() => void state.refetch()} />
-      ) : !s && !isLoading ? (
-        <EmptyState
-          icon={Activity}
-          title="Capability not found"
-          description={`No self-evolve state for ${capabilityId.slice(0, 16)}. Activate a release before running cycles.`}
-          className="border-0 bg-transparent p-12"
-        />
-      ) : isLoading && !s ? (
-        <Surface>
-          <div className="text-sm text-text-muted">Loading self-evolve state…</div>
-        </Surface>
+      ) : !s ? (
+        state.isLoading ? (
+          <Surface>
+            <div className="text-sm text-text-muted">Loading self-evolve state…</div>
+          </Surface>
+        ) : (
+          <EmptyState
+            icon={Activity}
+            title="Capability not found"
+            description={`No capability ${capabilityId.slice(0, 16)} in this organization.`}
+            className="border-0 bg-transparent p-12"
+          />
+        )
       ) : (
         <>
           <div className="grid gap-4 md:grid-cols-4">
-            <StatCard
-              label="Iteration"
-              value={String(s?.cycleCount ?? 0)}
-              hint="completed evolution cycles"
-              icon={RefreshCw}
-            />
-            <StatCard
-              label="Best score"
-              value={s?.lastEvalScore !== undefined ? s.lastEvalScore.toFixed(3) : '—'}
-              hint="score from the latest evaluation"
-              icon={TrendingUp}
-            />
-            <StatCard
-              label="Status"
-              value={s?.status ?? 'idle'}
-              icon={Activity}
-              hint="current evolution state"
-            />
-            <StatCard
-              label="Revision"
-              value={s?.lastRevisionHash ? `${s.lastRevisionHash.slice(0, 10)}…` : '—'}
-              hint="content-addressed manifest hash"
-            />
+            <StatCard label="Cycles" value={String(s.cycleCount)} hint="finished cycles, any outcome" icon={RefreshCw} />
+            <StatCard label="Release score" value={formatScore(s.lastEvalScore)} hint="measured by the latest cycle" icon={TrendingUp} />
+            <StatCard label="Candidate score" value={formatScore(last?.candidateScore)} hint="best revision in the latest cycle" icon={Activity} />
+            <StatCard label="Last cycle cost" value={last ? `$${last.costUsd.toFixed(4)}` : '—'} hint="executions, judging and revising" icon={DollarSign} />
           </div>
 
           <Surface>
             <SurfaceHeader title="Current state" />
-            <div className="flex flex-wrap items-center gap-3">
-              <StatusPill kind={statusKindOf(s?.status)} />
-              <Badge>{s?.status ?? 'idle'}</Badge>
-              {unavailable && <span role="alert" className="text-xs text-warning">{unavailable}</span>}
-              {error && <span className="text-xs text-destructive">{error}</span>}
+            <div className="space-y-2 text-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusPill kind={STATUS_KIND[s.status]} label={STATUS_LABEL[s.status]} />
+                {last && (
+                  <span className="text-xs text-text-muted">
+                    Triggered by {TRIGGER_LABEL[last.trigger].toLowerCase()} · {formatTime(last.startedAt)}
+                  </span>
+                )}
+              </div>
+              {blocker && <p className="text-xs text-text-muted">{blocker}</p>}
+              {s.lastError && <p role="alert" className="text-xs text-destructive">{s.lastError}</p>}
+              {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+              {s.lastProposalId && (
+                <p className="text-xs">
+                  Revision <code className="rounded bg-surface-2 px-1">{s.lastRevisionHash?.slice(0, 12)}</code> awaits an independent
+                  evaluation and approval in <Link className="underline" href="/app/mutation-proposals">mutation proposals</Link>.
+                </p>
+              )}
             </div>
           </Surface>
 
           <Surface>
+            <SurfaceHeader title="History" />
+            {cycles.isError ? (
+              <QueryError message={cycles.error} onRetry={() => void cycles.refetch()} />
+            ) : !cycles.data || cycles.data.length === 0 ? (
+              <div className="text-sm text-text-muted">No cycles yet.</div>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead className="text-text-subtle">
+                  <tr>
+                    <th className="py-1.5 font-medium">Started</th>
+                    <th className="py-1.5 font-medium">Trigger</th>
+                    <th className="py-1.5 font-medium">Outcome</th>
+                    <th className="py-1.5 font-medium">Release score</th>
+                    <th className="py-1.5 font-medium">Candidate score</th>
+                    <th className="py-1.5 font-medium">Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cycles.data.map((cycle) => (
+                    <tr key={cycle.id} className="border-t border-border" title={cycle.error ?? undefined}>
+                      <td className="py-1.5">{formatTime(cycle.startedAt)}</td>
+                      <td className="py-1.5">{TRIGGER_LABEL[cycle.trigger]}</td>
+                      <td className="py-1.5">
+                        <StatusPill kind={STATUS_KIND[cycle.status]} label={STATUS_LABEL[cycle.status]} />
+                      </td>
+                      <td className="py-1.5">{formatScore(cycle.baselineScore)}</td>
+                      <td className="py-1.5">{formatScore(cycle.candidateScore)}</td>
+                      <td className="py-1.5">${cycle.costUsd.toFixed(4)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Surface>
+
+          <Surface>
             <div className="text-xs text-text-subtle">
-              Self-evolution is gated by <code className="rounded bg-surface-2 px-1">PROMPTSHEON_SELF_EVOLVE_ENABLED</code>
-              {' '}and rate-limited via the configured cooldown. Cycles run in the background — refresh this page or wait for the next auto-refresh to see new scores.
+              Cycles also start on their own when the day&apos;s live judge scores of the active release fall below the minimum score
+              (requires <code className="rounded bg-surface-2 px-1">PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE</code> above zero), and from
+              self-evolve schedules. Each cycle is capped by{' '}
+              <code className="rounded bg-surface-2 px-1">PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD</code> and the capability cooldown.
             </div>
           </Surface>
         </>
