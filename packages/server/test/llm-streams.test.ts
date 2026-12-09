@@ -133,3 +133,25 @@ describe('OpenAI stream', () => {
     await expect(collect(router().stream(openAi()))).rejects.toMatchObject({ kind: 'truncated' });
   });
 });
+
+describe('stream transport failures', () => {
+  const failingBody = (error: Error): Response => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(encoder.encode(delta('par'))); },
+      pull() { throw error; },
+    });
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+
+  it.each([
+    ['TimeoutError', 'timeout', true],
+    ['AbortError', 'aborted', false],
+    ['Error', 'network', true],
+  ] as const)('types a %s raised while reading the body as %s', async (name, kind, retryable) => {
+    const cause = Object.assign(new Error('socket'), { name });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(failingBody(cause));
+    const error = await collect(router().stream(request())).catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: 'ProviderError', kind, retryable });
+  });
+});

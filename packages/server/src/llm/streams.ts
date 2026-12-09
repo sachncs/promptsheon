@@ -13,6 +13,14 @@ interface SseFrame {
   data: string;
 }
 
+/** Types a failure while the body is being read (the request timeout also covers the body). */
+function bodyReadError(cause: unknown, provider: string): ProviderError {
+  if (cause instanceof ProviderError) return cause;
+  const name = cause instanceof Error ? cause.name : '';
+  const kind = name === 'TimeoutError' ? 'timeout' : name === 'AbortError' ? 'aborted' : 'network';
+  return new ProviderError({ provider, kind, message: `stream ended abnormally while reading the response (${kind})`, cause });
+}
+
 /**
  * Splits a response body into SSE frames. Handles CRLF, multi-chunk lines,
  * comment/keep-alive lines and a final frame with no trailing blank line.
@@ -41,7 +49,7 @@ async function* sseFrames(response: Response, provider: string): AsyncIterable<S
   };
   try {
     while (true) {
-      const part = await reader.read();
+      const part = await reader.read().catch((cause: unknown) => { throw bodyReadError(cause, provider); });
       buffer += decoder.decode(part.value, { stream: !part.done });
       const lines = buffer.split(/\r\n|\n|\r/);
       buffer = lines.pop() ?? '';
