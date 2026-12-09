@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyMigrations } from '@promptsheon/shared';
+import type { LlmCompleteRequest, LlmCompleteResult, LlmRouter } from '../src/llm/router.js';
 import { TraceRepo } from '../src/repos/trace.js';
 import { TraceScoreRepo } from '../src/repos/trace-score.js';
 import {
@@ -168,3 +169,73 @@ describe('Built-in evaluators', () => {
     expect(out.perEvaluator.find((p) => p.evaluator === 'b')?.count).toBe(1);
   });
 });
+
+describe('AutoEval LLM judge', () => {
+  function setup(content: string | Error) {
+    resetEvaluators();
+    const db = openDb();
+    const traceRepo = new TraceRepo(db);
+    const scoreRepo = new TraceScoreRepo(db);
+    const requests: LlmCompleteRequest[] = [];
+    const router: Pick<LlmRouter, 'complete'> = {
+      complete: vi.fn(async (request: LlmCompleteRequest): Promise<LlmCompleteResult> => {
+        requests.push(request);
+        if (content instanceof Error) throw content;
+        return { content, promptTokens: 1, completionTokens: 1, costUsd: 0, model: request.model, stopReason: 'end_turn' };
+      }),
+    };
+    const run = traceRepo.startRun({ organizationId: 'org', name: 'r' });
+    const span = traceRepo.addSpan({ traceRunId: run.id, name: 'op', kind: 'llm', outputText: 'the answer' });
+    traceRepo.finishSpan(span.id, {});
+    traceRepo.finalize(run.id, 'success');
+    const judgeRow = () => scoreRepo.listByRun(run.id).find((s) => s.evaluator === 'llm-judge');
+    return { traceRepo, scoreRepo, router, requests, run, judgeRow };
+  }
+
+  it('judges with the configured provider and the requested model', async () => {
+    const { traceRepo, scoreRepo, router, requests, run, judgeRow } = setup('```json\n{"score": 0.9, "rationale": "good"}\n```');
+    const autoEval = new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } });
+    await autoEval.run(run.id, { judgeModel: 'claude-haiku-5-5' });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ provider: 'anthropic', model: 'claude-haiku-5-5' });
+    expect(judgeRow()).toMatchObject({ value: 0.9, label: 'pass', rationale: 'good' });
+  });
+
+  it('lets the caller override the provider', async () => {
+    const { traceRepo, scoreRepo, router, requests, run } = setup('{"score": 0.2}');
+    const autoEval = new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } });
+    await autoEval.run(run.id, { judgeModel: 'm', judgeProvider: 'custom' });
+    expect(requests[0]?.provider).toBe('custom');
+  });
+
+  it.each([
+    ['out-of-range score', '{"score": 7, "rationale": "x"}'],
+    ['prose without JSON', 'I would say it is fine.'],
+    ['missing score', '{"rationale": "x"}'],
+  ])('records judge_error with no value for %s', async (_label, content) => {
+    const { traceRepo, scoreRepo, router, run, judgeRow } = setup(content);
+    await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } }).run(run.id, { judgeModel: 'm' });
+    expect(judgeRow()).toMatchObject({ value: null, label: 'judge_error' });
+  });
+
+  it('records judge_error when the router call fails', async () => {
+    const { traceRepo, scoreRepo, router, run, judgeRow } = setup(new Error('529 overloaded'));
+    await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } }).run(run.id, { judgeModel: 'm' });
+    expect(judgeRow()).toMatchObject({ label: 'judge_error', rationale: '529 overloaded' });
+  });
+
+  it('does not call the judge unless the caller opts in with a model', async () => {
+    const { traceRepo, scoreRepo, router, requests, run, judgeRow } = setup('{"score": 1}');
+    await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } }).run(run.id);
+    expect(requests).toHaveLength(0);
+    expect(judgeRow()).toBeUndefined();
+  });
+
+  it('reports a missing provider as judge_error instead of guessing one', async () => {
+    const { traceRepo, scoreRepo, router, requests, run, judgeRow } = setup('{"score": 1}');
+    await new AutoEval({ traceRepo, scoreRepo, router }).run(run.id, { judgeModel: 'm' });
+    expect(requests).toHaveLength(0);
+    expect(judgeRow()).toMatchObject({ label: 'judge_error', rationale: 'no judge provider configured' });
+  });
+});
+
