@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { registerGoalEvolveRoutes } from '../src/routes/goal-evolve.js';
-import type { GoalBasedEvolutionAgent, EvolutionOptions, EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
+import { EvolutionCapacityError, EvolutionInProgressError, type GoalBasedEvolutionAgent, type EvolutionOptions, type EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest } from './helpers/manifest.js';
@@ -90,5 +90,25 @@ describe('POST /api/manifests/:hash/evolve', () => {
     evolver.error = new Error('boom');
     const response = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
     expect(response.statusCode).toBe(503);
+  });
+
+  it('returns 409 when the manifest is already being evolved', async () => {
+    evolver.error = new EvolutionInProgressError('org-a:h');
+    const response = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
+    expect(response.statusCode).toBe(409);
+    expect((response.json() as { error: { code: string } }).error.code).toBe('EVOLUTION_IN_PROGRESS');
+  });
+
+  it('returns 429 when the concurrent-evolution limit is reached', async () => {
+    evolver.error = new EvolutionCapacityError(3);
+    const response = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
+    expect(response.statusCode).toBe(429);
+  });
+
+  it('defaults the cost budget to a small dollar amount and caps it', async () => {
+    await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
+    expect(evolver.calls[0]?.options.costBudget).toBe(1);
+    const tooBig = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: { costBudget: 101 } });
+    expect(tooBig.statusCode).toBe(422);
   });
 });

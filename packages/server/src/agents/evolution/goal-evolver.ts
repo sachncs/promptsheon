@@ -1,22 +1,46 @@
 import { z } from 'zod';
 import type { AppConfig, CasStore, Manifest, MutationProposal } from '@promptsheon/shared';
-import { Agent, DefaultModelRetryStrategy, ExponentialBackoff } from '@strands-agents/sdk';
+import { Agent, DefaultModelRetryStrategy, ExponentialBackoff, type Model } from '@strands-agents/sdk';
 import { createModel } from '../model.js';
-import { extractText } from '../utils.js';
 import { ManifestGraphExecutor, validateDag } from '../executor/index.js';
+import type { ExecutionTrace } from '../executor/index.js';
 import { SseHub } from '../../sse/hub.js';
 import { StrandsEvaluatorAdapter } from '../evaluation/evaluator-adapter.js';
 import { EvalSuiteRunner } from '../evaluation/suite-runner.js';
-import { EvaluatorRegistry, EVALUATOR_NAMES } from '../evaluation/registry.js';
+import { EVALUATOR_NAMES } from '../evaluation/registry.js';
 import type { EvaluatorName } from '../evaluation/registry.js';
 import type { TraceRepo } from '../../repos/trace.js';
 import type { MutationProposalRepo } from '../../repos/mutation-proposal.js';
 import type { DatasetRepo } from '../../repos/dataset.js';
 import type { EvaluationAgent } from '../evaluation/evaluation.js';
 import type { GoalEvolutionRepo } from '../../repos/goal-evolution.js';
+import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
+import { BudgetExceededError, CostMeter } from './cost-meter.js';
+import { DEFAULT_HOLDOUT_FRACTION, splitCases } from './holdout.js';
+import { RunLock } from './run-lock.js';
+
+export { BudgetExceededError } from './cost-meter.js';
+export { EvolutionCapacityError, EvolutionInProgressError } from './run-lock.js';
 
 const MAX_DATASET_CASES = 100;
+/** Held-out improvement a candidate must show over its baseline to be accepted. */
+const DEFAULT_MIN_IMPROVEMENT = 0.05;
+/** Tolerance that keeps `0.7 + 0.05` style margins from failing on float error. */
+const SCORE_EPSILON = 1e-9;
+const MAX_FAILURE_EXAMPLES = 3;
+const EXAMPLE_TEXT_CHARS = 500;
+const MAX_REVISED_PROMPT_CHARS = 20_000;
+const MAX_SNAPSHOTS = 50;
+/** Scorers that never call a model and therefore cost nothing to run. */
+const NON_LLM_SCORERS: ReadonlySet<string> = new Set(['deterministic']);
+/**
+ * Token usage assumed for one judge or reviser call whose real usage the
+ * evaluation stack does not report. Deliberately generous: a budget guard
+ * that under-counts is worse than one that stops slightly early.
+ */
+const ESTIMATED_CALL_USAGE: TokenUsage = { inputTokens: 4_000, outputTokens: 1_500 };
 
+/** Point-in-time copy of a manifest and its score, kept for observability. */
 export interface EvolutionSnapshot {
   iteration: number;
   manifestHash: string;
@@ -25,31 +49,33 @@ export interface EvolutionSnapshot {
   timestamp: string;
 }
 
+/** Limits and mode for one evolution run. */
 export interface EvolutionOptions {
   maxIterations: number;
   cooldownMs: number;
+  /** Hard cap in USD across executions, judge calls and reviser calls. */
   costBudget: number;
   /** Production requests use proposal mode so a candidate cannot activate silently. */
   approvalMode?: 'direct' | 'proposal';
   organizationId?: string;
+  /** Share of dataset cases the reviser never sees (default 0.3). */
+  holdoutFraction?: number;
+  /** Held-out improvement required to accept a candidate (default 0.05). */
+  minImprovement?: number;
 }
 
+/** One assessed manifest within an evolution run. */
 export interface IterationRecord {
   iteration: number;
+  /** The hash of the manifest this record scored. */
+  manifestHash: string;
   score: number;
+  /** USD spent on this iteration, including execution, judging and revising. */
   cost: number;
   nodeId?: string;
   snapshotId?: string;
   proposalId?: string;
   revised: boolean;
-  timestamp: string;
-}
-
-export interface EvolutionSnapshot {
-  iteration: number;
-  manifestHash: string;
-  manifest: Manifest;
-  score: number;
   timestamp: string;
 }
 
@@ -61,8 +87,10 @@ export class ScoringUnavailableError extends Error {
   }
 }
 
+/** Outcome of an evolution run. `manifestHash` is always a manifest that was actually scored. */
 export interface EvolutionResult {
   passed: boolean;
+  /** Hash of the best scored manifest (same as `bestManifestHash`). */
   manifestHash: string;
   bestScore: number;
   bestManifestHash: string;
@@ -84,44 +112,7 @@ const RevisionSchema = z.object({
 
 type Revision = z.infer<typeof RevisionSchema>;
 
-/**
- * GoalBasedEvolutionAgent — iterative loop that runs the Manifest DAG,
- * evaluates it against the eval suite, and revises the weakest node until
- * passThreshold is met.
- *
- * Iteration loop:
- * 1. Execute manifest via ManifestGraphExecutor
- * 2. Run eval suite via injected evaluator (LLM-judge)
- * 3. If score >= passThreshold, return success
- * 4. Else: identify weakest node, generate revised sub-manifest via
- *    Strands structured output (RevisionSchema)
- * 5. Save snapshot for rollback
- * 6. Apply revision, re-execute, repeat
- *
- * Hard caps (per options): maxIterations, cooldownMs, costBudget
- */
-export class GoalBasedEvolutionAgent {
-  private revisionAgent: Agent;
-  private state = new Map<string, GoalEvolutionState>();
-  private evaluatorRegistry: EvaluatorRegistry;
-
-  constructor(
-    private deps: {
-      config: AppConfig;
-      hub: SseHub;
-      executor: ManifestGraphExecutor;
-      cas: CasStore;
-      traceRepo?: TraceRepo;
-      mutationProposalRepo?: MutationProposalRepo;
-      datasetRepo?: DatasetRepo;
-      evaluationAgent?: EvaluationAgent;
-      goalEvolutionRepo?: GoalEvolutionRepo;
-    },
-  ) {
-    this.revisionAgent = new Agent({
-      id: 'goalRevisioner',
-      model: createModel(deps.config),
-      systemPrompt: `You are a Manifest Revision agent. Your job is to improve a single sub-capability's system prompt based on evaluation results.
+const REVISER_SYSTEM_PROMPT = `You are a Manifest Revision agent. Your job is to improve a single sub-capability's system prompt based on evaluation results.
 
 Given:
 - The current sub-manifest (system prompt, model, tools, guardrails)
@@ -134,16 +125,98 @@ You produce a JSON object matching the schema:
 - changes: list of changes you made
 - reasoning: why this should achieve the goal
 
-Be conservative: small targeted edits, preserve what works.`,
-      structuredOutputSchema: RevisionSchema,
-      retryStrategy: new DefaultModelRetryStrategy({
-        maxAttempts: 3,
-        backoff: new ExponentialBackoff({ baseMs: 1000, maxMs: 10000 }),
-      }),
-    });
-    this.evaluatorRegistry = new EvaluatorRegistry(deps.config);
+Be conservative: small targeted edits, preserve what works.`;
+
+/** A dataset case with its JSON already parsed. */
+interface LoadedCase {
+  id: string;
+  inputs: Record<string, unknown>;
+  expected: unknown;
+}
+
+/** A training case the manifest handled poorly, shown to the reviser. */
+interface FailingCase {
+  inputs: Record<string, unknown>;
+  expected: unknown;
+  actual: string;
+  score: number;
+}
+
+/** Dataset cases for a run, split so the reviser can never learn from the held-out set. */
+interface DatasetPlan {
+  scorer: string;
+  train: LoadedCase[];
+  holdout: LoadedCase[];
+}
+
+/** A manifest together with everything learned from scoring it. */
+interface ScoredManifest {
+  manifest: Manifest;
+  hash: string;
+  /** Headline score: mean over every case, or the goal judge's score. */
+  score: number;
+  /** Mean over held-out cases, or null when none could be held out. */
+  holdoutScore: number | null;
+  /** Worst training cases, never including held-out ones. */
+  failures: FailingCase[];
+  weakestNode: string | null;
+}
+
+/** State shared by every step of one evolution run. */
+interface RunContext {
+  options: EvolutionOptions;
+  meter: CostMeter;
+  executionIdBase: string;
+  /** Resolved lazily on first scoring; `null` once resolved to "no datasets". */
+  plan: DatasetPlan | null | undefined;
+}
+
+/**
+ * GoalBasedEvolutionAgent — iterative loop that scores a Manifest DAG,
+ * revises its weakest node and keeps only revisions that measurably help.
+ *
+ * Each run:
+ * 1. Scores the starting manifest (executing it and judging the outputs).
+ * 2. If the score meets passThreshold, stops.
+ * 3. Otherwise asks the reviser for a new prompt for the weakest node,
+ *    scores the candidate, and accepts it only if it beats the baseline on
+ *    held-out dataset cases the reviser never saw, by a margin.
+ * 4. In `proposal` mode an accepted candidate becomes a mutation proposal
+ *    whose evaluation stays pending: only an independent eval-suite run can
+ *    make it approvable. In `direct` mode it becomes the new baseline.
+ *
+ * Hard caps: maxIterations, cooldownMs, a USD cost budget checked before
+ * every spend, one run per manifest, and a global concurrency limit.
+ * The result always names a manifest that was actually scored.
+ */
+export class GoalBasedEvolutionAgent {
+  private state = new Map<string, GoalEvolutionState>();
+  private readonly runLock: RunLock;
+
+  constructor(
+    private deps: {
+      config: AppConfig;
+      hub: SseHub;
+      executor: ManifestGraphExecutor;
+      cas: CasStore;
+      traceRepo?: TraceRepo;
+      mutationProposalRepo?: MutationProposalRepo;
+      datasetRepo?: DatasetRepo;
+      evaluationAgent?: EvaluationAgent;
+      goalEvolutionRepo?: GoalEvolutionRepo;
+      /** Model used by the reviser; defaults to the configured provider's model. */
+      reviserModel?: Model;
+    },
+  ) {
+    this.runLock = new RunLock(deps.config.selfEvolve.maxConcurrent);
   }
 
+  /**
+   * Evolve `manifest` and return the best scored manifest found.
+   *
+   * @throws EvolutionInProgressError when this manifest is already evolving.
+   * @throws EvolutionCapacityError when the concurrent-run limit is reached.
+   */
   async evolve(manifestHash: string, manifest: Manifest, options: EvolutionOptions): Promise<EvolutionResult> {
     const validation = validateDag(manifest);
     if (!validation.valid) {
@@ -159,271 +232,249 @@ Be conservative: small targeted edits, preserve what works.`,
       };
     }
 
-    let currentManifest: Manifest = manifest;
-    let currentHash = manifestHash;
-    let bestManifest: Manifest = currentManifest;
-    let bestManifestHash = currentHash;
-    let bestScore = 0;
-    let totalCost = 0;
-    let lastError: string | undefined;
+    const release = this.runLock.acquire(`${options.organizationId ?? 'unscoped'}:${manifestHash}`);
+    try {
+      return await this.runEvolution(manifestHash, manifest, options);
+    } finally {
+      release();
+    }
+  }
+
+  private async runEvolution(manifestHash: string, manifest: Manifest, options: EvolutionOptions): Promise<EvolutionResult> {
+    const context: RunContext = {
+      options,
+      meter: new CostMeter(options.costBudget),
+      executionIdBase: `evol-${Date.now()}`,
+      plan: undefined,
+    };
     const history: IterationRecord[] = [];
     const proposals: MutationProposal[] = [];
-    const snapshots = new Map<number, EvolutionSnapshot>();
-    snapshots.set(0, {
-      iteration: 0,
-      manifestHash: currentHash,
-      manifest: currentManifest,
-      score: 0,
-      timestamp: new Date().toISOString(),
-    });
-
-    const executionIdBase = `evol-${Date.now()}`;
+    const snapshots: EvolutionSnapshot[] = [];
+    let baseline: ScoredManifest | null = null;
+    let best: ScoredManifest | null = null;
+    let lastError: string | undefined;
+    let passed = false;
+    const proposalMode = options.approvalMode === 'proposal';
 
     for (let i = 0; i < options.maxIterations; i++) {
-      if (totalCost >= options.costBudget) {
-        lastError = `cost budget ${options.costBudget} exceeded`;
-        break;
-      }
-
-      this.deps.hub.broadcast({
-        type: 'status',
-        data: { kind: 'evolution_iteration', iteration: i + 1, manifestHash: currentHash },
-        timestamp: new Date().toISOString(),
-      });
-
-      const executionId = `${executionIdBase}-${i + 1}`;
-      const traceRun = this.deps.traceRepo?.startRun({
-        organizationId: options.organizationId ?? 'unscoped',
-        name: `evolution:${executionId}`,
-        environment: 'dev',
-        model: currentManifest.model?.modelId ?? null,
-        attributes: { manifestHash: currentHash, route: 'goal-evolution', executionId },
-      });
-      let trace;
-      try {
-        trace = await this.deps.executor.execute(currentHash, currentManifest, {
-          executionId,
-          inputs: {},
-          environment: 'dev',
-          ...(traceRun ? { traceRunId: traceRun.id } : {}),
-        });
-        if (traceRun) this.deps.traceRepo?.finalize(traceRun.id, trace.status === 'completed' ? 'success' : 'error', { tokens: trace.totalTokens, costUsd: trace.totalCost });
-      } catch (error) {
-        if (traceRun) this.deps.traceRepo?.finalize(traceRun.id, 'error');
-        throw error;
-      }
-
-      const iterCost = trace.totalCost;
-      totalCost += iterCost;
-
-      let score: number;
-      try {
-        score = await this.scoreAgainstGoal(trace, currentManifest, options.organizationId, currentHash, executionId);
-      } catch (error) {
-        // Without a trustworthy score there is nothing to evolve against;
-        // stop rather than spend on revisions judged by nothing.
-        lastError = (error as Error).message;
-        break;
-      }
-      const passed = score >= currentManifest.evaluation.passThreshold;
-
-      history.push({
-        iteration: i + 1,
-        score,
-        cost: iterCost,
-        timestamp: new Date().toISOString(),
-        revised: false,
-      });
-      snapshots.set(i + 1, {
-        iteration: i + 1,
-        manifestHash: currentHash,
-        manifest: currentManifest,
-        score,
-        timestamp: new Date().toISOString(),
-      });
-
-      if (passed) {
-        this.deps.hub.broadcast({
-          type: 'status',
-          data: { kind: 'evolution_passed', iteration: i + 1, score },
-          timestamp: new Date().toISOString(),
-        });
-        this.saveState(manifestHash, {
-          currentHash,
-          bestHash: currentHash,
-          bestScore: score,
-          iteration: i + 1,
-          history: [{ iteration: i + 1, score, manifestHash: currentHash, at: new Date().toISOString() }],
-          totalCost: 0,
-          snapshots: [
-            {
-              iteration: i + 1,
-              manifestHash: currentHash,
-              manifest: currentManifest,
-              score,
-              timestamp: new Date().toISOString(),
-            },
-          ],
-        });
-        return {
-          passed: true,
-          manifestHash: currentHash,
-          bestScore: score,
-          bestManifestHash: currentHash,
-          iterations: i + 1,
-          totalCost,
-          history,
-        };
-      }
-
-      if (score > bestScore) {
-        bestScore = score;
-        bestManifest = currentManifest;
-        bestManifestHash = currentHash;
-      }
-
-      const weakest = this.findWeakestNode(trace);
-      if (!weakest) {
-        lastError = 'no weakest node identified';
-        break;
-      }
-
-      history[history.length - 1].nodeId = weakest;
+      const spentBefore = context.meter.spentUsd;
+      const executionId = `${context.executionIdBase}-${i + 1}`;
+      let candidate: { manifest: Manifest; hash: string; nodeId: string; revision: Revision } | null = null;
+      let scored: ScoredManifest;
 
       try {
-        const revised = await this.reviseNode(currentManifest, weakest, score);
-        const nextManifest: Manifest = this.applyRevision(currentManifest, weakest, revised);
-        const candidateHash = await this.persistManifest(nextManifest, currentHash, manifestHash);
-        if (options.approvalMode === 'proposal') {
-          if (!this.deps.mutationProposalRepo || !options.organizationId) {
-            throw new Error('proposal mode requires mutation proposal storage and organization context');
+        if (i === 0) {
+          this.broadcast('evolution_iteration', { iteration: 1, manifestHash });
+          scored = await this.assess(context, manifest, manifestHash, executionId, 'baseline');
+          baseline = scored;
+        } else {
+          if (!baseline || !best) break;
+          if (options.cooldownMs > 0) await new Promise((resolve) => setTimeout(resolve, options.cooldownMs));
+          const base = proposalMode ? baseline : best;
+          if (!base.weakestNode) {
+            lastError = 'no weakest node identified';
+            break;
           }
-          const candidateExecutionId = `${executionId}-candidate`;
-          const candidateTraceRun = this.deps.traceRepo?.startRun({
-            organizationId: options.organizationId,
-            name: `evolution:${candidateExecutionId}`,
-            environment: 'dev',
-            model: nextManifest.model?.modelId ?? null,
-            attributes: { manifestHash: candidateHash, route: 'goal-evolution', executionId: candidateExecutionId, phase: 'candidate' },
-          });
-          let candidateTrace;
-          try {
-            candidateTrace = await this.deps.executor.execute(candidateHash, nextManifest, {
-              executionId: candidateExecutionId,
-              inputs: {},
-              environment: 'dev',
-              ...(candidateTraceRun ? { traceRunId: candidateTraceRun.id } : {}),
-            });
-            if (candidateTraceRun) {
-              this.deps.traceRepo?.finalize(candidateTraceRun.id, candidateTrace.status === 'completed' ? 'success' : 'error', {
-                tokens: candidateTrace.totalTokens,
-                costUsd: candidateTrace.totalCost,
-              });
-            }
-          } catch (error) {
-            if (candidateTraceRun) this.deps.traceRepo?.finalize(candidateTraceRun.id, 'error');
-            throw error;
-          }
-          const candidateScore = await this.scoreAgainstGoal(candidateTrace, nextManifest, options.organizationId, candidateHash, candidateExecutionId);
-          const createdProposal = this.deps.mutationProposalRepo.create({
-            organizationId: options.organizationId,
-            sourceHash: currentHash,
-            candidateHash,
-            mutationKind: 'prompt',
-            changes: {
-              nodeId: weakest,
-              before: currentManifest.nodes.find((node) => node.id === weakest)?.manifest.prompt.systemPrompt ?? '',
-              after: nextManifest.nodes.find((node) => node.id === weakest)?.manifest.prompt.systemPrompt ?? '',
-              revision: revised.changes,
-              evaluation: {
-                baselineScore: score,
-                candidateScore,
-                candidateExecutionId,
-              },
-            },
-            rationale: revised.reasoning,
-            expectedOutcome: `Improve the goal score from ${score.toFixed(2)} to ${candidateScore.toFixed(2)} toward ${currentManifest.evaluation.passThreshold.toFixed(2)}.`,
-            authorType: this.deps.config.llm.defaultProvider === 'simulated' ? 'simulator' : 'system',
-            authorId: this.deps.config.llm.defaultProvider === 'simulated' ? 'local-simulator' : 'goal-evolver',
-            risk: 'medium',
-            confidence: Math.max(0, Math.min(1, score)),
-            ...(candidateTraceRun ? { evaluationRunId: candidateTraceRun.id } : {}),
-          });
-          const proposal = this.deps.mutationProposalRepo.recordEvaluation({
-            id: createdProposal.id,
-            organizationId: options.organizationId,
-            baselineScore: score,
-            candidateScore,
-            passThreshold: currentManifest.evaluation.passThreshold,
-            ...(candidateTraceRun ? { evaluationRunId: candidateTraceRun.id } : {}),
-          }) ?? createdProposal;
-          proposals.push(proposal);
-          history[history.length - 1].proposalId = proposal.id;
-          history[history.length - 1].snapshotId = candidateHash;
+          const revision = await this.reviseNode(context, base, base.weakestNode);
+          const nextManifest = this.applyRevision(base.manifest, base.weakestNode, revision);
+          const candidateHash = await this.persistManifest(nextManifest);
+          candidate = { manifest: nextManifest, hash: candidateHash, nodeId: base.weakestNode, revision };
+          this.broadcast('evolution_iteration', { iteration: i + 1, manifestHash: candidateHash });
+          scored = await this.assess(context, nextManifest, candidateHash, executionId, 'candidate');
+        }
+      } catch (error) {
+        lastError = i > 0 && !(error instanceof BudgetExceededError) ? `revision failed: ${errorMessage(error)}` : errorMessage(error);
+        break;
+      }
+
+      const record: IterationRecord = {
+        iteration: i + 1,
+        manifestHash: scored.hash,
+        score: scored.score,
+        cost: context.meter.spentUsd - spentBefore,
+        revised: candidate !== null,
+        timestamp: new Date().toISOString(),
+        ...(candidate ? { nodeId: candidate.nodeId, snapshotId: candidate.hash } : {}),
+      };
+      history.push(record);
+      snapshots.push({ iteration: i + 1, manifestHash: scored.hash, manifest: scored.manifest, score: scored.score, timestamp: record.timestamp });
+
+      const threshold = manifest.evaluation.passThreshold;
+      if (!candidate) {
+        best = scored;
+        if (scored.score >= threshold) {
+          passed = true;
           break;
         }
-        currentManifest = nextManifest;
-        currentHash = candidateHash;
-        history[history.length - 1].revised = true;
-        history[history.length - 1].snapshotId = `${currentHash}`;
-      } catch (e) {
-        lastError = `revision failed: ${(e as Error).message}`;
-        const prev = snapshots.get(i);
-        if (prev) {
-          currentManifest = prev.manifest;
-          currentHash = prev.manifestHash;
+        continue;
+      }
+
+      const reference = proposalMode ? baseline : best;
+      if (!reference || !isImprovement(scored, reference, options.minImprovement ?? DEFAULT_MIN_IMPROVEMENT)) continue;
+
+      if (proposalMode) {
+        try {
+          const proposal = this.fileProposal(options, reference, scored, candidate, executionId);
+          proposals.push(proposal);
+          record.proposalId = proposal.id;
+        } catch (error) {
+          lastError = `revision failed: ${errorMessage(error)}`;
         }
         break;
       }
-
-      if (options.cooldownMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, options.cooldownMs));
+      best = scored;
+      if (scored.score >= threshold) {
+        passed = true;
+        break;
       }
     }
 
+    if (passed && best) this.broadcast('evolution_passed', { iteration: history.length, score: best.score });
+
+    const resultHash = best?.hash ?? manifestHash;
     this.saveState(manifestHash, {
-      currentHash,
-      bestHash: bestManifestHash,
-      bestScore,
+      currentHash: resultHash,
+      bestHash: resultHash,
+      bestScore: best?.score ?? 0,
       iteration: history.length,
-      history: history.map((h) => ({
-        iteration: h.iteration,
-        score: h.score,
-        manifestHash: h.revised ? currentHash : currentHash,
-        at: h.timestamp,
-      })),
-      bestManifest: bestManifest ?? undefined,
-      totalCost,
-      snapshots: Array.from(snapshots.values()).slice(-50),
+      history: history.map((entry) => ({ iteration: entry.iteration, score: entry.score, manifestHash: entry.manifestHash, at: entry.timestamp })),
+      ...(best ? { bestManifest: best.manifest } : {}),
+      totalCost: context.meter.spentUsd,
+      snapshots: snapshots.slice(-MAX_SNAPSHOTS),
     });
     return {
-      passed: false,
-      manifestHash: currentHash,
-      bestScore,
-      bestManifestHash,
+      passed,
+      manifestHash: resultHash,
+      bestScore: best?.score ?? 0,
+      bestManifestHash: resultHash,
       iterations: history.length,
-      totalCost,
+      totalCost: context.meter.spentUsd,
       history,
-      error: lastError,
-      pendingApproval: proposals.length > 0,
-      proposals,
+      ...(lastError ? { error: lastError } : {}),
+      ...(proposalMode ? { pendingApproval: proposals.length > 0, proposals } : {}),
     };
   }
 
-  private async scoreAgainstGoal(
-    trace: { nodeResults: Record<string, { output: string; status: string }> },
+  private broadcast(kind: string, data: Record<string, unknown>): void {
+    this.deps.hub.broadcast({ type: 'status', data: { kind, ...data }, timestamp: new Date().toISOString() });
+  }
+
+  /**
+   * Files a mutation proposal for an accepted candidate. The proposer's own
+   * scores are recorded as unverified context only: `evaluation_status`
+   * stays pending until an independent eval-suite run is attached.
+   */
+  private fileProposal(
+    options: EvolutionOptions,
+    baseline: ScoredManifest,
+    candidateScored: ScoredManifest,
+    candidate: { manifest: Manifest; hash: string; nodeId: string; revision: Revision },
+    executionId: string,
+  ): MutationProposal {
+    if (!this.deps.mutationProposalRepo || !options.organizationId) {
+      throw new Error('proposal mode requires mutation proposal storage and organization context');
+    }
+    const promptOf = (manifest: Manifest) => manifest.nodes.find((node) => node.id === candidate.nodeId)?.manifest.prompt.systemPrompt ?? '';
+    const simulated = this.deps.config.llm.defaultProvider === 'simulated';
+    return this.deps.mutationProposalRepo.create({
+      organizationId: options.organizationId,
+      sourceHash: baseline.hash,
+      candidateHash: candidate.hash,
+      mutationKind: 'prompt',
+      changes: {
+        nodeId: candidate.nodeId,
+        before: promptOf(baseline.manifest),
+        after: promptOf(candidate.manifest),
+        revision: candidate.revision.changes,
+        evaluation: {
+          source: 'self-reported',
+          baselineScore: baseline.score,
+          candidateScore: candidateScored.score,
+          baselineHoldoutScore: baseline.holdoutScore,
+          candidateHoldoutScore: candidateScored.holdoutScore,
+          candidateExecutionId: executionId,
+        },
+      },
+      rationale: candidate.revision.reasoning,
+      expectedOutcome: `Improve the goal score from ${baseline.score.toFixed(2)} to ${candidateScored.score.toFixed(2)} toward ${baseline.manifest.evaluation.passThreshold.toFixed(2)}.`,
+      authorType: simulated ? 'simulator' : 'system',
+      authorId: simulated ? 'local-simulator' : 'goal-evolver',
+      risk: 'medium',
+      confidence: Math.max(0, Math.min(1, baseline.score)),
+    });
+  }
+
+  /**
+   * Executes `manifest` once, then scores it. Every spend is checked against
+   * the budget first, and the run's trace is recorded when a trace repo is set.
+   */
+  private async assess(
+    context: RunContext,
     manifest: Manifest,
-    organizationId?: string,
-    manifestHash?: string,
-    executionId?: string,
-  ): Promise<number> {
-    const datasetScore = await this.scoreAgainstDatasets(manifest, organizationId, manifestHash, executionId);
-    if (datasetScore !== null) return datasetScore;
+    hash: string,
+    executionId: string,
+    phase: 'baseline' | 'candidate',
+  ): Promise<ScoredManifest> {
+    const trace = await this.executeTraced(context, manifest, hash, executionId, phase);
+    const scoring = await this.scoreAgainstGoal(context, trace, manifest, hash, executionId);
+    return {
+      manifest,
+      hash,
+      score: scoring.score,
+      holdoutScore: scoring.holdoutScore,
+      failures: scoring.failures,
+      weakestNode: this.findWeakestNode(trace),
+    };
+  }
+
+  private async executeTraced(
+    context: RunContext,
+    manifest: Manifest,
+    hash: string,
+    executionId: string,
+    phase: 'baseline' | 'candidate',
+  ): Promise<ExecutionTrace> {
+    context.meter.ensureCanSpend();
+    const organizationId = context.options.organizationId ?? 'unscoped';
+    const traceRun = this.deps.traceRepo?.startRun({
+      organizationId,
+      name: `evolution:${executionId}`,
+      environment: 'dev',
+      model: manifest.model?.modelId ?? null,
+      attributes: { manifestHash: hash, route: 'goal-evolution', executionId, phase },
+    });
+    try {
+      const trace = await this.deps.executor.execute(hash, manifest, {
+        executionId,
+        inputs: {},
+        environment: 'dev',
+        ...(traceRun ? { traceRunId: traceRun.id } : {}),
+      });
+      context.meter.record(trace.totalCost);
+      if (traceRun) {
+        this.deps.traceRepo?.finalize(traceRun.id, trace.status === 'completed' ? 'success' : 'error', { tokens: trace.totalTokens, costUsd: trace.totalCost });
+      }
+      return trace;
+    } catch (error) {
+      if (traceRun) this.deps.traceRepo?.finalize(traceRun.id, 'error');
+      throw error;
+    }
+  }
+
+  private async scoreAgainstGoal(
+    context: RunContext,
+    trace: ExecutionTrace,
+    manifest: Manifest,
+    hash: string,
+    executionId: string,
+  ): Promise<{ score: number; holdoutScore: number | null; failures: FailingCase[] }> {
+    const dataset = await this.scoreAgainstDatasets(context, manifest, hash, executionId);
+    if (dataset) return dataset;
 
     const nodeOutputs = Object.values(trace.nodeResults)
       .map((n) => n.output)
       .filter((o) => o && o.length > 0);
-    if (nodeOutputs.length === 0) return 0;
+    if (nodeOutputs.length === 0) return { score: 0, holdoutScore: null, failures: [] };
     const actual = nodeOutputs.join('\n\n');
     const goal = this.resolveGoal(manifest);
 
@@ -434,17 +485,20 @@ Be conservative: small targeted edits, preserve what works.`,
     try {
       // Multi-scorer path: run every declared scorer and aggregate.
       if (declaredScorers.length > 1) {
+        const judgeCalls = declaredScorers.filter((name) => !NON_LLM_SCORERS.has(name)).length;
+        this.chargeJudge(context, judgeCalls);
         const runner = new EvalSuiteRunner(this.deps.config);
         const suiteResult = await runner.run(manifest, {
           actual,
           expected: goal,
           inputs: { goal },
         });
-        return suiteResult.aggregateScore;
+        return { score: suiteResult.aggregateScore, holdoutScore: null, failures: [] };
       }
 
       // Single-scorer path: use the resolved primary scorer.
       const scorerName = this.resolveScorerName(manifest);
+      this.chargeJudge(context, NON_LLM_SCORERS.has(scorerName) ? 0 : 1);
       const adapter = new StrandsEvaluatorAdapter(this.deps.config, scorerName);
       const result = await adapter.score({
         actual,
@@ -452,68 +506,127 @@ Be conservative: small targeted edits, preserve what works.`,
         inputs: { goal },
         manifestHash: manifest.id,
       });
-      return result.score;
+      return { score: result.score, holdoutScore: null, failures: [] };
     } catch (error) {
+      if (error instanceof BudgetExceededError) throw error;
       // Fail closed: a judge outage must never be read as a passing score.
       throw new ScoringUnavailableError(error);
     }
   }
 
+  /**
+   * Scores every dataset case by executing the manifest and judging the
+   * output. Returns null when the manifest declares no usable datasets.
+   * The overall score covers all cases; the held-out mean is reported
+   * separately and held-out cases never appear in `failures`.
+   */
   private async scoreAgainstDatasets(
+    context: RunContext,
     manifest: Manifest,
-    organizationId: string | undefined,
-    manifestHash: string | undefined,
-    executionId: string | undefined,
-  ): Promise<number | null> {
-    if (!organizationId || !manifestHash || !executionId || !this.deps.datasetRepo || !this.deps.evaluationAgent || manifest.evaluation.datasets.length === 0) {
+    hash: string,
+    executionId: string,
+  ): Promise<{ score: number; holdoutScore: number | null; failures: FailingCase[] } | null> {
+    const plan = this.resolveDatasetPlan(context, manifest);
+    if (!plan) return null;
+    const evaluation = this.deps.evaluationAgent;
+    if (!evaluation) return null;
+
+    const outcomes: Array<{ testCase: LoadedCase; actual: string; score: number; heldOut: boolean }> = [];
+    for (const [heldOut, group] of [[false, plan.train], [true, plan.holdout]] as const) {
+      for (const testCase of group) {
+        const caseTrace = await this.executeCase(context, manifest, hash, executionId, testCase);
+        const actual = Object.values(caseTrace.nodeResults)
+          .map((node) => node.output)
+          .filter((output) => output.length > 0)
+          .join('\n\n');
+        this.chargeJudge(context, NON_LLM_SCORERS.has(plan.scorer) ? 0 : 1);
+        const result = await evaluation.evaluate({
+          actual,
+          expected: JSON.stringify(testCase.expected),
+          inputs: testCase.inputs,
+          context: { manifestHash: hash, datasetCaseId: testCase.id },
+        }, plan.scorer);
+        if (!result) throw new Error(`evaluation scorer returned no result: ${plan.scorer}`);
+        outcomes.push({ testCase, actual, score: result.score, heldOut });
+      }
+    }
+
+    const mean = (scores: number[]) => scores.reduce((sum, score) => sum + score, 0) / scores.length;
+    const held = outcomes.filter((outcome) => outcome.heldOut);
+    const failures = outcomes
+      .filter((outcome) => !outcome.heldOut && outcome.score < manifest.evaluation.passThreshold)
+      .sort((a, b) => a.score - b.score)
+      .slice(0, MAX_FAILURE_EXAMPLES)
+      .map((outcome) => ({ inputs: outcome.testCase.inputs, expected: outcome.testCase.expected, actual: outcome.actual, score: outcome.score }));
+    return {
+      score: mean(outcomes.map((outcome) => outcome.score)),
+      holdoutScore: held.length > 0 ? mean(held.map((outcome) => outcome.score)) : null,
+      failures,
+    };
+  }
+
+  private async executeCase(
+    context: RunContext,
+    manifest: Manifest,
+    hash: string,
+    executionId: string,
+    testCase: LoadedCase,
+  ): Promise<ExecutionTrace> {
+    context.meter.ensureCanSpend();
+    const trace = await this.deps.executor.execute(hash, manifest, {
+      executionId: `${executionId}-case-${testCase.id}`,
+      inputs: testCase.inputs,
+      environment: 'dev',
+    });
+    context.meter.record(trace.totalCost);
+    return trace;
+  }
+
+  /** Loads, validates and splits the manifest's datasets once per run. */
+  private resolveDatasetPlan(context: RunContext, manifest: Manifest): DatasetPlan | null {
+    if (context.plan !== undefined) return context.plan;
+    const { organizationId } = context.options;
+    if (!organizationId || !this.deps.datasetRepo || !this.deps.evaluationAgent || manifest.evaluation.datasets.length === 0) {
+      context.plan = null;
       return null;
     }
     const scorer = manifest.evaluation.primaryScorer ?? manifest.evaluation.scorers[0] ?? 'deterministic';
     if (!this.deps.evaluationAgent.listEvaluators().includes(scorer)) {
       throw new Error(`unknown evaluation scorer: ${scorer}`);
     }
-    const cases = [] as Array<{ id: string; inputs: string; expected: string }>;
+    const cases: LoadedCase[] = [];
     for (const datasetId of manifest.evaluation.datasets) {
       const dataset = this.deps.datasetRepo.findByIdInOrg(datasetId, organizationId);
       if (!dataset) throw new Error(`evaluation dataset not found: ${datasetId}`);
       const datasetCases = this.deps.datasetRepo.findCasesInOrg(datasetId, organizationId);
       if (!datasetCases || datasetCases.length === 0) throw new Error(`evaluation dataset has no cases: ${datasetId}`);
-      cases.push(...datasetCases);
+      cases.push(...datasetCases.map(parseCase));
     }
     if (cases.length > MAX_DATASET_CASES) throw new Error(`evaluation dataset exceeds ${MAX_DATASET_CASES} cases`);
+    const { train, holdout } = splitCases(cases, context.options.holdoutFraction ?? DEFAULT_HOLDOUT_FRACTION);
+    context.plan = { scorer, train, holdout };
+    return context.plan;
+  }
 
-    let total = 0;
-    for (const testCase of cases) {
-      let inputs: Record<string, unknown>;
-      let expected: unknown;
-      try {
-        const parsedInputs: unknown = JSON.parse(testCase.inputs);
-        const parsedExpected: unknown = JSON.parse(testCase.expected);
-        if (!parsedInputs || typeof parsedInputs !== 'object' || Array.isArray(parsedInputs)) throw new Error('inputs must be an object');
-        inputs = parsedInputs as Record<string, unknown>;
-        expected = parsedExpected;
-      } catch (error) {
-        throw new Error(`evaluation case ${testCase.id} contains invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      const caseTrace = await this.deps.executor.execute(manifestHash, manifest, {
-        executionId: `${executionId}-case-${testCase.id}`,
-        inputs,
-        environment: 'dev',
-      });
-      const actual = Object.values(caseTrace.nodeResults)
-        .map((node) => node.output)
-        .filter((output) => output.length > 0)
-        .join('\n\n');
-      const result = await this.deps.evaluationAgent.evaluate({
-        actual,
-        expected: JSON.stringify(expected),
-        inputs,
-        context: { manifestHash, datasetCaseId: testCase.id },
-      }, scorer);
-      if (!result) throw new Error(`evaluation scorer returned no result: ${scorer}`);
-      total += result.score;
-    }
-    return total / cases.length;
+  /** Reserves and records the estimated cost of `calls` judge calls before they run. */
+  private chargeJudge(context: RunContext, calls: number): void {
+    if (calls === 0) return;
+    const estimate = this.estimateCallCostUsd() * calls;
+    context.meter.ensureCanSpend(estimate);
+    context.meter.record(estimate);
+  }
+
+  /**
+   * Estimated cost of one judge or reviser call, priced from the verified
+   * price table. The simulator is free; any other unpriced model fails
+   * closed because its spend could not be bounded.
+   */
+  private estimateCallCostUsd(): number {
+    const { defaultProvider, defaultModel } = this.deps.config.llm;
+    if (defaultProvider === 'simulated') return 0;
+    const cost = computeCostUsd(defaultModel, ESTIMATED_CALL_USAGE);
+    if (cost === undefined) throw new Error(`cost cannot be enforced: model ${defaultModel} has no verified price`);
+    return cost;
   }
 
   private resolveScorerName(manifest: Manifest): EvaluatorName {
@@ -534,7 +647,7 @@ Be conservative: small targeted edits, preserve what works.`,
     return `passThreshold ${manifest.evaluation.passThreshold}`;
   }
 
-  private findWeakestNode(trace: { nodeResults: Record<string, { latencyMs: number; status: string; error: string }> }): string | null {
+  private findWeakestNode(trace: ExecutionTrace): string | null {
     const candidates = Object.entries(trace.nodeResults)
       .filter(([, n]) => n.status === 'failed' || n.error)
       .sort((a, b) => b[1].latencyMs - a[1].latencyMs);
@@ -545,17 +658,18 @@ Be conservative: small targeted edits, preserve what works.`,
     return candidates[0]?.[0] ?? null;
   }
 
-  private async reviseNode(manifest: Manifest, nodeId: string, currentScore: number): Promise<Revision> {
+  /**
+   * Asks the reviser for a new system prompt for one node. Training-set
+   * failures are shown as examples; held-out cases are never included.
+   */
+  private async reviseNode(context: RunContext, base: ScoredManifest, nodeId: string): Promise<Revision> {
+    const { manifest } = base;
     const node = manifest.nodes.find((n) => n.id === nodeId);
     if (!node) throw new Error(`node ${nodeId} not found`);
 
-    if (this.reviseOverride) {
-      return this.reviseOverride(manifest, nodeId, currentScore);
-    }
-
     const prompt = `# Parent goal
 
-${manifest.evaluation.passThreshold ? 'Goal score >= ' + manifest.evaluation.passThreshold.toString() : 'Goal: ' + (manifest.metadata['goal'] as string ?? 'achieve the user intent')}
+${this.resolveGoal(manifest)}
 
 # Sub-capability to revise
 
@@ -564,32 +678,54 @@ ${node.id} (${node.name}): ${node.goal}
 Current system prompt:
 ${node.manifest.prompt.systemPrompt}
 
-# Current score: ${currentScore.toFixed(2)}
-
+# Current score: ${base.score.toFixed(2)} (pass threshold ${manifest.evaluation.passThreshold.toFixed(2)})
+${renderFailures(base.failures)}
 # Task
 
 Produce a revised sub-manifest with an improved system prompt. Output JSON matching the schema.`;
 
-    if (this.deps.config.llm.defaultProvider === 'simulated') {
-      return {
+    let revision: Revision;
+    if (!this.deps.reviserModel && this.deps.config.llm.defaultProvider === 'simulated') {
+      revision = {
         revisedSubManifest: {
           systemPrompt: `${node.manifest.prompt.systemPrompt}\n\nSimulation refinement: clarify the goal and preserve deterministic behaviour.`,
         },
         changes: ['Added a deterministic local-simulator refinement.'],
         reasoning: 'No provider call was made; this candidate is repeatable and credential-free for local development.',
       };
+    } else {
+      revision = await this.callReviser(context, prompt);
     }
 
-    const result = await this.revisionAgent.invoke(prompt);
-    const parsed: unknown = JSON.parse(extractText(result));
-    return RevisionSchema.parse(parsed);
+    const revisedPrompt = revision.revisedSubManifest.systemPrompt;
+    if (revisedPrompt === node.manifest.prompt.systemPrompt) throw new Error('reviser returned the current prompt unchanged');
+    if (revisedPrompt.length > MAX_REVISED_PROMPT_CHARS) throw new Error(`revised prompt exceeds ${MAX_REVISED_PROMPT_CHARS} characters`);
+    return revision;
   }
 
-  setReviseOverride(fn: (manifest: Manifest, nodeId: string, score: number) => Promise<Revision>): void {
-    this.reviseOverride = fn;
+  private async callReviser(context: RunContext, prompt: string): Promise<Revision> {
+    const estimate = this.estimateCallCostUsd();
+    context.meter.ensureCanSpend(estimate);
+    // A fresh agent per call: a shared agent would carry one run's conversation into the next.
+    const agent = new Agent({
+      id: 'goalRevisioner',
+      model: this.deps.reviserModel ?? createModel(this.deps.config),
+      systemPrompt: REVISER_SYSTEM_PROMPT,
+      structuredOutputSchema: RevisionSchema,
+      printer: false,
+      retryStrategy: new DefaultModelRetryStrategy({
+        maxAttempts: 3,
+        backoff: new ExponentialBackoff({ baseMs: 1000, maxMs: 10000 }),
+      }),
+    });
+    const result = await agent.invoke(prompt);
+    const usage = result.metrics?.accumulatedUsage;
+    const measured = usage ? computeCostUsd(this.deps.config.llm.defaultModel, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }) : undefined;
+    context.meter.record(measured ?? estimate);
+    const parsed = RevisionSchema.safeParse(result.structuredOutput);
+    if (!parsed.success) throw new Error(`reviser returned an invalid revision: ${parsed.error.message}`, { cause: parsed.error });
+    return parsed.data;
   }
-
-  private reviseOverride: ((manifest: Manifest, nodeId: string, score: number) => Promise<Revision>) | null = null;
 
   private applyRevision(manifest: Manifest, nodeId: string, revision: Revision): Manifest {
     return {
@@ -620,15 +756,14 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     };
   }
 
-  private async persistManifest(manifest: Manifest, hash: string, _parentHash: string): Promise<string> {
-    void hash;
-    void _parentHash;
+  private async persistManifest(manifest: Manifest): Promise<string> {
     return this.deps.cas.writeObject({
       type: 'blob',
       data: Buffer.from(JSON.stringify(manifest)),
     });
   }
 
+  /** Returns the persisted or in-memory evolution state for a manifest hash. */
   getState(key: string): GoalEvolutionState | undefined {
     const cached = this.state.get(key);
     if (cached) return cached;
@@ -636,18 +771,6 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     if (!persisted) return undefined;
     this.state.set(key, persisted.state);
     return persisted.state;
-  }
-
-  /** Returns the manifest at the start of a given iteration (0-indexed). */
-  getSnapshot(iteration: number, currentManifest: Manifest, currentHash: string, score: number): EvolutionSnapshot {
-    return { iteration, manifestHash: currentHash, manifest: currentManifest, score, timestamp: new Date().toISOString() };
-  }
-
-  /** Returns the current state for a given manifest hash, if any. */
-  getCurrentState(hash: string): { currentHash: string; bestHash: string; bestScore: number; iteration: number } | undefined {
-    const s = this.state.get(hash);
-    if (!s) return undefined;
-    return { currentHash: s.currentHash, bestHash: s.bestHash, bestScore: s.bestScore, iteration: s.iteration };
   }
 
   /** Return lightweight summaries directly from the agent-owned state. */
@@ -672,6 +795,42 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
   }
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** True when `candidate` beats `baseline` by `margin`, judged on held-out cases when both have them. */
+function isImprovement(candidate: ScoredManifest, baseline: ScoredManifest, margin: number): boolean {
+  if (candidate.holdoutScore !== null && baseline.holdoutScore !== null) {
+    return candidate.holdoutScore >= baseline.holdoutScore + margin - SCORE_EPSILON;
+  }
+  return candidate.score >= baseline.score + margin - SCORE_EPSILON;
+}
+
+function parseCase(testCase: { id: string; inputs: string; expected: string }): LoadedCase {
+  try {
+    const inputs: unknown = JSON.parse(testCase.inputs);
+    const expected: unknown = JSON.parse(testCase.expected);
+    if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) throw new Error('inputs must be an object');
+    return { id: testCase.id, inputs: z.record(z.string(), z.unknown()).parse(inputs), expected };
+  } catch (error) {
+    throw new Error(`evaluation case ${testCase.id} contains invalid JSON: ${errorMessage(error)}`);
+  }
+}
+
+function clip(value: unknown): string {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > EXAMPLE_TEXT_CHARS ? `${text.slice(0, EXAMPLE_TEXT_CHARS)}...` : text;
+}
+
+function renderFailures(failures: FailingCase[]): string {
+  if (failures.length === 0) return '';
+  const lines = failures.map((failure, index) =>
+    `${index + 1}. score ${failure.score.toFixed(2)}\n   input: ${clip(failure.inputs)}\n   expected: ${clip(failure.expected)}\n   actual: ${clip(failure.actual)}`);
+  return `\n# Failing examples\n\n${lines.join('\n')}\n`;
+}
+
+/** Durable per-manifest evolution state served by the goal observability routes. */
 interface GoalEvolutionState {
   currentHash: string;
   bestHash: string;
