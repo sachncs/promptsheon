@@ -8,6 +8,7 @@ import type { PromptScanRepo } from '../repos/prompt-scan.js';
 import { scan } from '../security/prompt-scanner.js';
 import { authoredText } from '../security/authored-text.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
+import { unenforceableGuardrails } from '../application/specification-guardrails.js';
 
 const WorkspaceParams = z.strictObject({ workspaceId: z.string().uuid() });
 const HashParams = WorkspaceParams.extend({ hash: z.string().regex(/^[0-9a-f]{64}$/) });
@@ -61,6 +62,15 @@ function unpricedModelIssue(specification: AgentSpecification, allowUnpricedMode
   };
 }
 
+/**
+ * Everything that would stop a schema-valid specification from running: an
+ * unpriced model, or a guardrail the executor cannot enforce.
+ */
+function runIssues(specification: AgentSpecification, allowUnpricedModels: boolean): Array<{ code: string; message: string; path: string[] }> {
+  const unpriced = unpricedModelIssue(specification, allowUnpricedModels);
+  return [...(unpriced ? [unpriced] : []), ...unenforceableGuardrails(specification.guardrails)];
+}
+
 /** Public API for validating, creating, inspecting, diffing, and publishing specs. */
 export function registerAgentSpecificationRoutes(
   app: FastifyInstance,
@@ -80,8 +90,8 @@ export function registerAgentSpecificationRoutes(
     if (!body.ok) return;
     const result = AgentSpecificationSchema.safeParse(body.data.specification);
     if (!result.success) return reply.send({ valid: false, issues: result.error.issues });
-    const unpriced = unpricedModelIssue(result.data, allowUnpricedModels);
-    if (unpriced) return reply.send({ valid: false, issues: [unpriced] });
+    const issues = runIssues(result.data, allowUnpricedModels);
+    if (issues.length > 0) return reply.send({ valid: false, issues });
     const security = scan({ text: authoredText(result.data) });
     if (security.verdict === 'block') {
       return reply.send({
@@ -102,8 +112,8 @@ export function registerAgentSpecificationRoutes(
     if (!body.ok) return;
     const specification = AgentSpecificationSchema.safeParse(body.data.specification);
     if (!specification.success) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'invalid agent specification', issues: specification.error.issues } });
-    const unpriced = unpricedModelIssue(specification.data, allowUnpricedModels);
-    if (unpriced) return reply.code(422).send({ error: { code: unpriced.code, message: unpriced.message, issues: [unpriced] } });
+    const [first, ...rest] = runIssues(specification.data, allowUnpricedModels);
+    if (first) return reply.code(422).send({ error: { code: first.code, message: first.message, issues: [first, ...rest] } });
     const security = scan({ text: authoredText(specification.data) });
     if (security.verdict === 'block') {
       return reply.code(422).send({

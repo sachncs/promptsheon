@@ -32,6 +32,14 @@ whose model has no verified price, because the executor's cost cap would
 refuse every run of it. The `simulated` provider is always accepted. Setting
 `llm.allowUnpricedModels` lifts both checks together.
 
+They refuse, with `GUARDRAIL_UNENFORCEABLE`, an `input`, `output`, `content`
+or `policy` guardrail the executor cannot check: one whose `config` has no
+`pattern` (regex), `terms` (blocklist) or `allowedKeys` (schema), or whose
+pattern could backtrack catastrophically. Free-text rules would need an LLM
+judge, which is not implemented, so such a guardrail could only fail every
+run. `tool` guardrails are enforced by `permissions.allowedTools` and may be
+free text.
+
 The repository keeps a bounded 1,024-entry parsed-value cache, but still reads
 and verifies CAS bytes on every request so cache hits cannot hide disk
 corruption.

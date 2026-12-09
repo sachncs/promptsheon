@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { GuardrailSpecSchema, type GuardrailSpec, type Manifest } from '@promptsheon/shared';
+import type { Manifest } from '@promptsheon/shared';
+import { guardrailPhases } from './specification-guardrails.js';
 import type { AgentSpecificationRecord } from '../repos/agent-specification.js';
 import type { ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics } from '../repos/execution-job.js';
 import { DurableExecutionWorker, type ExecutionWorkerOptions } from './durable-execution-worker.js';
@@ -343,49 +344,6 @@ function assertRunSucceeded(result: unknown): void {
   const message = outcome.error ?? `execution ${outcome.status}`;
   if (outcome.status === 'cancelled') throw new ExecutionWorkError(message);
   throw new ExecutionWorkError(message, outcome.retryable, outcome.timedOut, outcome.retryAfterMs);
-}
-
-const GUARDRAIL_TYPE_CONFIG_KEYS = [
-  ['pattern', 'regex'],
-  ['terms', 'blocklist'],
-  ['allowedKeys', 'schema'],
-] as const;
-
-/**
- * Chooses the executable guardrail type for a specification guardrail: an
- * explicit `config.type` wins, otherwise the shape of its config decides, and
- * a free-text rule with nothing machine-checkable is an `llm-judge` guardrail.
- */
-function guardrailSpec(guardrail: AgentSpecificationRecord['specification']['guardrails'][number]): GuardrailSpec {
-  const declared = GuardrailSpecSchema.shape.type.safeParse(guardrail.config['type']);
-  const inferred = GUARDRAIL_TYPE_CONFIG_KEYS.find(([key]) => key in guardrail.config)?.[1];
-  const parsed = GuardrailSpecSchema.safeParse({
-    type: declared.success ? declared.data : inferred ?? 'llm-judge',
-    config: { rule: guardrail.rule, ...guardrail.config },
-    enabled: true,
-    onFailure: guardrail.failureMode,
-  });
-  if (!parsed.success) {
-    const detail = parsed.error.issues.map((issue) => issue.message).join('; ');
-    throw new Error(`guardrail "${guardrail.rule}" cannot be enforced: ${detail}`);
-  }
-  return parsed.data;
-}
-
-/**
- * Splits specification guardrails into the executor's input and output
- * phases. `content` and `policy` rules apply to both; `tool` rules are
- * enforced by the tool authorizer (`permissions.allowedTools`), not here.
- */
-function guardrailPhases(guardrails: AgentSpecificationRecord['specification']['guardrails']): { pre: GuardrailSpec[]; post: GuardrailSpec[] } {
-  const pre: GuardrailSpec[] = [];
-  const post: GuardrailSpec[] = [];
-  for (const guardrail of guardrails) {
-    const spec = guardrailSpec(guardrail);
-    if (guardrail.kind === 'input' || guardrail.kind === 'content' || guardrail.kind === 'policy') pre.push(spec);
-    if (guardrail.kind === 'output' || guardrail.kind === 'content' || guardrail.kind === 'policy') post.push(spec);
-  }
-  return { pre, post };
 }
 
 function toManifest(record: AgentSpecificationRecord): Manifest {

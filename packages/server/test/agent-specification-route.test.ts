@@ -111,6 +111,36 @@ describe('agent specification routes', () => {
     await permissive.close();
   });
 
+  it('rejects a guardrail no run could enforce, when it is written rather than when it runs', async () => {
+    const create = vi.fn();
+    const app = Fastify();
+    app.addHook('preHandler', async (request) => {
+      (request as unknown as { agentOrgId: string }).agentOrgId = 'org-1';
+    });
+    registerAgentSpecificationRoutes(app, {
+      repo: { create } as never,
+      workspaceRepo: { findByIdInOrg: vi.fn(() => ({ id: workspaceId })) } as never,
+    });
+    const guarded = {
+      ...specification,
+      guardrails: [
+        { id: 'checkable', kind: 'output', rule: 'No ticket ids', failureMode: 'block', config: { pattern: 'TICKET-\\d+' } },
+        { id: 'free-text', kind: 'output', rule: 'Be polite', failureMode: 'warn', config: {} },
+        // Tool rules are enforced by the tool authorizer, so free text is fine there.
+        { id: 'tools', kind: 'tool', rule: 'Only allowed tools', failureMode: 'block', config: {} },
+      ],
+    };
+
+    const validated = await app.inject({ method: 'POST', url: `/api/workspaces/${workspaceId}/agent-specifications/validate`, payload: { specification: guarded } });
+    expect(validated.json()).toMatchObject({ valid: false, issues: [{ code: 'GUARDRAIL_UNENFORCEABLE', path: ['guardrails', '1'] }] });
+    expect(validated.json().issues).toHaveLength(1);
+    const created = await app.inject({ method: 'POST', url: `/api/workspaces/${workspaceId}/agent-specifications`, payload: { specification: guarded, changeReason: 'guardrails' } });
+    expect(created.statusCode).toBe(422);
+    expect(created.json()).toMatchObject({ error: { code: 'GUARDRAIL_UNENFORCEABLE' } });
+    expect(create).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it('returns security findings as validation issues without persisting', async () => {
     const create = vi.fn();
     const app = Fastify();
