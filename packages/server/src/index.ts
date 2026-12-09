@@ -204,7 +204,7 @@ async function main() {
   for (const tool of createBuiltinToolAdapters()) toolRegistry.register(tool);
   const evidenceSink = new AsyncEvidenceSink(repos.evidence);
   app.addHook('onClose', async () => { await evidenceSink.flush(); });
-  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, costCap: buildCostCap(config, db) });
+  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, costCap: buildCostCap(config, db), logger: app.log });
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider } });
   const durableExecution = new DurableExecutionService(
     repos.executionJob,
