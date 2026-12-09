@@ -13,6 +13,9 @@ import { TraceScoreRepo } from '../src/repos/trace-score.js';
 import { computeManifestHashFromJson } from '../src/repos/manifest.js';
 import { registerSelfEvolveRoutes } from '../src/routes/self-evolve.js';
 import { SelfEvolveMonitor } from '../src/scheduler/self-evolve-monitor.js';
+import { buildSelfEvolveScheduleHandler } from '../src/scheduler/self-evolve-schedule.js';
+import { WorkspaceRepo } from '../src/repos/workspace.js';
+import type { Schedule } from '@promptsheon/shared';
 import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest } from './helpers/manifest.js';
 
@@ -274,6 +277,35 @@ describe('self-evolve', () => {
       recordLiveScores([0.1, 0.1, 0.1, 0.1, 0.1]);
       monitor.poll();
       expect(evolver.calls).toHaveLength(0);
+    });
+  });
+
+  describe('schedule handler', () => {
+    function scheduleFor(releaseId: string): Schedule {
+      return { id: 'sched-1', workspaceId: `ws-${ORG}`, releaseId, kind: 'self-evolve', cron: '0 * * * *', webhookPath: '', nextFireAt: '', lastFireAt: null, firedCount: 0, enabled: true, createdAt: '', createdBy: 'tester' };
+    }
+
+    function handler() {
+      return buildSelfEvolveScheduleHandler({ workspaces: new WorkspaceRepo(db), releases, cycles: service, logger: silentLogger });
+    }
+
+    it("starts a scheduled cycle for the capability of the schedule's release", async () => {
+      const releaseId = releases.findActiveByCapabilityAndEnv(CAP, 'prod')[0]!.id;
+      await handler()(scheduleFor(releaseId));
+      await service.idle();
+      expect(service.state(CAP, ORG)?.lastCycle?.trigger).toBe('schedule');
+    });
+
+    it('skips quietly during the cooldown and fails loudly when misconfigured', async () => {
+      const releaseId = releases.findActiveByCapabilityAndEnv(CAP, 'prod')[0]!.id;
+      await handler()(scheduleFor(releaseId));
+      await service.idle();
+      await expect(handler()(scheduleFor(releaseId))).resolves.toBeUndefined();
+      expect(evolver.calls).toHaveLength(1);
+
+      capabilities.updateInOrg(CAP, ORG, { selfEvolveEnabled: false });
+      await expect(handler()(scheduleFor(releaseId))).rejects.toThrow(/not enabled for this capability/);
+      await expect(handler()(scheduleFor('missing-release'))).rejects.toThrow(/no longer exists/);
     });
   });
 

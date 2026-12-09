@@ -27,6 +27,12 @@ export class WorkspaceRepo extends BaseRepo<Workspace> {
     return { ...existing, name, organization, updatedAt: now };
   }
 
+  /** The organization that owns a workspace, or null when the workspace does not exist. */
+  findOrganizationId(id: string): string | null {
+    const row = this.db.prepare('SELECT org_id FROM workspaces WHERE id = ?').get(id) as { org_id: string | null } | undefined;
+    return row?.org_id ?? null;
+  }
+
   findByIdInOrg(id: string, organizationId: string): Workspace | null {
     const row = this.db.prepare('SELECT * FROM workspaces WHERE id = ? AND org_id = ?').get(id, organizationId) as Record<string, unknown> | undefined;
     return row ? this.mapWorkspace(row) : null;
