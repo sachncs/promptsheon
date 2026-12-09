@@ -302,6 +302,7 @@ const RunOutcomeSchema = z.object({
   status: z.string().optional().catch(undefined),
   error: z.string().optional().catch(undefined),
   retryable: z.boolean().catch(false),
+  retryAfterMs: z.number().nonnegative().optional().catch(undefined),
   timedOut: z.boolean().catch(false),
   totalTokens: finiteNumber,
   totalCost: finiteNumber,
@@ -328,7 +329,7 @@ function assertRunSucceeded(result: unknown): void {
   if (outcome.status !== 'failed' && outcome.status !== 'cancelled') return;
   const message = outcome.error ?? `execution ${outcome.status}`;
   if (outcome.status === 'cancelled') throw new ExecutionWorkError(message);
-  throw new ExecutionWorkError(message, outcome.retryable, outcome.timedOut);
+  throw new ExecutionWorkError(message, outcome.retryable, outcome.timedOut, outcome.retryAfterMs);
 }
 
 const GUARDRAIL_TYPE_CONFIG_KEYS = [

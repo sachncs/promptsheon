@@ -8,6 +8,7 @@ import { ScriptedModel, errorTurn, textTurn, toolUseTurn } from './helpers/scrip
 import { buildLeafManifest, buildManifest, buildSubCapability } from './helpers/manifest.js';
 import { ScriptedAdapter } from './helpers/scripted-adapter.js';
 import { MAX_TOOL_OUTPUT_CHARS } from '../src/agents/executor/node-builder.js';
+import { ProviderError } from '../src/llm/provider-error.js';
 import { hashTelemetry } from '../src/observability/redaction.js';
 import { GatedAdapter, MemoryCheckpoints, RecordingEvidence, adapterNode, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
 
@@ -493,6 +494,15 @@ describe('ManifestGraphExecutor failure classification', () => {
     expect((await run([statusError(400)])).retryable).toBeUndefined();
     expect((await run([new Error('plain')])).retryable).toBeUndefined();
     expect((await run([statusError(429), statusError(400)], [adapterNode('a'), adapterNode('b')])).retryable).toBeUndefined();
+  });
+
+  it('carries the longest provider retry-after on a retryable trace', async () => {
+    const limited = (retryAfterMs: number) => new ProviderError({ provider: 'p', kind: 'rate_limited', message: 'slow down', retryAfterMs });
+    const { executor } = buildExecutorHarness({ modelAdapter: new ScriptedAdapter([limited(2_000), limited(9_000)]) });
+    const manifest = buildManifest([adapterNode('a'), adapterNode('b')], [], { runtime: { ...buildLeafManifest().runtime, concurrencyLimit: 2 } });
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', inputs: {} });
+    expect(trace.retryable).toBe(true);
+    expect(trace.retryAfterMs).toBe(9_000);
   });
 
   it('flags a throttled Strands model call as retryable', async () => {
