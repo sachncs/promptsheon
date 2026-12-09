@@ -72,6 +72,24 @@ describe('Scheduler lifecycle', () => {
     expect(advance).toHaveBeenCalledWith(schedule.id, expect.any(Date));
   });
 
+  it('advances a schedule whose handler fails so it does not re-fire on every poll', async () => {
+    const schedule = { id: 'schedule-failing', kind: 'test' };
+    const advance = vi.fn();
+    const broadcast = vi.fn();
+    const scheduler = new Scheduler(
+      { findDueSchedules: vi.fn().mockResolvedValue([schedule]), advance } as never,
+      { broadcast } as never,
+    );
+    scheduler.registerHandler('test', vi.fn().mockRejectedValue(new Error('capability not enabled')));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await scheduler.poll();
+    consoleError.mockRestore();
+
+    expect(advance).toHaveBeenCalledWith('schedule-failing', expect.any(Date));
+    expect(broadcast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', data: { scheduleId: 'schedule-failing', error: 'capability not enabled' } }));
+  });
+
   it('disables unsupported schedule kinds instead of retrying them forever', async () => {
     const update = vi.fn().mockResolvedValue(undefined);
     const broadcast = vi.fn();
