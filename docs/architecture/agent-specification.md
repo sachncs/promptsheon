@@ -1,6 +1,6 @@
 # Immutable agent specifications
 
-`AgentSpecification` is the Phase 1 source of truth for an agent definition.
+`AgentSpecification` is the source of truth for an agent definition.
 It is a strict, versioned Zod contract in
 `packages/shared/src/agent-specification.ts` and contains role, objective,
 prompt, context, guardrails, capabilities, permissions, model/routing policy,

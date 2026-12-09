@@ -31,3 +31,30 @@ retry CI until it passes.
 The current failure budget is zero: there are no approved quarantined tests.
 Any exception must be visible in the register and reviewed before merge.
 
+
+## Test tiers
+
+Model behaviour is tested in three tiers. Only the first two run in
+`pnpm test`, which needs no network and no credentials.
+
+| Tier | What it proves | Run | Cost |
+|---|---|---|---|
+| Deterministic scripted | Executor, planner, compiler and evolver logic against scripted models (`test/helpers`), including provider failures, truncation and refusals | `pnpm test` | none |
+| Replay fixtures | Recorded live runs (`packages/server/test/replay/fixtures`) played back through the real executor, asserting the same trajectory checks | `pnpm test` | none |
+| Live evals | The real model on 40 cases (28 `dev`, 12 `heldout`) with trajectory checks and Wilson intervals | `pnpm --dir packages/server eval:live` | spend, capped |
+
+Rules:
+
+- Scripted tests are the default for any new agent behaviour. Add a replay
+  fixture only for behaviour that depends on what a real model emits.
+- Live evals are never part of `pnpm test` and never run on push. In CI the
+  `live-evals` job runs on `workflow_dispatch` only, with the
+  `ANTHROPIC_API_KEY` repository secret.
+- Every live call is admitted by `evals/ledger.ts`, which refuses a call whose
+  worst case would pass the $3.00 cap and persists cumulative spend. Use
+  `claude-haiku-5-5`. Re-record a fixture (`pnpm eval:record`) only after an
+  intentional behaviour change and review the fixture diff.
+- Tune prompts against `dev` cases; read `heldout` only to confirm.
+- A recorded fixture must never contain a key; the recorder refuses one.
+
+Details and commands: [`docs/evaluation/README.md`](evaluation/README.md).

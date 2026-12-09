@@ -37,7 +37,24 @@ software—not another prompt notebook or opaque hosted runtime.
 - **Governance and operations** — Cedar authorization, organization scope,
   hash-linked audit records, webhooks, health/readiness checks, and optional
   OpenTelemetry instrumentation.
+- **Cost control** — every model call is priced from one table, checked
+  against per-call and rolling daily caps, and recorded in a persistent ledger.
+- **Governed self-evolution** — a capability whose live quality drops can
+  have its prompt revised by the goal evolver. A revision that beats the
+  active release on held-out cases becomes a mutation proposal; it still needs
+  an independent eval run, approval and the release gate.
 - **Programmatic access** — Fastify HTTP API, typed TypeScript SDK, and CI CLI.
+
+## What is real and what is simulated
+
+| Area | Behaviour |
+|---|---|
+| Model calls | Real when `PROMPTSHEON_LLM_PROVIDER` is `anthropic`, `openai`, `bedrock` or `custom` and a key is configured. The `simulated` provider returns canned output at zero cost and is the only credential-free path. |
+| Pricing | Priced models: `claude-haiku-5-5` and the simulator. A model with no verified price is refused by the cost caps rather than treated as free. |
+| Planner, executor, compiler | Run against the configured model. Their offline tests use scripted models and recorded replay fixtures; live behaviour is measured by the [live evals](docs/evaluation/README.md). |
+| Evaluation gate | Release approval and canary rollback judge a release by its newest completed eval run. |
+| Self-evolve | Real cycles on the goal evolver; see [self-evolve operations](docs/operations/self-evolve.md). |
+| Schedules | Only the `self-evolve` schedule kind has a handler. `eval` and `release-rotation` schedules have none and are disabled on their first fire. |
 
 ## Quickstart
 
@@ -47,6 +64,7 @@ software—not another prompt notebook or opaque hosted runtime.
 - pnpm 11.23.0.
 - No provider credential is required for the local simulator walkthrough.
 - An LLM provider credential is only required when you switch to a live model.
+  The sample `.env.example` targets Anthropic with `claude-haiku-5-5`.
 
 ```bash
 git clone https://github.com/sachncs/promptsheon.git
@@ -59,6 +77,21 @@ cp .env.example .env
 $EDITOR .env
 pnpm dev
 ```
+
+For a live model, set the key and keep the spend caps in `.env`:
+
+```bash
+PROMPTSHEON_LLM_PROVIDER=anthropic
+PROMPTSHEON_LLM_MODEL=claude-haiku-5-5
+PROMPTSHEON_LLM_API_KEY_ENV=ANTHROPIC_API_KEY
+ANTHROPIC_API_KEY=sk-ant-...
+PROMPTSHEON_COST_PER_INVOCATION_USD=5     # reject one call estimated above this
+PROMPTSHEON_COST_ORG_DAILY_USD=100        # rolling 24 h, per organization
+PROMPTSHEON_COST_CAPABILITY_DAILY_USD=50  # rolling 24 h, per capability
+```
+
+The caps are enforced before every model call and the spend is persisted, so a
+restart does not reset the day's budget. See [cost control](docs/operations/cost-control.md).
 
 Open `http://localhost:3000`. The Fastify API listens on
 `http://localhost:8080`; the Next.js console proxies `/api/*` to it locally.
@@ -158,9 +191,6 @@ decisions. Repositories own prepared SQLite access and scoping. Concrete
 adapters are assembled in the composition root. Read the [architecture guide](https://sachncs.github.io/promptsheon/docs/architecture/)
 and [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
-The implementation roadmap, ownership model, reliability requirements, and
-phase exit criteria are tracked in [`plan/`](plan/README.md).
-
 ## Development commands
 
 ```bash
@@ -176,8 +206,14 @@ pnpm --dir frontend build
 pnpm --dir site build
 pnpm check:docs
 pnpm check:claims
+pnpm check:api
+pnpm knip
 pnpm inventory:generate
 ```
+
+`pnpm test` runs offline: scripted-model tests plus replay of recorded live
+runs. Live evals are manual and budget-capped; see
+[`docs/TESTING-POLICY.md`](docs/TESTING-POLICY.md).
 
 CI also builds the public site so documentation regressions cannot merge unnoticed.
 
