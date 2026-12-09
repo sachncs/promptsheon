@@ -52,11 +52,13 @@ function normalizeGatewayProvider(provider: string | undefined): GatewayProvider
   return undefined;
 }
 
+/** A chat message in the Vercel AI SDK's shape. */
 export interface VercelMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string | Array<{ type: string; text?: string }>;
 }
 
+/** Generation options in the Vercel AI SDK's language-model shape. */
 export interface VercelGenerateOptions {
   inputFormat: 'messages' | 'prompt';
   mode?: 'regular' | 'tool-choice';
@@ -72,6 +74,7 @@ export interface VercelGenerateOptions {
   toolChoice?: unknown;
 }
 
+/** Generation result in the Vercel AI SDK's shape. */
 export interface VercelGenerateResult {
   text: string;
   finishReason: string;
@@ -86,6 +89,7 @@ export interface VercelGenerateResult {
   response?: { id?: string; modelId?: string; timestamp?: Date };
 }
 
+/** One part of a Vercel AI SDK stream: text delta, finish or error. */
 export interface VercelStreamPart {
   type: 'text-delta' | 'finish' | 'error' | 'tool-call' | 'tool-result' | 'source' | 'reasoning' | 'finish-step';
   textDelta?: string;
@@ -94,6 +98,7 @@ export interface VercelStreamPart {
   error?: unknown;
 }
 
+/** A Vercel AI SDK stream with its raw call details. */
 export interface VercelStreamResult {
   stream: ReadableStream<VercelStreamPart>;
   rawCall: { rawPrompt: unknown; rawSettings: Record<string, unknown> };

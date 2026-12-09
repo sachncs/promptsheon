@@ -30,4 +30,5 @@ export const EXIT = {
   PRECONDITION_FAILED: 8,
 } as const;
 
+/** One of the documented process exit codes. */
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];

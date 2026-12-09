@@ -8,6 +8,7 @@ import type {
   AgentSpecification,
 } from '@promptsheon/shared';
 
+/** A stored agent specification as returned by the API. */
 export interface AgentSpecificationRecord {
   hash: string;
   workspaceId: string;
@@ -21,18 +22,23 @@ export interface AgentSpecificationRecord {
   specification: AgentSpecification;
 }
 
+/** Lifecycle status of a specification, such as draft or published. */
 export type AgentSpecificationStatus = AgentSpecificationRecord['status'];
 
+/** A specification record without its body. */
 export type AgentSpecificationMetadata = Omit<AgentSpecificationRecord, 'specification'>;
 
+/** One changed path between two specifications. */
 export interface AgentSpecificationDiffEntry {
   path: string;
   before: unknown;
   after: unknown;
 }
 
+/** Lifecycle state of a durable execution job. */
 export type ExecutionJobState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed-out' | 'partially-completed';
 
+/** A durable execution job as returned by the API. */
 export interface ExecutionJob {
   id: string;
   organizationId: string;
@@ -50,6 +56,7 @@ export interface ExecutionJob {
   completedAt: string | null;
 }
 
+/** Job counts per state and the age of the oldest queued job. */
 export interface ExecutionQueueMetrics {
   queued: number;
   running: number;
@@ -109,6 +116,10 @@ interface RequestOptions {
   body?: unknown;
 }
 
+/**
+ * Typed HTTP client for the Promptsheon API. Keep the API key on the server; never construct it in
+ * browser code.
+ */
 export class PromptsheonClient {
   private readonly baseUrl: string;
   private readonly apiKey: string | undefined;

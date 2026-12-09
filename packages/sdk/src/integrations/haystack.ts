@@ -26,15 +26,18 @@ export interface PromptsheonHaystackOptions {
   headers?: Record<string, string>;
 }
 
+/** Prompt input of a Haystack generator call. */
 export interface HaystackPrompt {
   prompt: string;
 }
 
+/** One streamed chunk in Haystack's shape. */
 export interface HaystackStreamChunk {
   content: string;
   meta: Record<string, unknown>;
 }
 
+/** Replies and metadata in Haystack's generator shape. */
 export interface HaystackAnswer {
   replies: Array<{ text: string; meta: Record<string, unknown> }>;
   meta: Record<string, unknown>;

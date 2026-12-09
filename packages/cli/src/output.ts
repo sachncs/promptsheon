@@ -1,5 +1,6 @@
 import { CliError, NetworkError, ApiError, AuthError } from './errors.js';
 
+/** Output format (`text` or `json`) and whether the command is a dry run. */
 export interface OutputMode {
   /** 'text' prints human-friendly lines; 'json' prints the raw payload. */
   format: 'text' | 'json';
@@ -7,6 +8,7 @@ export interface OutputMode {
   dryRun: boolean;
 }
 
+/** Splits `argv` into positional arguments and the output flags. */
 export function parseFlags(argv: string[]): { positional: string[]; flags: OutputMode } {
   const positional: string[] = [];
   let format: 'text' | 'json' = 'text';
@@ -19,11 +21,13 @@ export function parseFlags(argv: string[]): { positional: string[]; flags: Outpu
   return { positional, flags: { format, dryRun } };
 }
 
+/** Minimal HTTP client the commands depend on, so tests can substitute one. */
 export interface ApiClient {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown, opts?: { dryRun?: boolean }): Promise<T>;
 }
 
+/** Builds an {@link ApiClient} from `PROMPTSHEON_API_URL` and `PROMPTSHEON_API_KEY`. */
 export function makeClient(): ApiClient {
   const base = process.env['PROMPTSHEON_API_URL'] ?? 'http://127.0.0.1:8080';
   const key = process.env['PROMPTSHEON_API_KEY'] ?? '';
@@ -85,6 +89,7 @@ export function makeClient(): ApiClient {
   };
 }
 
+/** Writes a payload to stdout as text or JSON. */
 export function print(format: 'text' | 'json', payload: unknown): void {
   if (format === 'json') {
     console.log(JSON.stringify(payload, null, 2));
@@ -115,6 +120,7 @@ function formatLine(value: unknown): string {
   return String(value);
 }
 
+/** Prints an error in the chosen format and returns the process exit code for it. */
 export function handleError(err: unknown, format: 'text' | 'json'): number {
   if (err instanceof CliError) {
     if (format === 'json') {
