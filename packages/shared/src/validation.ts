@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateRegexPattern } from './regex-safety.js';
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 
 export const CreateWorkspaceSchema = z.object({
@@ -56,15 +57,38 @@ export const MemoryConfigSchema = z.object({
   retentionSec: z.number().int().min(0).optional(),
 });
 
-const GUARDRAIL_TYPES = ['regex', 'schema', 'llm-judge', 'blocklist', 'pii-redaction'] as const;
-const GUARDRAIL_FAILURE_MODES = ['block', 'warn', 'redact'] as const;
+/** Guardrail kinds a manifest may declare. */
+export const GUARDRAIL_TYPES = ['regex', 'schema', 'llm-judge', 'blocklist', 'pii-redaction'] as const;
+/** What a failing guardrail does: stop the run, log it, or rewrite the value. */
+export const GUARDRAIL_FAILURE_MODES = ['block', 'warn', 'redact'] as const;
 
-export const GuardrailSpecSchema = z.object({
-  type: z.enum(GUARDRAIL_TYPES),
-  config: z.record(z.string(), z.unknown()),
-  enabled: z.boolean().default(true),
-  onFailure: z.enum(GUARDRAIL_FAILURE_MODES).default('block'),
-});
+/**
+ * A single guardrail declaration. Rejects configurations that could never be
+ * enforced safely: regex patterns that are invalid or can backtrack
+ * catastrophically, and blocking `llm-judge` guardrails (not yet implemented,
+ * so a block would fail every run closed).
+ */
+export const GuardrailSpecSchema = z
+  .object({
+    type: z.enum(GUARDRAIL_TYPES),
+    config: z.record(z.string(), z.unknown()),
+    enabled: z.boolean().default(true),
+    onFailure: z.enum(GUARDRAIL_FAILURE_MODES).default('block'),
+  })
+  .superRefine((spec, ctx) => {
+    if (spec.type === 'regex') {
+      const pattern = spec.config['pattern'];
+      const rejection = typeof pattern === 'string' ? validateRegexPattern(pattern) : 'pattern must be a string';
+      if (rejection) ctx.addIssue({ code: 'custom', path: ['config', 'pattern'], message: rejection });
+    }
+    if (spec.type === 'llm-judge' && spec.onFailure === 'block') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['onFailure'],
+        message: 'llm-judge guardrails are not implemented; use onFailure "warn" or remove the guardrail',
+      });
+    }
+  });
 
 export const ToolSpecSchema = z.object({
   name: z.string().min(1),
