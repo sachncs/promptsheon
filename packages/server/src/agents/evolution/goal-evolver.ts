@@ -61,6 +61,10 @@ export interface EvolutionOptions {
   holdoutFraction?: number;
   /** Held-out improvement required to accept a candidate (default 0.05). */
   minImprovement?: number;
+  /** Score that ends the run as passing; defaults to the manifest's `evaluation.passThreshold`. */
+  passThreshold?: number;
+  /** Datasets to score against instead of the manifest's `evaluation.datasets`. */
+  datasetIds?: string[];
 }
 
 /** One assessed manifest within an evolution run. */
@@ -298,7 +302,7 @@ export class GoalBasedEvolutionAgent {
       history.push(record);
       snapshots.push({ iteration: i + 1, manifestHash: scored.hash, manifest: scored.manifest, score: scored.score, timestamp: record.timestamp });
 
-      const threshold = manifest.evaluation.passThreshold;
+      const threshold = passThresholdOf(options, manifest);
       if (!candidate) {
         best = scored;
         if (scored.score >= threshold) {
@@ -395,7 +399,7 @@ export class GoalBasedEvolutionAgent {
         },
       },
       rationale: candidate.revision.reasoning,
-      expectedOutcome: `Improve the goal score from ${baseline.score.toFixed(2)} to ${candidateScored.score.toFixed(2)} toward ${baseline.manifest.evaluation.passThreshold.toFixed(2)}.`,
+      expectedOutcome: `Improve the goal score from ${baseline.score.toFixed(2)} to ${candidateScored.score.toFixed(2)} toward ${passThresholdOf(options, baseline.manifest).toFixed(2)}.`,
       authorType: simulated ? 'simulator' : 'system',
       authorId: simulated ? 'local-simulator' : 'goal-evolver',
       risk: 'medium',
@@ -447,6 +451,7 @@ export class GoalBasedEvolutionAgent {
         executionId,
         inputs: {},
         environment: 'dev',
+        ...(context.options.organizationId ? { organizationId: context.options.organizationId } : {}),
         ...(traceRun ? { traceRunId: traceRun.id } : {}),
       });
       context.meter.record(trace.totalCost);
@@ -553,7 +558,7 @@ export class GoalBasedEvolutionAgent {
     const mean = (scores: number[]) => scores.reduce((sum, score) => sum + score, 0) / scores.length;
     const held = outcomes.filter((outcome) => outcome.heldOut);
     const failures = outcomes
-      .filter((outcome) => !outcome.heldOut && outcome.score < manifest.evaluation.passThreshold)
+      .filter((outcome) => !outcome.heldOut && outcome.score < passThresholdOf(context.options, manifest))
       .sort((a, b) => a.score - b.score)
       .slice(0, MAX_FAILURE_EXAMPLES)
       .map((outcome) => ({ inputs: outcome.testCase.inputs, expected: outcome.testCase.expected, actual: outcome.actual, score: outcome.score }));
@@ -576,6 +581,7 @@ export class GoalBasedEvolutionAgent {
       executionId: `${executionId}-case-${testCase.id}`,
       inputs: testCase.inputs,
       environment: 'dev',
+      ...(context.options.organizationId ? { organizationId: context.options.organizationId } : {}),
     });
     context.meter.record(trace.totalCost);
     return trace;
@@ -585,7 +591,8 @@ export class GoalBasedEvolutionAgent {
   private resolveDatasetPlan(context: RunContext, manifest: Manifest): DatasetPlan | null {
     if (context.plan !== undefined) return context.plan;
     const { organizationId } = context.options;
-    if (!organizationId || !this.deps.datasetRepo || !this.deps.evaluationAgent || manifest.evaluation.datasets.length === 0) {
+    const datasetIds = context.options.datasetIds ?? manifest.evaluation.datasets;
+    if (!organizationId || !this.deps.datasetRepo || !this.deps.evaluationAgent || datasetIds.length === 0) {
       context.plan = null;
       return null;
     }
@@ -594,7 +601,7 @@ export class GoalBasedEvolutionAgent {
       throw new Error(`unknown evaluation scorer: ${scorer}`);
     }
     const cases: LoadedCase[] = [];
-    for (const datasetId of manifest.evaluation.datasets) {
+    for (const datasetId of datasetIds) {
       const dataset = this.deps.datasetRepo.findByIdInOrg(datasetId, organizationId);
       if (!dataset) throw new Error(`evaluation dataset not found: ${datasetId}`);
       const datasetCases = this.deps.datasetRepo.findCasesInOrg(datasetId, organizationId);
@@ -677,7 +684,7 @@ ${node.id} (${node.name}): ${node.goal}
 Current system prompt:
 ${node.manifest.prompt.systemPrompt}
 
-# Current score: ${base.score.toFixed(2)} (pass threshold ${manifest.evaluation.passThreshold.toFixed(2)})
+# Current score: ${base.score.toFixed(2)} (pass threshold ${passThresholdOf(context.options, manifest).toFixed(2)})
 ${renderFailures(base.failures)}
 # Task
 
@@ -796,6 +803,11 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** The score that counts as passing for this run. */
+function passThresholdOf(options: EvolutionOptions, manifest: Manifest): number {
+  return options.passThreshold ?? manifest.evaluation.passThreshold;
 }
 
 /** True when `candidate` beats `baseline` by `margin`, judged on held-out cases when both have them. */
