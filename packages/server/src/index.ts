@@ -48,6 +48,8 @@ import { DurableExecutionService } from './application/durable-execution-service
 import { RouterModelAdapter } from './application/provider-adapters.js';
 import { ToolRegistry } from './application/execution-ports.js';
 import { createBuiltinToolAdapters } from './tools/builtin.js';
+import { createKnowledgeToolAdapters } from './tools/knowledge.js';
+import { KnowledgeService } from './application/knowledge-service.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { LlmResponseCacheRepo } from './repos/llm-response-cache.js';
 import type Database from 'better-sqlite3';
@@ -207,7 +209,8 @@ async function main() {
   const planner = new IdeaPlannerAgent(config);
   const llmRouter = buildLlmRouter(config);
   const toolRegistry = new ToolRegistry();
-  for (const tool of createBuiltinToolAdapters()) toolRegistry.register(tool);
+  const knowledgeService = new KnowledgeService({ repo: repos.knowledge });
+  for (const tool of [...createBuiltinToolAdapters(), ...createKnowledgeToolAdapters(knowledgeService)]) toolRegistry.register(tool);
   const evidenceSink = new AsyncEvidenceSink(repos.evidence);
   app.addHook('onClose', async () => { await evidenceSink.flush(); });
   const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, costCap: buildCostCap(config, db), logger: app.log });
