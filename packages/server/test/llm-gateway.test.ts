@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { ResponseCache, FallbackChain, Gateway, RateLimiter, cacheKey } from '../src/llm/gateway.js';
-import type { LlmCompleteResult, LlmRouter } from '../src/llm/router.js';
+import { ProviderError } from '../src/llm/provider-error.js';
+import { computeCostUsd } from '../src/llm/pricing.js';
+import type { LlmCompleteResult, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
 
 function stubRouter(behaviour: (provider: string) => Promise<LlmCompleteResult>) {
   return {
@@ -17,6 +19,7 @@ function okResult(provider: string, content = `hello from ${provider}`): LlmComp
     completionTokens: 21,
     costUsd: 0.001,
     model: 'gpt-4',
+    stopReason: 'end_turn',
   };
 }
 
@@ -283,5 +286,118 @@ describe('FallbackChain', () => {
 
   it('rejects empty chain', () => {
     expect(() => new FallbackChain([])).toThrow();
+  });
+});
+
+function gatewayWith(router: Pick<LlmRouter, 'complete' | 'stream'>, providers = ['openai'], cache = new ResponseCache()) {
+  return new Gateway({
+    cache,
+    fallback: new FallbackChain(providers),
+    rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
+    router,
+    circuitBreaker: { failureThreshold: 2, cooldownMs: 60_000 },
+  });
+}
+
+function streamRouter(chunks: LlmStreamChunk[], failure?: Error): Pick<LlmRouter, 'complete' | 'stream'> {
+  return {
+    complete: async () => okResult('x'),
+    async *stream() {
+      for (const chunk of chunks) yield chunk;
+      if (failure) throw failure;
+    },
+  };
+}
+
+async function drain(source: AsyncIterable<unknown>): Promise<void> {
+  for await (const chunk of source) void chunk;
+}
+
+const baseRequest = { prompt: 'p', model: 'claude-haiku-5-5', temperature: 0, provider: 'openai' } as const;
+
+describe('Gateway response integrity', () => {
+  it('does not cache a response that stopped on max_tokens', async () => {
+    let calls = 0;
+    const gw = gatewayWith(stubRouter(async (provider) => { calls += 1; return { ...okResult(provider), stopReason: 'max_tokens' }; }));
+    expect((await gw.complete(baseRequest)).stopReason).toBe('max_tokens');
+    await gw.complete(baseRequest);
+    expect(calls).toBe(2);
+  });
+
+  it('keys the cache on max_tokens', async () => {
+    let calls = 0;
+    const gw = gatewayWith(stubRouter(async (provider) => { calls += 1; return okResult(provider); }));
+    await gw.complete({ ...baseRequest, maxTokens: 100 });
+    await gw.complete({ ...baseRequest, maxTokens: 200 });
+    expect(calls).toBe(2);
+  });
+
+  it('does not let a 400 open the provider circuit', async () => {
+    let calls = 0;
+    const gw = gatewayWith(stubRouter(async () => {
+      calls += 1;
+      throw new ProviderError({ provider: 'openai', kind: 'client_error', message: 'bad request', statusCode: 400 });
+    }));
+    for (let index = 0; index < 4; index += 1) {
+      await expect(gw.complete(baseRequest)).rejects.toMatchObject({ statusCode: 400 });
+    }
+    expect(calls).toBe(4);
+  });
+
+  it('opens the circuit on retryable provider failures', async () => {
+    let calls = 0;
+    const gw = gatewayWith(stubRouter(async () => {
+      calls += 1;
+      throw new ProviderError({ provider: 'openai', kind: 'overloaded', message: 'busy', statusCode: 529 });
+    }));
+    await expect(gw.complete(baseRequest)).rejects.toThrow('busy');
+    await expect(gw.complete(baseRequest)).rejects.toThrow('busy');
+    await expect(gw.complete(baseRequest)).rejects.toThrow('circuit open');
+    expect(calls).toBe(2);
+  });
+
+  it('stops walking the fallback chain once the caller has aborted', async () => {
+    const controller = new AbortController();
+    const providers: string[] = [];
+    const gw = gatewayWith(stubRouter(async (provider) => {
+      providers.push(provider);
+      controller.abort();
+      throw new Error('aborted');
+    }), ['openai', 'anthropic']);
+    await expect(gw.complete({ ...baseRequest, signal: controller.signal })).rejects.toThrow('aborted');
+    expect(providers).toEqual(['openai']);
+  });
+});
+
+describe('Gateway streaming accounting', () => {
+  const usageChunk: LlmStreamChunk = {
+    text: '', done: true, stopReason: 'end_turn', promptTokens: 1000, completionTokens: 40, cacheReadTokens: 800,
+  };
+
+  it('caches provider usage and priced cost instead of a character estimate', async () => {
+    const cache = new ResponseCache();
+    const gw = gatewayWith(streamRouter([{ text: 'hi' }, usageChunk]), ['openai'], cache);
+    await drain(gw.stream(baseRequest));
+    const entry = cache.get({ ...baseRequest, scopeId: 'unscoped' });
+    expect(entry).toMatchObject({ promptTokens: 1000, completionTokens: 40 });
+    expect(entry?.costUsd).toBeCloseTo(computeCostUsd('claude-haiku-5-5', {
+      inputTokens: 200, outputTokens: 40, cacheReadInputTokens: 800,
+    }) ?? Number.NaN, 12);
+  });
+
+  it.each([
+    ['max_tokens', [{ text: 'cut' }, { text: '', done: true, stopReason: 'max_tokens' as const }]],
+    ['no final chunk', [{ text: 'cut' }]],
+  ])('does not cache a stream that ended with %s', async (_label, chunks) => {
+    const cache = new ResponseCache();
+    await drain(gatewayWith(streamRouter(chunks), ['openai'], cache).stream(baseRequest));
+    expect(cache.get({ ...baseRequest, scopeId: 'unscoped' })).toBeNull();
+  });
+
+  it('does not cache a stream that failed after output and surfaces the error', async () => {
+    const cache = new ResponseCache();
+    const gw = gatewayWith(streamRouter([{ text: 'partial' }], new Error('boom')), ['openai'], cache);
+    await expect(drain(gw.stream(baseRequest))).rejects.toThrow('boom');
+    expect(cache.get({ ...baseRequest, scopeId: 'unscoped' })).toBeNull();
   });
 });
