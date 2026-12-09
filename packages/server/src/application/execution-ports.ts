@@ -30,9 +30,10 @@ export interface ToolInvocationContext {
   executionId: string;
   signal: AbortSignal;
   /**
-   * Stable key (`executionId:nodeId:toolUseId`) identifying one model tool
-   * call. Side-effecting tools can use it to deduplicate a call that is
-   * replayed after a crash.
+   * Stable key (`executionId:nodeId:name:inputHash:ordinal`) identifying one
+   * model tool call. It does not change when a resumed node re-runs its model,
+   * so side-effecting tools can use it to deduplicate a call repeated after a
+   * crash.
    */
   idempotencyKey?: string;
 }

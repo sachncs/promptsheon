@@ -385,8 +385,47 @@ describe('ManifestGraphExecutor tool calls', () => {
 
     await executor.execute('hash', buildManifest([simulatedToolNode('n1')]), { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints });
 
-    expect(tool.calls[0]?.idempotencyKey).toBe('e1:n1:tu-9');
-    expect(checkpoints.saved.map((entry) => entry.stepId)).toEqual(['tool:n1:tu-9', 'n1']);
+    expect(tool.calls[0]?.idempotencyKey).toMatch(/^e1:n1:lookup:[0-9a-f]{32}:0$/);
+    expect(checkpoints.saved.map((entry) => entry.stepId)).toEqual([`tool:n1:${tool.calls[0]?.idempotencyKey?.slice('e1:n1:'.length)}`, 'n1']);
+  });
+
+  it('does not repeat a journaled tool call when the resumed model issues a fresh tool-use id', async () => {
+    // Real providers mint a new tool-use id each time the node's model runs again.
+    const tool = buildTool('lookup', () => ({ sent: true }));
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+    checkpoints.failSaveAfter = 1;
+    const options = { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
+    const manifest = buildManifest([simulatedToolNode('n1')]);
+
+    const crashed = await buildExecutorHarness({ modelFactory: () => new ScriptedModel([toolUseTurn('lookup', { to: 'x' }, 'toolu_first'), textTurn('all sent')]) }).executor.execute('hash', manifest, options);
+    expect(crashed.status).toBe('failed');
+
+    checkpoints.failSaveAfter = Number.POSITIVE_INFINITY;
+    const resumed = await buildExecutorHarness({ modelFactory: () => new ScriptedModel([toolUseTurn('lookup', { to: 'x' }, 'toolu_second'), textTurn('all sent')]) }).executor.execute('hash', manifest, options);
+
+    expect(resumed.status).toBe('completed');
+    expect(tool.calls).toHaveLength(1);
+  });
+
+  it('runs a repeated identical call and a call with new arguments, each once', async () => {
+    const tool = buildTool('lookup', () => ({ ok: true }));
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+    const model = new ScriptedModel([
+      toolUseTurn('lookup', { to: 'x' }, 'tu-a'),
+      toolUseTurn('lookup', { to: 'x' }, 'tu-b'),
+      toolUseTurn('lookup', { to: 'y' }, 'tu-c'),
+      textTurn('done'),
+    ]);
+    const { executor } = buildExecutorHarness({ modelFactory: () => model });
+    await executor.execute('hash', buildManifest([simulatedToolNode('n1')]), { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints });
+
+    expect(tool.calls).toHaveLength(3);
+    const keys = tool.calls.map((call) => call.idempotencyKey);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys[0]?.endsWith(':0')).toBe(true);
+    expect(keys[1]?.endsWith(':1')).toBe(true);
   });
 
   it('does not repeat a journaled tool call when a crash hit between the tool and the node checkpoint', async () => {

@@ -198,7 +198,7 @@ export function recordingTool(recorder: RunRecorder, tool: ToolAdapter): ToolAda
     description: tool.description,
     inputSchema: tool.inputSchema,
     invoke: async (input, context): Promise<unknown> => {
-      // Idempotency key is `executionId:nodeId:toolUseId`; ids chosen by the eval contain no colon.
+      // Idempotency key starts `executionId:nodeId:`; ids chosen by the eval contain no colon.
       const nodeId = context.idempotencyKey?.split(':')[1];
       const record = { seq: recorder.tick(), nodeId, name: tool.name, input, output: undefined as unknown };
       recorder.toolCalls.push(record);

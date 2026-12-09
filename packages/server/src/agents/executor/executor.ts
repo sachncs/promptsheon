@@ -79,6 +79,20 @@ function toTokenUsage(usage: NodeUsage): TokenUsage {
 /** Checkpoint step-id prefix under which finished tool calls are journaled. */
 const TOOL_JOURNAL_PREFIX = 'tool:';
 
+/**
+ * Identity of a tool call that survives a resumed node: its name, the
+ * canonical hash of its input, and how many identical calls preceded it in
+ * this node attempt. A resumed node runs its model again, and providers
+ * issue fresh tool-use ids, so keying on the id would repeat a side effect
+ * the journal already recorded. Counts the call as a side effect.
+ */
+function toolCallKey(call: Pick<ToolCall, 'name' | 'callOrdinals'>, inputHash: string): string {
+  const identity = `${call.name}:${inputHash.slice(0, 32)}`;
+  const ordinal = call.callOrdinals.get(identity) ?? 0;
+  call.callOrdinals.set(identity, ordinal + 1);
+  return `${identity}:${ordinal}`;
+}
+
 /** Rough characters-per-token ratio used only to estimate cost before a call. */
 const CHARS_PER_TOKEN = 4;
 
@@ -100,7 +114,6 @@ interface ToolCall {
   name: string;
   input: Record<string, unknown>;
   signal: AbortSignal;
-  toolUseId: string;
   node: Manifest['nodes'][number];
   organizationId: string;
   provider: string;
@@ -110,6 +123,8 @@ interface ToolCall {
   toolAuthorizer: ToolAuthorizer;
   /** Serialized results of tool calls already completed in an earlier attempt, by journal step id. */
   toolJournal: ReadonlyMap<string, string>;
+  /** How many calls with each name and input this node attempt has made so far; see {@link toolCallKey}. */
+  callOrdinals: Map<string, number>;
 }
 
 /** Raised when the immutable execution wall-clock budget is exhausted. */
@@ -149,7 +164,7 @@ export interface ExecuteOptions {
   /**
    * Durable journal. Completed node outputs (and the cost they incurred) are
    * replayed on resume, and each finished tool call is journaled under
-   * `tool:<nodeId>:<toolUseId>` so a replayed model turn does not repeat it.
+   * `tool:<nodeId>:<name>:<inputHash>:<ordinal>` so a replayed model turn does not repeat it.
    */
   checkpoints?: CheckpointPort;
 }
@@ -495,13 +510,14 @@ export class ManifestGraphExecutor {
           const toolAdapters = toolRegistry
             ? node.manifest.tools.map((tool) => toolRegistry.get(tool.name)).filter((tool): tool is NonNullable<typeof tool> => tool !== null)
             : [];
+          const callOrdinals = new Map<string, number>();
           const agent = await buildHarnessNodeAgent(node, this.deps.config, {
             ...(this.deps.modelFactory ? { model: this.deps.modelFactory(node) } : {}),
             ...(perNodeHookCtx ? { metricsHookCtx: perNodeHookCtx } : {}),
             toolAdapters,
             ...(toolRegistry && toolAuthorizer && options.organizationId ? {
-              invokeTool: (name, input, signal, toolUseId) => this.invokeTool({
-                name, input, signal, toolUseId, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal,
+              invokeTool: (name, input, signal) => this.invokeTool({
+                name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal, callOrdinals,
               }),
             } : {}),
           });
@@ -719,9 +735,10 @@ export class ManifestGraphExecutor {
    * before its result is handed back to the model.
    */
   private invokeTool(call: ToolCall): Promise<unknown> {
-    const { name, input, signal, toolUseId, node, organizationId, provider, options, manifestHash } = call;
-    const journalStep = `${TOOL_JOURNAL_PREFIX}${node.id}:${toolUseId}`;
+    const { name, input, signal, node, organizationId, provider, options, manifestHash } = call;
     const inputHash = hashTelemetry(input);
+    const callKey = toolCallKey(call, inputHash);
+    const journalStep = `${TOOL_JOURNAL_PREFIX}${node.id}:${callKey}`;
     const leak = findEgressLeak(input, node.manifest.prompt.systemPrompt, this.deps.canaryStrings ?? []);
     if (leak) {
       this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, reason: `egress:${leak}`, inputHash });
@@ -749,7 +766,7 @@ export class ManifestGraphExecutor {
             organizationId,
             executionId: options.executionId,
             signal,
-            idempotencyKey: `${options.executionId}:${node.id}:${toolUseId}`,
+            idempotencyKey: `${options.executionId}:${node.id}:${callKey}`,
           }, call.toolAuthorizer));
           const serialized = JSON.stringify(result) ?? 'null';
           const journalWritten = await this.journalToolResult(options, journalStep, name, serialized);
