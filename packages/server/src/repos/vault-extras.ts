@@ -213,11 +213,11 @@ export class CostRollupRepo {
          JOIN capabilities c ON c.id = cr.capability_id
          JOIN projects p ON p.id = c.project_id
          JOIN workspaces w ON w.id = p.workspace_id
-         WHERE w.org_id IS NOT NULL
+         WHERE w.org_id = ?
            AND cr.day >= date('now', ?)
          ORDER BY cr.day ASC`,
       )
-      .all(`-${days} days`) as Array<{
+      .all(organizationId, `-${days} days`) as Array<{
         capability_id: string;
         day: string;
         cost_micros: number;
