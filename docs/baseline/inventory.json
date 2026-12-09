@@ -1363,6 +1363,7 @@
   "applicationServices": [
     "packages/server/src/application/audit-replication-service.ts",
     "packages/server/src/application/canary-rollback-service.ts",
+    "packages/server/src/application/canary-rotation-service.ts",
     "packages/server/src/application/canary-routing.ts",
     "packages/server/src/application/capability-service.ts",
     "packages/server/src/application/durable-execution-service.ts",
@@ -1380,6 +1381,7 @@
     "packages/server/src/application/mutation-promotion-service.ts",
     "packages/server/src/application/project-service.ts",
     "packages/server/src/application/provider-adapters.ts",
+    "packages/server/src/application/release-evaluation-runner.ts",
     "packages/server/src/application/release-evaluation.ts",
     "packages/server/src/application/release-service.ts",
     "packages/server/src/application/release-signing.ts",
@@ -1732,6 +1734,14 @@
       "route": "/app/settings"
     },
     {
+      "file": "frontend/src/app/app/settings/retention/page.tsx",
+      "route": "/app/settings/retention"
+    },
+    {
+      "file": "frontend/src/app/app/settings/signing-keys/page.tsx",
+      "route": "/app/settings/signing-keys"
+    },
+    {
       "file": "frontend/src/app/app/traces/[id]/page.tsx",
       "route": "/app/traces/:id"
     },
@@ -1889,8 +1899,10 @@
     "packages/server/src/agents/executor/executor.ts",
     "packages/server/src/agents/executor/guardrails.ts",
     "packages/server/src/agents/executor/index.ts",
+    "packages/server/src/agents/executor/model-call-evidence.ts",
     "packages/server/src/agents/executor/node-builder.ts",
     "packages/server/src/agents/executor/prompt.ts",
+    "packages/server/src/agents/executor/spend-guard.ts",
     "packages/server/src/agents/executor/tool-boundary.ts",
     "packages/server/src/agents/model.ts",
     "packages/server/src/agents/planner/errors.ts",
@@ -1903,6 +1915,7 @@
   "schedulersAndJobs": [
     "packages/server/src/scheduler/canary-rollback-monitor.ts",
     "packages/server/src/scheduler/cron.ts",
+    "packages/server/src/scheduler/release-schedules.ts",
     "packages/server/src/scheduler/retention-sweeper.ts",
     "packages/server/src/scheduler/scheduler.ts",
     "packages/server/src/scheduler/self-evolve-monitor.ts",
