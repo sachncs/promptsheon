@@ -43,6 +43,9 @@ export function mapAnthropicStopReason(raw: string | null | undefined): LlmStopR
     case 'refusal':
     case 'pause_turn':
       return raw;
+    // The output budget and the context window are both "ran out of room".
+    case 'model_context_window_exceeded':
+      return 'max_tokens';
     default:
       return 'other';
   }

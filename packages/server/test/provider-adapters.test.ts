@@ -5,7 +5,7 @@ const request = (signal: AbortSignal) => ({ provider: 'openai', model: 'gpt-test
 
 describe('RouterModelAdapter', () => {
   it('normalizes a valid provider response', async () => {
-    const adapter = new RouterModelAdapter({ complete: async (input) => ({ content: `${input.provider}:ok`, promptTokens: 2, completionTokens: 3, costUsd: 0.01, model: input.model }) });
+    const adapter = new RouterModelAdapter({ complete: async (input) => ({ content: `${input.provider}:ok`, promptTokens: 2, completionTokens: 3, costUsd: 0.01, model: input.model, stopReason: 'end_turn' as const }) });
     await expect(adapter.invoke(request(new AbortController().signal))).resolves.toMatchObject({ text: 'openai:ok', promptTokens: 2, completionTokens: 3, costUsd: 0.01 });
   });
 
@@ -35,5 +35,22 @@ describe('RouterModelAdapter', () => {
       throw Object.assign(new Error('provider timeout'), { name: 'TimeoutError' });
     } });
     await expect(adapter.invoke(request(new AbortController().signal))).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('forwards the output token budget to the router', async () => {
+    let seen: number | undefined;
+    const adapter = new RouterModelAdapter({ complete: async (input) => {
+      seen = input.maxTokens;
+      return { content: 'ok', promptTokens: 1, completionTokens: 1, costUsd: 0, model: input.model, stopReason: 'end_turn' };
+    } });
+    await adapter.invoke(request(new AbortController().signal));
+    expect(seen).toBe(100);
+  });
+
+  it.each(['max_tokens', 'pause_turn'] as const)('fails a response that stopped on %s instead of returning partial text', async (stopReason) => {
+    const adapter = new RouterModelAdapter({ complete: async (input) => (
+      { content: 'cut off', promptTokens: 1, completionTokens: 1, costUsd: 0, model: input.model, stopReason }
+    ) });
+    await expect(adapter.invoke(request(new AbortController().signal))).rejects.toMatchObject({ name: 'ProviderError', kind: 'truncated', retryable: false });
   });
 });

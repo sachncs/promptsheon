@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ProviderError } from '../llm/provider-error.js';
 import type { LlmRouter } from '../llm/router.js';
 import type { ModelAdapter, ModelRequest, ModelResponse } from './execution-ports.js';
 
@@ -6,11 +7,19 @@ const ProviderResponseSchema = z.strictObject({
   content: z.string(),
   promptTokens: z.number().int().nonnegative(),
   completionTokens: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().int().nonnegative().optional(),
+  cacheWriteTokens: z.number().int().nonnegative().optional(),
   costUsd: z.number().finite().nonnegative(),
   model: z.string().min(1),
+  stopReason: z.enum(['end_turn', 'stop_sequence', 'max_tokens', 'tool_use', 'refusal', 'content_filter', 'pause_turn', 'other']),
 });
 
-/** Adapts the existing LLM router to the provider-neutral execution port. */
+/**
+ * Adapts the existing LLM router to the provider-neutral execution port.
+ *
+ * The port carries only text, so an answer that stopped on `max_tokens` or
+ * `pause_turn` is rejected here rather than passed on as if it were whole.
+ */
 export class RouterModelAdapter implements ModelAdapter {
   constructor(
     private readonly router: Pick<LlmRouter, 'complete'>,
@@ -19,14 +28,23 @@ export class RouterModelAdapter implements ModelAdapter {
 
   async invoke(request: ModelRequest): Promise<ModelResponse> {
     if (request.signal.aborted) throw new Error('model invocation cancelled');
+    const provider = this.provider === '*' ? request.provider ?? 'custom' : this.provider;
     const response = ProviderResponseSchema.parse(await this.router.complete({
       prompt: `${request.systemPrompt}\n\n${request.input}`,
       model: request.model,
       temperature: request.temperature,
-      provider: this.provider === '*' ? request.provider ?? 'custom' : this.provider,
+      maxTokens: request.maxOutputTokens,
+      provider,
       signal: request.signal,
     }));
     if (request.signal.aborted) throw new Error('model invocation cancelled');
+    if (response.stopReason === 'max_tokens' || response.stopReason === 'pause_turn') {
+      throw new ProviderError({
+        provider,
+        kind: 'truncated',
+        message: `${request.model} stopped before finishing (${response.stopReason}); raise the output token limit`,
+      });
+    }
     return {
       text: response.content,
       promptTokens: response.promptTokens,
