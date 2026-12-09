@@ -176,4 +176,20 @@ describe('buildSignificanceReport', () => {
     const data = [stats('a', 6, 4), stats('b', 9, 1)];
     expect(buildSignificanceReport(data, options)).toEqual(buildSignificanceReport(data, options));
   });
+
+  it('does not name a winner while a variant has no conclusive cases', () => {
+    // An all-error arm is unknown, not beaten.
+    const report = buildSignificanceReport([stats('control', 0, 0, 12), stats('a', 18, 2), stats('b', 3, 17)], options)!;
+    expect(report.winner).toBeNull();
+    expect(report.verdict).toBe('inconclusive');
+  });
+});
+
+describe('fisherExactTest at large n', () => {
+  it('stays fast and valid for thousands of cases per arm', () => {
+    const started = Date.now();
+    const p = fisherExactTest({ passes: 2600, total: 5000 }, { passes: 2400, total: 5000 })!;
+    expect(p).toBeLessThan(0.001);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
 });
