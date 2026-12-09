@@ -1,0 +1,36 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreWorkspaces": ["frontend", "site"],
+  "ignoreExportsUsedInFile": true,
+  "ignoreBinaries": ["lint", "astro", "playwright"],
+  "ignoreIssues": {
+    "packages/server/src/llm/pricing.ts": ["exports"]
+  },
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs"]
+    },
+    "packages/server": {
+      "entry": [
+        "src/**/*-cli.ts",
+        "src/agents/executor/index.ts",
+        "src/agents/planner/index.ts",
+        "evals/**/*.ts",
+        "test/**/*.ts"
+      ],
+      "project": ["src/**/*.ts", "evals/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/shared": {
+      "entry": ["test/**/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/cli": {
+      "entry": ["test/**/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/sdk": {
+      "entry": ["src/integrations/*.ts", "test/**/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    }
+  }
+}

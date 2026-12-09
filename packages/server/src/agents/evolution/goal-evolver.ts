@@ -19,7 +19,6 @@ import { BudgetExceededError, CostMeter } from './cost-meter.js';
 import { DEFAULT_HOLDOUT_FRACTION, splitCases } from './holdout.js';
 import { RunLock } from './run-lock.js';
 
-export { BudgetExceededError } from './cost-meter.js';
 export { EvolutionCapacityError, EvolutionInProgressError } from './run-lock.js';
 
 const MAX_DATASET_CASES = 100;
