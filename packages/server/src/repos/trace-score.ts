@@ -92,6 +92,28 @@ export class TraceScoreRepo extends BaseRepo<TraceScore> {
   }
 
   /**
+   * Mean of one numeric score over the org's traces of a manifest since
+   * `sinceIso`. Null scores (judge failures) are excluded rather than
+   * counted as zero, so an outage cannot look like a regression.
+   */
+  meanForManifest(
+    organizationId: string,
+    manifestHash: string,
+    scoreName: string,
+    sinceIso: string,
+  ): { mean: number | null; count: number } {
+    const row = this.db
+      .prepare(
+        `SELECT AVG(s.value) AS mean, COUNT(s.value) AS count FROM trace_scores s
+         JOIN trace_runs r ON r.id = s.trace_run_id
+         WHERE r.organization_id = ? AND json_extract(r.attributes, '$.manifestHash') = ?
+           AND s.name = ? AND s.value IS NOT NULL AND s.created_at >= ?`,
+      )
+      .get(organizationId, manifestHash, scoreName, sinceIso) as { mean: number | null; count: number };
+    return { mean: row.mean, count: row.count };
+  }
+
+  /**
    * Aggregate summary across the org for a date range — used by
    * the analytics surface. Returns count of scores + the share
    * that fell into each label (when labels are set).

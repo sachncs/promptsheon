@@ -1,0 +1,266 @@
+import { ManifestSchema, type AppConfig, type Capability, type Manifest, type Release } from '@promptsheon/shared';
+import type { EvolutionOptions, EvolutionResult } from '../agents/evolution/goal-evolver.js';
+import { computeManifestHashFromJson, computeManifestHash } from '../repos/manifest.js';
+import {
+  SelfEvolveCycleInProgressError,
+  type SelfEvolveCycle,
+  type SelfEvolveCycleOutcome,
+  type SelfEvolveCycleRepo,
+  type SelfEvolveTrigger,
+} from '../repos/self-evolve-cycle.js';
+
+/** Iterations per cycle: the baseline assessment plus up to two candidate revisions. */
+const CYCLE_MAX_ITERATIONS = 3;
+/** Spend allowed per cycle when the configuration does not set one. */
+const DEFAULT_CYCLE_BUDGET_USD = 1;
+/** Environment a capability evolves against when it names none. */
+const DEFAULT_TARGET_ENVIRONMENT = 'prod';
+
+/** Why a cycle was not started. Each maps to one HTTP error in the routes. */
+export type SelfEvolveRefusal =
+  | { kind: 'not_found' }
+  | { kind: 'disabled'; reason: string }
+  | { kind: 'in_progress' }
+  | { kind: 'cooldown'; retryAfterSec: number }
+  | { kind: 'revision_limit'; limit: number }
+  | { kind: 'no_active_release'; environment: string }
+  | { kind: 'dataset_missing'; datasetId: string }
+  | { kind: 'invalid_manifest'; reason: string };
+
+/** Result of asking for a cycle. */
+export type SelfEvolveStartResult =
+  | { ok: true; cycle: SelfEvolveCycle }
+  | { ok: false; refusal: SelfEvolveRefusal };
+
+/** What the UI shows for a capability's self-evolve loop. */
+export interface SelfEvolveState {
+  /** Whether both the server and the capability allow cycles. */
+  enabled: boolean;
+  /** `idle` before the first cycle, otherwise the latest cycle's status. */
+  status: 'idle' | SelfEvolveCycle['status'];
+  /** Finished cycles, of any outcome. */
+  cycleCount: number;
+  /** Baseline score of the active release measured by the latest cycle. */
+  lastEvalScore?: number;
+  /** Candidate manifest filed by the latest cycle, when it proposed one. */
+  lastRevisionHash?: string;
+  lastProposalId?: string;
+  lastError?: string;
+  /** Epoch ms after which the cooldown allows another cycle. */
+  nextEligibleAt?: number;
+  lastCycle?: SelfEvolveCycle;
+}
+
+/** The parts of the goal evolver a cycle uses. */
+export interface CycleEvolver {
+  evolve(manifestHash: string, manifest: Manifest, options: EvolutionOptions): Promise<EvolutionResult>;
+}
+
+/** Structured logger the service reports background outcomes through. */
+export interface SelfEvolveLogger {
+  info(data: Record<string, unknown>, message: string): void;
+  error(data: Record<string, unknown>, message: string): void;
+}
+
+/** Collaborators of {@link SelfEvolveService}. */
+export interface SelfEvolveServiceDeps {
+  config: Pick<AppConfig, 'selfEvolve'>;
+  capabilities: { findByIdInOrg(id: string, organizationId: string): Capability | null };
+  releases: { findActiveByCapabilityAndEnv(capabilityId: string, environment: string): Release[] };
+  datasets: { findByIdInOrg(id: string, organizationId: string): unknown };
+  cycles: SelfEvolveCycleRepo;
+  evolver: CycleEvolver;
+  logger: SelfEvolveLogger;
+  /** Clock in epoch milliseconds; injectable for deterministic tests. */
+  now?: () => number;
+}
+
+/**
+ * Runs self-evolve cycles for capabilities.
+ *
+ * A cycle measures the capability's active release in its target
+ * environment against the capability's dataset and minimum score. If the
+ * release falls short, the goal evolver revises the weakest node, and a
+ * revision that beats the release on held-out cases is filed as a mutation
+ * proposal. Nothing is activated: a proposal still needs an independent
+ * evaluation, approval and the release gate, exactly like a human edit.
+ *
+ * Guards, checked before any spend: the server and capability switches,
+ * one running cycle per capability (enforced by the database), the
+ * capability cooldown, and the capability's revision limit per release.
+ * Each cycle is capped by `selfEvolve.cycleBudgetUsd`.
+ */
+export class SelfEvolveService {
+  private readonly inFlight = new Set<Promise<void>>();
+  private readonly now: () => number;
+
+  constructor(private readonly deps: SelfEvolveServiceDeps) {
+    this.now = deps.now ?? Date.now;
+  }
+
+  /**
+   * Starts a cycle in the background and returns it in `running` state, or
+   * says why it cannot start. Never throws for an expected refusal.
+   */
+  start(capabilityId: string, organizationId: string, trigger: SelfEvolveTrigger): SelfEvolveStartResult {
+    const capability = this.deps.capabilities.findByIdInOrg(capabilityId, organizationId);
+    if (!capability) return refuse({ kind: 'not_found' });
+    if (!this.deps.config.selfEvolve.enabled) {
+      return refuse({ kind: 'disabled', reason: 'Self-evolve is switched off on this server; set PROMPTSHEON_SELF_EVOLVE_ENABLED=true to allow cycles' });
+    }
+    if (!capability.selfEvolveEnabled) {
+      return refuse({ kind: 'disabled', reason: 'Self-evolve is not enabled for this capability' });
+    }
+
+    const latest = this.deps.cycles.latest(capabilityId, organizationId);
+    if (latest?.status === 'running') return refuse({ kind: 'in_progress' });
+    const nextEligibleAt = this.nextEligibleAt(capability, latest);
+    if (nextEligibleAt !== undefined && nextEligibleAt > this.now()) {
+      return refuse({ kind: 'cooldown', retryAfterSec: Math.ceil((nextEligibleAt - this.now()) / 1000) });
+    }
+
+    const environment = targetEnvironment(capability);
+    const release = newestActive(this.deps.releases.findActiveByCapabilityAndEnv(capabilityId, environment));
+    if (!release) return refuse({ kind: 'no_active_release', environment });
+
+    const proposed = this.deps.cycles.countProposedForRelease(capabilityId, organizationId, release.id);
+    if (proposed >= capability.selfEvolveMaxRevisions) {
+      return refuse({ kind: 'revision_limit', limit: capability.selfEvolveMaxRevisions });
+    }
+
+    const datasetId = capability.selfEvolveDatasetId;
+    if (datasetId && !this.deps.datasets.findByIdInOrg(datasetId, organizationId)) {
+      return refuse({ kind: 'dataset_missing', datasetId });
+    }
+
+    const prepared = prepareManifest(release, capabilityId);
+    if (!prepared.ok) return refuse({ kind: 'invalid_manifest', reason: prepared.reason });
+
+    let cycle: SelfEvolveCycle;
+    try {
+      cycle = this.deps.cycles.start({ organizationId, capabilityId, trigger, releaseId: release.id, sourceHash: prepared.sourceHash });
+    } catch (error) {
+      if (error instanceof SelfEvolveCycleInProgressError) return refuse({ kind: 'in_progress' });
+      throw error;
+    }
+
+    const options: EvolutionOptions = {
+      maxIterations: CYCLE_MAX_ITERATIONS,
+      cooldownMs: 0,
+      costBudget: this.deps.config.selfEvolve.cycleBudgetUsd ?? DEFAULT_CYCLE_BUDGET_USD,
+      approvalMode: 'proposal',
+      organizationId,
+      passThreshold: capability.selfEvolveMinScore,
+      ...(datasetId ? { datasetIds: [datasetId] } : {}),
+    };
+    this.track(this.run(cycle, prepared.hash, prepared.manifest, options));
+    return { ok: true, cycle };
+  }
+
+  /** The capability's loop state, or null when it is not visible to the organization. */
+  state(capabilityId: string, organizationId: string): SelfEvolveState | null {
+    const capability = this.deps.capabilities.findByIdInOrg(capabilityId, organizationId);
+    if (!capability) return null;
+    const latest = this.deps.cycles.latest(capabilityId, organizationId);
+    const nextEligibleAt = this.nextEligibleAt(capability, latest);
+    return {
+      enabled: this.deps.config.selfEvolve.enabled && capability.selfEvolveEnabled,
+      status: latest?.status ?? 'idle',
+      cycleCount: this.deps.cycles.countFinished(capabilityId, organizationId),
+      ...(latest?.baselineScore != null ? { lastEvalScore: latest.baselineScore } : {}),
+      ...(latest?.candidateHash ? { lastRevisionHash: latest.candidateHash } : {}),
+      ...(latest?.proposalId ? { lastProposalId: latest.proposalId } : {}),
+      ...(latest?.error ? { lastError: latest.error } : {}),
+      ...(nextEligibleAt !== undefined && nextEligibleAt > this.now() ? { nextEligibleAt } : {}),
+      ...(latest ? { lastCycle: latest } : {}),
+    };
+  }
+
+  /** Recent cycles of a capability, newest first; null when the capability is not visible. */
+  history(capabilityId: string, organizationId: string, limit: number): SelfEvolveCycle[] | null {
+    if (!this.deps.capabilities.findByIdInOrg(capabilityId, organizationId)) return null;
+    return this.deps.cycles.list(capabilityId, organizationId, limit);
+  }
+
+  /** Resolves once every cycle started so far has finished. Used by shutdown and tests. */
+  async idle(): Promise<void> {
+    while (this.inFlight.size > 0) await Promise.allSettled([...this.inFlight]);
+  }
+
+  private nextEligibleAt(capability: Capability, latest: SelfEvolveCycle | null): number | undefined {
+    if (!latest?.finishedAt) return undefined;
+    return latest.finishedAt + capability.selfEvolveCooldownSec * 1000;
+  }
+
+  private track(work: Promise<void>): void {
+    this.inFlight.add(work);
+    void work.finally(() => this.inFlight.delete(work));
+  }
+
+  private async run(cycle: SelfEvolveCycle, hash: string, manifest: Manifest, options: EvolutionOptions): Promise<void> {
+    let outcome: SelfEvolveCycleOutcome;
+    try {
+      outcome = toOutcome(await this.deps.evolver.evolve(hash, manifest, options));
+    } catch (error) {
+      outcome = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
+    }
+    try {
+      this.deps.cycles.finish(cycle.id, outcome);
+      const details = { cycleId: cycle.id, capabilityId: cycle.capabilityId, organizationId: cycle.organizationId, trigger: cycle.trigger, ...outcome };
+      if (outcome.status === 'failed') this.deps.logger.error(details, 'self-evolve cycle failed');
+      else this.deps.logger.info(details, 'self-evolve cycle finished');
+    } catch (error) {
+      this.deps.logger.error({ err: error, cycleId: cycle.id }, 'self-evolve cycle outcome could not be recorded');
+    }
+  }
+}
+
+function refuse(refusal: SelfEvolveRefusal): SelfEvolveStartResult {
+  return { ok: false, refusal };
+}
+
+function targetEnvironment(capability: Capability): string {
+  return capability.selfEvolveTargetEnv.trim() || DEFAULT_TARGET_ENVIRONMENT;
+}
+
+/** The active release with the highest capability version, so a canary pair resolves to the newer one. */
+function newestActive(releases: Release[]): Release | null {
+  return releases.reduce<Release | null>((best, release) => (!best || release.capabilityVersion > best.capabilityVersion ? release : best), null);
+}
+
+/**
+ * Parses the release manifest and stamps it with its capability, which
+ * promotion needs to turn an approved candidate into a release.
+ */
+function prepareManifest(
+  release: Release,
+  capabilityId: string,
+): { ok: true; manifest: Manifest; hash: string; sourceHash: string } | { ok: false; reason: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(release.manifest);
+  } catch {
+    return { ok: false, reason: `release ${release.id} has a manifest that is not valid JSON` };
+  }
+  const parsed = ManifestSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, reason: `release ${release.id} has an invalid manifest: ${parsed.error.issues.map((issue) => issue.message).join('; ')}` };
+  }
+  const manifest: Manifest = { ...parsed.data, metadata: { ...parsed.data.metadata, capabilityId } };
+  return { ok: true, manifest, hash: computeManifestHash(manifest), sourceHash: computeManifestHashFromJson(release.manifest) };
+}
+
+/** Maps an evolution run onto the cycle's terminal state. */
+function toOutcome(result: EvolutionResult): SelfEvolveCycleOutcome {
+  const baselineScore = result.history[0]?.score ?? null;
+  const candidateScores = result.history.filter((entry) => entry.revised).map((entry) => entry.score);
+  const candidateScore = candidateScores.length > 0 ? Math.max(...candidateScores) : null;
+  const common = { baselineScore, candidateScore, costUsd: result.totalCost };
+  const proposal = result.proposals?.[0];
+  if (proposal) {
+    return { ...common, status: 'proposed', candidateHash: proposal.candidateHash ?? null, proposalId: proposal.id, error: result.error ?? null };
+  }
+  if (result.error) return { ...common, status: 'failed', error: result.error };
+  if (result.passed) return { ...common, status: 'healthy' };
+  return { ...common, status: 'no_improvement' };
+}

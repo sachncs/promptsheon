@@ -19,6 +19,8 @@ import { MutationPromotionService } from './application/mutation-promotion-servi
 import { MutationEvaluationService } from './application/mutation-evaluation-service.js';
 import { CanaryRollbackService } from './application/canary-rollback-service.js';
 import { CanaryRollbackMonitor } from './scheduler/canary-rollback-monitor.js';
+import { SelfEvolveMonitor } from './scheduler/self-evolve-monitor.js';
+import { SelfEvolveService } from './application/self-evolve-service.js';
 import { ReasoningCompiler } from './agents/compiler/compiler.js';
 import { IdeaPlannerAgent } from './agents/planner/index.js';
 import { ManifestGraphExecutor } from './agents/executor/index.js';
@@ -239,6 +241,25 @@ async function main() {
     evaluationAgent: evalAgent,
     goalEvolutionRepo: repos.goalEvolution,
   });
+  const interruptedCycles = repos.selfEvolveCycle.failInterrupted();
+  if (interruptedCycles > 0) app.log.warn({ interruptedCycles }, 'self-evolve cycles interrupted by the previous shutdown were marked failed');
+  const selfEvolve = new SelfEvolveService({
+    config,
+    capabilities: repos.capability,
+    releases: repos.release,
+    datasets: repos.dataset,
+    cycles: repos.selfEvolveCycle,
+    evolver: goalEvolver,
+    logger: app.log,
+  });
+  const selfEvolveMonitor = new SelfEvolveMonitor({
+    config,
+    capabilities: repos.capability,
+    releases: repos.release,
+    scores: repos.traceScore,
+    cycles: selfEvolve,
+    logger: app.log,
+  });
   const mutationPromotionService = new MutationPromotionService(
     repos.mutationProposal,
     casStore,
@@ -353,6 +374,7 @@ async function main() {
     llmSettings,
     evalAgent,
     goalEvolver,
+    selfEvolve,
     compiler,
     planner,
     executor,
@@ -452,6 +474,7 @@ async function main() {
   const scheduler = new Scheduler(repos.schedule, sseHub);
   scheduler.start();
   canaryRollbackMonitor.start();
+  selfEvolveMonitor.start();
 
   const port = config.server.port;
   const host = config.server.host;
@@ -466,6 +489,7 @@ async function main() {
     app.log.info({ event: 'server.stopping', signal }, 'server.stopping');
     scheduler.stop();
     canaryRollbackMonitor.stop();
+    selfEvolveMonitor.stop();
     await durableWorker.stop();
     retention.stop();
     sseHub.destroy();

@@ -1,0 +1,329 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type Database from 'better-sqlite3';
+import type { AppConfig, Manifest, MutationProposal } from '@promptsheon/shared';
+import type { EvolutionOptions, EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
+import { SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
+import { CapabilityRepo } from '../src/repos/capability.js';
+import { DatasetRepo } from '../src/repos/dataset.js';
+import { ReleaseRepo } from '../src/repos/release.js';
+import { SelfEvolveCycleRepo } from '../src/repos/self-evolve-cycle.js';
+import { TraceRepo } from '../src/repos/trace.js';
+import { TraceScoreRepo } from '../src/repos/trace-score.js';
+import { computeManifestHashFromJson } from '../src/repos/manifest.js';
+import { registerSelfEvolveRoutes } from '../src/routes/self-evolve.js';
+import { SelfEvolveMonitor } from '../src/scheduler/self-evolve-monitor.js';
+import { buildTestDb } from './helpers/db.js';
+import { buildLeafManifest } from './helpers/manifest.js';
+
+const ORG = 'org-a';
+const CAP = 'cap-a';
+const T0 = Date.parse('2026-06-01T00:00:00Z');
+
+const silentLogger = { info: () => undefined, error: () => undefined };
+
+/** Evolver double: records its calls and returns a scripted result, optionally held until released. */
+class StubEvolver implements CycleEvolver {
+  calls: Array<{ hash: string; manifest: Manifest; options: EvolutionOptions }> = [];
+  result: EvolutionResult = evolution({ passed: true, scores: [0.9] });
+  error: Error | null = null;
+  private gate: Promise<void> | null = null;
+  private open: (() => void) | null = null;
+
+  hold(): void {
+    this.gate = new Promise((resolve) => { this.open = resolve; });
+  }
+
+  release(): void {
+    this.open?.();
+    this.gate = null;
+  }
+
+  async evolve(hash: string, manifest: Manifest, options: EvolutionOptions): Promise<EvolutionResult> {
+    this.calls.push({ hash, manifest, options });
+    if (this.gate) await this.gate;
+    if (this.error) throw this.error;
+    return this.result;
+  }
+}
+
+/** An evolution result whose history has one baseline score followed by candidate scores. */
+function evolution(input: { passed: boolean; scores: number[]; proposal?: Partial<MutationProposal>; error?: string; cost?: number }): EvolutionResult {
+  const history = input.scores.map((score, index) => ({
+    iteration: index + 1,
+    manifestHash: `h${index}`,
+    score,
+    cost: 0,
+    revised: index > 0,
+    timestamp: '2026-06-01T00:00:00Z',
+  }));
+  return {
+    passed: input.passed,
+    manifestHash: 'h0',
+    bestScore: Math.max(...input.scores),
+    bestManifestHash: 'h0',
+    iterations: history.length,
+    totalCost: input.cost ?? 0.02,
+    history,
+    ...(input.error ? { error: input.error } : {}),
+    ...(input.proposal ? { pendingApproval: true, proposals: [input.proposal as MutationProposal] } : { pendingApproval: false, proposals: [] }),
+  };
+}
+
+function seedCapability(db: Database.Database, orgId: string, capabilityId: string): void {
+  db.prepare(`INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES (?, 'WS', '', ?, '2026-01-01', '2026-01-01')`).run(`ws-${orgId}`, orgId);
+  db.prepare(`INSERT INTO projects (id, workspace_id, name, description, created_at, updated_at) VALUES (?, ?, 'P', '', '2026-01-01', '2026-01-01')`).run(`proj-${orgId}`, `ws-${orgId}`);
+  db.prepare(`INSERT INTO capabilities (id, project_id, name, description, created_at, updated_at) VALUES (?, ?, 'C', '', '2026-01-01', '2026-01-01')`).run(capabilityId, `proj-${orgId}`);
+}
+
+describe('self-evolve', () => {
+  let db: Database.Database;
+  let now: number;
+  let config: Pick<AppConfig, 'selfEvolve'>;
+  let capabilities: CapabilityRepo;
+  let releases: ReleaseRepo;
+  let datasets: DatasetRepo;
+  let cycles: SelfEvolveCycleRepo;
+  let evolver: StubEvolver;
+  let service: SelfEvolveService;
+  let releaseManifest: string;
+
+  beforeEach(() => {
+    db = buildTestDb();
+    now = T0;
+    config = { selfEvolve: { enabled: true, defaultCooldownSec: 0, maxConcurrent: 2, cycleBudgetUsd: 0.5 } };
+    capabilities = new CapabilityRepo(db);
+    releases = new ReleaseRepo(db);
+    datasets = new DatasetRepo(db);
+    cycles = new SelfEvolveCycleRepo(db, () => now);
+    evolver = new StubEvolver();
+    seedCapability(db, ORG, CAP);
+    capabilities.updateInOrg(CAP, ORG, { selfEvolveEnabled: true, selfEvolveMinScore: 0.8, selfEvolveMaxRevisions: 2, selfEvolveCooldownSec: 600, selfEvolveTargetEnv: 'prod' });
+    releaseManifest = JSON.stringify(buildLeafManifest());
+    const release = releases.create({ capabilityId: CAP, capabilityVersion: 1, capabilityVersionId: null, manifest: releaseManifest, environment: 'prod' });
+    releases.updateStatus(release.id, 'active');
+    service = new SelfEvolveService({ config, capabilities, releases, datasets, cycles, evolver, logger: silentLogger, now: () => now });
+  });
+
+  afterEach(() => db.close());
+
+  async function runToEnd(): Promise<void> {
+    const started = service.start(CAP, ORG, 'manual');
+    expect(started.ok).toBe(true);
+    await service.idle();
+  }
+
+  describe('cycle', () => {
+    it('files a proposal when a revision beats the active release, and records the scores and spend', async () => {
+      evolver.result = evolution({ passed: false, scores: [0.5, 0.7, 0.75], proposal: { id: 'prop-1', candidateHash: 'cand-1' }, cost: 0.12 });
+      await runToEnd();
+
+      expect(service.state(CAP, ORG)).toMatchObject({
+        enabled: true,
+        status: 'proposed',
+        cycleCount: 1,
+        lastEvalScore: 0.5,
+        lastRevisionHash: 'cand-1',
+        lastProposalId: 'prop-1',
+        lastCycle: { trigger: 'manual', candidateScore: 0.75, costUsd: 0.12, sourceHash: computeManifestHashFromJson(releaseManifest) },
+      });
+    });
+
+    it("evolves the release manifest under the capability's threshold, budget and organization, never activating anything", async () => {
+      await runToEnd();
+      const call = evolver.calls[0]!;
+      expect(call.options).toMatchObject({ approvalMode: 'proposal', organizationId: ORG, passThreshold: 0.8, costBudget: 0.5, maxIterations: 3 });
+      expect(call.options.datasetIds).toBeUndefined();
+      expect(call.manifest.metadata['capabilityId']).toBe(CAP);
+    });
+
+    it('scores against the capability dataset when one is set', async () => {
+      const dataset = datasets.createInOrg({ capabilityId: CAP, name: 'golden' }, ORG)!;
+      capabilities.updateInOrg(CAP, ORG, { selfEvolveDatasetId: dataset.id });
+      await runToEnd();
+      expect(evolver.calls[0]!.options.datasetIds).toEqual([dataset.id]);
+    });
+
+    it('ends healthy without revising when the release already meets the minimum score', async () => {
+      evolver.result = evolution({ passed: true, scores: [0.92] });
+      await runToEnd();
+      expect(service.state(CAP, ORG)).toMatchObject({ status: 'healthy', lastEvalScore: 0.92 });
+      expect(service.state(CAP, ORG)?.lastRevisionHash).toBeUndefined();
+    });
+
+    it('ends without a proposal when no revision beats the release', async () => {
+      evolver.result = evolution({ passed: false, scores: [0.5, 0.52, 0.51] });
+      await runToEnd();
+      expect(service.state(CAP, ORG)).toMatchObject({ status: 'no_improvement', lastCycle: { candidateScore: 0.52 } });
+    });
+
+    it('fails the cycle with the reason when scoring is unavailable or the evolver throws', async () => {
+      evolver.result = evolution({ passed: false, scores: [0.5], error: 'scoring unavailable: judge down' });
+      await runToEnd();
+      expect(service.state(CAP, ORG)).toMatchObject({ status: 'failed', lastError: 'scoring unavailable: judge down' });
+
+      now += 601_000;
+      evolver.error = new Error('evolution capacity reached');
+      await runToEnd();
+      expect(service.state(CAP, ORG)).toMatchObject({ status: 'failed', lastError: 'evolution capacity reached', cycleCount: 2 });
+    });
+  });
+
+  describe('guards', () => {
+    it('refuses while the server switch is off, naming the setting', () => {
+      config.selfEvolve.enabled = false;
+      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'disabled', reason: expect.stringContaining('PROMPTSHEON_SELF_EVOLVE_ENABLED') } });
+      expect(evolver.calls).toHaveLength(0);
+    });
+
+    it('refuses for a capability that has not opted in', () => {
+      capabilities.updateInOrg(CAP, ORG, { selfEvolveEnabled: false });
+      expect(service.start(CAP, ORG, 'manual')).toMatchObject({ ok: false, refusal: { kind: 'disabled' } });
+    });
+
+    it('hides capabilities of other organizations', () => {
+      expect(service.start(CAP, 'org-b', 'manual')).toEqual({ ok: false, refusal: { kind: 'not_found' } });
+      expect(service.state(CAP, 'org-b')).toBeNull();
+    });
+
+    it('runs one cycle per capability at a time', async () => {
+      evolver.hold();
+      expect(service.start(CAP, ORG, 'manual').ok).toBe(true);
+      expect(service.start(CAP, ORG, 'regression')).toEqual({ ok: false, refusal: { kind: 'in_progress' } });
+      expect(service.state(CAP, ORG)).toMatchObject({ status: 'running', cycleCount: 0 });
+      evolver.release();
+      await service.idle();
+      expect(evolver.calls).toHaveLength(1);
+    });
+
+    it('enforces the capability cooldown after a cycle finishes', async () => {
+      await runToEnd();
+      now += 60_000;
+      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'cooldown', retryAfterSec: 540 } });
+      expect(service.state(CAP, ORG)?.nextEligibleAt).toBe(T0 + 600_000);
+      now = T0 + 600_000;
+      expect(service.start(CAP, ORG, 'manual').ok).toBe(true);
+      await service.idle();
+    });
+
+    it('stops filing proposals against one release at the revision limit', async () => {
+      capabilities.updateInOrg(CAP, ORG, { selfEvolveMaxRevisions: 1, selfEvolveCooldownSec: 0 });
+      evolver.result = evolution({ passed: false, scores: [0.5, 0.7], proposal: { id: 'prop-1', candidateHash: 'cand-1' } });
+      await runToEnd();
+      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'revision_limit', limit: 1 } });
+    });
+
+    it('refuses without an active release in the target environment', () => {
+      capabilities.updateInOrg(CAP, ORG, { selfEvolveTargetEnv: 'staging' });
+      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'no_active_release', environment: 'staging' } });
+    });
+
+    it('refuses when the configured dataset does not exist', () => {
+      capabilities.updateInOrg(CAP, ORG, { selfEvolveDatasetId: 'missing-ds' });
+      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'dataset_missing', datasetId: 'missing-ds' } });
+    });
+
+    it('marks cycles left running by a restart as failed', () => {
+      evolver.hold();
+      service.start(CAP, ORG, 'manual');
+      expect(new SelfEvolveCycleRepo(db).failInterrupted()).toBe(1);
+      expect(service.state(CAP, ORG)).toMatchObject({ status: 'failed', lastError: 'interrupted by a server restart' });
+      evolver.release();
+    });
+  });
+
+  describe('regression monitor', () => {
+    let monitor: SelfEvolveMonitor;
+    let traces: TraceRepo;
+    let scores: TraceScoreRepo;
+
+    beforeEach(() => {
+      traces = new TraceRepo(db);
+      scores = new TraceScoreRepo(db);
+      monitor = new SelfEvolveMonitor({ config, capabilities, releases, scores, cycles: service, logger: silentLogger, now: () => Date.now() });
+    });
+
+    function recordLiveScores(values: Array<number | null>): void {
+      for (const value of values) {
+        const run = traces.startRun({ organizationId: ORG, name: 'live', attributes: { manifestHash: computeManifestHashFromJson(releaseManifest) } });
+        scores.record({ traceRunId: run.id, evaluator: 'llm-judge', name: 'judge_score', value });
+      }
+    }
+
+    it('starts a regression cycle when the live judge mean drops below the minimum score', async () => {
+      recordLiveScores([0.4, 0.5, 0.6, 0.5, 0.45]);
+      monitor.poll();
+      await service.idle();
+      expect(service.state(CAP, ORG)?.lastCycle?.trigger).toBe('regression');
+    });
+
+    it('waits for enough samples and ignores judge failures', () => {
+      recordLiveScores([0.1, 0.1, 0.1, 0.1, null, null]);
+      monitor.poll();
+      expect(evolver.calls).toHaveLength(0);
+    });
+
+    it('leaves a release that meets the minimum score alone', () => {
+      recordLiveScores([0.9, 0.85, 0.95, 0.9, 0.88]);
+      monitor.poll();
+      expect(evolver.calls).toHaveLength(0);
+    });
+
+    it('does nothing while the server switch is off', () => {
+      config.selfEvolve.enabled = false;
+      recordLiveScores([0.1, 0.1, 0.1, 0.1, 0.1]);
+      monitor.poll();
+      expect(evolver.calls).toHaveLength(0);
+    });
+  });
+
+  describe('routes', () => {
+    let app: FastifyInstance;
+
+    beforeEach(async () => {
+      app = Fastify({ logger: false });
+      app.addHook('onRequest', async (request) => {
+        (request as unknown as { agentOrgId: string }).agentOrgId = ORG;
+      });
+      registerSelfEvolveRoutes(app, service);
+      await app.ready();
+    });
+
+    afterEach(() => app.close());
+
+    it('accepts a run with 202 and reports its outcome on both state paths and in history', async () => {
+      evolver.result = evolution({ passed: false, scores: [0.5, 0.7], proposal: { id: 'prop-1', candidateHash: 'cand-1' } });
+      const run = await app.inject({ method: 'POST', url: `/api/capabilities/${CAP}/self-evolve/run`, payload: {} });
+      expect(run.statusCode).toBe(202);
+      expect(run.json()).toMatchObject({ cycle: { status: 'running', trigger: 'manual' } });
+      await service.idle();
+
+      for (const url of [`/api/capabilities/${CAP}/self-evolve`, `/api/self-evolve/${CAP}/state`]) {
+        const state = await app.inject({ method: 'GET', url });
+        expect(state.statusCode).toBe(200);
+        expect(state.json()).toMatchObject({ status: 'proposed', lastProposalId: 'prop-1', cycleCount: 1 });
+      }
+      const history = await app.inject({ method: 'GET', url: `/api/capabilities/${CAP}/self-evolve/cycles?limit=5` });
+      expect(history.json()).toMatchObject({ cycles: [{ status: 'proposed', proposalId: 'prop-1' }] });
+    });
+
+    it('answers a cooldown with 429 and Retry-After', async () => {
+      await app.inject({ method: 'POST', url: '/api/self-evolve/run', payload: { capabilityId: CAP } });
+      await service.idle();
+      const again = await app.inject({ method: 'POST', url: '/api/self-evolve/run', payload: { capabilityId: CAP } });
+      expect(again.statusCode).toBe(429);
+      expect(again.headers['retry-after']).toBe('600');
+      expect(again.json()).toMatchObject({ error: { code: 'SELF_EVOLVE_COOLDOWN' } });
+    });
+
+    it('maps refusals to their error codes', async () => {
+      config.selfEvolve.enabled = false;
+      const disabled = await app.inject({ method: 'POST', url: `/api/capabilities/${CAP}/self-evolve/run`, payload: {} });
+      expect(disabled.statusCode).toBe(409);
+      expect(disabled.json()).toMatchObject({ error: { code: 'SELF_EVOLVE_DISABLED' } });
+
+      const missing = await app.inject({ method: 'GET', url: '/api/capabilities/unknown-cap/self-evolve' });
+      expect(missing.statusCode).toBe(404);
+    });
+  });
+});
