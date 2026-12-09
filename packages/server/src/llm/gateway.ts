@@ -353,7 +353,8 @@ export class Gateway {
         model: cacheHit.model,
         promptTokens: cacheHit.promptTokens,
         completionTokens: cacheHit.completionTokens,
-        costUsd: cacheHit.costUsd,
+        // Serving from the cache spends nothing; the stored cost is what the original call paid.
+        costUsd: 0,
         stopReason: 'end_turn',
         cacheHit: true,
         latencyMs: 0,

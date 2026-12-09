@@ -197,6 +197,23 @@ describe('Gateway', () => {
     expect(routerCalls).toBe(0);
   });
 
+  it('reports no spend for a cache hit even though the stored entry has a cost', async () => {
+    const cache = new ResponseCache();
+    cache.set({
+      prompt: 'hi', model: 'gpt-4', temperature: 0, provider: 'openai', scopeId: 'unscoped',
+      content: 'cached hello', promptTokens: 1, completionTokens: 1, costUsd: 0.5,
+    });
+    const gw = new Gateway({
+      cache,
+      fallback: new FallbackChain(['openai']),
+      rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
+      router: stubRouter(async () => okResult('openai')),
+    });
+    const out = await gw.complete({ prompt: 'hi', model: 'gpt-4', temperature: 0, provider: 'openai' });
+    expect(out.cacheHit).toBe(true);
+    expect(out.costUsd).toBe(0);
+  });
+
   it('does not reuse one actor response for another actor', async () => {
     const cache = new ResponseCache();
     let routerCalls = 0;
