@@ -54,7 +54,8 @@ export function makeClient(): ApiClient {
         method,
         url: `${base}/api${path}`,
         body: body ?? null,
-        headers: init.headers as Record<string, string>,
+        // Dry-run output lands in terminals and CI logs; never echo the key.
+        headers: { 'content-type': 'application/json', ...(key ? { authorization: 'Bearer [redacted]' } : {}) },
       };
       return out as unknown as T;
     }

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { EXIT, PROMPTSHEON_CLI_VERSION } from '../src/version.js';
 import { evidenceListCommand, evidenceTraceCommand, specificationCreateCommand, specificationListCommand } from '../src/commands.js';
 
@@ -126,7 +126,7 @@ describe('agent specification lineage CLI commands', () => {
   });
 });
 
-import { parseFlags, handleError, type ApiClient } from '../src/output.js';
+import { makeClient, parseFlags, handleError, type ApiClient } from '../src/output.js';
 import { BadArgsError, NetworkError, NotFoundError, AuthError } from '../src/errors.js';
 
 describe('parseFlags', () => {
@@ -274,5 +274,16 @@ describe('commands: real paths', () => {
     const r = await evalGateCommand(client, 'repo-1');
     expect(r.ok).toBe(true);
     expect(r.score).toBe(0.92);
+  });
+});
+
+describe('makeClient dry run', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('shows that a key will be sent without printing the key', async () => {
+    vi.stubEnv('PROMPTSHEON_API_KEY', 'psk_live_should_never_print');
+    const preview = await makeClient().post('/specifications/abc/publish', {}, { dryRun: true });
+    expect(JSON.stringify(preview)).not.toContain('psk_live_should_never_print');
+    expect(preview).toMatchObject({ dryRun: true, headers: { authorization: 'Bearer [redacted]' } });
   });
 });
