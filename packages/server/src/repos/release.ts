@@ -425,6 +425,41 @@ export class ReleaseRepo extends BaseRepo<Release> {
     return { ...existing, canaryPercent: percent };
   }
 
+  /**
+   * Move a canary's traffic share from `expectedPercent` to `percent` and log the change as a
+   * canary-to-canary transition in one transaction. Returns null when the release is not a canary
+   * in this organization or its share is no longer `expectedPercent`, so concurrent changes win.
+   */
+  raiseCanaryPercentInOrg(
+    id: string,
+    organizationId: string,
+    expectedPercent: number,
+    percent: number,
+    transition: { actorId: string; reason: string },
+  ): Release | null {
+    let result: Release | null = null;
+    this.db.transaction(() => {
+      const existing = this.findByIdInOrg(id, organizationId);
+      if (!existing || existing.status !== 'canary' || existing.canaryPercent !== expectedPercent) return;
+      const now = new Date().toISOString();
+      const update = this.db.prepare(
+        "UPDATE releases SET canary_percent = ?, updated_at = ? WHERE id = ? AND status = 'canary' AND canary_percent = ?",
+      ).run(percent, now, id, expectedPercent);
+      if (update.changes !== 1) return;
+      this.appendTransition({
+        id: crypto.randomUUID(),
+        releaseId: id,
+        fromStatus: 'canary',
+        toStatus: 'canary',
+        actorId: transition.actorId,
+        reason: transition.reason,
+        createdAt: now,
+      });
+      result = { ...existing, canaryPercent: percent };
+    })();
+    return result;
+  }
+
   updateCanaryPercentInOrg(id: string, organizationId: string, percent: number): Release | null {
     const existing = this.findByIdInOrg(id, organizationId);
     if (!existing || (existing.status !== 'canary' && existing.status !== 'active')) return null;

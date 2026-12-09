@@ -21,6 +21,9 @@ import { CanaryRollbackService } from './application/canary-rollback-service.js'
 import { CanaryRollbackMonitor } from './scheduler/canary-rollback-monitor.js';
 import { SelfEvolveMonitor } from './scheduler/self-evolve-monitor.js';
 import { buildSelfEvolveScheduleHandler } from './scheduler/self-evolve-schedule.js';
+import { buildEvalScheduleHandler, buildReleaseRotationScheduleHandler } from './scheduler/release-schedules.js';
+import { ReleaseEvaluationRunner } from './application/release-evaluation-runner.js';
+import { CanaryRotationService } from './application/canary-rotation-service.js';
 import { SelfEvolveService } from './application/self-evolve-service.js';
 import { ReasoningCompiler } from './agents/compiler/compiler.js';
 import { IdeaPlannerAgent } from './agents/planner/index.js';
@@ -479,6 +482,20 @@ async function main() {
     workspaces: repos.workspace,
     releases: repos.release,
     cycles: selfEvolve,
+    logger: app.log,
+  }));
+  const releaseEvaluations = new ReleaseEvaluationRunner({
+    findReleaseInOrg: (releaseId, organizationId) => repos.release.findByIdInOrg(releaseId, organizationId),
+    findDatasetsForCapabilityInOrg: (capabilityId, organizationId) => repos.dataset.findByCapabilityIdInOrg(capabilityId, organizationId),
+    findCases: (datasetId) => repos.dataset.findCases(datasetId),
+    createRun: (data, organizationId) => repos.eval.createRun(data, organizationId),
+    updateRun: (id, data) => repos.eval.updateRun(id, data),
+    addResult: (data) => repos.eval.addResult(data),
+  }, evalAgent, executor);
+  scheduler.registerHandler('eval', buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: releaseEvaluations, logger: app.log }));
+  scheduler.registerHandler('release-rotation', buildReleaseRotationScheduleHandler({
+    workspaces: repos.workspace,
+    rotations: new CanaryRotationService(repos.release, repos.eval, releaseService, auditChain),
     logger: app.log,
   }));
   scheduler.start();
