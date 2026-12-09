@@ -152,8 +152,6 @@ const JAILBREAK_RULES: RuleHit[] = [
 
 const ALL_RULES: RuleHit[] = [...PII_RULES, ...INJECTION_RULES, ...JAILBREAK_RULES];
 
-const RULE_BY_NAME: Map<string, RuleHit> = new Map(ALL_RULES.map((r) => [r.rule, r]));
-
 /**
  * Luhn check for credit-card numbers. The regex above is a
  * permissive shape match; this prunes false positives before
@@ -236,4 +234,3 @@ export function listRules(): Array<{ rule: string; severity: FindingSeverity; de
   return ALL_RULES.map((r) => ({ rule: r.rule, severity: r.severity, description: r.description }));
 }
 
-export { RULE_BY_NAME };
