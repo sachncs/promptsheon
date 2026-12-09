@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { passAtK, type EvalSuite, type EvalSuiteVersion, type GraderSpec } from '@promptsheon/shared';
+import type { ToolCallRecord } from '../evaluation/evaluators.js';
 
 /** A single externally supplied trial evaluated by a suite. */
 export interface EvalTrial {
@@ -7,7 +8,7 @@ export interface EvalTrial {
   output: string;
   transcript?: string;
   finalState?: Record<string, unknown>;
-  toolCalls?: Array<{ tool: string; args: Record<string, unknown>; result?: unknown }>;
+  toolCalls?: ToolCallRecord[];
   referenceTranscript?: string;
 }
 
