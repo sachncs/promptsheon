@@ -3,7 +3,7 @@
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, AlertCircle, Beaker, Clock, Cpu, DollarSign, GitBranch, Radio, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, AlertCircle, Beaker, Clock, Cpu, Coins, GitBranch, Radio, type LucideIcon } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
 import { traceApi, traceScoreApi, type EvidenceRecord, type TraceScore, type TraceSpan } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -105,7 +105,7 @@ export default function TraceDetailPage() {
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-5 pb-5 text-sm md:grid-cols-4">
           <SummaryCell label="Duration" value={durationMs === null ? 'Running' : `${durationMs} ms`} Icon={Clock} />
           <SummaryCell label="Tokens" value={run.totalTokens.toLocaleString()} Icon={Cpu} />
-          <SummaryCell label="Cost" value={formatUsd(run.totalCostUsd)} Icon={DollarSign} />
+          <SummaryCell label="Cost" value={formatUsd(run.totalCostUsd)} Icon={Coins} />
           <SummaryCell label="Spans" value={String(spans.length)} Icon={GitBranch} />
         </dl>
         {run.executionId && (
