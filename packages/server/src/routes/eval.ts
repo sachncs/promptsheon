@@ -9,7 +9,7 @@ import type { DatasetRepo } from '../repos/dataset.js';
 import type { EvaluationAgent } from '../agents/evaluation/evaluation.js';
 import type { EvalInput } from '../evaluation/evaluators.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
-import { validateOutboundUrl } from '../security/outbound-url.js';
+import { fetchOutbound, validateResolvedOutboundUrl } from '../security/outbound-url.js';
 
 const ListQuerySchema = PaginationSchema.extend({
   releaseId: z.string().uuid().optional(),
@@ -93,10 +93,8 @@ export function registerEvalRoutes(
     const { evalRunId, getActualUrl } = parsed.data;
     const organizationId = orgOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-    const outbound = validateOutboundUrl(getActualUrl, {
-      allowedHosts: config.allowedHosts,
-      allowPrivateNetworks: config.allowPrivateNetworks,
-    });
+    const outboundPolicy = { allowedHosts: config.allowedHosts, allowPrivateNetworks: config.allowPrivateNetworks };
+    const outbound = await validateResolvedOutboundUrl(getActualUrl, outboundPolicy);
     if (!outbound.ok) {
       return reply.code(422).send({ error: { code: 'UNSAFE_OUTBOUND_URL', message: outbound.reason } });
     }
@@ -117,12 +115,12 @@ export function registerEvalRoutes(
       const timeout = setTimeout(() => controller.abort(), 15_000);
       let res: Response;
       try {
-        res = await fetch(outbound.url, {
+        res = await fetchOutbound(outbound.url.toString(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(inputs),
           signal: controller.signal,
-        });
+        }, outboundPolicy);
       } finally {
         clearTimeout(timeout);
       }

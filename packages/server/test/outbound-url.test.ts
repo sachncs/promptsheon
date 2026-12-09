@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { validateOutboundUrl } from '../src/security/outbound-url.js';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  fetchOutbound,
+  isPrivateAddress,
+  MAX_OUTBOUND_REDIRECTS,
+  OutboundRequestError,
+  validateOutboundUrl,
+  validateResolvedOutboundUrl,
+} from '../src/security/outbound-url.js';
 
 describe('validateOutboundUrl', () => {
   it.each([
@@ -20,5 +27,110 @@ describe('validateOutboundUrl', () => {
   it('enforces an explicit host allowlist', () => {
     expect(validateOutboundUrl('https://api.example.com/run', { allowedHosts: ['api.example.com'] })).toMatchObject({ ok: true });
     expect(validateOutboundUrl('https://other.example.com/run', { allowedHosts: ['api.example.com'] })).toMatchObject({ ok: false });
+  });
+});
+
+describe('validateOutboundUrl special-purpose ranges', () => {
+  it.each([
+    'http://[::ffff:127.0.0.1]/',
+    'http://[::ffff:7f00:1]/',
+    'http://[::ffff:169.254.169.254]/',
+    'http://[0:0:0:0:0:0:0:1]/',
+    'http://[::]/',
+    'http://[64:ff9b::7f00:1]/',
+    'http://[2002:7f00:1::]/',
+    'http://[fe80::1]/',
+    'http://[fc00::1]/',
+    'http://[ff02::1]/',
+    'http://[2001:db8::1]/',
+    'http://0.0.0.0/',
+    'http://192.0.0.8/',
+    'http://198.18.0.1/',
+    'http://198.19.255.255/',
+    'http://224.0.0.1/',
+    'http://255.255.255.255/',
+    'http://100.64.0.1/',
+    'http://2130706433/',
+    'http://0x7f.1/',
+    'http://localhost./',
+    'http://LOCALHOST/',
+    'http://foo.localhost/',
+  ])('rejects %s', (url) => {
+    expect(validateOutboundUrl(url)).toMatchObject({ ok: false });
+  });
+
+  it.each(['http://8.8.8.8/', 'http://[2606:4700:4700::1111]/', 'https://example.com/', 'http://[::ffff:8.8.8.8]/'])(
+    'accepts public target %s', (url) => {
+      expect(validateOutboundUrl(url)).toMatchObject({ ok: true });
+    },
+  );
+
+  it('allows private targets only when explicitly enabled', () => {
+    expect(validateOutboundUrl('http://[::ffff:7f00:1]/', { allowPrivateNetworks: true })).toMatchObject({ ok: true });
+  });
+});
+
+describe('isPrivateAddress', () => {
+  it('treats unparseable input as private (fail closed)', () => {
+    expect(isPrivateAddress('not-an-ip')).toBe(true);
+  });
+});
+
+describe('validateResolvedOutboundUrl', () => {
+  it('rejects a hostname that resolves to any private address (DNS rebinding)', async () => {
+    const result = await validateResolvedOutboundUrl('https://rebind.example.com/', {}, async () => ['93.184.216.34', '10.0.0.5']);
+    expect(result).toMatchObject({ ok: false });
+  });
+
+  it('rejects when resolution fails or returns nothing', async () => {
+    expect(await validateResolvedOutboundUrl('https://x.example.com/', {}, async () => { throw new Error('ENOTFOUND'); })).toMatchObject({ ok: false });
+    expect(await validateResolvedOutboundUrl('https://x.example.com/', {}, async () => [])).toMatchObject({ ok: false });
+  });
+
+  it('accepts a hostname whose addresses are all public', async () => {
+    expect(await validateResolvedOutboundUrl('https://ok.example.com/', {}, async () => ['93.184.216.34'])).toMatchObject({ ok: true });
+  });
+});
+
+describe('fetchOutbound', () => {
+  const publicResolver = async (): Promise<string[]> => ['93.184.216.34'];
+
+  it('never follows a redirect to the metadata endpoint', async () => {
+    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
+      String(input).includes('public.example.com')
+        ? new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data' } })
+        : new Response('secret'));
+    await expect(
+      fetchOutbound('https://public.example.com/a', { method: 'POST', body: '{}' }, {}, { resolve: publicResolver, fetchImpl }),
+    ).rejects.toBeInstanceOf(OutboundRequestError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({ redirect: 'manual' });
+  });
+
+  it('follows a safe redirect and downgrades POST on 303', async () => {
+    const calls: Array<{ url: string; method?: string; body?: unknown }> = [];
+    const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(input), ...(init?.method ? { method: init.method } : {}), body: init?.body });
+      return calls.length === 1
+        ? new Response(null, { status: 303, headers: { location: '/next' } })
+        : new Response('done');
+    });
+    const response = await fetchOutbound('https://public.example.com/a', { method: 'POST', body: '{}' }, {}, { resolve: publicResolver, fetchImpl });
+    expect(await response.text()).toBe('done');
+    expect(calls[1]).toMatchObject({ url: 'https://public.example.com/next', method: 'GET' });
+    expect(calls[1]?.body).toBeUndefined();
+  });
+
+  it('stops redirect loops', async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 302, headers: { location: 'https://public.example.com/loop' } }));
+    await expect(fetchOutbound('https://public.example.com/loop', {}, {}, { resolve: publicResolver, fetchImpl })).rejects.toThrow(/redirects/);
+    expect(fetchImpl).toHaveBeenCalledTimes(MAX_OUTBOUND_REDIRECTS + 1);
+  });
+
+  it('re-checks the allowlist on every hop', async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 302, headers: { location: 'https://evil.example.org/' } }));
+    await expect(
+      fetchOutbound('https://api.example.com/', {}, { allowedHosts: ['api.example.com'] }, { resolve: publicResolver, fetchImpl }),
+    ).rejects.toThrow(/allowlist/);
   });
 });
