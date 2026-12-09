@@ -1,6 +1,7 @@
 import type { AppConfig, Manifest } from '@promptsheon/shared';
 import { Agent, type AgentResult, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { SseHub } from '../../sse/hub.js';
+import { extractText } from '../utils.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { isTransientProviderError } from './error-classification.js';
 import { buildNodePrompt, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
@@ -17,6 +18,7 @@ import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
 
+/** Outcome of one DAG execution, including per-node results and aggregate spend. */
 export interface ExecutionTrace {
   executionId: string;
   manifestHash: string;
@@ -37,6 +39,7 @@ export interface ExecutionTrace {
   retryable?: boolean;
 }
 
+/** Outcome of one node; `output` is empty unless the node completed. */
 export interface NodeRunResult {
   nodeId: string;
   status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
@@ -47,17 +50,13 @@ export interface NodeRunResult {
   error: string;
 }
 
-/**
- * Usage aggregated by a node run. The adapter path reports `costUsd`
- * directly; the Strands path reports token classes only.
- */
+/** Token classes accumulated by a Strands agent; priced through the shared price table. */
 interface NodeUsage {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
   cacheReadInputTokens?: number;
   cacheWriteInputTokens?: number;
-  costUsd?: number;
 }
 
 function toTokenUsage(usage: NodeUsage): TokenUsage {
@@ -115,6 +114,7 @@ class NodeBlockedError extends Error {
   }
 }
 
+/** Per-run inputs, identity, cancellation and durability hooks for {@link ManifestGraphExecutor.execute}. */
 export interface ExecuteOptions {
   executionId: string;
   inputs: Record<string, unknown>;
@@ -141,23 +141,26 @@ export interface ExecuteOptions {
 }
 
 /**
- * ManifestGraphExecutor — Strands Graph-based executor for a Manifest DAG.
+ * Executes a Manifest DAG node by node and returns an {@link ExecutionTrace}.
  *
- * Per-node execution:
- * 1. Pre-guardrails run on inputs (block/warn/redact per spec.onFailure)
- * 2. Agent.invoke() with manifest.prompt + node.manifest.prompt + inputs
- * 3. Post-guardrails run on outputs
- * 4. NodeRunResult accumulated into ExecutionTrace
+ * Per node: pre-guardrails and the red-team scan run on the inputs, the cost
+ * cap reserves its estimate, the model is invoked (through the provider
+ * adapter for tool-less nodes, otherwise a Strands agent with a tool loop),
+ * post-guardrails run on the output, and the result is checkpointed. Any
+ * block or failure fails the node, writes a failed checkpoint and emits
+ * `node_failed`; dependents of a failed node never run.
  *
- * Hooks:
- * - BeforeInvocationEvent runs all pre-guardrails
- * - AfterModelCallEvent runs all post-guardrails
- * - BeforeNodeCallEvent emits SSE start event
- * - AfterNodeCallEvent emits SSE complete event
+ * Prompt contract: a node's prompt is its system prompt, the user template
+ * filled with the execution inputs, and an `# Upstream inputs` section with
+ * the outputs of its predecessors (see {@link resolveEdgeInputs}).
  *
- * Streaming: emits one SSE event per node lifecycle transition.
- * Cancellation: caller passes AbortSignal via options.signal; loop checks
- * between nodes.
+ * Failures are reported on the trace rather than thrown: `status` is
+ * `completed`, `failed` or `cancelled`; `timedOut` marks a wall-clock
+ * expiry and `retryable` a run that failed only on transient provider
+ * errors. Exactly one `execution_complete` event is emitted per run.
+ *
+ * Cancellation: the caller's AbortSignal and the wall-clock budget share one
+ * signal that reaches every model and tool call.
  */
 export class ManifestGraphExecutor {
   /**
@@ -486,7 +489,7 @@ export class ManifestGraphExecutor {
               totalTokens: usage?.totalTokens ?? 0,
             });
           }
-          outputText = this.extractText(invocation);
+          outputText = extractText(invocation);
         }
         // The SDK ends a cancelled tool loop with a normal-looking result, so
         // cancellation is checked explicitly rather than inferred from errors.
@@ -785,14 +788,5 @@ export class ManifestGraphExecutor {
    */
   getLiveAgent(executionId: string, nodeId: string): Agent | null {
     return this.liveAgents.get(`${executionId}:${nodeId}`) ?? null;
-  }
-
-  private extractText(result: unknown): string {
-    const r = result as { lastMessage?: { content?: Array<{ type: string; text?: string }> } };
-    if (!r.lastMessage?.content) return '';
-    return r.lastMessage.content
-      .filter((b) => b.type === 'textBlock')
-      .map((b) => b.text ?? '')
-      .join('');
   }
 }
