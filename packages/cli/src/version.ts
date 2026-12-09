@@ -17,6 +17,7 @@ export const PROMPTSHEON_CLI_VERSION = '0.5.0';
  *   6  NOT_FOUND                 — resource doesn't exist
  *   7  CONFLICT                  — duplicate or invalid transition
  *   8  PRECONDITION_FAILED       — DRY-RUN detected unsafe state
+ *   9  GATE_FAILED               — an evaluation gate ran and did not pass
  */
 export const EXIT = {
   OK: 0,
@@ -28,6 +29,7 @@ export const EXIT = {
   NOT_FOUND: 6,
   CONFLICT: 7,
   PRECONDITION_FAILED: 8,
+  GATE_FAILED: 9,
 } as const;
 
 /** One of the documented process exit codes. */

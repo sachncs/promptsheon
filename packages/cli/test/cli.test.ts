@@ -19,6 +19,7 @@ describe('CLI version + exit codes', () => {
     expect(EXIT.NOT_FOUND).toBe(6);
     expect(EXIT.CONFLICT).toBe(7);
     expect(EXIT.PRECONDITION_FAILED).toBe(8);
+    expect(EXIT.GATE_FAILED).toBe(9);
   });
 });
 
@@ -205,7 +206,7 @@ function fakeClient(handler: (method: string, path: string, body: unknown) => un
 
 describe('commands: argument validation', () => {
   it('evalGateCommand throws BadArgsError when repoId missing', async () => {
-    await expect(evalGateCommand(fakeClient(() => null), '')).rejects.toThrow(/repoId/);
+    await expect(evalGateCommand(fakeClient(() => null), '', '')).rejects.toThrow(/repoId/);
   });
   it('releaseGetCommand throws BadArgsError when id missing', async () => {
     await expect(releaseGetCommand(fakeClient(() => null), '')).rejects.toThrow(/id/);
@@ -272,11 +273,23 @@ describe('commands: real paths', () => {
     const r = await reposListCommand(client);
     expect(r).toHaveLength(1);
   });
-  it('evalGateCommand returns ok + score', async () => {
-    const client = fakeClient(() => ({ ok: true, score: 0.92 }));
-    const r = await evalGateCommand(client, 'repo-1');
-    expect(r.ok).toBe(true);
-    expect(r.score).toBe(0.92);
+  it('evalGateCommand gates on the trials in the file, never on invented ones', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gate-'));
+    try {
+      const trials = [{ caseId: 'refund-1', output: 'Refunded.', toolCalls: [{ tool: 'issue_refund', args: { order_id: 'A1' } }] }];
+      await writeFile(join(root, 'trials.json'), JSON.stringify(trials));
+      const posted: unknown[] = [];
+      const client = fakeClient((_method, path, body) => { posted.push({ path, body }); return { ok: false, score: 0.4 }; });
+      await expect(evalGateCommand(client, 'repo-1', join(root, 'trials.json'))).resolves.toEqual({ ok: false, score: 0.4 });
+      expect(posted).toEqual([{ path: '/repos/repo-1/eval-gate', body: { trials } }]);
+
+      await writeFile(join(root, 'empty.json'), '[]');
+      await expect(evalGateCommand(client, 'repo-1', join(root, 'empty.json'))).rejects.toThrow(/non-empty JSON array/);
+      await expect(evalGateCommand(client, 'repo-1', join(root, 'missing.json'))).rejects.toThrow(BadArgsError);
+      await expect(evalGateCommand(client, 'repo-1', '')).rejects.toThrow(/trials file/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

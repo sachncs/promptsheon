@@ -49,7 +49,7 @@ export PROMPTSHEON_WORKSPACE_ID=workspace-uuid
 
 promptsheon login
 promptsheon repos list --json
-promptsheon eval gate "$REPO_ID" --json
+promptsheon eval gate "$REPO_ID" trials.json --json   # exits 9 when the gate fails
 promptsheon release get "$RELEASE_ID" --json
 promptsheon release approve "$RELEASE_ID" --dry-run --json
 promptsheon manifest scan "$MANIFEST_HASH" --json</code></pre>

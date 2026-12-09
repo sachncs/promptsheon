@@ -1894,7 +1894,7 @@
     "version",
     "login",
     "repos list",
-    "eval gate <repoId>",
+    "eval gate <repoId> <trials.json>",
     "release get <id>",
     "release approve <id>",
     "manifest scan <hash>",

@@ -4,7 +4,7 @@
  *
  * Stable exit codes (see ./version.ts):
  *   0 OK, 1 UNKNOWN, 2 BAD_ARGS, 3 API_ERROR, 4 NETWORK_ERROR,
- *   5 AUTH_ERROR, 6 NOT_FOUND, 7 CONFLICT, 8 PRECONDITION_FAILED
+ *   5 AUTH_ERROR, 6 NOT_FOUND, 7 CONFLICT, 8 PRECONDITION_FAILED, 9 GATE_FAILED
  *
  * Flags (apply to every subcommand):
  *   --json   output the raw response as JSON
@@ -51,7 +51,7 @@ Commands:
   version                            print the CLI version + exit 0
   login                              verify the API key works
   repos list                         list repositories in the workspace
-  eval gate <repoId>                 run the CI eval gate for a repo
+  eval gate <repoId> <trials.json>   gate a repo on graded trials; exits 9 if it fails
   release get <id>                   show a release's current state
   release approve <id>               approve a release (maker-checker)
   manifest scan <hash>               scan a manifest through the T2-3 scanner
@@ -116,9 +116,9 @@ async function main(argv: string[]): Promise<number> {
             usage();
             return EXIT.BAD_ARGS;
           }
-          const result = await evalGateCommand(client, positional[2] ?? '');
+          const result = await evalGateCommand(client, positional[2] ?? '', positional[3] ?? '');
           print(flags.format, result);
-          return EXIT.OK;
+          return result.ok ? EXIT.OK : EXIT.GATE_FAILED;
         }
         case 'release': {
           const sub = positional[1];

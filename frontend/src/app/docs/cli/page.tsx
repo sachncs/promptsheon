@@ -22,7 +22,7 @@ export default function CliDoc() {
       <h2>Commands</h2>
       <DocCurl cmd="promptsheon login                       # verify the API key works" />
       <DocCurl cmd="promptsheon repos list                 # list repositories in the workspace" />
-      <DocCurl cmd="promptsheon eval gate <repoId>        # CI gate" />
+      <DocCurl cmd="promptsheon eval gate <repoId> trials.json  # CI gate; exits 9 when it fails" />
       <DocCurl cmd="promptsheon release approve <id>      # approve a release" />
       <DocCurl cmd="PROMPTSHEON_SPEC_STATUS=published PROMPTSHEON_PAGE_SIZE=50 promptsheon spec list" />
       <DocCurl cmd="promptsheon evidence list             # newest evidence records" />

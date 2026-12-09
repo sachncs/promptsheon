@@ -33,16 +33,19 @@ export interface EvalGateResult {
 }
 
 /**
- * Runs the evaluation gate for a repository. A failing gate is reported in the result so the CLI
- * can exit non-zero.
+ * Runs the evaluation gate for a repository over the trials in `trialsPath`,
+ * a JSON array of `{ caseId, output, toolCalls?, finalState? }` objects. A
+ * failing gate is reported in the result so the CLI can exit non-zero.
  */
-export async function evalGateCommand(client: ApiClient, repoId: string): Promise<EvalGateResult> {
-  if (!repoId) {
-    throw new BadArgsError('eval gate <repoId> — repoId is required');
+export async function evalGateCommand(client: ApiClient, repoId: string, trialsPath: string): Promise<EvalGateResult> {
+  if (!repoId || !trialsPath) {
+    throw new BadArgsError('eval gate <repoId> <trials.json> — repoId and a trials file are required');
   }
-  return client.post<EvalGateResult>(`/repos/${repoId}/eval-gate`, {
-    trials: [{ caseId: 'sample', output: 'hello', finalState: {} }],
-  });
+  const trials = await jsonFile(trialsPath);
+  if (!Array.isArray(trials) || trials.length === 0) {
+    throw new BadArgsError(`${trialsPath} must hold a non-empty JSON array of trials`);
+  }
+  return client.post<EvalGateResult>(`/repos/${repoId}/eval-gate`, { trials });
 }
 
 /** Release fields shown by `release get`. */
@@ -134,18 +137,19 @@ function workspaceId(): string {
   return id;
 }
 
-async function specificationFile(path: string): Promise<unknown> {
-  if (!path) throw new BadArgsError('spec file path is required');
+/** Parses the JSON file at `path`, reporting an unreadable or malformed file as bad arguments. */
+async function jsonFile(path: string): Promise<unknown> {
+  if (!path) throw new BadArgsError('a JSON file path is required');
   try {
     return JSON.parse(await readFile(path, 'utf8')) as unknown;
   } catch (error) {
-    throw new BadArgsError(`cannot read specification file: ${error instanceof Error ? error.message : String(error)}`);
+    throw new BadArgsError(`cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
 /** Validates a specification file against the server schema without storing it. */
 export async function specificationValidateCommand(client: ApiClient, path: string): Promise<unknown> {
-  return client.post(`/workspaces/${workspaceId()}/agent-specifications/validate`, { specification: await specificationFile(path) });
+  return client.post(`/workspaces/${workspaceId()}/agent-specifications/validate`, { specification: await jsonFile(path) });
 }
 
 /** Lists agent specifications. */
@@ -173,7 +177,7 @@ export async function specificationCreateCommand(client: ApiClient, path: string
     throw new BadArgsError('PROMPTSHEON_PARENT_HASH must be a 64-character lowercase SHA-256 hash');
   }
   return client.post(`/workspaces/${workspaceId()}/agent-specifications`, {
-    specification: await specificationFile(path),
+    specification: await jsonFile(path),
     changeReason: process.env['PROMPTSHEON_CHANGE_REASON'] ?? 'created from CLI',
     ...(parentHash === undefined ? {} : { parentHash }),
   }, opts);
@@ -210,7 +214,7 @@ export async function specificationPublishCommand(client: ApiClient, hash: strin
 export async function executionSubmitCommand(client: ApiClient, agentHash: string, inputPath: string, idempotencyKey: string, opts: { dryRun: boolean }): Promise<unknown> {
   if (!agentHash || !/^[0-9a-f]{64}$/.test(agentHash)) throw new BadArgsError('execution submit <agentHash> <input-file> <idempotency-key> — a 64-character agent hash is required');
   if (!idempotencyKey) throw new BadArgsError('execution submit — idempotency key is required');
-  return client.post(`/workspaces/${workspaceId()}/execution-jobs`, { agentHash, inputs: await specificationFile(inputPath), idempotencyKey }, opts);
+  return client.post(`/workspaces/${workspaceId()}/execution-jobs`, { agentHash, inputs: await jsonFile(inputPath), idempotencyKey }, opts);
 }
 
 /** Fetches one execution job. */
