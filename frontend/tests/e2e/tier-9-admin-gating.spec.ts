@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { toast } from './helpers/toast';
 import { bootstrapAdminViaApi, seedSession, clearClientState, type SessionInfo } from './helpers/seed-session';
 
 /**
@@ -74,8 +75,9 @@ test.describe('tier 9: admin gating (server-enforced)', () => {
     await clearClientState(page);
     await seedSession(page, admin);
     await page.goto('/app/settings', { waitUntil: 'domcontentloaded' });
-    // The suite runs on the simulated provider, so change a setting that leaves execution alone.
-    await page.getByPlaceholder('365').fill('400');
+    // The suite runs on the simulated provider, so change a setting that leaves execution alone,
+    // to a value no earlier run saved: Save stays disabled when nothing changed.
+    await page.getByPlaceholder('365').fill(String(366 + (Date.now() % 3_000)));
     const saveResponse = page.waitForResponse((response) =>
       response.url().includes('/api/settings/audit.retentionDays') && response.request().method() === 'PUT',
     );
@@ -117,7 +119,7 @@ test.describe('tier 9: admin gating (server-enforced)', () => {
     await clearClientState(page);
     await seedSession(page, admin);
     await page.goto('/app/webhooks', { waitUntil: 'domcontentloaded' });
-    const url = 'https://example.com/webhooks/promptsheon-e2e';
+    const url = `https://example.com/webhooks/promptsheon-e2e-${Date.now()}`;
     await page.getByLabel('URL').fill(url);
     const createResponse = page.waitForResponse((response) =>
       response.url().endsWith('/api/webhooks') && response.request().method() === 'POST',
@@ -140,7 +142,7 @@ test.describe('tier 9: admin gating (server-enforced)', () => {
     );
     await page.getByRole('button', { name: 'Write secret' }).click();
     expect((await writeResponse).status(), 'vault write response').toBe(201);
-    await expect(page.getByText('Secret stored')).toBeVisible();
+    await expect(toast(page, 'Secret stored')).toBeVisible();
     await expect(page.getByText(secretValue)).toHaveCount(0);
   });
 
