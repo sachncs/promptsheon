@@ -1,5 +1,6 @@
 import type { ExecutionJob, ExecutionJobRepo } from '../repos/execution-job.js';
 import { safeErrorMessage } from '../observability/error-message.js';
+import { ProviderError } from '../llm/provider-error.js';
 import type { CheckpointEntry, CheckpointPort, CheckpointSaveInput } from './execution-ports.js';
 
 export interface ExecutionWorkerOptions {
@@ -25,12 +26,33 @@ export interface ExecutionWorkContext {
   checkpoint: CheckpointPort;
 }
 
+/** Longest provider-requested retry delay honoured; a hostile or broken `retry-after` cannot park a job indefinitely. */
+export const MAX_RETRY_AFTER_MS = 5 * 60_000;
+
 /** Error metadata used by the worker to decide whether a failed attempt is retryable. */
 export class ExecutionWorkError extends Error {
-  constructor(message: string, readonly retryable = false, readonly timedOut = false) {
+  /**
+   * @param retryable whether a later attempt may succeed
+   * @param timedOut whether the attempt ended by exhausting its time budget
+   * @param retryAfterMs earliest delay the failing provider asked for before a retry
+   */
+  constructor(message: string, readonly retryable = false, readonly timedOut = false, readonly retryAfterMs?: number) {
     super(message);
     this.name = 'ExecutionWorkError';
   }
+}
+
+/**
+ * Normalises a handler failure. A {@link ProviderError} carries its own
+ * retry verdict (transient 429/5xx/network are retryable, 4xx/refusal are
+ * not), so it is trusted over the generic non-retryable default.
+ */
+function toWorkError(error: unknown): ExecutionWorkError {
+  if (error instanceof ExecutionWorkError) return error;
+  if (error instanceof ProviderError) {
+    return new ExecutionWorkError(safeErrorMessage(error), error.retryable, false, error.retryAfterMs);
+  }
+  return new ExecutionWorkError(safeErrorMessage(error));
 }
 
 /**
@@ -158,13 +180,11 @@ export class DurableExecutionWorker {
         this.safeTransition(job, 'timed-out', 'execution exceeded maximum duration or lost its lease');
         return;
       }
-      const workError = error instanceof ExecutionWorkError
-        ? error
-        : new ExecutionWorkError(safeErrorMessage(error));
+      const workError = toWorkError(error);
       if (workError.timedOut) {
         this.safeTransition(job, 'timed-out', safeErrorMessage(workError));
       } else if (workError.retryable && job.attempts < job.maxAttempts) {
-        this.requeue(job, safeErrorMessage(workError));
+        this.requeue(job, safeErrorMessage(workError), workError.retryAfterMs);
       } else {
         this.safeTransition(job, 'failed', safeErrorMessage(workError));
       }
@@ -200,13 +220,15 @@ export class DurableExecutionWorker {
     }
   }
 
-  private requeue(job: ExecutionJob, message: string): void {
-    const delay = Math.min(this.options.maxBackoffMs, 100 * (2 ** Math.max(0, job.attempts - 1)));
-    const jitter = Math.floor((this.options.random?.() ?? Math.random()) * Math.max(1, delay / 2));
+  private requeue(job: ExecutionJob, message: string, retryAfterMs = 0): void {
+    const backoff = Math.min(this.options.maxBackoffMs, 100 * (2 ** Math.max(0, job.attempts - 1)));
+    const jitter = Math.floor((this.options.random?.() ?? Math.random()) * Math.max(1, backoff / 2));
+    const requested = Math.min(Math.max(0, retryAfterMs), MAX_RETRY_AFTER_MS);
+    const delay = Math.max(backoff + jitter, requested);
     try {
       this.jobs.transition(job.organizationId, job.id, 'running', 'queued', {
         error: message,
-        availableAt: new Date(Date.now() + delay + jitter).toISOString(),
+        availableAt: new Date(Date.now() + delay).toISOString(),
       });
     } catch {
       // A concurrent cancellation or lease recovery owns the state now.

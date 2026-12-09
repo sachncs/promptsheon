@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { applyMigrations, type MigrationSql } from '@promptsheon/shared';
 import { ExecutionJobRepo } from '../src/repos/execution-job.js';
+import { ProviderError } from '../src/llm/provider-error.js';
 import { DurableExecutionWorker, ExecutionWorkError } from '../src/application/durable-execution-worker.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -104,6 +105,37 @@ describe('DurableExecutionWorker', () => {
     await worker.stop();
     expect(calls).toBe(2);
     expect(jobs.get('org1', job.id).attempts).toBe(2);
+  });
+
+  it('retries a retryable ProviderError and waits at least the provider-requested delay', async () => {
+    const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: hash('rl'), inputJson: '{}', idempotencyKey: 'rl', maxAttempts: 3 });
+    const worker = new DurableExecutionWorker(jobs, {
+      async run() {
+        throw new ProviderError({ provider: 'p', kind: 'rate_limited', message: 'slow down', retryAfterMs: 60_000 });
+      },
+    }, { workerId: 'worker-1', maxConcurrency: 1, pollMs: 2, leaseMs: 500, maxBackoffMs: 1, random: () => 0 });
+    const before = Date.now();
+    worker.start();
+    await waitFor(() => jobs.get('org1', job.id).state === 'queued' && jobs.get('org1', job.id).attempts === 1);
+    await worker.stop();
+    const queued = jobs.get('org1', job.id);
+    expect(queued.error).toContain('slow down');
+    expect(Date.parse(queued.availableAt)).toBeGreaterThanOrEqual(before + 59_000);
+  });
+
+  it('fails a non-retryable ProviderError immediately without using remaining attempts', async () => {
+    const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: hash('4xx'), inputJson: '{}', idempotencyKey: '4xx', maxAttempts: 3 });
+    let calls = 0;
+    const worker = new DurableExecutionWorker(jobs, {
+      async run() {
+        calls++;
+        throw new ProviderError({ provider: 'p', kind: 'client_error', message: 'bad request', statusCode: 400 });
+      },
+    }, { workerId: 'worker-1', maxConcurrency: 1, pollMs: 2, leaseMs: 500, maxBackoffMs: 1, random: () => 0 });
+    worker.start();
+    await waitFor(() => jobs.get('org1', job.id).state === 'failed');
+    await worker.stop();
+    expect(calls).toBe(1);
   });
 
   it('renews a lease while a long attempt is still running', async () => {
