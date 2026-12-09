@@ -131,10 +131,6 @@ importers:
         version: 5.9.3
 
   packages/cli:
-    dependencies:
-      '@promptsheon/shared':
-        specifier: workspace:*
-        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^26.6.2
