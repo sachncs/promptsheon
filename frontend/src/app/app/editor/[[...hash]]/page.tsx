@@ -88,6 +88,8 @@ export default function ManifestEditorPage() {
   const [selectedCapabilityId, setSelectedCapabilityId] = React.useState('');
   const [newCapabilityName, setNewCapabilityName] = React.useState('');
   const [plannerIdea, setPlannerIdea] = React.useState('');
+  /** Why the last plan is a single-node placeholder, or null when it is a real plan. */
+  const [planDegradedReason, setPlanDegradedReason] = React.useState<string | null>(null);
 
   const { data: loaded, isError: loadError, error: loadErrorDetail, refetch: refetchManifest } = useQuery({
     queryKey: ['manifest', hash],
@@ -268,6 +270,7 @@ export default function ManifestEditorPage() {
         },
       }));
       setSelectedNodeId(null);
+      setPlanDegradedReason(data.degraded ? (data.degradedReason ?? 'The planner could not produce a usable plan.') : null);
       toast({ title: 'DAG planned', description: `${data.nodes.length} editable nodes created from your idea.`, variant: 'success' });
     },
     onError: (error: unknown) => toast({ title: 'Could not plan DAG', description: getErrorMessage(error), variant: 'destructive' }),
@@ -488,6 +491,11 @@ export default function ManifestEditorPage() {
             <Workflow className="mr-1.5 h-3.5 w-3.5" />{planMutation.isPending ? 'Planning…' : 'Plan DAG'}
           </Button>
           {planMutation.isError ? <p role="alert" className="basis-full text-xs text-destructive">{getErrorMessage(planMutation.error)}</p> : null}
+          {planDegradedReason ? (
+            <p role="alert" data-testid="plan-degraded-banner" className="basis-full rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+              The planner could not decompose this idea, so the DAG below is a single-node placeholder. Reason: {planDegradedReason}
+            </p>
+          ) : null}
         </div>
 
         <div className="flex flex-col lg:flex-row">
