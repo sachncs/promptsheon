@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey, sign, verify, KeyObject } from 'node:crypto';
+import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, KeyObject } from 'node:crypto';
 
 /**
  * Short-lived workload identity (SPIFFE-style) for an Agent.
@@ -175,11 +175,6 @@ export function generateSvidSigningKey(): {
   publicKey: string;
   privateKey: string;
 } {
-  // Inline import of generateKeyPairSync to avoid pulling it into
-  // the production bundle. Tests use this helper; production goes
-  // through SigningKeyRepo.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { generateKeyPairSync } = require('node:crypto') as typeof import('node:crypto');
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   return {
     publicKey: publicKey.export({ format: 'pem', type: 'spki' }).toString(),
