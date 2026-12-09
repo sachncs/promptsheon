@@ -14,6 +14,7 @@ import { registerRepoRoutes } from '../src/routes/repo.js';
 import { registerContentsRoutes } from '../src/routes/contents.js';
 import { registerCommitRoutes } from '../src/routes/commits.js';
 import { RepositoryService } from '../src/application/repository-service.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -60,11 +61,7 @@ describe('repository / branch / file / commit round-trip', () => {
     commitRepo = new CommitRepo(db);
 
     app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.name === 'NotFoundError') return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
-      if (error.statusCode) return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: String(error) } });
-    });
+    registerErrorHandler(app);
     await app.register(async (instance) => {
       instance.addHook('onRequest', async (request) => {
         const orgId = request.headers['x-test-org'];

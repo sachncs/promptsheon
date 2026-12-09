@@ -8,6 +8,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import { registerPreconditionRoutes } from '../src/routes/precondition.js';
 import { PreconditionRepo } from '../src/repos/precondition.js';
 import type { Precondition } from '@promptsheon/shared';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -88,10 +89,7 @@ describe('PUT /api/preconditions/:id', () => {
     app.addHook('onRequest', async (request) => {
       (request as unknown as { agentOrgId: string }).agentOrgId = ORG;
     });
-    app.setErrorHandler((err, _r, reply) => {
-      process.stderr.write('CAPTURED ERROR: ' + ((err as Error).stack ?? (err as Error).message) + '\n');
-      return reply.code(500).send({ error: { code: 'INTERNAL', message: (err as Error).message } });
-    });
+    registerErrorHandler(app);
     registerPreconditionRoutes(app, repo);
     await app.ready();
 

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerIdeaRoutes } from '../src/routes/idea.js';
 import { PlannerUnavailableError, type IdeaPlannerAgent } from '../src/agents/planner/index.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 
 class StubPlannerAgent {
@@ -23,12 +24,7 @@ describe('POST /api/ideas/plan', () => {
   beforeEach(async () => {
     planner = new StubPlannerAgent();
     app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.statusCode) {
-        return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      }
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-    });
+    registerErrorHandler(app);
     await app.register(async (instance) => {
       await registerIdeaRoutes(instance, { planner: planner as unknown as IdeaPlannerAgent });
     });
@@ -77,12 +73,7 @@ describe('POST /api/ideas/plan', () => {
       },
     };
     const localApp = Fastify();
-    localApp.setErrorHandler((error, _request, reply) => {
-      if (error.statusCode) {
-        return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      }
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-    });
+    registerErrorHandler(localApp);
     await localApp.register(async (instance) => {
       await registerIdeaRoutes(instance, { planner: throwingPlanner as unknown as IdeaPlannerAgent });
     });

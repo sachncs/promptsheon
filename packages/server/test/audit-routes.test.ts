@@ -7,6 +7,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -36,10 +37,7 @@ describe('audit routes', () => {
     db.prepare(`INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES ('u-test', 'org-1', 'test@example.com', 'Test', 'admin', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
     audit = new AuditChain(db);
     app = Fastify({ logger: false });
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.statusCode) return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-    });
+    registerErrorHandler(app);
     app.addHook('preHandler', (request, _reply, done) => {
       request.orgContext = { userId: 'u-test', orgId: 'org-1', role: 'admin' };
       done();

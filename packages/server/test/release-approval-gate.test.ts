@@ -10,6 +10,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -80,10 +81,7 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
     app.addHook('onRequest', async (request) => {
       (request as unknown as { agentOrgId: string }).agentOrgId = 'legacy';
     });
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.statusCode) return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-    });
+    registerErrorHandler(app);
     await app.register(async (instance) => {
       await registerReleaseRoutes(instance, releaseRepo, {
         manifestRepo,

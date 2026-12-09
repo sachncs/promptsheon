@@ -16,6 +16,7 @@ import { FeatureFlagRepo } from '../src/repos/feature-flag.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { SettingsResolver } from '../src/settings/resolver.js';
 import { SystemConfigRepo } from '../src/repos/system-config.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -42,10 +43,7 @@ function openDb(): Database.Database {
 function buildApp(role: 'admin' | 'editor' | 'reader'): { app: FastifyInstance; db: Database.Database } {
   const db = openDb();
   const app = Fastify({ logger: false });
-  app.setErrorHandler((error, _request, reply) => {
-    if (error.statusCode) return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-    return reply.code(500).send({ error: { code: 'INTERNAL', message: error.message } });
-  });
+  registerErrorHandler(app);
   app.addHook('preHandler', (request, _reply, done) => {
     (request as Record<string, unknown>)['userId'] = 'u-test';
     (request as Record<string, unknown>)['orgContext'] = {

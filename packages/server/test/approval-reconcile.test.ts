@@ -9,6 +9,7 @@ import { registerApprovalRoutes } from '../src/routes/approval.js';
 import { ReleaseRepo } from '../src/repos/release.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { AuditChain } from '../src/audit/chain.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -96,12 +97,7 @@ describe('approval route reconciliation', () => {
     manifestRepo = new ManifestRepo(db);
     releaseId = seedRepoRelease(db, releaseRepo, manifestRepo);
     app = Fastify({ logger: false });
-    app.setErrorHandler((err, _req, reply) => {
-      if ((err as { name?: string }).name === 'NotFoundError') {
-        return reply.code(404).send({ error: { code: 'NOT_FOUND', message: (err as Error).message } });
-      }
-      return reply.code(500).send({ error: { code: 'INTERNAL', message: (err as Error).message } });
-    });
+    registerErrorHandler(app);
     app.addHook('preHandler', (request, _reply, done) => {
       (request as Record<string, unknown>)['userId'] = VOTER;
       (request as Record<string, unknown>)['orgContext'] = { orgId: ORG_ID };

@@ -6,6 +6,7 @@ import { EvolutionCapacityError, EvolutionInProgressError, type GoalBasedEvoluti
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest } from './helpers/manifest.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 class StubGoalEvolver {
   calls: Array<{ manifestHash: string; options: EvolutionOptions }> = [];
@@ -43,10 +44,7 @@ describe('POST /api/manifests/:hash/evolve', () => {
     app.addHook('onRequest', async (request) => {
       if (callerOrg) (request as unknown as { agentOrgId: string }).agentOrgId = callerOrg;
     });
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.name === 'NotFoundError') return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
-      return reply.code(error.statusCode ?? 500).send({ error: { code: 'ERR', message: error.message } });
-    });
+    registerErrorHandler(app);
     registerGoalEvolveRoutes(app, { goalEvolver: evolver as unknown as GoalBasedEvolutionAgent, manifestRepo });
     await app.ready();
   });

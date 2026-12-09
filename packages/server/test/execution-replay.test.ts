@@ -15,6 +15,7 @@ import { ManifestGraphExecutor } from '../src/agents/executor/executor.js';
 import { ExecutionReplayService, type ReplayExecutor } from '../src/application/execution-replay-service.js';
 import { SseHub } from '../src/sse/hub.js';
 import type { ExecutionTrace } from '../src/agents/executor/index.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -128,15 +129,7 @@ async function setupHarness(): Promise<TestHarness> {
     (request as Record<string, unknown>)['orgContext'] = { orgId: 'unscoped' };
     done();
   });
-  app.setErrorHandler((error, _request, reply) => {
-    if (error.name === 'NotFoundError') {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
-    }
-    if (error.statusCode) {
-      return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-    }
-    return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-  });
+  registerErrorHandler(app);
   await app.register(async (instance) => {
     await registerExecutionRoutes(instance, {
       executionRepo,

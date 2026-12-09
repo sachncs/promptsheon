@@ -16,6 +16,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import type { AppConfig, Manifest } from '@promptsheon/shared';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -97,15 +98,7 @@ describe('POST /api/executions', () => {
       (request as Record<string, unknown>)['orgContext'] = { orgId: 'unscoped' };
       done();
     });
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.name === 'NotFoundError') {
-        return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
-      }
-      if (error.statusCode) {
-        return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      }
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-    });
+    registerErrorHandler(app);
     await app.register(async (instance) => {
       await registerExecutionRoutes(instance, {
         executionRepo,

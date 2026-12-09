@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AuditChain } from '../../src/audit/chain.js';
 import { registerFirewallPlugin } from '../../src/firewall/middleware.js';
+import { registerErrorHandler } from '../../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'shared', 'db', 'migrations');
@@ -91,12 +92,7 @@ describe('firewall middleware', () => {
     upstream = await startUpstreamStub();
 
     app = Fastify();
-    app.setErrorHandler((err, _request, reply) => {
-      if (err.statusCode) {
-        return reply.code(err.statusCode).send({ error: { code: 'APP_ERROR', message: err.message } });
-      }
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: err.message } });
-    });
+    registerErrorHandler(app);
     await registerFirewallPlugin(app, {
       db,
       chain,

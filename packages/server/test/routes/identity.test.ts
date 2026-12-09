@@ -11,6 +11,7 @@ import { AgentIdentityRepo } from '../../src/repos/agent-identity.js';
 import { generateSvidSigningKey, mintSVID, verifySVID } from '../../src/identity/svid.js';
 import { installDefaultAuthorizer, CedarAuthorizer } from '../../src/policy/gate.js';
 import { resolve } from 'node:path';
+import { registerErrorHandler } from '../../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'shared', 'db', 'migrations');
@@ -46,10 +47,7 @@ describe('identity routes', () => {
     db.pragma('foreign_keys = ON');
     applyMigrations(db, loadAllMigrations());
     app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.statusCode) return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-    });
+    registerErrorHandler(app);
     app.addHook('preHandler', async (request) => {
       request.orgContext = { userId: 'admin', orgId: 'o-1', role: 'admin' };
     });

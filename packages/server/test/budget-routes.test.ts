@@ -8,6 +8,7 @@ import { CostForecastService } from '../src/analysis/forecast.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -47,15 +48,7 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
       persistSnapshot: (snap) => budgetRepo.insertForecastSnapshot(snap),
     });
     app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.name === 'NotFoundError') {
-        return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
-      }
-      if (error.statusCode) {
-        return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      }
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-    });
+    registerErrorHandler(app);
     await app.register(async (instance) => {
       instance.addHook('onRequest', async (request) => {
         const orgId = request.headers['x-test-org'];

@@ -1,4 +1,4 @@
-import Fastify, { type FastifyError, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -7,6 +7,7 @@ import { validateConfig } from './config/validate.js';
 import { createConnection, runMigrations } from './db/index.js';
 import { buildRepos, type Repos } from './repos/factory.js';
 import { registerRoutes } from './routes/index.js';
+import { registerErrorHandler } from './routes/error-handler.js';
 import { authMiddleware } from './middleware/index.js';
 import { orgContextMiddleware } from './middleware/org-context.js';
 import { SseHub } from './sse/hub.js';
@@ -321,20 +322,7 @@ async function main() {
     systemOrganizationId: () => repos.org.findLatest()?.id,
   }));
 
-  app.setErrorHandler((error: FastifyError, _request, reply) => {
-    if (error.name === 'NotFoundError') {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
-    }
-    if (error.statusCode) {
-      return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-    }
-    if (error.message.includes('Validation') || error.message.includes('ZodError')) {
-      app.log.warn({ errorName: error.name, message: error.message }, 'request validation failed');
-      return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: error.message } });
-    }
-    app.log.error(error);
-    return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
-  });
+  registerErrorHandler(app);
 
   const { RetentionSweeper } = await import('./scheduler/retention-sweeper.js');
   const retention = new RetentionSweeper(

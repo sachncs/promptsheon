@@ -8,6 +8,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -40,12 +41,7 @@ describe('orgContextMiddleware', () => {
     orgId = 'o1';
     membershipRepo = new MembershipRepo(db);
     app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.statusCode) {
-        return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      }
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-    });
+    registerErrorHandler(app);
     app.addHook('preHandler', orgContextMiddleware({ membershipRepo }));
     app.get('/api/whoami', async (request) => {
       const ctx = getOrgContext(request);

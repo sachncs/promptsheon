@@ -7,6 +7,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -36,10 +37,7 @@ describe('users routes', () => {
     userRepo = new UserRepo(db);
     audit = new AuditChain(db);
     app = Fastify({ logger: false });
-    app.setErrorHandler((error, _request, reply) => {
-      if (error.statusCode) return reply.code(error.statusCode).send({ error: { code: 'APP_ERROR', message: error.message } });
-      return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: error.message } });
-    });
+    registerErrorHandler(app);
     app.addHook('preHandler', (request, _reply, done) => {
       (request as Record<string, unknown>)['userId'] = 'u-admin';
       (request as Record<string, unknown>)['orgContext'] = { orgId: '00000000-0000-4000-8000-000000000001', role: 'admin' };
