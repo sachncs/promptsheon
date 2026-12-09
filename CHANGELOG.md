@@ -6,6 +6,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Self-evolve cycles: a capability's active release is measured against its
+  dataset and minimum score, and the goal evolver files a mutation proposal for
+  a revision that beats it on held-out cases. Nothing activates automatically.
+  Endpoints `POST /api/capabilities/:id/self-evolve/run`,
+  `GET /api/capabilities/:id/self-evolve` and `.../self-evolve/cycles`;
+  refusal codes `SELF_EVOLVE_DISABLED`, `_IN_PROGRESS`, `_COOLDOWN`,
+  `_REVISION_LIMIT`, `_NO_ACTIVE_RELEASE`, `_DATASET_MISSING` and
+  `_INVALID_MANIFEST`. A monitor and `self-evolve` schedules can start cycles.
+  Cycles persist in `self_evolve_cycles` (migration 074);
+  `PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD` caps each one (default 1).
+- Persistent cost ledger (migration 073) behind per-invocation, organization
+  daily and capability daily caps, enforced before every model call. Pricing
+  has a single table in `llm/pricing.ts` (`claude-haiku-5-5` and the simulator).
+- Typed `ProviderError` with bounded retries; durable jobs honour the
+  provider's retry verdict and `retry-after`.
+- Live evaluation harness (`pnpm eval:live`) with 40 cases, a spend ledger,
+  Wilson intervals, recorded replay fixtures that run in `pnpm test`, and LLM
+  judge calibration tooling.
+- `pnpm knip` for unused files, exports and dependencies; CI jobs for coverage,
+  a built-server smoke test and manual live evals.
+- Operations pages for cost control, provider errors, the release gate,
+  self-evolve and runbooks.
+
+### Changed
+- `.env.example` targets Anthropic `claude-haiku-5-5` and lists the spend caps
+  and self-evolve settings.
+- Release promotion and canary rollback judge a release by its newest
+  completed evaluation run (passed, score at least 0.7); an older pass can no
+  longer outvote a later failure.
+- The planner validates structured output and returns a flagged single-node
+  plan (`degraded: true`, `degradedReason`) instead of an unchecked one.
+- `/v1/chat/completions` reports `length` and `content_filter` as
+  `finish_reason` for truncated and refused answers.
+- Experiment summaries use Fisher exact tests, Wilson and Newcombe intervals
+  and a Bonferroni correction, and name no winner while an arm is
+  under-sampled.
+- Failed schedule fires advance to the next cron slot. Only the `self-evolve`
+  schedule kind has a handler; other kinds are disabled on first fire.
+- Evolution holds out cases, meters every call and charges the caller's
+  organization.
+- Executor: tool results are screened for prompt injection, leaking tool
+  arguments are refused, and spend is accounted on every path.
+
+### Fixed
+- `GET /api/analytics/cost` and the budget forecast returned every tenant's
+  spend; they are now scoped to the requesting organization.
+
+### Removed
+- Unreferenced barrels, modules and exports across the server, shared and CLI
+  packages, and the CLI's unused dependency on `@promptsheon/shared`.
+
 - Renew durable execution leases during active attempts and enforce an
   explicit maximum execution duration, preventing duplicate ownership while
   preserving bounded timeout behavior.
