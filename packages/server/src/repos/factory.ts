@@ -14,6 +14,7 @@ import { OrgExportService, CostRollupRepo } from './vault-extras.js';
 import { CostBudgetRepo } from './budget.js';
 import { TraceRepo } from './trace.js';
 import { TraceScoreRepo } from './trace-score.js';
+import { SelfEvolveCycleRepo } from './self-evolve-cycle.js';
 import { UserAnalyticsRepo } from './user-analytics.js';
 import { TeamRepo, SsoConfigRepo } from './team.js';
 import { PromptScanRepo } from './prompt-scan.js';
@@ -72,6 +73,7 @@ export interface Repos {
   budget: CostBudgetRepo;
   trace: TraceRepo;
   traceScore: TraceScoreRepo;
+  selfEvolveCycle: SelfEvolveCycleRepo;
   userAnalytics: UserAnalyticsRepo;
   team: TeamRepo;
   orgTeam: OrgTeamRepo;
@@ -140,6 +142,7 @@ export function buildRepos(db: Database.Database): Repos {
     budget: new CostBudgetRepo(db),
     trace: new TraceRepo(db),
     traceScore: new TraceScoreRepo(db),
+    selfEvolveCycle: new SelfEvolveCycleRepo(db),
     userAnalytics: new UserAnalyticsRepo(db),
     team: new TeamRepo(db),
     orgTeam: new OrgTeamRepo(db),
