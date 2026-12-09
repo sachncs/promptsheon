@@ -13,9 +13,7 @@ import { SseHub } from './sse/hub.js';
 import { SettingsResolver } from './settings/resolver.js';
 import { AuditChain } from './audit/chain.js';
 import { Scheduler } from './scheduler/scheduler.js';
-import { InvocationAgent } from './agents/invocation.js';
 import { EvaluationAgent } from './agents/evaluation/evaluation.js';
-import { EvolutionAgent } from './agents/evolution/evolution.js';
 import { GoalBasedEvolutionAgent } from './agents/evolution/goal-evolver.js';
 import { MutationPromotionService } from './application/mutation-promotion-service.js';
 import { MutationEvaluationService } from './application/mutation-evaluation-service.js';
@@ -34,7 +32,8 @@ import { SnapshotStore } from './snapshots/store.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
 import { WebhookReceiver } from './webhooks/receiver.js';
 import { ChaosConfig } from './hardening/chaos.js';
-import { LlmRouter } from './llm/router.js';
+import { buildCostCap, buildLlmRouter } from './composition.js';
+import { createReleaseEvaluationGate } from './application/release-evaluation.js';
 import { Gateway, ResponseCache, FallbackChain, RateLimiter } from './llm/gateway.js';
 import { LlmSettingsService } from './application/llm-settings-service.js';
 import { IdentityService } from './application/identity-service.js';
@@ -119,11 +118,7 @@ async function main() {
   const identityService = new IdentityService(new AgentIdentityRepo(db));
 
   const auditChain = new AuditChain(db, config.server.fipsMode);
-  const releaseService = new ReleaseService(repos.release, repos.manifest, auditChain, {}, {
-    hasPassingEvaluation: (releaseId, organizationId) => repos.eval
-      .findRunsByReleaseIdInOrg(releaseId, organizationId)
-      .some((run) => run.status === 'passed'),
-  }, {
+  const releaseService = new ReleaseService(repos.release, repos.manifest, auditChain, {}, createReleaseEvaluationGate(repos.eval), {
     hasValidSignature: (release, organizationId) => {
       if (!release.signedKeyId) return false;
       const key = repos.signingKey.findByIdInOrg(release.signedKeyId, organizationId);
@@ -210,18 +205,16 @@ async function main() {
     'manifest DAG cutover complete',
   );
 
-  const invocationAgent = new InvocationAgent(config);
   const evalAgent = new EvaluationAgent(config);
-  const evolutionAgent = new EvolutionAgent(config, { cas: casStore });
   const compiler = new ReasoningCompiler(config);
   const planner = new IdeaPlannerAgent(config);
-  const llmRouter = new LlmRouter(config.llm.credentials, config.llm.baseUrl);
+  const llmRouter = buildLlmRouter(config);
   const toolRegistry = new ToolRegistry();
   for (const tool of createBuiltinToolAdapters()) toolRegistry.register(tool);
   const evidenceSink = new AsyncEvidenceSink(repos.evidence);
   app.addHook('onClose', async () => { await evidenceSink.flush(); });
-  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink });
-  const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter });
+  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, costCap: buildCostCap(config, db) });
+  const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider } });
   const durableExecution = new DurableExecutionService(
     repos.executionJob,
     repos.agentSpecification!,
@@ -367,9 +360,7 @@ async function main() {
     sseHub,
     settingsResolver,
     llmSettings,
-    invocationAgent,
     evalAgent,
-    evolutionAgent,
     goalEvolver,
     compiler,
     planner,

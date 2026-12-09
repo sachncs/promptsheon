@@ -90,6 +90,15 @@ export function validateConfig(config: AppConfig): void {
   if (!Number.isFinite(config.llm.timeoutMs) || config.llm.timeoutMs <= 0) {
     throw new Error('PROMPTSHEON_LLM_TIMEOUT_MS must be greater than zero');
   }
+  for (const [key, value] of [
+    ['PROMPTSHEON_COST_PER_INVOCATION_USD', config.costCaps?.perInvocationUsd],
+    ['PROMPTSHEON_COST_ORG_DAILY_USD', config.costCaps?.orgDailyUsd],
+    ['PROMPTSHEON_COST_CAPABILITY_DAILY_USD', config.costCaps?.capabilityDailyUsd],
+  ] as const) {
+    if (value !== undefined && (!Number.isFinite(value) || value <= 0)) {
+      throw new Error(`${key} must be a positive finite number`);
+    }
+  }
   if (!Number.isInteger(config.selfEvolve.defaultCooldownSec) || config.selfEvolve.defaultCooldownSec < 0) {
     throw new Error('PROMPTSHEON_SELF_EVOLVE_COOLDOWN_SEC must be a non-negative integer');
   }

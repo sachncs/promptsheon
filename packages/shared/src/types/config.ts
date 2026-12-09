@@ -46,6 +46,18 @@ export interface AppConfig {
     baseUrl?: string;
     credentials?: LlmCredentials;
   };
+  /**
+   * USD spend caps enforced by the executor. Optional so hand-built configs
+   * stay valid; the server falls back to the documented defaults.
+   */
+  costCaps?: {
+    /** Hard limit on the estimated cost of a single model call. */
+    perInvocationUsd: number;
+    /** Rolling 24-hour limit per organization. */
+    orgDailyUsd: number;
+    /** Rolling 24-hour limit per capability. */
+    capabilityDailyUsd: number;
+  };
   auth: {
     enabled: boolean;
     jwtSecret: string;
