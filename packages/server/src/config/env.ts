@@ -65,6 +65,9 @@ function envFloat(key: string, fallback: number): number {
   return value;
 }
 
+/** Spend caps applied when no `PROMPTSHEON_COST_*` override is set. */
+export const DEFAULT_COST_CAPS = { perInvocationUsd: 5, orgDailyUsd: 100, capabilityDailyUsd: 50 } as const;
+
 export function loadConfig(): AppConfig {
   const frontendPort = envInt('PROMPTSHEON_FRONTEND_PORT', 3000);
   return {
@@ -97,6 +100,11 @@ export function loadConfig(): AppConfig {
       maxRetries: envInt('PROMPTSHEON_LLM_MAX_RETRIES', 5),
       timeoutMs: envInt('PROMPTSHEON_LLM_TIMEOUT_MS', 120000),
       baseUrl: process.env['LLM_BASE_URL'] || process.env['ANTHROPIC_BASE_URL'] || process.env['OPENAI_BASE_URL'] || undefined,
+    },
+    costCaps: {
+      perInvocationUsd: envFloat('PROMPTSHEON_COST_PER_INVOCATION_USD', DEFAULT_COST_CAPS.perInvocationUsd),
+      orgDailyUsd: envFloat('PROMPTSHEON_COST_ORG_DAILY_USD', DEFAULT_COST_CAPS.orgDailyUsd),
+      capabilityDailyUsd: envFloat('PROMPTSHEON_COST_CAPABILITY_DAILY_USD', DEFAULT_COST_CAPS.capabilityDailyUsd),
     },
     auth: {
       enabled: envBool('PROMPTSHEON_AUTH', false),
