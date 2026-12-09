@@ -6,6 +6,7 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,6 +36,8 @@ jobs:
         run: pnpm --dir site exec astro check
       - name: public site build
         run: pnpm --dir site build
+      - name: unused files, exports and dependencies
+        run: pnpm knip
       - name: documentation link check
         run: pnpm check:docs
       - name: supported product claims check
@@ -76,6 +79,79 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+
+  coverage:
+    name: Server Coverage (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: typecheck
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir packages/shared build
+      - name: run server tests with coverage
+        run: pnpm test:coverage
+      - name: upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: server-coverage-${{ github.run_id }}
+          path: packages/server/coverage
+          if-no-files-found: warn
+          retention-days: 14
+
+  dist-smoke:
+    name: Built Server Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: typecheck
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir packages/shared build
+      - run: pnpm --dir packages/server build
+      - name: boot dist/index.js with the simulator and probe /api/ready and /api/health
+        run: pnpm smoke:dist
+
+  live-evals:
+    name: Live Model Evals (manual)
+    # Spends real provider credits: only ever started by hand, never by a
+    # push or pull request.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir packages/shared build
+      - name: run live evals
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "${ANTHROPIC_API_KEY}" ]; then
+            echo "::error::ANTHROPIC_API_KEY secret is not configured for this repository" >&2
+            exit 1
+          fi
+          if ! node -e "process.exit(require('./packages/server/package.json').scripts?.['eval:live'] ? 0 : 1)"; then
+            echo "::error::packages/server has no 'eval:live' script yet; add it before running live evals" >&2
+            exit 1
+          fi
+          pnpm --dir packages/server eval:live
 
   reliability:
     name: Credential-Free Reliability Baselines

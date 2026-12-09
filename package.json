@@ -20,7 +20,8 @@
     "benchmark:execution": "pnpm --dir packages/server exec tsx ../../scripts/benchmark-execution-queue.mjs",
     "stop": "lsof -ti:3000,8080 2>/dev/null | xargs -r kill -9 2>/dev/null; true",
     "knip": "knip --no-progress",
-    "test:coverage": "pnpm --dir packages/server test:coverage"
+    "test:coverage": "pnpm --dir packages/server test:coverage",
+    "smoke:dist": "bash scripts/smoke-dist.sh"
   },
   "devDependencies": {
     "knip": "^6.55.0"
