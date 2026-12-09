@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import {
   buildSignificanceReport,
+  type SignificanceOptions,
   type SignificanceReport,
   type VariantStats,
 } from '../analysis/significance.js';
@@ -128,56 +129,53 @@ export class ExperimentRepo {
   }
 
   /**
-   * Side-by-side comparison of variants: returns the pass-rate
-   * (fraction passed) for each label in a single map.
+   * Side-by-side comparison of variants. Pass-rate is over conclusive
+   * (pass or fail) assignments only; error and borderline outcomes are
+   * counted in `unscored`, matching {@link ExperimentRepo.variantStats}.
    */
-  compare(releaseId: string): Array<{ label: string; cases: number; passRate: number; weight: number }> {
-    const variants = this.listVariants(releaseId);
-    return variants.map((v) => {
-      const assignments = this.listAssignments(v.id);
-      const passes = assignments.filter((a) => a.outcome === 'pass').length;
-      const total = assignments.length;
-      return {
-        label: v.label,
-        cases: total,
-        passRate: total > 0 ? passes / total : 0,
-        weight: v.weight,
-      };
-    });
+  compare(releaseId: string): Array<{ label: string; cases: number; unscored: number; passRate: number; weight: number }> {
+    const weights = new Map(this.listVariants(releaseId).map((v) => [v.label, v.weight]));
+    return this.variantStats(releaseId).map((v) => ({
+      label: v.label,
+      cases: v.cases,
+      unscored: v.unscored,
+      passRate: v.passRate,
+      weight: weights.get(v.label) ?? 0,
+    }));
   }
 
   /**
-   * Per-variant counts in the shape the significance module
-   * expects: label, passes, fails, total, pass-rate.
+   * Per-variant counts in the shape the significance module expects.
+   * `cases` is the conclusive denominator (`passes + fails`); borderline,
+   * error and unrecognised outcomes are excluded and reported in `unscored`
+   * so every statistical method sees identical data.
    */
   variantStats(releaseId: string): VariantStats[] {
     return this.listVariants(releaseId).map((v) => {
       const assignments = this.listAssignments(v.id);
       const passes = assignments.filter((a) => a.outcome === 'pass').length;
       const fails = assignments.filter((a) => a.outcome === 'fail').length;
-      const cases = assignments.length;
+      const cases = passes + fails;
       return {
         label: v.label,
         cases,
         passes,
         fails,
         passRate: cases > 0 ? passes / cases : 0,
+        unscored: assignments.length - cases,
       };
     });
   }
 
   /**
-   * Statistical-significance summary for a release's variants:
-   * pairwise two-proportion z-tests + Bayesian beta-binomial
-   * Monte Carlo, plus a winner verdict when at least one pair is
-   * significant at the supplied alpha.
+   * Statistical-significance summary for a release's variants: pairwise
+   * Fisher exact tests with Wilson/Newcombe intervals plus a seeded Bayesian
+   * beta-binomial summary. See {@link buildSignificanceReport} for the
+   * winner and `inconclusive` rules.
    *
-   * Returns null when no variant has any observations.
+   * Returns null when no variant has any conclusive observation.
    */
-  summarize(
-    releaseId: string,
-    options: { alpha?: number; bayesSamples?: number } = {},
-  ): SignificanceReport | null {
+  summarize(releaseId: string, options: SignificanceOptions = {}): SignificanceReport | null {
     return buildSignificanceReport(this.variantStats(releaseId), options);
   }
 }

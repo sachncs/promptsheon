@@ -1,67 +1,70 @@
 import { describe, it, expect } from 'vitest';
 import {
+  DEFAULT_MIN_CASES,
   bayesianCompare,
   buildSignificanceReport,
-  normalCdf,
-  twoProportionZTest,
+  createSeededRandom,
+  fisherExactTest,
+  newcombeDiffInterval,
+  wilsonInterval,
   type VariantStats,
 } from '../src/analysis/significance.js';
 
-describe('significance: normalCdf', () => {
-  it('returns 0.5 at z=0', () => {
-    expect(normalCdf(0)).toBeCloseTo(0.5, 7);
+function stats(label: string, passes: number, fails: number, unscored = 0): VariantStats {
+  const cases = passes + fails;
+  return { label, cases, passes, fails, passRate: cases === 0 ? 0 : passes / cases, unscored };
+}
+
+describe('fisherExactTest (reference values from scipy.stats.fisher_exact)', () => {
+  it('3/3 vs 0/3 is p=0.1, not the z-test 0.014', () => {
+    expect(fisherExactTest({ passes: 3, total: 3 }, { passes: 0, total: 3 })).toBeCloseTo(0.1, 10);
   });
-  it('returns ~0.975 at z=1.96', () => {
-    expect(normalCdf(1.96)).toBeCloseTo(0.975, 3);
+  it('1/10 vs 11/14 is p=0.002759', () => {
+    expect(fisherExactTest({ passes: 1, total: 10 }, { passes: 11, total: 14 })).toBeCloseTo(0.002759456, 8);
   });
-  it('returns ~0.025 at z=-1.96', () => {
-    expect(normalCdf(-1.96)).toBeCloseTo(0.025, 3);
+  it('identical rates give p=1', () => {
+    expect(fisherExactTest({ passes: 5, total: 10 }, { passes: 5, total: 10 })).toBeCloseTo(1, 10);
   });
-  it('is monotonically increasing', () => {
-    const xs = [-3, -2, -1, 0, 1, 2, 3];
-    let prev = -1;
-    for (const x of xs) {
-      const v = normalCdf(x);
-      expect(v).toBeGreaterThan(prev);
-      prev = v;
-    }
+  it('is symmetric in its arguments', () => {
+    const forward = fisherExactTest({ passes: 7, total: 12 }, { passes: 2, total: 9 });
+    const backward = fisherExactTest({ passes: 2, total: 9 }, { passes: 7, total: 12 });
+    expect(forward).toBeCloseTo(backward!, 12);
   });
-  it('clamps to ~1 for large positive z', () => {
-    expect(normalCdf(8)).toBeGreaterThan(0.99999999);
+  it('handles all-pass and all-fail boundaries', () => {
+    expect(fisherExactTest({ passes: 10, total: 10 }, { passes: 10, total: 10 })).toBeCloseTo(1, 10);
+    expect(fisherExactTest({ passes: 0, total: 10 }, { passes: 0, total: 10 })).toBeCloseTo(1, 10);
   });
-  it('clamps to ~0 for large negative z', () => {
-    expect(normalCdf(-8)).toBeLessThan(1e-8);
+  it('returns null when either sample is empty', () => {
+    expect(fisherExactTest({ passes: 0, total: 0 }, { passes: 3, total: 3 })).toBeNull();
+    expect(fisherExactTest({ passes: 3, total: 3 }, { passes: 0, total: 0 })).toBeNull();
   });
 });
 
-describe('significance: twoProportionZTest', () => {
-  it('null when either sample is empty', () => {
-    expect(twoProportionZTest({ passes: 0, total: 0 }, { passes: 10, total: 100 })).toBeNull();
-    expect(twoProportionZTest({ passes: 10, total: 100 }, { passes: 0, total: 0 })).toBeNull();
+describe('wilsonInterval and newcombeDiffInterval', () => {
+  it('matches reference Wilson intervals', () => {
+    const [low, high] = wilsonInterval(8, 10);
+    expect(low).toBeCloseTo(0.4902, 3);
+    expect(high).toBeCloseTo(0.9433, 3);
   });
-  it('p≈1 for identical rates', () => {
-    const r = twoProportionZTest({ passes: 50, total: 100 }, { passes: 50, total: 100 });
-    expect(r).not.toBeNull();
-    expect(r!.pValue).toBeGreaterThan(0.5);
+  it('stays inside [0,1] and non-degenerate at the boundaries', () => {
+    const [zeroLow, zeroHigh] = wilsonInterval(0, 5);
+    expect(zeroLow).toBe(0);
+    expect(zeroHigh).toBeCloseTo(0.4345, 3);
+    const [allLow, allHigh] = wilsonInterval(5, 5);
+    expect(allLow).toBeCloseTo(0.5655, 3);
+    expect(allHigh).toBe(1);
   });
-  it('p<0.05 for a 50/50 vs 70/70 split', () => {
-    const r = twoProportionZTest({ passes: 50, total: 100 }, { passes: 70, total: 100 });
-    expect(r).not.toBeNull();
-    expect(r!.pValue).toBeLessThan(0.05);
-    expect(r!.significant ?? false).toBe(false);
+  it('is the full range with no data', () => {
+    expect(wilsonInterval(0, 0)).toEqual([0, 1]);
   });
-  it('meanDiff is positive when A>B', () => {
-    const r = twoProportionZTest({ passes: 60, total: 100 }, { passes: 30, total: 100 });
-    expect(r!.meanDiff).toBeCloseTo(0.3, 5);
-  });
-  it('Wald CI95 covers the true zero when rates are equal', () => {
-    const r = twoProportionZTest({ passes: 50, total: 100 }, { passes: 50, total: 100 });
-    expect(r!.diffCi95[0]).toBeLessThanOrEqual(0);
-    expect(r!.diffCi95[1]).toBeGreaterThanOrEqual(0);
+  it('matches the Newcombe (1998) 56/70 vs 48/80 example', () => {
+    const [low, high] = newcombeDiffInterval({ passes: 56, total: 70 }, { passes: 48, total: 80 });
+    expect(low).toBeCloseTo(0.0524, 3);
+    expect(high).toBeCloseTo(0.3339, 3);
   });
 });
 
-describe('significance: bayesianCompare', () => {
+describe('bayesianCompare', () => {
   it('P(A>B) ~0.5 when rates are equal', () => {
     const b = bayesianCompare({ passes: 50, fails: 50 }, { passes: 50, fails: 50 }, { samples: 5000 });
     expect(b.probABeatsB).toBeGreaterThan(0.4);
@@ -73,53 +76,104 @@ describe('significance: bayesianCompare', () => {
   });
   it('credible interval brackets the true rate', () => {
     const b = bayesianCompare({ passes: 50, fails: 50 }, { passes: 50, fails: 50 }, { samples: 5000 });
+    expect(b.credibleIntervalA[0]).toBeGreaterThan(0.2);
     expect(b.credibleIntervalA[0]).toBeLessThan(0.5);
     expect(b.credibleIntervalA[1]).toBeGreaterThan(0.5);
-    expect(b.credibleIntervalA[0]).toBeGreaterThan(0.2);
     expect(b.credibleIntervalA[1]).toBeLessThan(0.8);
+  });
+  it('is reproducible by default and with an injected seeded source', () => {
+    const run = () => bayesianCompare({ passes: 4, fails: 6 }, { passes: 7, fails: 3 }, { samples: 500 });
+    expect(run()).toEqual(run());
+    const seeded = (seed: number) =>
+      bayesianCompare({ passes: 4, fails: 6 }, { passes: 7, fails: 3 }, { samples: 500, random: createSeededRandom(seed) });
+    expect(seeded(1)).toEqual(seeded(1));
+    expect(seeded(1)).not.toEqual(seeded(2));
+  });
+  it('orders extreme (exponent-form) draws numerically so intervals stay ordered', () => {
+    // Beta(1, 2000) draws are mostly ~1e-4..1e-7, where lexicographic sort misorders values.
+    const b = bayesianCompare({ passes: 0, fails: 2000 }, { passes: 0, fails: 2000 }, { samples: 2000 });
+    expect(b.credibleIntervalA[0]).toBeLessThan(b.credibleIntervalA[1]);
+    expect(b.credibleIntervalA[1]).toBeLessThan(0.01);
   });
 });
 
-describe('significance: buildSignificanceReport', () => {
-  const observed: VariantStats[] = [
-    { label: 'control', cases: 100, passes: 50, fails: 50, passRate: 0.5 },
-    { label: 'treatment', cases: 100, passes: 70, fails: 30, passRate: 0.7 },
-  ];
-  it('reports one pairwise test for two variants', () => {
-    const r = buildSignificanceReport(observed, { bayesSamples: 1000 });
-    expect(r).not.toBeNull();
-    expect(r!.pairwise).toHaveLength(1);
-    expect(r!.bayesian).toHaveLength(1);
+describe('createSeededRandom', () => {
+  it('yields values in [0,1) deterministically per seed', () => {
+    const a = createSeededRandom(7);
+    const b = createSeededRandom(7);
+    for (let i = 0; i < 100; i += 1) {
+      const value = a();
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(1);
+      expect(value).toBe(b());
+    }
   });
-  it('flags the higher-rate variant as the winner', () => {
-    const r = buildSignificanceReport(observed, { bayesSamples: 1000 })!;
-    expect(r.winner).toBe('treatment');
-    expect(r.anySignificant).toBe(true);
-    expect(r.ranking[0]).toBe('treatment');
+});
+
+describe('buildSignificanceReport', () => {
+  const options = { bayesSamples: 500 };
+
+  it('returns null when no variant has conclusive observations', () => {
+    expect(buildSignificanceReport([stats('a', 0, 0, 4), stats('b', 0, 0)])).toBeNull();
   });
-  it('returns null when no variant has observations', () => {
-    expect(buildSignificanceReport([
-      { label: 'a', cases: 0, passes: 0, fails: 0, passRate: 0 },
-      { label: 'b', cases: 0, passes: 0, fails: 0, passRate: 0 },
-    ])).toBeNull();
+
+  it('is inconclusive for 3/3 vs 0/3 (below the minimum sample)', () => {
+    const report = buildSignificanceReport([stats('a', 3, 0), stats('b', 0, 3)], options)!;
+    expect(DEFAULT_MIN_CASES).toBeGreaterThan(3);
+    expect(report.pairwise[0]).toMatchObject({ verdict: 'inconclusive', significant: false });
+    expect(report.pairwise[0]?.pValue).toBeCloseTo(0.1, 10);
+    expect(report.winner).toBeNull();
+    expect(report.verdict).toBe('inconclusive');
   });
-  it('marks close rates as inconclusive (no winner)', () => {
-    const r = buildSignificanceReport([
-      { label: 'a', cases: 100, passes: 51, fails: 49, passRate: 0.51 },
-      { label: 'b', cases: 100, passes: 49, fails: 51, passRate: 0.49 },
-    ], { bayesSamples: 1000 });
-    expect(r).not.toBeNull();
-    expect(r!.anySignificant).toBe(false);
-    expect(r!.winner).toBeNull();
+
+  it('declares a winner for a clear difference at adequate n', () => {
+    const report = buildSignificanceReport([stats('control', 5, 15), stats('treatment', 18, 2)], options)!;
+    expect(report.winner).toBe('treatment');
+    expect(report.verdict).toBe('winner');
+    expect(report.anySignificant).toBe(true);
+    expect(report.ranking).toEqual(['treatment', 'control']);
+    expect(report.pairwise[0]?.diffCi95[1]).toBeLessThan(0);
   });
-  it('handles three variants pairwise', () => {
-    const r = buildSignificanceReport([
-      { label: 'a', cases: 100, passes: 50, fails: 50, passRate: 0.5 },
-      { label: 'b', cases: 100, passes: 70, fails: 30, passRate: 0.7 },
-      { label: 'c', cases: 100, passes: 30, fails: 70, passRate: 0.3 },
-    ], { bayesSamples: 500 });
-    expect(r!.pairwise).toHaveLength(3);
-    expect(r!.ranking).toEqual(['b', 'a', 'c']);
-    expect(r!.winner).toBe('b');
+
+  it('reports no_difference (not a winner) for close rates at adequate n', () => {
+    const report = buildSignificanceReport([stats('a', 51, 49), stats('b', 49, 51)], options)!;
+    expect(report.winner).toBeNull();
+    expect(report.anySignificant).toBe(false);
+    expect(report.verdict).toBe('no_difference');
+  });
+
+  it('honours a custom minimum sample size', () => {
+    const data = [stats('a', 5, 0), stats('b', 0, 5)];
+    expect(buildSignificanceReport(data, options)!.pairwise[0]?.pValue).toBeCloseTo(0.0079, 3);
+    expect(buildSignificanceReport(data, options)!.winner).toBe('a');
+    const strict = buildSignificanceReport(data, { ...options, minCases: 6 })!;
+    expect(strict.winner).toBeNull();
+    expect(strict.verdict).toBe('inconclusive');
+  });
+
+  it('does not pick a winner when the top pass-rates are tied', () => {
+    const report = buildSignificanceReport([stats('a', 20, 0), stats('b', 20, 0), stats('c', 0, 20)], options)!;
+    expect(report.winner).toBeNull();
+    expect(report.ranking).toEqual(['a', 'b', 'c']);
+  });
+
+  it('requires the winner to beat every other variant, with Bonferroni-adjusted alpha', () => {
+    const report = buildSignificanceReport([stats('a', 15, 5), stats('b', 13, 7), stats('c', 4, 16)], { ...options, alpha: 0.05 })!;
+    expect(report.alphaAdjusted).toBeCloseTo(0.05 / 3, 10);
+    // a vs b is not significant, so a is not a clear winner even though a vs c is.
+    expect(report.winner).toBeNull();
+  });
+
+  it('handles three clearly separated variants', () => {
+    const report = buildSignificanceReport([stats('a', 10, 10), stats('b', 18, 2), stats('c', 2, 18)], options)!;
+    expect(report.pairwise).toHaveLength(3);
+    expect(report.bayesian).toHaveLength(3);
+    expect(report.ranking).toEqual(['b', 'a', 'c']);
+    expect(report.winner).toBe('b');
+  });
+
+  it('is deterministic for the same input', () => {
+    const data = [stats('a', 6, 4), stats('b', 9, 1)];
+    expect(buildSignificanceReport(data, options)).toEqual(buildSignificanceReport(data, options));
   });
 });
