@@ -1,4 +1,6 @@
+import type { Dispatcher } from 'undici';
 import { safeErrorMessage } from '../observability/error-message.js';
+import { withDispatcher } from '../security/outbound-url.js';
 import {
   ProviderError,
   classifyHttpStatus,
@@ -23,6 +25,8 @@ export interface ProviderHttpRequest {
   timeoutMs: number;
   /** Omit for a single attempt (probes). */
   retry?: RetryPolicy | undefined;
+  /** Connection dispatcher, e.g. one that refuses private addresses; omit for the default. */
+  dispatcher?: Dispatcher | undefined;
 }
 
 function isTimeout(error: unknown): boolean {
@@ -34,14 +38,14 @@ async function attempt(request: ProviderHttpRequest): Promise<Response> {
   const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
   let response: Response;
   try {
-    response = await fetch(request.url, {
+    response = await fetch(request.url, withDispatcher({
       method: request.method ?? 'POST',
       headers: request.headers,
       ...(request.body === undefined ? {} : { body: request.body }),
       signal,
       // Provider APIs do not redirect; following one could carry the request, and its key, anywhere.
       redirect: 'error',
-    });
+    }, request.dispatcher));
   } catch (cause) {
     if (request.signal?.aborted) {
       throw new ProviderError({ provider: request.provider, kind: 'aborted', message: `${request.label} request was cancelled`, cause });

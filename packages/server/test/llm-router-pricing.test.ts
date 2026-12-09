@@ -45,4 +45,15 @@ describe('LlmRouter unpriced models', () => {
     const priced = await new LlmRouter(undefined, undefined, { send }).complete({ ...UNPRICED, model: 'claude-haiku-5-5' });
     expect(priced.costUsd).toBeCloseTo((1_000 * 0.1 + 1_000 * 0.5) / 1_000_000, 9);
   });
+
+  it('refuses a request base URL at a private address under an outbound policy, before calling it', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const router = new LlmRouter(undefined, undefined, undefined, { outboundPolicy: {} });
+    const request = { prompt: 'hi', model: 'claude-haiku-5-5', temperature: 0, provider: 'custom' as const, apiKey: 'k', baseUrl: 'http://169.254.169.254' };
+
+    await expect(router.complete(request)).rejects.toMatchObject({ kind: 'configuration', message: expect.stringContaining('baseUrl refused') });
+    await expect(router.probe({ provider: 'custom', model: 'm', apiKey: 'k', baseUrl: 'http://127.0.0.1:2375' })).rejects.toThrow('baseUrl refused');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
 });

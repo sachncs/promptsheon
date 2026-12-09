@@ -44,8 +44,12 @@ Provider requests never follow redirects. A custom provider `baseUrl` sent in
 a request (the playground, or `/api/bootstrap/validate-llm` and
 `/api/bootstrap/llm`) is refused with `422 OUTBOUND_URL_BLOCKED` when it is
 not a valid http(s) URL or when its host is, or resolves to, a private,
-loopback, link-local or otherwise non-public address. Private addresses are
-allowed outside production, so a local model server works in development.
+loopback, link-local or otherwise non-public address. The router checks
+such a URL again and connects to it through a dispatcher that re-validates
+the address the socket actually uses, so DNS that changes after the check
+(rebinding) cannot reach a private address either; eval endpoints are called
+the same way. Private addresses are allowed outside production, so a local
+model server works in development.
 
 ## Stop reasons
 

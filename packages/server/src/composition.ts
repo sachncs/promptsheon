@@ -26,6 +26,8 @@ export function buildLlmRouter(config: AppConfig): LlmRouter {
     timeoutMs: config.llm.timeoutMs,
     allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
     retry: { ...DEFAULT_RETRY_POLICY, maxAttempts: config.llm.maxRetries + 1 },
+    // Base URLs sent on requests (playground, bootstrap) follow the server-wide private-network switch.
+    outboundPolicy: { allowPrivateNetworks: config.server.allowPrivateNetworks ?? config.server.nodeEnv !== 'production' },
   });
 }
 

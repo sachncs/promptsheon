@@ -1,11 +1,16 @@
-import { describe, expect, it, vi } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   fetchOutbound,
   isPrivateAddress,
   MAX_OUTBOUND_REDIRECTS,
   OutboundRequestError,
+  pinnedDispatcher,
   validateOutboundUrl,
   validateResolvedOutboundUrl,
+  withDispatcher,
+  type ConnectLookup,
 } from '../src/security/outbound-url.js';
 
 describe('validateOutboundUrl', () => {
@@ -157,5 +162,39 @@ describe('fetchOutbound credential handling across redirects', () => {
     expect(seen[2]?.headers.get('authorization')).toBeNull();
     expect(seen[2]?.headers.get('cookie')).toBeNull();
     expect(seen[2]?.headers.get('x-trace')).toBe('t');
+  });
+});
+
+describe('pinnedDispatcher', () => {
+  let server: Server;
+  let port = 0;
+  beforeAll(async () => {
+    server = createServer((_request, response) => response.end('internal secret'));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    port = (server.address() as AddressInfo).port;
+  });
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  // Stands in for DNS that answers the validation lookup with a public address, then the connect with loopback.
+  const rebinding: ConnectLookup = (_hostname, _options, callback) => callback(null, [{ address: '127.0.0.1', family: 4 }]);
+  const publicAtValidation = vi.fn(async () => ['93.184.216.34']);
+
+  it('refuses a connection whose host resolves to a private address at connect time', async () => {
+    const request = fetchOutbound(`http://rebind.example:${port}/`, { method: 'GET' }, {}, {
+      resolve: publicAtValidation,
+      dispatcher: pinnedDispatcher({}, rebinding),
+    });
+    await expect(request).rejects.toThrow();
+    await request.catch((error: unknown) => {
+      expect(String((error as { cause?: unknown }).cause)).toContain('resolves to a private or local network address');
+    });
+    expect(publicAtValidation).toHaveBeenCalled();
+  });
+
+  it('connects through the same lookup when the policy allows private networks', async () => {
+    const response = await fetch(`http://rebind.example:${port}/`, withDispatcher({}, pinnedDispatcher({ allowPrivateNetworks: true }, rebinding)));
+    expect(await response.text()).toBe('internal secret');
   });
 });

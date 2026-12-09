@@ -1,5 +1,7 @@
+import { lookup as lookupCallback, type LookupAddress, type LookupAllOptions } from 'node:dns';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { Agent, type Dispatcher } from 'undici';
 
 /** Maximum redirect hops {@link fetchOutbound} follows before failing. */
 export const MAX_OUTBOUND_REDIRECTS = 5;
@@ -96,16 +98,17 @@ export async function validateResolvedOutboundUrl(
  * fetch() that never lets an HTTP redirect bypass the outbound policy.
  * Automatic redirects are disabled; each hop is re-validated (including DNS
  * resolution) before it is followed, up to {@link MAX_OUTBOUND_REDIRECTS}.
- * Note the residual TOCTOU window between resolution and connect; closing it
- * needs a connection-level pin, which the global fetch does not offer.
+ * Connections go through {@link pinnedDispatcher}, so a host whose DNS
+ * changes after validation still cannot reach a private address.
  */
 export async function fetchOutbound(
   raw: string,
   init: RequestInit,
   policy: OutboundUrlPolicy = {},
-  deps: { resolve?: HostResolver; fetchImpl?: typeof fetch } = {},
+  deps: { resolve?: HostResolver; fetchImpl?: typeof fetch; dispatcher?: Dispatcher } = {},
 ): Promise<Response> {
   const fetchImpl = deps.fetchImpl ?? fetch;
+  const dispatcher = deps.dispatcher ?? dispatcherFor(policy);
   let target = raw;
   let method = init.method;
   let body = init.body;
@@ -113,7 +116,7 @@ export async function fetchOutbound(
   for (let hop = 0; hop <= MAX_OUTBOUND_REDIRECTS; hop += 1) {
     const checked = await validateResolvedOutboundUrl(target, policy, deps.resolve);
     if (!checked.ok) throw new OutboundRequestError(`outbound request blocked: ${checked.reason}`);
-    const response = await fetchImpl(checked.url, { ...init, method, body, headers, redirect: 'manual' });
+    const response = await fetchImpl(checked.url, withDispatcher({ ...init, method, body, headers, redirect: 'manual' }, dispatcher));
     if (response.status < 300 || response.status >= 400) return response;
     const location = response.headers.get('location');
     if (!location) return response;
@@ -129,6 +132,28 @@ export async function fetchOutbound(
     }
   }
   throw new OutboundRequestError(`outbound request blocked: more than ${MAX_OUTBOUND_REDIRECTS} redirects`);
+}
+
+const dispatchers = new WeakMap<OutboundUrlPolicy, Dispatcher>();
+
+/** One pinned dispatcher per policy object, so connections are pooled rather than opened per request. */
+function dispatcherFor(policy: OutboundUrlPolicy): Dispatcher {
+  let dispatcher = dispatchers.get(policy);
+  if (!dispatcher) {
+    dispatcher = pinnedDispatcher(policy);
+    dispatchers.set(policy, dispatcher);
+  }
+  return dispatcher;
+}
+
+/**
+ * Adds an undici dispatcher to fetch options. Node's fetch accepts the
+ * `dispatcher` option, but the DOM `RequestInit` type does not declare it.
+ */
+export function withDispatcher(init: RequestInit, dispatcher: Dispatcher | undefined): RequestInit {
+  if (!dispatcher) return init;
+  const pinned: RequestInit & { dispatcher: Dispatcher } = { ...init, dispatcher };
+  return pinned;
 }
 
 function withoutCredentialHeaders(headers: RequestInit['headers']): Headers {
@@ -165,6 +190,34 @@ function isPrivateHostname(hostname: string): boolean {
 async function resolveAllAddresses(hostname: string): Promise<readonly string[]> {
   const records = await lookup(hostname, { all: true, verbatim: true });
   return records.map((record) => record.address);
+}
+
+/** Resolves a hostname for a socket connection (injectable for tests); the shape of `dns.lookup` with `all`. */
+export type ConnectLookup = (hostname: string, options: LookupAllOptions, callback: (error: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void) => void;
+
+/**
+ * An HTTP dispatcher that re-checks, at connect time, every address a host
+ * name resolves to, and refuses the connection when any is private (unless
+ * the policy allows private networks). Checking the URL first and connecting
+ * later leaves a window in which DNS can change (rebinding); validating the
+ * very lookup the socket uses closes it. IP-literal hosts are not looked up
+ * and must be checked with {@link validateOutboundUrl}.
+ */
+export function pinnedDispatcher(policy: OutboundUrlPolicy, resolve: ConnectLookup = lookupCallback): Dispatcher {
+  return new Agent({
+    connect: {
+      lookup: (hostname, options, callback) => {
+        resolve(hostname, { ...options, all: true }, (error, addresses) => {
+          if (error) return callback(error, []);
+          if (addresses.length === 0) return callback(new OutboundRequestError(`outbound request blocked: ${hostname} did not resolve`), []);
+          if (policy.allowPrivateNetworks !== true && addresses.some((entry) => isPrivateAddress(entry.address))) {
+            return callback(new OutboundRequestError(`outbound request blocked: ${hostname} resolves to a private or local network address`), []);
+          }
+          return callback(null, addresses);
+        });
+      },
+    },
+  });
 }
 
 function isPrivateIpv4(octets: readonly number[]): boolean {

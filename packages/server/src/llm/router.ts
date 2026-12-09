@@ -23,6 +23,8 @@ import {
   type BilledUsage,
   type RetryPolicy,
 } from './provider-error.js';
+import type { Dispatcher } from 'undici';
+import { pinnedDispatcher, validateOutboundUrl, type OutboundUrlPolicy } from '../security/outbound-url.js';
 import { parseAnthropicStream, parseOpenAiStream } from './streams.js';
 
 export type { LlmStopReason, LlmStreamChunk } from './completion-types.js';
@@ -122,6 +124,12 @@ export interface LlmRouterOptions {
    * provider because its spend could not be measured.
    */
   allowUnpricedModels?: boolean;
+  /**
+   * Policy for a base URL supplied on a request rather than configured: it
+   * must pass the outbound URL check, and its connections refuse private
+   * addresses at connect time. Omit to trust request base URLs (tests).
+   */
+  outboundPolicy?: OutboundUrlPolicy;
 }
 
 interface ProviderCompletion {
@@ -168,6 +176,8 @@ interface WireTarget {
   label: string;
   url: string;
   headers: Record<string, string>;
+  /** Set for a request-supplied base URL under an outbound policy. */
+  dispatcher?: Dispatcher;
 }
 
 /** Custom endpoints that speak the Anthropic Messages protocol are recognised by host name. */
@@ -256,6 +266,8 @@ export class LlmRouter {
   private readonly timeoutMs: number;
   private readonly retry: RetryPolicy;
   private readonly allowUnpricedModels: boolean;
+  private readonly outboundPolicy: OutboundUrlPolicy | undefined;
+  private readonly pinned: Dispatcher | undefined;
 
   constructor(
     private readonly credentials?: LlmCredentials,
@@ -266,6 +278,21 @@ export class LlmRouter {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.retry = options.retry ?? DEFAULT_RETRY_POLICY;
     this.allowUnpricedModels = options.allowUnpricedModels ?? false;
+    this.outboundPolicy = options.outboundPolicy;
+    this.pinned = options.outboundPolicy ? pinnedDispatcher(options.outboundPolicy) : undefined;
+  }
+
+  /**
+   * The dispatcher for a base URL supplied on the request: under an outbound
+   * policy the URL must pass the literal check (an IP literal is never looked
+   * up) and its connections refuse private addresses. Configured endpoints
+   * and requests without a base URL use the default dispatcher.
+   */
+  private dispatcherFor(provider: string, callerBaseUrl: string | undefined): Dispatcher | undefined {
+    if (callerBaseUrl === undefined || !this.outboundPolicy) return undefined;
+    const checked = validateOutboundUrl(callerBaseUrl, this.outboundPolicy);
+    if (!checked.ok) throw configurationError(provider, `baseUrl refused: ${checked.reason}`);
+    return this.pinned;
   }
 
   async probe(req: LlmProbeRequest): Promise<LlmProbeResult> {
@@ -278,7 +305,7 @@ export class LlmRouter {
           url: `${(req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '')}/v1/models`,
           method: 'GET',
           headers: { Authorization: `Bearer ${req.apiKey}` },
-        });
+        }, req.baseUrl);
         return { latencyMs: Date.now() - started, model: req.model };
       case 'anthropic':
         // baseUrl lets operators point at any Anthropic-compatible endpoint
@@ -288,7 +315,7 @@ export class LlmRouter {
           'Anthropic',
           `${(req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? 'https://api.anthropic.com').replace(/\/$/, '')}/v1/messages`,
           req,
-        ));
+        ), req.baseUrl);
         return { latencyMs: Date.now() - started, model: req.model };
       case 'bedrock':
         return this.probeBedrock(req, started);
@@ -380,6 +407,7 @@ export class LlmRouter {
           signal: req.signal,
           timeoutMs: this.timeoutMs,
           retry: this.retry,
+          dispatcher: target.dispatcher,
         });
         yield* target.format === 'anthropic'
           ? parseAnthropicStream(response, req.provider)
@@ -420,6 +448,13 @@ export class LlmRouter {
 
   /** Resolves endpoint, credentials and wire format for an HTTP provider. */
   private target(req: LlmCompleteRequest): WireTarget {
+    const dispatcher = this.dispatcherFor(req.provider, req.baseUrl);
+    const target = this.endpoint(req);
+    return dispatcher ? { ...target, dispatcher } : target;
+  }
+
+  /** Endpoint, credentials and wire format for an HTTP provider, before any connection policy. */
+  private endpoint(req: LlmCompleteRequest): WireTarget {
     switch (req.provider) {
       case 'openai': {
         const base = (req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '');
@@ -470,6 +505,7 @@ export class LlmRouter {
       signal: req.signal,
       timeoutMs: this.timeoutMs,
       retry: this.retry,
+      dispatcher: target.dispatcher,
     });
     const raw = await readProviderJson(response, target.provider, target.label);
     if (target.format === 'anthropic') {
@@ -539,8 +575,11 @@ export class LlmRouter {
     };
   }
 
-  private probeHttp(request: { provider: string; label: string; url: string; method?: 'GET' | 'POST'; headers: Record<string, string>; body?: string }): Promise<Response> {
-    return fetchProvider({ ...request, timeoutMs: PROBE_TIMEOUT_MS });
+  private probeHttp(
+    request: { provider: string; label: string; url: string; method?: 'GET' | 'POST'; headers: Record<string, string>; body?: string },
+    callerBaseUrl: string | undefined,
+  ): Promise<Response> {
+    return fetchProvider({ ...request, timeoutMs: PROBE_TIMEOUT_MS, dispatcher: this.dispatcherFor(request.provider, callerBaseUrl) });
   }
 
   private anthropicProbe(provider: string, label: string, url: string, req: LlmProbeRequest) {
@@ -573,7 +612,7 @@ export class LlmRouter {
     // with x-api-key) or the OpenAI-compatible model-list probe. Accept
     // either a host URL or an OpenAI base URL that already includes /v1.
     if (isAnthropicStyleBase(base)) {
-      await this.probeHttp(this.anthropicProbe('custom', 'Custom endpoint', withApiVersion(base, 'messages'), req));
+      await this.probeHttp(this.anthropicProbe('custom', 'Custom endpoint', withApiVersion(base, 'messages'), req), req.baseUrl);
     } else {
       await this.probeHttp({
         provider: 'custom',
@@ -581,7 +620,7 @@ export class LlmRouter {
         url: withApiVersion(base, 'models'),
         method: 'GET',
         headers: { Authorization: `Bearer ${req.apiKey}` },
-      });
+      }, req.baseUrl);
     }
     return { latencyMs: Date.now() - started, model: req.model };
   }
