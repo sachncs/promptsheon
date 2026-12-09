@@ -19,6 +19,7 @@ import { validateDag } from './dag-validator.js';
 import { NotFoundError } from '@promptsheon/shared';
 import { createMetricsHook, type MetricsHookContext } from '../../observability/metrics-hooks.js';
 import type { ToolAdapter } from '../../application/execution-ports.js';
+import { modelToolName } from '../../tools/model-tool-name.js';
 
 /**
  * Invokes a registered tool on behalf of a model tool call. Implementations
@@ -128,7 +129,7 @@ function buildNodeTools(node: SubCapabilityManifest, options: BuildNodeAgentOpti
     .map((spec) => adapters.get(spec.name))
     .filter((tool): tool is ToolAdapter => tool !== undefined)
     .map((tool) => new FunctionTool({
-      name: tool.name,
+      name: modelToolName(tool.name),
       description: tool.description,
       inputSchema: tool.inputSchema,
       callback: async (input, context) => {
@@ -164,7 +165,8 @@ function configureNodeAgent(agent: Agent, node: SubCapabilityManifest, options: 
   }
   const allowedTools = node.manifest.metadata['allowedTools'];
   if (Array.isArray(allowedTools)) {
-    const allowed = new Set(allowedTools.filter((tool): tool is string => typeof tool === 'string'));
+    // The model calls tools by their model-facing names; compare in that space.
+    const allowed = new Set(allowedTools.filter((tool): tool is string => typeof tool === 'string').map(modelToolName));
     agent.addHook(BeforeToolCallEvent, (event) => {
       if (!allowed.has(event.toolUse.name)) event.cancel = `tool permission denied: ${event.toolUse.name}`;
     });

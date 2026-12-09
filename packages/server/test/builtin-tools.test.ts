@@ -47,3 +47,25 @@ describe('built-in tool adapters', () => {
       .rejects.toThrow('permission denied');
   });
 });
+
+describe('built-in tools inside an agent node', () => {
+  it('offers dotted catalog tools under model-safe names and keeps catalog names everywhere else', async () => {
+    const { ScriptedModel, textTurn, toolUseTurn } = await import('./helpers/scripted-model.js');
+    const { buildExecutorHarness, withTool } = await import('./helpers/executor-harness.js');
+    const { buildManifest, buildSubCapability } = await import('./helpers/manifest.js');
+    const registry = new ToolRegistry();
+    for (const tool of createBuiltinToolAdapters()) registry.register(tool);
+    const model = new ScriptedModel([toolUseTurn('json_parse', { value: '{"ok":true}' }, 'tu-1'), textTurn('parsed')]);
+    const harness = buildExecutorHarness({ modelFactory: () => model });
+    const base = withTool(buildSubCapability('n1'), 'json.parse');
+    const node = { ...base, manifest: { ...base.manifest, metadata: { ...base.manifest.metadata, allowedTools: ['json.parse'] } } };
+
+    const trace = await harness.executor.execute('hash', buildManifest([node]), {
+      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: { authorize: (name) => name === 'json.parse' },
+    });
+
+    expect(trace.status).toBe('completed');
+    expect(model.calls[0]?.toolSpecs.map((spec) => spec.name)).toEqual(['json_parse']);
+    expect(JSON.stringify(model.calls[1]?.messages)).toContain('{\\"ok\\":true}');
+  });
+});
