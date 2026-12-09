@@ -106,6 +106,13 @@ const groups: NavGroup[] = [
   },
 ];
 
+const WORKSPACE_ROUTE = /^\/app\/workspaces\/([^/]+)/;
+
+/** The workspace a /app/workspaces/:id/... route is showing, if any. */
+function workspaceIdFromPath(pathname: string): string | undefined {
+  return WORKSPACE_ROUTE.exec(pathname)?.[1];
+}
+
 function matchesNavHref(pathname: string, href: string): boolean {
   if (href === '/app') return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -199,7 +206,8 @@ export function AppSidebar({
     enabled: Boolean(session),
   });
   const workspaceList = workspaces.data ?? [];
-  const currentWsId = session?.orgId ?? workspaceList[0]?.id;
+  const routeWsId = workspaceIdFromPath(pathname);
+  const currentWsId = workspaceList.some((w) => w.id === routeWsId) ? routeWsId : workspaceList[0]?.id;
   const currentWs = workspaceList.find((w) => w.id === currentWsId);
 
   React.useEffect(() => {
