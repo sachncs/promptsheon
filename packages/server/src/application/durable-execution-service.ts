@@ -133,6 +133,7 @@ export class DurableExecutionService {
         });
         const traceRunId = trace?.id;
         let quotaReserved = false;
+        let spent: { tokens: number; costUsd: number } | undefined;
         this.recordEvidence({
           eventType: 'execution.started',
           job,
@@ -186,8 +187,10 @@ export class DurableExecutionService {
             signal: context.signal,
             checkpoints: context.checkpoint,
           });
-          assertRunSucceeded(result);
           const totals = executionTotals(result);
+          // Spend of a run that then fails is still spend: it must reach the trace (and so the user quota).
+          spent = { tokens: totals.totalTokens, costUsd: totals.costUsd };
+          assertRunSucceeded(result);
           if (totals.totalTokens > record.specification.resourceBudget.maxInputTokens + record.specification.resourceBudget.maxOutputTokens) {
             throw new ExecutionWorkError('token budget exhausted');
           }
@@ -236,7 +239,7 @@ export class DurableExecutionService {
             traceRunId,
           });
           await this.evidence?.flush();
-          if (traceRunId) this.traces?.finalize(traceRunId, 'error');
+          if (traceRunId) this.traces?.finalize(traceRunId, 'error', spent);
           this.scheduleAutoEval(traceRunId);
           if (quotaReserved) this.quotas?.releaseForJob(job.id);
           if (error instanceof ExecutionTimeoutError) throw new ExecutionWorkError(error.message, false, true);
@@ -292,14 +295,27 @@ function stableJson(value: unknown): string {
   return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`;
 }
 
+const finiteNumber = z.number().catch(0);
+
+/** The fields of an executor trace the job lifecycle depends on; malformed fields read as absent. */
+const RunOutcomeSchema = z.object({
+  status: z.string().optional().catch(undefined),
+  error: z.string().optional().catch(undefined),
+  retryable: z.boolean().catch(false),
+  timedOut: z.boolean().catch(false),
+  totalTokens: finiteNumber,
+  totalCost: finiteNumber,
+  totalLatencyMs: finiteNumber,
+});
+
+function readRunOutcome(value: unknown): z.infer<typeof RunOutcomeSchema> {
+  const parsed = RunOutcomeSchema.safeParse(value);
+  return parsed.success ? parsed.data : RunOutcomeSchema.parse({});
+}
+
 function executionTotals(value: unknown): { totalTokens: number; costUsd: number; totalLatencyMs: number } {
-  if (!value || typeof value !== 'object') return { totalTokens: 0, costUsd: 0, totalLatencyMs: 0 };
-  const record = value as Record<string, unknown>;
-  return {
-    totalTokens: typeof record['totalTokens'] === 'number' ? record['totalTokens'] : 0,
-    costUsd: typeof record['totalCost'] === 'number' ? record['totalCost'] : 0,
-    totalLatencyMs: typeof record['totalLatencyMs'] === 'number' ? record['totalLatencyMs'] : 0,
-  };
+  const outcome = readRunOutcome(value);
+  return { totalTokens: outcome.totalTokens, costUsd: outcome.totalCost, totalLatencyMs: outcome.totalLatencyMs };
 }
 
 /**
@@ -308,13 +324,11 @@ function executionTotals(value: unknown): { totalTokens: number; costUsd: number
  * state must mirror them rather than assume a returned trace succeeded.
  */
 function assertRunSucceeded(result: unknown): void {
-  if (!result || typeof result !== 'object') return;
-  const record = result as Record<string, unknown>;
-  const status = record['status'];
-  if (status !== 'failed' && status !== 'cancelled') return;
-  const message = typeof record['error'] === 'string' ? record['error'] : `execution ${status}`;
-  if (status === 'cancelled') throw new ExecutionWorkError(message);
-  throw new ExecutionWorkError(message, record['retryable'] === true, record['timedOut'] === true);
+  const outcome = readRunOutcome(result);
+  if (outcome.status !== 'failed' && outcome.status !== 'cancelled') return;
+  const message = outcome.error ?? `execution ${outcome.status}`;
+  if (outcome.status === 'cancelled') throw new ExecutionWorkError(message);
+  throw new ExecutionWorkError(message, outcome.retryable, outcome.timedOut);
 }
 
 const GUARDRAIL_TYPE_CONFIG_KEYS = [
