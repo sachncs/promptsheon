@@ -1,3 +1,4 @@
+import { computeCostUsd } from './pricing.js';
 import { z } from 'zod';
 import {
   BedrockRuntimeClient,
@@ -116,9 +117,9 @@ export class LlmRouter {
   /**
    * Issue a real completion against the named provider. Used by the
    * gateway after the cache misses and by the playground endpoint.
-   * Token accounting is approximate (response.usage); cost is
-   * derived from the same per-1k-token formula the metrics hook
-   * uses so the totals stay consistent across surfaces.
+   * Token counts come from the provider's usage block, falling back to
+   * a character estimate; cost comes from the shared price table in
+   * `pricing.ts` and is 0 for models without a verified price.
    */
   async complete(req: LlmCompleteRequest): Promise<LlmCompleteResult> {
     const started = Date.now();
@@ -146,7 +147,7 @@ export class LlmRouter {
     const content = result.content;
     const promptTokens = result.promptTokens ?? estimatedPromptTokens;
     const completionTokens = result.completionTokens ?? LlmRouter.estimateTokens(content);
-    const costUsd = (promptTokens / 1000) * 0.00003 + (completionTokens / 1000) * 0.00006;
+    const costUsd = computeCostUsd(req.model, { inputTokens: promptTokens, outputTokens: completionTokens }) ?? 0;
     void started;
     return {
       content,
