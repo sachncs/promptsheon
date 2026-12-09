@@ -20,16 +20,6 @@ import { NotFoundError } from '@promptsheon/shared';
 import { createMetricsHook, type MetricsHookContext } from '../../observability/metrics-hooks.js';
 import type { ToolAdapter } from '../../application/execution-ports.js';
 
-const toolRegistry = new Map<string, Agent>();
-
-/**
- * Register a Strands tool (or custom agent-as-tool) so it can be referenced
- * by name in a SubCapabilityManifest's `tools` list.
- */
-export function registerTool(name: string, agent: Agent): void {
-  toolRegistry.set(name, agent);
-}
-
 /**
  * Invokes a registered tool on behalf of a model tool call. Implementations
  * own authorization, tenancy and accounting; `toolUseId` identifies the model
@@ -128,7 +118,7 @@ export async function buildHarnessNodeAgent(
   return agent;
 }
 
-function buildNodeTools(node: SubCapabilityManifest, options: BuildNodeAgentOptions): Array<Agent | FunctionTool> {
+function buildNodeTools(node: SubCapabilityManifest, options: BuildNodeAgentOptions): FunctionTool[] {
   const adapters = new Map((options.toolAdapters ?? []).map((tool) => [tool.name, tool]));
   const adapterTools = node.manifest.tools
     .map((spec) => adapters.get(spec.name))
@@ -147,10 +137,7 @@ function buildNodeTools(node: SubCapabilityManifest, options: BuildNodeAgentOpti
       },
     }));
 
-  return [
-    ...node.manifest.tools.map((tool) => toolRegistry.get(tool.name)).filter((tool): tool is Agent => tool !== undefined),
-    ...adapterTools,
-  ];
+  return adapterTools;
 }
 
 function capToolOutput(serialized: string): string {
