@@ -67,4 +67,23 @@ describe('capability routes', () => {
     expect(missing.statusCode).toBe(404);
     expect(missing.json<{ error: { code: string } }>().error.code).toBe('NOT_FOUND');
   });
+
+  it('persists the self-evolve settings sent to the update route and rejects out-of-range values', async () => {
+    const created = await app.inject({ method: 'POST', url: '/api/capabilities', payload: { projectId, name: 'refund-triage' } });
+    const { id } = created.json<{ id: string }>();
+
+    const updated = await app.inject({
+      method: 'PUT',
+      url: `/api/capabilities/${id}`,
+      payload: { selfEvolveEnabled: true, selfEvolveMinScore: 0.9, selfEvolveMaxRevisions: 2, selfEvolveCooldownSec: 60, selfEvolveTargetEnv: 'staging' },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({ selfEvolveEnabled: true, selfEvolveMinScore: 0.9, selfEvolveMaxRevisions: 2, selfEvolveCooldownSec: 60, selfEvolveTargetEnv: 'staging' });
+
+    const fetched = await app.inject({ method: 'GET', url: `/api/capabilities/${id}` });
+    expect(fetched.json()).toMatchObject({ selfEvolveEnabled: true, selfEvolveMinScore: 0.9, selfEvolveTargetEnv: 'staging' });
+
+    const invalid = await app.inject({ method: 'PUT', url: `/api/capabilities/${id}`, payload: { selfEvolveMinScore: 1.5 } });
+    expect(invalid.statusCode).toBe(422);
+  });
 });
