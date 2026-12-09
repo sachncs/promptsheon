@@ -1,3 +1,4 @@
+import { computeCostUsd } from './pricing.js';
 import { createHash } from 'node:crypto';
 import { LlmRouter, type LlmStreamChunk } from '../llm/router.js';
 import { CircuitBreaker } from '../application/execution-resilience.js';
@@ -454,7 +455,7 @@ export class Gateway {
           content,
           promptTokens,
           completionTokens,
-          costUsd: (promptTokens / 1000) * 0.00003 + (completionTokens / 1000) * 0.00006,
+          costUsd: computeCostUsd(request.model, { inputTokens: promptTokens, outputTokens: completionTokens }) ?? 0,
         }, cacheRequest);
         return;
       } catch (err) {

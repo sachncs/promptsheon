@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { computeCostUsd, isPriced } from '../src/llm/pricing.js';
+
+describe('computeCostUsd', () => {
+  it('prices Claude Haiku 5.5 per token class', () => {
+    // 50k input at $0.10/MTok + 10k output at $0.50/MTok.
+    expect(computeCostUsd('claude-haiku-5-5', { inputTokens: 50_000, outputTokens: 10_000 })).toBeCloseTo(0.01, 10);
+    // 40k cache read at $0.01/MTok + 40k cache write at $0.125/MTok.
+    expect(computeCostUsd('claude-haiku-5-5', {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadInputTokens: 40_000,
+      cacheWriteInputTokens: 40_000,
+    })).toBeCloseTo(0.0054, 10);
+  });
+
+  it('switches to the long-prompt tier above 100k prompt tokens, cache included', () => {
+    const atThreshold = computeCostUsd('claude-haiku-5-5', { inputTokens: 100_000, outputTokens: 0 });
+    expect(atThreshold).toBeCloseTo(0.01, 10);
+    const overViaCache = computeCostUsd('claude-haiku-5-5', {
+      inputTokens: 100_000,
+      outputTokens: 1_000,
+      cacheReadInputTokens: 1,
+    });
+    expect(overViaCache).toBeCloseTo((100_000 * 0.5 + 1_000 * 2.5 + 1 * 0.05) / 1_000_000, 10);
+  });
+
+  it('resolves cloud-platform model ids to the provider price', () => {
+    expect(computeCostUsd('global.anthropic.claude-haiku-5-5', { inputTokens: 10, outputTokens: 10 }))
+      .toBe(computeCostUsd('claude-haiku-5-5', { inputTokens: 10, outputTokens: 10 }));
+  });
+
+  it('prices the simulator at zero', () => {
+    expect(computeCostUsd('promptsheon-simulator', { inputTokens: 500, outputTokens: 500 })).toBe(0);
+  });
+
+  it('returns undefined for unpriced models instead of guessing', () => {
+    expect(computeCostUsd('gpt-4', { inputTokens: 1, outputTokens: 1 })).toBeUndefined();
+    expect(isPriced('gpt-4')).toBe(false);
+    expect(isPriced('claude-haiku-5-5')).toBe(true);
+  });
+});

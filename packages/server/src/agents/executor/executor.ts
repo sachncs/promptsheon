@@ -13,6 +13,7 @@ import { CircuitBreaker, ConcurrencyLimiter } from '../../application/execution-
 import type { ModelAdapter, ToolAuthorizer, ToolRegistry } from '../../application/execution-ports.js';
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import { hashTelemetry } from '../../observability/redaction.js';
+import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
 
 export interface ExecutionTrace {
   executionId: string;
@@ -35,6 +36,28 @@ export interface NodeRunResult {
   costUsd: number;
   totalTokens: number;
   error: string;
+}
+
+/**
+ * Usage aggregated by a node run. The adapter path reports `costUsd`
+ * directly; the Strands path reports token classes only.
+ */
+interface NodeUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  cacheReadInputTokens?: number;
+  cacheWriteInputTokens?: number;
+  costUsd?: number;
+}
+
+function toTokenUsage(usage: NodeUsage): TokenUsage {
+  return {
+    inputTokens: usage.inputTokens ?? 0,
+    outputTokens: usage.outputTokens ?? 0,
+    cacheReadInputTokens: usage.cacheReadInputTokens ?? 0,
+    cacheWriteInputTokens: usage.cacheWriteInputTokens ?? 0,
+  };
 }
 
 /** Raised when the immutable execution wall-clock budget is exhausted. */
@@ -246,7 +269,7 @@ export class ManifestGraphExecutor {
       // Pre-invocation cost-cap check. Per-org / per-capability / per-invocation.
       if (this.deps.costCap) {
         const estimatedTokens = JSON.stringify(options.inputs).length / 4;
-        const estimatedCost = (estimatedTokens / 1000) * 0.00003;
+        const estimatedCost = computeCostUsd(node.manifest.model.modelId, { inputTokens: estimatedTokens, outputTokens: 0 }) ?? 0;
         const capResult = checkCostCap(
           {
             orgId: this.deps.costOrgId ?? 'unknown',
@@ -399,7 +422,7 @@ export class ManifestGraphExecutor {
           throw new ExecutionTimeoutError();
         }
         const outputText = this.extractText(result);
-        const metrics = (result as { metrics?: { accumulatedUsage?: { totalTokens?: number; costUsd?: number } } }).metrics;
+        const metrics = (result as { metrics?: { accumulatedUsage?: NodeUsage } }).metrics;
         const totalTokens = metrics?.accumulatedUsage?.totalTokens ?? 0;
 
         const postCheck = runAllGuardrails(node.postGuardrails, {
@@ -419,8 +442,10 @@ export class ManifestGraphExecutor {
 
         const finalOutput = postCheck.redactedValues[0] as string ?? outputText;
         const latencyMs = Date.now() - nodeStartedAt;
-        const cost = metrics?.accumulatedUsage?.costUsd
-          ?? (metrics?.accumulatedUsage?.totalTokens ? (metrics.accumulatedUsage.totalTokens / 1000) * 0.00003 : 0);
+        const usage = metrics?.accumulatedUsage;
+        const cost = usage?.costUsd
+          ?? (usage ? computeCostUsd(node.manifest.model.modelId, toTokenUsage(usage)) : undefined)
+          ?? 0;
 
         trace.nodeResults[node.id] = {
           nodeId: node.id,

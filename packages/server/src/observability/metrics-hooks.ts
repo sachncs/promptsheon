@@ -1,3 +1,4 @@
+import { computeCostUsd } from '../llm/pricing.js';
 import type Database from 'better-sqlite3';
 import type { AfterInvocationEvent } from '@strands-agents/sdk';
 import type { ManifestRepo } from '../repos/manifest.js';
@@ -38,6 +39,15 @@ export function createMetricsHook(ctx: MetricsHookContext): (event: AfterInvocat
       const totalTokens = usage?.totalTokens ?? 0;
       const promptTokens = usage?.inputTokens ?? 0;
       const completionTokens = usage?.outputTokens ?? 0;
+      const modelId = event.agent.model.getConfig().modelId;
+      const costUsd = modelId && usage
+        ? computeCostUsd(modelId, {
+            inputTokens: promptTokens,
+            outputTokens: completionTokens,
+            cacheReadInputTokens: usage.cacheReadInputTokens ?? 0,
+            cacheWriteInputTokens: usage.cacheWriteInputTokens ?? 0,
+          })
+        : undefined;
 
       const endedAt = Date.now();
       const startedAt = ctx.invocationStartedAt ?? endedAt;
@@ -50,7 +60,7 @@ export function createMetricsHook(ctx: MetricsHookContext): (event: AfterInvocat
         startedAt: new Date(startedAt).toISOString(),
         endedAt: new Date(endedAt).toISOString(),
         latencyMs,
-        costUsd: totalTokens ? (totalTokens / 1000) * 0.00003 : 0,
+        costUsd: costUsd ?? 0,
         promptTokens,
         completionTokens,
         totalTokens,
@@ -74,11 +84,11 @@ export function createMetricsHook(ctx: MetricsHookContext): (event: AfterInvocat
               manifestHash: ctx.manifestHash,
               executionId: ctx.executionId,
             },
-            model: undefined,
+            model: modelId,
             promptTokens,
             completionTokens,
             totalTokens: totalTokens || undefined,
-            costUsd: totalTokens ? (totalTokens / 1000) * 0.00003 : undefined,
+            costUsd,
             inputText: undefined,
             outputText: undefined,
           });
@@ -90,7 +100,7 @@ export function createMetricsHook(ctx: MetricsHookContext): (event: AfterInvocat
             ctx.traceRepo.finishSpan(span.id, {
               endTime: new Date(endedAt).toISOString(),
               totalTokens: totalTokens || undefined,
-              costUsd: totalTokens ? (totalTokens / 1000) * 0.00003 : undefined,
+              costUsd,
             });
           }
         } catch {

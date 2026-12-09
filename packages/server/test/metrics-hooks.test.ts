@@ -35,14 +35,17 @@ interface AgentMetricsLike {
 interface StubAgent {
   id: string;
   metrics: AgentMetricsLike;
+  model: { getConfig(): { modelId: string } };
 }
+
+const STUB_MODEL = { getConfig: () => ({ modelId: 'claude-haiku-5-5' }) };
 
 interface StubEvent {
   agent: StubAgent;
 }
 
 function buildEvent(agentId: string, usage: UsageLike): StubEvent {
-  return { agent: { id: agentId, metrics: { accumulatedUsage: usage } } };
+  return { agent: { id: agentId, metrics: { accumulatedUsage: usage }, model: STUB_MODEL } };
 }
 
 describe('metrics hooks', () => {
@@ -74,18 +77,19 @@ describe('metrics hooks', () => {
     expect(rows[0]!.status).toBe('completed');
   });
 
-  it('computes cost from totalTokens', async () => {
+  it('prices usage with the model price table', async () => {
     const hook = createMetricsHook({ executionId: 'exec-2', manifestHash: 'h-2', manifestRepo: repo });
     const event = buildEvent('node-b', { totalTokens: 1000, inputTokens: 500, outputTokens: 500 });
     await hook(event as never);
 
     const rows = listNodeRuns(db, 'exec-2');
-    expect(rows[0]!.costUsd).toBeCloseTo(0.00003, 8);
+    // Claude Haiku 5.5: 500 input at $0.10/MTok + 500 output at $0.50/MTok.
+    expect(rows[0]!.costUsd).toBeCloseTo(0.0003, 10);
   });
 
   it('writes zero-row when metrics missing (no throw)', async () => {
     const hook = createMetricsHook({ executionId: 'exec-3', manifestHash: 'h-3', manifestRepo: repo });
-    const event = { agent: { id: 'node-c', metrics: undefined as unknown as AgentMetricsLike } };
+    const event = { agent: { id: 'node-c', metrics: undefined as unknown as AgentMetricsLike, model: STUB_MODEL } };
     await hook(event as never);
 
     const rows = listNodeRuns(db, 'exec-3');
