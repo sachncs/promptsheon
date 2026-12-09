@@ -192,6 +192,56 @@ export class KnowledgeService {
     });
   }
 
+  /**
+   * Save machine-proposed concepts as drafts, atomically. Every proposal
+   * must be new: a proposer never overwrites knowledge a person may have
+   * reviewed. The batch is ontology-checked as a whole, so proposals may
+   * relate to each other.
+   */
+  proposeDrafts(
+    organizationId: string,
+    proposals: readonly KnowledgeConceptInput[],
+    actor: string,
+    sources: KnowledgeConcept['sources'],
+  ): StoredConcept[] {
+    const at = this.timestamp();
+    const concepts: KnowledgeConcept[] = proposals.map((input) => ({
+      id: input.id,
+      type: input.type,
+      title: input.title,
+      description: input.description,
+      ...(input.resource ? { resource: input.resource } : {}),
+      tags: input.tags,
+      aliases: input.aliases,
+      relations: dedupeRelations(input.relations),
+      sources: [...sources, ...input.sources],
+      generated: { by: actor, at },
+      verified: [],
+      status: 'draft',
+      ...(input.staleAfter ? { staleAfter: input.staleAfter } : {}),
+      body: input.body,
+      extensions: {},
+    }));
+    this.assertOntology(organizationId, concepts);
+    return this.repo.saveMany(organizationId, concepts.map((concept) => ({ concept, expectedRevision: 0 })), { action: 'create', actor });
+  }
+
+  /** IDs and titles of every concept, for a proposer to link against and avoid duplicating. */
+  catalog(organizationId: string): Array<{ id: string; title: string; status: KnowledgeStatus }> {
+    return this.repo.list(organizationId).map((concept) => ({ id: concept.id, title: concept.title, status: concept.status }));
+  }
+
+  /** Ontology errors `proposals` would introduce into the organization's knowledge. */
+  ontologyErrorsFor(organizationId: string, proposals: readonly KnowledgeConcept[]): OkfIssue[] {
+    try {
+      this.assertOntology(organizationId, proposals);
+      return [];
+    } catch (error) {
+      if (error instanceof KnowledgeOntologyError) return error.issues;
+      throw error;
+    }
+  }
+
   /** Record that `actor` reviewed the concept at `expectedRevision`; a draft becomes stable. */
   verify(organizationId: string, conceptId: string, actor: string, expectedRevision: number): StoredConcept {
     const current = this.require(organizationId, conceptId);
