@@ -4,7 +4,7 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, Play, RefreshCw, TrendingUp } from 'lucide-react';
-import { selfEvolveApi } from '@/lib/api';
+import { ApiError, selfEvolveApi } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -16,12 +16,16 @@ import { Badge } from '@/components/ui/badge';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
 
+/** Server codes meaning a cycle can never run for this capability right now. */
+const RUN_UNAVAILABLE_CODES = new Set(['SELF_EVOLVE_NOT_IMPLEMENTED', 'SELF_EVOLVE_DISABLED']);
+
 export default function SelfEvolvePage() {
   const session = useRequireSession();
   const params = useParams<{ capabilityId: string }>();
   const capabilityId = params.capabilityId;
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState<string | null>(null);
 
   const state = useQuery({
     queryKey: ['self-evolve', capabilityId],
@@ -36,7 +40,13 @@ export default function SelfEvolvePage() {
       qc.invalidateQueries({ queryKey: ['self-evolve', capabilityId] });
       setError(null);
     },
-    onError: (err) => setError(getErrorMessage(err)),
+    onError: (err) => {
+      if (err instanceof ApiError && err.code !== undefined && RUN_UNAVAILABLE_CODES.has(err.code)) {
+        setUnavailable(err.message);
+        return;
+      }
+      setError(getErrorMessage(err));
+    },
   });
 
   if (!session) return null;
@@ -53,7 +63,7 @@ export default function SelfEvolvePage() {
         actions={
           <Button
             onClick={() => runCycle.mutate()}
-            disabled={runCycle.isPending}
+            disabled={runCycle.isPending || unavailable !== null}
           >
             <Play className="mr-1.5 size-3.5" />
             {runCycle.isPending ? 'Running…' : 'Run cycle'}
@@ -107,6 +117,7 @@ export default function SelfEvolvePage() {
             <div className="flex flex-wrap items-center gap-3">
               <StatusPill kind={statusKindOf(s?.status)} />
               <Badge>{s?.status ?? 'idle'}</Badge>
+              {unavailable && <span role="alert" className="text-xs text-warning">{unavailable}</span>}
               {error && <span className="text-xs text-destructive">{error}</span>}
             </div>
           </Surface>
