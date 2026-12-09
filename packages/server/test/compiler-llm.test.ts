@@ -52,6 +52,12 @@ describe('ReasoningCompiler with a real model', () => {
     await expect(compilerFor(new ScriptedModel([textTurn(reply)])).compile(manifest())).rejects.toBeInstanceOf(CompilerOutputError);
   });
 
+  it('treats a reply cut off at max_tokens as unusable output, not an outage', async () => {
+    const model = new ScriptedModel([{ reasoning: 'thinking...', stopReason: 'maxTokens' }]);
+
+    await expect(compilerFor(model).compile(manifest())).rejects.toBeInstanceOf(CompilerOutputError);
+  });
+
   it('throws CompilerUnavailableError when the model call fails', async () => {
     const model = new ScriptedModel([errorTurn(new Error('upstream down'))]);
 
