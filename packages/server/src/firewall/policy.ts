@@ -1,6 +1,5 @@
 import type { Finding, PromptVerdict } from '../repos/prompt-scan.js';
 import type Database from 'better-sqlite3';
-import { randomUUID } from 'node:crypto';
 import { AuditChain } from '../audit/chain.js';
 import { scan } from '../security/prompt-scanner.js';
 
@@ -155,7 +154,6 @@ export class FirewallAuditWriter {
       resourceId,
       details,
     });
-    void randomUUID();
     return entry.id;
   }
 }
