@@ -31,11 +31,8 @@ export interface CostCheckResult {
 /**
  * Check whether a proposed LLM call is allowed under the configured caps.
  * Returns allowed=false with a reason when blocked.
- *
- * @param _legacyOptions Ignored. Model failover was removed; the parameter
- * remains only so existing callers compile and should be dropped.
  */
-export function checkCostCap(input: CostCheckInput, _legacyOptions?: { allowFailover?: boolean }): CostCheckResult {
+export function checkCostCap(input: CostCheckInput): CostCheckResult {
   const { orgId, capabilityId, estimatedCostUsd, config } = input;
   // Every comparison below is false for NaN, which would silently allow the call.
   if (!Number.isFinite(estimatedCostUsd) || estimatedCostUsd < 0) {
