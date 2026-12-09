@@ -1,26 +1,36 @@
-import { Agent } from '@strands-agents/sdk';
-import { z } from 'zod';
 import type { AppConfig } from '@promptsheon/shared';
 import { createModel } from '../agents/model.js';
-import { extractText } from '../agents/utils.js';
+import { LlmJudge, type JudgeModelFactory } from './judge.js';
+
+/** One tool invocation made by the agent under evaluation. */
+export interface ToolCallRecord {
+  tool: string;
+  args: Record<string, unknown>;
+  result?: unknown;
+}
 
 /**
- * Common interface for evaluators.
- * Mirrors the future Strands Evals SDK interface.
+ * Input shared by every evaluator. `toolCalls` and `transcript` carry the
+ * agent's trajectory so trajectory-oriented judges can score the steps taken
+ * rather than only the final answer.
  */
 export interface EvalInput {
   actual: string;
   expected: string;
   inputs: Record<string, unknown>;
   context?: Record<string, unknown>;
+  toolCalls?: ToolCallRecord[];
+  transcript?: string;
 }
 
+/** Outcome of scoring one input. */
 export interface EvalResult {
   score: number;
   passed: boolean;
   reasoning: string;
 }
 
+/** Scores one {@link EvalInput}. */
 export interface Evaluator {
   readonly name: string;
   evaluate(input: EvalInput): Promise<EvalResult>;
@@ -50,33 +60,33 @@ function canonicalText(value: string): string {
   }
 }
 
-const NUMERIC_RESULT = z.object({
-  score: z.number().min(0).max(1),
-  passed: z.boolean(),
-  reasoning: z.string(),
-});
+/** Evaluator that delegates to the shared {@link LlmJudge}. */
+class JudgeEvaluator implements Evaluator {
+  constructor(public readonly name: string, private readonly judge: LlmJudge) {}
 
-/**
- * LLM-as-judge evaluator. Generic; can be configured for any dimension
- * by passing a different system prompt at construction time.
- */
-class LLMJudgeEvaluator implements Evaluator {
-  constructor(public readonly name: string, private config: AppConfig, private systemPrompt: string) {}
-
-  async evaluate(input: EvalInput): Promise<EvalResult> {
-    if (this.config.llm.defaultProvider === 'simulated') {
-      return simulatedResult(this.name, input);
-    }
-    const agent = new Agent({
-      model: createModel(this.config),
-      systemPrompt: this.systemPrompt,
-      structuredOutputSchema: NUMERIC_RESULT,
-    });
-    const result = await agent.invoke(JSON.stringify(input));
-    return NUMERIC_RESULT.parse(JSON.parse(extractText(result)));
+  evaluate(input: EvalInput): Promise<EvalResult> {
+    return this.judge.judge(input);
   }
 }
 
+/**
+ * Builds a judge-backed evaluator. Under the credential-free `simulated`
+ * provider it returns a deterministic output-shape scorer instead, so local
+ * runs never reach a model.
+ */
+export function createJudgeEvaluator(
+  config: AppConfig,
+  name: string,
+  instruction: string,
+  modelFactory: JudgeModelFactory = () => createModel(config),
+): Evaluator {
+  if (config.llm.defaultProvider === 'simulated') {
+    return { name, evaluate: async (input) => simulatedResult(name, input) };
+  }
+  return new JudgeEvaluator(name, new LlmJudge(instruction, modelFactory));
+}
+
+/** Deterministic, credential-free scorer used when the provider is `simulated`. */
 function simulatedResult(name: string, input: EvalInput): EvalResult {
   const actual = input.actual.trim();
   const expected = input.expected.trim();
@@ -95,35 +105,33 @@ function simulatedResult(name: string, input: EvalInput): EvalResult {
 }
 
 /**
- * Factory for the bundled evaluators. Adds the 4 we expose to clients.
+ * Factory for the bundled evaluators. `modelFactory` overrides how judge
+ * models are built (used by tests to inject a scripted model).
  */
-export function buildEvaluatorRegistry(config: AppConfig): Map<string, Evaluator> {
+export function buildEvaluatorRegistry(config: AppConfig, modelFactory?: JudgeModelFactory): Map<string, Evaluator> {
   const reg = new Map<string, Evaluator>();
   reg.set('deterministic', new DeterministicEvaluator());
-  reg.set('llm-judge', new LLMJudgeEvaluator('llm-judge', config,
-    'You are an evaluation judge. Score the actual output against expected on 0-1. Return JSON { score, passed, reasoning }.',
-  ));
-  reg.set('helpfulness', new LLMJudgeEvaluator('helpfulness', config,
-    'You are evaluating helpfulness. Score 0-1 how helpful the actual response is. Return JSON { score, passed, reasoning }.',
-  ));
-  reg.set('coherence', new LLMJudgeEvaluator('coherence', config,
-    'You are evaluating coherence and structure. Score 0-1. Return JSON { score, passed, reasoning }.',
-  ));
-  reg.set('correctness', new LLMJudgeEvaluator('correctness', config,
-    'You are evaluating factual correctness. Score 0-1. Return JSON { score, passed, reasoning }.',
-  ));
-  reg.set('goal-success-rate', new LLMJudgeEvaluator('goal-success-rate', config,
-    'You are evaluating whether the actual output achieves the stated goal. Score 0-1. Return JSON { score, passed, reasoning }.',
-  ));
+  const judges: Array<[string, string]> = [
+    ['llm-judge', 'You are an evaluation judge. Score the actual output against expected on 0-1.'],
+    ['helpfulness', 'You are evaluating helpfulness. Score 0-1 how helpful the actual response is.'],
+    ['coherence', 'You are evaluating coherence and structure. Score 0-1.'],
+    ['correctness', 'You are evaluating factual correctness. Score 0-1.'],
+    ['goal-success-rate', 'You are evaluating whether the actual output achieves the stated goal. Score 0-1.'],
+  ];
+  for (const [name, instruction] of judges) {
+    reg.set(name, createJudgeEvaluator(config, name, instruction, modelFactory));
+  }
   return reg;
 }
 
+/** Looks up an evaluator by name, throwing when it is not registered. */
 export function getEvaluator(registry: Map<string, Evaluator>, name: string): Evaluator {
   const e = registry.get(name);
   if (!e) throw new Error(`unknown evaluator: ${name}`);
   return e;
 }
 
+/** Sorted names of every evaluator in `registry`. */
 export function listEvaluators(registry: Map<string, Evaluator>): string[] {
   return Array.from(registry.keys()).sort();
 }

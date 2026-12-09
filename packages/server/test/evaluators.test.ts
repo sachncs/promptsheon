@@ -2,15 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { buildEvaluatorRegistry, listEvaluators, getEvaluator } from '../src/evaluation/evaluators.js';
 import { LLMScorer } from '../src/agents/evaluation/scorers.js';
 import type { AppConfig } from '@promptsheon/shared';
+import { buildTestConfig } from './helpers/config.js';
 
-function buildConfig(): AppConfig {
-  return {
-    server: { port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '/tmp/cas', frontendPath: '/tmp/web', corsOrigin: '', logLevel: 'info' },
-    llm: { provider: 'openai', modelId: 'gpt-4', apiKeyEnv: 'OPENAI_API_KEY', maxRetries: 3, timeoutMs: 30000 },
-    auth: { enabled: false, jwtSecret: '' },
-    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrentCycles: 3 },
-  };
-}
+const buildConfig = (): AppConfig => buildTestConfig({ defaultProvider: 'anthropic', defaultModel: 'claude-haiku-5-5' });
 
 describe('buildEvaluatorRegistry', () => {
   it('builds registry with 6 evaluators', () => {
@@ -36,8 +30,7 @@ describe('buildEvaluatorRegistry', () => {
   });
 
   it('evaluates provider-backed names deterministically in simulator mode', async () => {
-    const config = buildConfig() as unknown as AppConfig;
-    (config.llm as { defaultProvider: string }).defaultProvider = 'simulated';
+    const config = buildTestConfig();
     const reg = buildEvaluatorRegistry(config);
 
     for (const name of ['llm-judge', 'helpfulness', 'coherence', 'correctness', 'goal-success-rate']) {
@@ -49,8 +42,7 @@ describe('buildEvaluatorRegistry', () => {
   });
 
   it('keeps the legacy scorer credential-free in simulator mode', async () => {
-    const config = buildConfig() as unknown as AppConfig;
-    (config.llm as { defaultProvider: string }).defaultProvider = 'simulated';
+    const config = buildTestConfig();
     const scorer = new LLMScorer(config);
 
     await expect(scorer.score({ actual: '{"answer":"ok"}', expected: '{"answer":"ok"}', inputs: {} })).resolves.toMatchObject({
