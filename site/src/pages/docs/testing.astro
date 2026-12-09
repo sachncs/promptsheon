@@ -40,7 +40,7 @@ pnpm knip</code></pre>
     ))}
   </div>
   <h2>The recorded live run</h2>
-  <p>The committed report is <code>packages/server/evals/results/2026-12-10.md</code>: 40 cases (28 dev, 12 held-out), 3 trials each, on <code>claude-haiku-5-5</code>. All 120 trials passed (95% Wilson interval 96.9% to 100%); the held-out split passed 36 of 36. Trials of one case are correlated, so the interval is optimistic and the per-case table is the better guide. Cumulative live spend across every run so far is $0.57. A previous run passed 114 of 120 and exposed an over-strict check and an intermittent planner failure that has not recurred; that planner failure is still open.</p>
+  <p>The committed report is <code>packages/server/evals/results/2026-12-10.md</code>: 40 cases (28 dev, 12 held-out), 3 trials each, on <code>claude-haiku-5-5</code>. All 120 trials passed (95% Wilson interval 96.9% to 100%); the held-out split passed 36 of 36. Trials of one case are correlated, so the interval is optimistic and the per-case table is the better guide. Cumulative live spend across every run so far is $0.57. A previous run passed 114 of 120 and exposed an over-strict check and an intermittent planner failure. The planner now sends DAG nodes that miss the decomposed sub-ideas back to the model for repair instead of degrading the plan; the previously failing planner cases then passed 9 of 9 live trials.</p>
   <p>These numbers describe a small, author-written suite against one model. They show the executor, planner, and compiler behave on those cases. They do not predict accuracy on your workload; write cases from your own data.</p>
   <h2>Before opening a change</h2>
   <ol>
