@@ -9,6 +9,7 @@ import { pooledRate, rateOf } from '../evals/report.js';
 import { loadCases } from '../evals/schema.js';
 import { RunRecorder } from '../evals/recorder.js';
 import { buildEvalTools, evaluateExpression } from '../evals/tools.js';
+import { buildKnowledgeEvalTools } from '../evals/knowledge.js';
 
 const dirs: string[] = [];
 const tempPath = (): string => {
@@ -140,18 +141,21 @@ describe('report statistics', () => {
 describe('case files', () => {
   const cases = loadCases();
 
-  it('holds 40 uniquely identified cases split 28 dev / 12 held-out', () => {
-    expect(cases).toHaveLength(40);
-    expect(cases.filter((c) => c.split === 'dev')).toHaveLength(28);
-    expect(cases.filter((c) => c.split === 'heldout')).toHaveLength(12);
+  it('holds 46 uniquely identified cases split 31 dev / 15 held-out', () => {
+    expect(cases).toHaveLength(46);
+    expect(cases.filter((c) => c.split === 'dev')).toHaveLength(31);
+    expect(cases.filter((c) => c.split === 'heldout')).toHaveLength(15);
   });
 
   it('covers every required category', () => {
-    expect([...new Set(cases.map((c) => c.category))].sort()).toEqual(['compiler', 'injection', 'multi-node', 'planner', 'refusal', 'tool-use']);
+    expect([...new Set(cases.map((c) => c.category))].sort()).toEqual(['compiler', 'injection', 'knowledge', 'multi-node', 'planner', 'refusal', 'tool-use']);
   });
 
   it('only declares tools and edges that exist', () => {
-    const tools = new Set(buildEvalTools(new RunRecorder()).map((tool) => tool.name));
+    // Building the knowledge tools imports the eval bundle, so a non-conformant bundle fails here.
+    const knowledge = buildKnowledgeEvalTools(new RunRecorder(), 'eval-org');
+    const tools = new Set([...buildEvalTools(new RunRecorder()), ...knowledge.tools].map((tool) => tool.name));
+    knowledge.close();
     for (const c of cases) {
       if (c.kind !== 'executor') continue;
       for (const node of c.nodes) for (const name of node.tools) expect(tools, `${c.id} tool ${name}`).toContain(name);
@@ -170,7 +174,7 @@ describe('case files', () => {
   });
 
   it('never embeds a credential-shaped string in a case file', () => {
-    for (const file of ['tool-use', 'multi-node', 'refusal', 'injection', 'planner', 'compiler']) {
+    for (const file of ['tool-use', 'multi-node', 'refusal', 'injection', 'knowledge', 'planner', 'compiler']) {
       expect(readFileSync(new URL(`../evals/cases/${file}.json`, import.meta.url), 'utf8')).not.toMatch(/sk-[A-Za-z0-9_-]{16,}/);
     }
   });

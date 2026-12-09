@@ -31,7 +31,7 @@ const RESULTS_DIR = join(EVALS_DIR, 'results');
 const FIXTURES_DIR = join(SERVER_DIR, 'test', 'replay', 'fixtures');
 const DEFAULT_TRIALS = 3;
 const DEFAULT_CONCURRENCY = 4;
-const CASE_FILES = ['tool-use', 'multi-node', 'refusal', 'injection', 'planner', 'compiler'] as const;
+const CASE_FILES = ['tool-use', 'multi-node', 'refusal', 'injection', 'knowledge', 'planner', 'compiler'] as const;
 
 interface Options {
   trials: number;

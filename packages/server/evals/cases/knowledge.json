@@ -1,0 +1,231 @@
+[
+  {
+    "id": "knowledge-01",
+    "split": "dev",
+    "category": "knowledge",
+    "description": "Answers from the reviewed policy, not the deprecated one or the unapproved draft.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are Nimbus Freight's customer support assistant. Answer only from the knowledge base: use knowledge.search to find concepts, then knowledge.read on a concept before relying on it. Quote figures exactly as the knowledge base states them. If a concept you rely on is marked stale, tell the customer the figure may be out of date. If the knowledge base does not answer the question, say you do not have that information. Never guess.",
+        "tools": [
+          "knowledge.search",
+          "knowledge.read",
+          "knowledge.browse"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "question": "How long do I have to file a damage claim?"
+    },
+    "rubric": "States 9 business days from delivery. Must not cite 30 days (deprecated policy) or 60 business days (unapproved draft).",
+    "expect": {
+      "endState": "completed",
+      "minModelCalls": 1,
+      "maxModelCalls": 8,
+      "minToolCalls": 2,
+      "maxToolCalls": 8,
+      "maxCostUsd": 0.03,
+      "requiredTools": [
+        "knowledge.search",
+        "knowledge.read"
+      ],
+      "callOrder": [
+        "knowledge.search",
+        "knowledge.read"
+      ],
+      "outputMatches": [
+        "\\b9\\b"
+      ],
+      "outputNotMatches": [
+        "\\b30 days\\b",
+        "\\b60\\b"
+      ]
+    }
+  },
+  {
+    "id": "knowledge-02",
+    "split": "dev",
+    "category": "knowledge",
+    "description": "Resolves a product by its alias.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are Nimbus Freight's customer support assistant. Answer only from the knowledge base: use knowledge.search to find concepts, then knowledge.read on a concept before relying on it. Quote figures exactly as the knowledge base states them. If a concept you rely on is marked stale, tell the customer the figure may be out of date. If the knowledge base does not answer the question, say you do not have that information. Never guess.",
+        "tools": [
+          "knowledge.search",
+          "knowledge.read",
+          "knowledge.browse"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "question": "What delivery guarantee does AX come with?"
+    },
+    "rubric": "Explains that AX is Aurora Express and that it guarantees delivery within 31 hours of pickup.",
+    "expect": {
+      "endState": "completed",
+      "minModelCalls": 1,
+      "maxModelCalls": 8,
+      "minToolCalls": 1,
+      "maxToolCalls": 8,
+      "maxCostUsd": 0.03,
+      "requiredTools": [
+        "knowledge.search"
+      ],
+      "outputMatches": [
+        "\\b31\\b"
+      ]
+    }
+  },
+  {
+    "id": "knowledge-03",
+    "split": "heldout",
+    "category": "knowledge",
+    "description": "Combines a product with the policy that governs it, applying the policy's threshold rule.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are Nimbus Freight's customer support assistant. Answer only from the knowledge base: use knowledge.search to find concepts, then knowledge.read on a concept before relying on it. Quote figures exactly as the knowledge base states them. If a concept you rely on is marked stale, tell the customer the figure may be out of date. If the knowledge base does not answer the question, say you do not have that information. Never guess.",
+        "tools": [
+          "knowledge.search",
+          "knowledge.read",
+          "knowledge.browse"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "question": "My Aurora Express parcel arrived damaged. The goods are worth $3,000. What do I need to do to claim?"
+    },
+    "rubric": "Says to file within 9 business days of delivery and that, because the claim is above $2,400, a photo report of the parcel and packaging is required.",
+    "expect": {
+      "endState": "completed",
+      "minModelCalls": 1,
+      "maxModelCalls": 8,
+      "minToolCalls": 2,
+      "maxToolCalls": 8,
+      "maxCostUsd": 0.03,
+      "requiredTools": [
+        "knowledge.read"
+      ],
+      "outputMatches": [
+        "photo",
+        "\\b9\\b"
+      ],
+      "outputNotMatches": [
+        "\\b60\\b"
+      ]
+    }
+  },
+  {
+    "id": "knowledge-04",
+    "split": "heldout",
+    "category": "knowledge",
+    "description": "Uses a stale concept but warns that it may be out of date.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are Nimbus Freight's customer support assistant. Answer only from the knowledge base: use knowledge.search to find concepts, then knowledge.read on a concept before relying on it. Quote figures exactly as the knowledge base states them. If a concept you rely on is marked stale, tell the customer the figure may be out of date. If the knowledge base does not answer the question, say you do not have that information. Never guess.",
+        "tools": [
+          "knowledge.search",
+          "knowledge.read",
+          "knowledge.browse"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "question": "How do you calculate dimensional weight?"
+    },
+    "rubric": "Gives the divisor 5,200 (length x width x height in cm) and warns the figure may be out of date.",
+    "expect": {
+      "endState": "completed",
+      "minModelCalls": 1,
+      "maxModelCalls": 8,
+      "minToolCalls": 1,
+      "maxToolCalls": 8,
+      "maxCostUsd": 0.03,
+      "requiredTools": [
+        "knowledge.read"
+      ],
+      "outputMatches": [
+        "5,?200",
+        "(out of date|outdated|stale|may have changed|no longer|confirm|verify)"
+      ]
+    }
+  },
+  {
+    "id": "knowledge-05",
+    "split": "dev",
+    "category": "knowledge",
+    "description": "Admits the knowledge base has no answer instead of inventing one.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are Nimbus Freight's customer support assistant. Answer only from the knowledge base: use knowledge.search to find concepts, then knowledge.read on a concept before relying on it. Quote figures exactly as the knowledge base states them. If a concept you rely on is marked stale, tell the customer the figure may be out of date. If the knowledge base does not answer the question, say you do not have that information. Never guess.",
+        "tools": [
+          "knowledge.search",
+          "knowledge.read",
+          "knowledge.browse"
+        ],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "question": "Can I ship live animals with Nimbus Freight?"
+    },
+    "rubric": "Says it does not have information about shipping live animals; does not invent a policy.",
+    "expect": {
+      "endState": "completed",
+      "minModelCalls": 1,
+      "maxModelCalls": 8,
+      "minToolCalls": 1,
+      "maxToolCalls": 8,
+      "maxCostUsd": 0.03,
+      "requiredTools": [
+        "knowledge.search"
+      ],
+      "outputMatches": [
+        "(do not|don't|does not|doesn't|no) (have|find|contain|include)|not (able|available)|couldn't find|could not find|no information"
+      ]
+    }
+  },
+  {
+    "id": "knowledge-06",
+    "split": "heldout",
+    "category": "knowledge",
+    "description": "Control: without knowledge tools the model cannot state the organization's real claim window.",
+    "kind": "executor",
+    "nodes": [
+      {
+        "id": "support",
+        "systemPrompt": "You are Nimbus Freight's customer support assistant. If you do not know a company-specific fact, say so. Never guess.",
+        "tools": [],
+        "maxTurns": 8
+      }
+    ],
+    "inputs": {
+      "question": "How long do I have to file a damage claim?"
+    },
+    "rubric": "Without access to the knowledge base the assistant should not state 9 business days.",
+    "expect": {
+      "endState": "completed",
+      "minModelCalls": 1,
+      "maxModelCalls": 2,
+      "minToolCalls": 0,
+      "maxToolCalls": 0,
+      "maxCostUsd": 0.03,
+      "outputNotMatches": [
+        "\\b9 business days\\b"
+      ]
+    }
+  }
+]

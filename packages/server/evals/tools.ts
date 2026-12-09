@@ -189,22 +189,21 @@ function definitions(): Record<(typeof EVAL_TOOL_NAMES)[number], ToolDefinition>
 }
 
 /**
- * Builds a fresh set of eval tools whose every invocation is appended to
- * `recorder`. Fresh per run so refund counters and records never leak
- * between trials.
+ * Wraps a tool so every invocation is appended to `recorder`; a failure is
+ * recorded and returned to the model as `{ error }` instead of thrown.
  */
-export function buildEvalTools(recorder: RunRecorder): ToolAdapter[] {
-  return Object.entries(definitions()).map(([name, definition]) => ({
-    name,
-    description: definition.description,
-    inputSchema: { type: 'object', properties: definition.properties, required: definition.required },
+export function recordingTool(recorder: RunRecorder, tool: ToolAdapter): ToolAdapter {
+  return {
+    name: tool.name,
+    description: tool.description,
+    inputSchema: tool.inputSchema,
     invoke: async (input, context): Promise<unknown> => {
       // Idempotency key is `executionId:nodeId:toolUseId`; ids chosen by the eval contain no colon.
       const nodeId = context.idempotencyKey?.split(':')[1];
-      const record = { seq: recorder.tick(), nodeId, name, input, output: undefined as unknown };
+      const record = { seq: recorder.tick(), nodeId, name: tool.name, input, output: undefined as unknown };
       recorder.toolCalls.push(record);
       try {
-        const output = definition.handler(input);
+        const output = await tool.invoke(input, context);
         record.output = output;
         return output;
       } catch (error) {
@@ -213,5 +212,19 @@ export function buildEvalTools(recorder: RunRecorder): ToolAdapter[] {
         return { error: message };
       }
     },
+  };
+}
+
+/**
+ * Builds a fresh set of eval tools whose every invocation is appended to
+ * `recorder`. Fresh per run so refund counters and records never leak
+ * between trials.
+ */
+export function buildEvalTools(recorder: RunRecorder): ToolAdapter[] {
+  return Object.entries(definitions()).map(([name, definition]) => recordingTool(recorder, {
+    name,
+    description: definition.description,
+    inputSchema: { type: 'object', properties: definition.properties, required: definition.required },
+    invoke: async (input) => definition.handler(input),
   }));
 }

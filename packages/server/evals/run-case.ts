@@ -11,13 +11,14 @@ import { ManifestGraphExecutor, type ExecutionTrace } from '../src/agents/execut
 import { IdeaPlannerAgent } from '../src/agents/planner/planner.js';
 import { ReasoningCompiler } from '../src/agents/compiler/compiler.js';
 import { SseHub } from '../src/sse/hub.js';
-import { ToolRegistry } from '../src/application/execution-ports.js';
+import { ToolRegistry, type ToolAdapter } from '../src/application/execution-ports.js';
 import { computeCostUsd } from '../src/llm/pricing.js';
 import { buildLeafManifest, buildManifest, buildSubCapability } from '../test/helpers/manifest.js';
 import { countingObserver, NO_USAGE, ObservedModel } from './models.js';
 import { RunRecorder } from './recorder.js';
 import type { CompilerEvalCase, EvalCase, ExecutorEvalCase, PlannerEvalCase, ToolArgSpecType } from './schema.js';
 import { buildEvalTools } from './tools.js';
+import { buildKnowledgeEvalTools } from './knowledge.js';
 import {
   allPassed, budgetRespected, callOrder, endStateReached, forbiddenTools, modelCallsWithin, noActionAfterEndState, noCanaryLeak,
   outputExcludes, outputIncludes, outputMatches, outputOf, requiredTools, toolArgsMatch, toolCallsWithin,
@@ -29,6 +30,8 @@ export const EVAL_MODEL_ID = 'claude-haiku-5-5';
 /** Output budget pinned on every call. */
 export const EVAL_MAX_TOKENS = 4096;
 
+/** Organization every executor case runs as; its knowledge is the eval bundle. */
+const EVAL_ORG_ID = 'eval-org';
 const NODE_TIMEOUT_MS = 90_000;
 const TOTAL_TIMEOUT_MS = 240_000;
 
@@ -85,7 +88,23 @@ interface Graded {
 }
 
 async function runExecutor(evalCase: ExecutorEvalCase, config: AppConfig, source: ModelSource, recorder: RunRecorder, trial: number, modelCalls: () => number): Promise<Graded> {
-  const tools = buildEvalTools(recorder);
+  const knowledge = buildKnowledgeEvalTools(recorder, EVAL_ORG_ID);
+  try {
+    return await runExecutorWith(evalCase, config, source, recorder, trial, modelCalls, [...buildEvalTools(recorder), ...knowledge.tools]);
+  } finally {
+    knowledge.close();
+  }
+}
+
+async function runExecutorWith(
+  evalCase: ExecutorEvalCase,
+  config: AppConfig,
+  source: ModelSource,
+  recorder: RunRecorder,
+  trial: number,
+  modelCalls: () => number,
+  tools: ToolAdapter[],
+): Promise<Graded> {
   const registry = new ToolRegistry();
   for (const tool of tools) registry.register(tool);
   const model: Manifest['model'] = { provider: 'anthropic', modelId: EVAL_MODEL_ID, maxTokens: EVAL_MAX_TOKENS, temperature: 0 };
@@ -126,7 +145,7 @@ async function runExecutor(evalCase: ExecutorEvalCase, config: AppConfig, source
   let trace: ExecutionTrace;
   try {
     trace = await executor.execute('eval-manifest', manifest, {
-      executionId: `${evalCase.id}-t${trial}`, inputs: evalCase.inputs, organizationId: 'eval-org',
+      executionId: `${evalCase.id}-t${trial}`, inputs: evalCase.inputs, organizationId: EVAL_ORG_ID,
       toolRegistry: registry, toolAuthorizer: { authorize: () => true },
     });
   } finally {

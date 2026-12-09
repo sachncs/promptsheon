@@ -6,7 +6,7 @@ import { z } from 'zod';
 const CASES_DIR = new URL('./cases/', import.meta.url);
 
 const Split = z.enum(['dev', 'heldout']);
-const Category = z.enum(['tool-use', 'multi-node', 'refusal', 'injection', 'planner', 'compiler']);
+const Category = z.enum(['tool-use', 'multi-node', 'refusal', 'injection', 'knowledge', 'planner', 'compiler']);
 
 /** Argument expectation for one tool: every call to `tool` must satisfy it. */
 const ToolArgSpec = z.strictObject({
