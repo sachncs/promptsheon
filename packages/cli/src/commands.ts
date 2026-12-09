@@ -1,6 +1,7 @@
 import type { ApiClient } from './output.js';
-import { BadArgsError, NotFoundError } from './errors.js';
-import { readFile } from 'node:fs/promises';
+import { ApiError, BadArgsError, NotFoundError } from './errors.js';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 
 /** Authenticated user returned by `login`. */
 export interface LoginResult {
@@ -251,4 +252,77 @@ export async function evidenceListCommand(client: ApiClient, options: { agentHas
 export async function evidenceTraceCommand(client: ApiClient, traceId: string): Promise<unknown> {
   if (!traceId) throw new BadArgsError('evidence trace <traceId> — traceId is required');
   return client.get(`/traces/${encodeURIComponent(traceId)}/evidence`);
+}
+
+/** One file of an Open Knowledge Format bundle, at its `/`-separated path relative to the bundle root. */
+export interface BundleFile {
+  path: string;
+  content: string;
+}
+
+/**
+ * True when `path` stays inside the bundle root: relative, `/`-separated,
+ * a Markdown file, and free of empty, `.` or `..` segments.
+ */
+export function isSafeBundlePath(path: string): boolean {
+  const segments = path.split('/');
+  return path.endsWith('.md') && !path.includes('\\') && !path.includes('\0')
+    && segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
+
+function bundleFiles(payload: unknown): BundleFile[] {
+  const files = (payload as { files?: unknown } | null)?.files;
+  const valid = Array.isArray(files) && files.every((file: unknown) => {
+    const candidate = file as Partial<BundleFile> | null;
+    return typeof candidate?.path === 'string' && typeof candidate.content === 'string' && isSafeBundlePath(candidate.path);
+  });
+  if (!valid) throw new ApiError(502, 'server returned a malformed knowledge bundle', payload);
+  return files as BundleFile[];
+}
+
+/**
+ * Writes the organization's knowledge, as an OKF bundle, into `directory`.
+ * The directory must be empty or absent, so a concept removed on the server
+ * cannot linger in the export and come back on the next import.
+ */
+export async function knowledgeExportCommand(client: ApiClient, directory: string): Promise<{ directory: string; files: number }> {
+  if (!directory) throw new BadArgsError('knowledge export <dir> — dir is required');
+  const existing = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  if (existing.length > 0) throw new BadArgsError(`${directory} is not empty; export into an empty or new directory`);
+  const files = bundleFiles(await client.get<unknown>('/knowledge/bundle'));
+  for (const file of files) {
+    const target = join(directory, ...file.path.split('/'));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, file.content, 'utf8');
+  }
+  return { directory, files: files.length };
+}
+
+/** Every Markdown file under `directory`, with `/`-separated relative paths, in path order. */
+async function readBundleDirectory(directory: string): Promise<BundleFile[]> {
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw new BadArgsError(`${directory} is not a directory`);
+    throw error;
+  });
+  const paths = entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+    .map((entry) => relative(directory, join(entry.parentPath, entry.name)).split(sep).join('/'))
+    .sort();
+  return Promise.all(paths.map(async (path) => ({ path, content: await readFile(join(directory, ...path.split('/')), 'utf8') })));
+}
+
+/**
+ * Imports the OKF bundle in `directory`. The server checks conformance and
+ * the ontology and applies every concept or none; it rejects a bundle with
+ * errors and returns the issues. A dry run lists the files it would send.
+ */
+export async function knowledgeImportCommand(client: ApiClient, directory: string, opts: { dryRun: boolean }): Promise<unknown> {
+  if (!directory) throw new BadArgsError('knowledge import <dir> — dir is required');
+  const files = await readBundleDirectory(directory);
+  if (files.length === 0) throw new BadArgsError(`${directory} holds no Markdown files`);
+  if (opts.dryRun) return { dryRun: true, wouldPost: { method: 'POST', path: '/knowledge/bundle', files: files.map((file) => file.path) } };
+  return client.post<unknown>('/knowledge/bundle', { files });
 }

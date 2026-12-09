@@ -1,6 +1,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { EXIT, PROMPTSHEON_CLI_VERSION } from '../src/version.js';
-import { evidenceListCommand, evidenceTraceCommand, specificationCreateCommand, specificationListCommand } from '../src/commands.js';
+import { evidenceListCommand, evidenceTraceCommand, knowledgeExportCommand, knowledgeImportCommand, specificationCreateCommand, specificationListCommand } from '../src/commands.js';
 
 describe('CLI version + exit codes', () => {
   it('PROMPTSHEON_CLI_VERSION is a semver string', () => {
@@ -285,5 +288,60 @@ describe('makeClient dry run', () => {
     const preview = await makeClient().post('/specifications/abc/publish', {}, { dryRun: true });
     expect(JSON.stringify(preview)).not.toContain('psk_live_should_never_print');
     expect(preview).toMatchObject({ dryRun: true, headers: { authorization: 'Bearer [redacted]' } });
+  });
+});
+
+describe('knowledge bundle commands', () => {
+  const roots: string[] = [];
+  const tempDir = async (): Promise<string> => {
+    const root = await mkdtemp(join(tmpdir(), 'okf-'));
+    roots.push(root);
+    return root;
+  };
+  afterEach(async () => {
+    for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+  });
+  const BUNDLE = {
+    files: [
+      { path: 'index.md', content: '---\nokf_version: "0.2"\n---\n# Knowledge\n' },
+      { path: 'policies/refunds.md', content: '---\ntype: Policy\n---\nRefunds within 17 days.\n' },
+    ],
+  };
+
+  it('exports into a new directory and imports the same files back', async () => {
+    const directory = join(await tempDir(), 'kb');
+    await expect(knowledgeExportCommand(fakeClient(() => BUNDLE), directory)).resolves.toEqual({ directory, files: 2 });
+    expect(await readFile(join(directory, 'policies', 'refunds.md'), 'utf8')).toBe(BUNDLE.files[1]?.content);
+
+    const posted: unknown[] = [];
+    await knowledgeImportCommand(fakeClient((_method, _path, body) => { posted.push(body); return { imported: 1, issues: [] }; }), directory, { dryRun: false });
+    expect(posted).toEqual([BUNDLE]);
+  });
+
+  it('refuses to export over existing files, which could resurrect removed concepts', async () => {
+    const directory = await tempDir();
+    await writeFile(join(directory, 'stale.md'), 'old');
+    await expect(knowledgeExportCommand(fakeClient(() => BUNDLE), directory)).rejects.toThrow(BadArgsError);
+  });
+
+  it('refuses a server path that would escape the export directory', async () => {
+    const directory = join(await tempDir(), 'kb');
+    for (const path of ['../escape.md', '/etc/escape.md', 'a//b.md', 'a\\b.md', 'notes.txt']) {
+      await expect(knowledgeExportCommand(fakeClient(() => ({ files: [{ path, content: 'x' }] })), directory), path).rejects.toThrow(/malformed/);
+    }
+  });
+
+  it('lists the files a dry-run import would send without sending them', async () => {
+    const directory = join(await tempDir(), 'kb');
+    await knowledgeExportCommand(fakeClient(() => BUNDLE), directory);
+    const client = fakeClient(() => { throw new Error('sent'); });
+    await expect(knowledgeImportCommand(client, directory, { dryRun: true }))
+      .resolves.toEqual({ dryRun: true, wouldPost: { method: 'POST', path: '/knowledge/bundle', files: ['index.md', 'policies/refunds.md'] } });
+  });
+
+  it('rejects an import from a missing or empty directory', async () => {
+    const root = await tempDir();
+    await expect(knowledgeImportCommand(fakeClient(() => null), join(root, 'missing'), { dryRun: false })).rejects.toThrow(/not a directory/);
+    await expect(knowledgeImportCommand(fakeClient(() => null), root, { dryRun: false })).rejects.toThrow(/no Markdown/);
   });
 });

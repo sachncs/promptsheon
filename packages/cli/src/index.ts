@@ -25,6 +25,8 @@ import {
   executionGetCommand,
   executionMetricsCommand,
   executionSubmitCommand,
+  knowledgeExportCommand,
+  knowledgeImportCommand,
   loginCommand,
   manifestScanCommand,
   releaseApproveCommand,
@@ -66,6 +68,8 @@ Commands:
   execution metrics                  show execution queue metrics
   evidence list                      list execution evidence
   evidence trace <id>                show evidence for one trace
+  knowledge export <dir>             write organization knowledge as an OKF bundle
+  knowledge import <dir>             import an OKF bundle (admin; all or nothing)
 
 Env:
   PROMPTSHEON_API_URL                default http://127.0.0.1:8080
@@ -144,6 +148,19 @@ async function main(argv: string[]): Promise<number> {
           });
           print(flags.format, r);
           return EXIT.OK;
+        }
+        case 'knowledge': {
+          const sub = positional[1];
+          if (sub === 'export') {
+            print(flags.format, await knowledgeExportCommand(client, positional[2] ?? ''));
+            return EXIT.OK;
+          }
+          if (sub === 'import') {
+            print(flags.format, await knowledgeImportCommand(client, positional[2] ?? '', { dryRun: flags.dryRun }));
+            return EXIT.OK;
+          }
+          usage();
+          return EXIT.BAD_ARGS;
         }
         case 'spec': {
           const sub = positional[1];
