@@ -24,6 +24,11 @@
       "types": "./dist/src/builtin-tools.d.ts",
       "import": "./dist/src/builtin-tools.js",
       "default": "./dist/src/builtin-tools.js"
+    },
+    "./config": {
+      "types": "./dist/src/types/config.d.ts",
+      "import": "./dist/src/types/config.js",
+      "default": "./dist/src/types/config.js"
     }
   },
   "files": [

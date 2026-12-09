@@ -14,6 +14,7 @@ import { ThemedSelect } from '@/components/brand/themed-select';
 import { StatusPill } from '@/components/brand/status-pill';
 import { EmptyState } from '@/components/brand/empty-state';
 import { getErrorMessage } from '@/lib/errors';
+import { DEFAULT_LLM_MODEL } from '@promptsheon/shared/config';
 
 interface Variant {
   prompt: string;
@@ -26,7 +27,7 @@ const DEFAULT_TEMP = 0.7;
 export default function PlaygroundPage() {
   const session = useRequireSession();
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
-  const [model, setModel] = useState('gpt-4');
+  const [model, setModel] = useState<string>(DEFAULT_LLM_MODEL);
   const [provider, setProvider] = useState<'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated'>('simulated');
   const [baseUrl, setBaseUrl] = useState('https://api.minimax.io/anthropic');
   const [apiKey, setApiKey] = useState('');

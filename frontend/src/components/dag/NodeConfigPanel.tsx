@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Trash2 } from 'lucide-react';
 import { BUILTIN_TOOL_SPECS } from '@promptsheon/shared/builtin-tools';
 import type { Manifest, SubCapabilityManifest, ToolSpec } from '@promptsheon/shared';
+import { DEFAULT_LLM_MODEL } from '@promptsheon/shared/config';
 
 interface NodeConfigPanelProps {
   selectedNodeId: string | null;
@@ -202,7 +203,7 @@ export function NodeConfigPanel({ selectedNodeId, manifest, onChange }: NodeConf
                   },
                 })
               }
-              placeholder="gpt-4"
+              placeholder={DEFAULT_LLM_MODEL}
             />
           </div>
           <div>

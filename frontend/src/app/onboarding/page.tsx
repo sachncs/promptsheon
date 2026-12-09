@@ -15,6 +15,7 @@ import { authApi, userApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
+import { DEFAULT_LLM_MODEL } from '@promptsheon/shared/config';
 
 const steps = [
   { id: 'welcome', label: 'Welcome', icon: Bot },
@@ -27,15 +28,15 @@ type Provider = 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
 
 const providerDefaults: Record<Provider, { model: string; placeholder: string; baseUrl: string; apiStyle: 'anthropic' | 'openai' }> = {
   openai:    { model: 'gpt-4o-mini',                       placeholder: 'sk-…',                                                                              baseUrl: 'https://api.openai.com',                    apiStyle: 'openai' },
-  anthropic: { model: 'claude-3-5-haiku-latest',          placeholder: 'sk-ant-…',                                                                           baseUrl: 'https://api.anthropic.com',                 apiStyle: 'anthropic' },
-  bedrock:   { model: 'anthropic.claude-3-5-sonnet-20241022-v2:0', placeholder: '',                                                                       baseUrl: '',                                          apiStyle: 'anthropic' },
+  anthropic: { model: DEFAULT_LLM_MODEL,                  placeholder: 'sk-ant-…',                                                                           baseUrl: 'https://api.anthropic.com',                 apiStyle: 'anthropic' },
+  bedrock:   { model: `anthropic.${DEFAULT_LLM_MODEL}`, placeholder: '',                                                                       baseUrl: '',                                          apiStyle: 'anthropic' },
   custom:    { model: '',                                  placeholder: 'paste your model id',                                                                baseUrl: 'https://api.minimax.io/anthropic',          apiStyle: 'anthropic' },
   simulated: { model: 'promptsheon-simulator',             placeholder: '',                                                                                     baseUrl: '',                                          apiStyle: 'openai' },
 };
 
 const providerLabels: Record<Provider, { title: string; hint: string }> = {
   openai:    { title: 'OpenAI',          hint: 'gpt-4o, gpt-4o-mini, gpt-4.1' },
-  anthropic: { title: 'Anthropic',       hint: 'claude-3-5-sonnet, claude-3-5-haiku' },
+  anthropic: { title: 'Anthropic',       hint: 'claude-haiku-5-5 (priced; recommended)' },
   bedrock:   { title: 'AWS Bedrock',     hint: 'Claude on AWS' },
   custom:    { title: 'Custom endpoint', hint: 'Any OpenAI- or Anthropic-compatible URL' },
   simulated: { title: 'Local simulator', hint: 'Credential-free deterministic development mode' },
@@ -361,7 +362,7 @@ function LlmStep({
   onBack: () => void;
   onNext: () => void;
 }) {
-  const initialProvider = isProvider(presetProvider) ? presetProvider : 'openai';
+  const initialProvider = isProvider(presetProvider) ? presetProvider : 'anthropic';
   const [provider, setProvider] = React.useState<Provider>(initialProvider);
   const [model, setModel] = React.useState(providerDefaults[initialProvider].model);
   const [apiKey, setApiKey] = React.useState('');
