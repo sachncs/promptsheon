@@ -166,6 +166,7 @@ jobs:
           node-version: '26'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir packages/shared build
       - name: HTTP and SQLite throughput baseline
         run: pnpm benchmark:baseline
       - name: Execution queue exactly-once baseline
