@@ -16,6 +16,8 @@ import { CircuitBreaker, ConcurrencyLimiter } from '../../application/execution-
 import type { CheckpointPort, ModelAdapter, ToolAuthorizer, ToolRegistry } from '../../application/execution-ports.js';
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import { hashTelemetry } from '../../observability/redaction.js';
+import { scanToolOutput } from '../../firewall/tool-output.js';
+import { findEgressLeak, labelUntrustedToolOutput, ToolEgressDeniedError } from './tool-boundary.js';
 import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
 
 /** Outcome of one DAG execution, including per-node results and aggregate spend. */
@@ -197,6 +199,10 @@ export class ManifestGraphExecutor {
       providerConcurrencyLimit?: number;
       toolConcurrencyLimit?: number;
       evidence?: EvidenceRecorder;
+      /** Secrets that must never appear in tool arguments, in addition to each node's system prompt. */
+      canaryStrings?: readonly string[];
+      /** Receives a warning when a tool result is flagged as a prompt-injection attempt. */
+      logger?: { warn(obj: object, msg: string): void };
       /** Overrides provider model construction for the Strands path (used to inject scripted models). */
       modelFactory?: (node: Manifest['nodes'][number]) => Model<BaseModelConfig>;
     },
@@ -654,13 +660,18 @@ export class ManifestGraphExecutor {
     const { name, input, signal, toolUseId, node, organizationId, provider, options, manifestHash } = call;
     const journalStep = `${TOOL_JOURNAL_PREFIX}${node.id}:${toolUseId}`;
     const inputHash = hashTelemetry(input);
+    const leak = findEgressLeak(input, node.manifest.prompt.systemPrompt, this.deps.canaryStrings ?? []);
+    if (leak) {
+      this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, reason: `egress:${leak}`, inputHash });
+      return Promise.reject(new ToolEgressDeniedError(name, leak));
+    }
     const journaled = call.toolJournal.get(journalStep);
     if (journaled !== undefined) {
       const replayed: unknown = JSON.parse(journaled);
       this.recordEvidence(options, manifestHash, node.id, 'tool.called', {
         name, success: true, replayed: true, inputHash, outputHash: hashTelemetry(replayed), outputLength: journaled.length,
       });
-      return Promise.resolve(replayed);
+      return Promise.resolve(this.screenToolResult(call, replayed, journaled));
     }
     const toolKey = `${organizationId}:${provider}:${name}`;
     const toolBreaker = this.toolCircuitBreakers.get(toolKey) ?? new CircuitBreaker(`durable-tool:${toolKey}`);
@@ -685,7 +696,7 @@ export class ManifestGraphExecutor {
             journaled: journalWritten, latencyMs: Date.now() - toolStartedAt,
           });
           this.closeSpan(toolSpan, 'ok');
-          return result;
+          return this.screenToolResult(call, result, serialized);
         } catch (error) {
           this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, inputHash, latencyMs: Date.now() - toolStartedAt, error: error instanceof Error ? error.name : 'unknown' });
           this.closeSpan(toolSpan, 'error');
@@ -694,6 +705,22 @@ export class ManifestGraphExecutor {
       },
       signal,
     );
+  }
+
+  /**
+   * Scans a tool result for prompt-injection markers. A flagged result is
+   * recorded as guardrail evidence, logged, and returned labelled as untrusted
+   * data; a clean result passes through unchanged.
+   */
+  private screenToolResult(call: ToolCall, result: unknown, serialized: string): unknown {
+    const verdict = scanToolOutput(serialized);
+    if (!verdict.flagged) return result;
+    const rules = verdict.findings.map((finding) => finding.rule);
+    this.recordEvidence(call.options, call.manifestHash, call.node.id, 'guardrail.decided', {
+      phase: 'tool-output', tool: call.name, allowed: true, flagged: true, rules,
+    });
+    this.deps.logger?.warn({ executionId: call.options.executionId, nodeId: call.node.id, tool: call.name, rules }, 'tool result flagged as possible prompt injection');
+    return labelUntrustedToolOutput(result, verdict);
   }
 
   /**
