@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { client } from './api';
 import type { Session } from './session';
 
-export const BootstrapStatusSchema = z.object({
+const BootstrapStatusSchema = z.object({
   needsAdmin: z.boolean(),
   needsLlm: z.boolean(),
   provider: z.string().nullable(),
@@ -13,7 +13,7 @@ export const BootstrapStatusSchema = z.object({
 
 export type BootstrapStatus = z.infer<typeof BootstrapStatusSchema>;
 
-export const CreateAdminResponseSchema = z.object({
+const CreateAdminResponseSchema = z.object({
   apiKey: z.string().min(1).optional(),
   user: z.object({
     id: z.string(),
@@ -30,7 +30,7 @@ export const CreateAdminResponseSchema = z.object({
 
 export type CreateAdminResponse = z.infer<typeof CreateAdminResponseSchema>;
 
-export const LlmProbeResponseSchema = z.object({
+const LlmProbeResponseSchema = z.object({
   ok: z.boolean(),
   latencyMs: z.number(),
   model: z.string(),

@@ -157,30 +157,6 @@ export interface VaultKeyRotation {
   reencrypted: number;
 }
 
-export interface SigningKey {
-  id: string;
-  organizationId: string;
-  label: string;
-  fingerprint: string;
-  publicKeyPem: string;
-  createdBy: string;
-  createdAt: string;
-  deactivatedAt: string | null;
-}
-
-const SigningKeySchema = z.object({
-  id: z.string().min(1),
-  organizationId: z.string().min(1),
-  label: z.string().min(1),
-  fingerprint: z.string().min(1),
-  publicKeyPem: z.string().min(1),
-  createdBy: z.string().min(1),
-  createdAt: z.string(),
-  deactivatedAt: z.string().nullable(),
-});
-
-const SigningKeyListSchema = z.array(SigningKeySchema);
-
 const VaultKeyringEntrySchema = z.object({
   id: z.number().int(),
   label: z.string(),
@@ -1471,7 +1447,7 @@ function parseWorkspaceList(raw: unknown): WorkspaceRow[] {
  * Many pages today write `unwrapArray(unknownResponse)` inline.
  * The unwrapList helper centralizes that.
  */
-export function unwrapList<T>(raw: unknown, pluralKey?: string): T[] {
+function unwrapList<T>(raw: unknown, pluralKey?: string): T[] {
   if (Array.isArray(raw)) return raw as T[];
   if (raw && typeof raw === 'object') {
     const obj = raw as Record<string, unknown>;
@@ -1494,49 +1470,6 @@ export function parseList<T>(raw: unknown, schema: z.ZodType<T>, pluralKey?: str
     throw new ApiError('The server returned invalid list data.', { code: 'INVALID_RESPONSE' });
   }
   return parsed.data;
-}
-
-export function unwrapFirst<T>(raw: unknown, pluralKey?: string): T | null {
-  const items = unwrapList<T>(raw, pluralKey);
-  return items[0] ?? null;
-}
-
-export function subscribeSSE(channel: string, onEvent: (event: unknown) => void): () => void {
-  if (typeof window === 'undefined') return () => undefined;
-  const encodedChannel = encodeURIComponent(channel.trim());
-  if (encodedChannel === '') return () => undefined;
-  let cancelled = false;
-  let active: EventSource | null = null;
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const open = () => {
-    if (cancelled) return;
-    active = new EventSource(`/api/events/${encodedChannel}`);
-    active.onmessage = (e) => {
-      let payload: unknown;
-      try {
-        payload = JSON.parse(e.data) as unknown;
-      } catch {
-        payload = { raw: e.data };
-      }
-      onEvent(payload);
-    };
-    active.onerror = () => {
-      active?.close();
-      active = null;
-      if (cancelled) return;
-      reconnectTimer = setTimeout(open, 3000);
-    };
-  };
-
-  open();
-
-  return () => {
-    cancelled = true;
-    if (reconnectTimer) clearTimeout(reconnectTimer);
-    active?.close();
-    active = null;
-  };
 }
 
 export const workspaceApi = {
@@ -2006,14 +1939,6 @@ function parseSseBlock(block: string): { event: string; data: Record<string, unk
   }
   return { event, data: parsed, timestamp: '' };
 }
-
-export const invokeApi = {
-  // Use the canonical manifest-driven path for in-product calls.
-  execute: async (data: { manifestHash: string; inputs: Record<string, unknown>; environment?: string; traceId?: string }): Promise<{ data: z.infer<typeof ExecutionRunResponseSchema> }> => {
-    const r = await client.post<unknown>('/executions', data);
-    return { data: parseExecutionRunResponse(r.data) };
-  },
-};
 
 export const datasetApi = {
   list: async (capabilityId: string): Promise<{ data: Dataset[] }> => {
@@ -2623,27 +2548,6 @@ export const repoApi = {
   },
 };
 
-export const signingKeysApi = {
-  list: async (organizationId: string): Promise<SigningKey[]> => {
-    const r = await client.get<unknown>(`/orgs/${organizationId}/signing-keys`);
-    const parsed = SigningKeyListSchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned invalid signing keys.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
-  },
-  upload: async (organizationId: string, label: string, publicKeyPem: string): Promise<SigningKey> => {
-    const r = await client.post<unknown>(`/orgs/${organizationId}/signing-keys`, { organizationId, label, publicKeyPem });
-    const parsed = SigningKeySchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned an invalid signing key.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
-  },
-  deactivate: async (organizationId: string, keyId: string): Promise<SigningKey> => {
-    const r = await client.delete<unknown>(`/orgs/${organizationId}/signing-keys/${keyId}`);
-    const parsed = SigningKeySchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned an invalid signing key.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
-  },
-};
-
 export const ideaApi = {
   plan: async (idea: string, constraints: string[] = []): Promise<{ data: z.infer<typeof PlannedDagSchema> }> => {
     const r = await client.post<unknown>('/ideas/plan', { idea, ...(constraints.length > 0 ? { constraints } : {}) });
@@ -2754,29 +2658,6 @@ export const vaultApi = {
     const parsed = VaultSecretMetadataSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid vault secret metadata.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
-  },
-};
-
-export const retentionApi = {
-  get: async (organizationId: string): Promise<{ organizationId: string; retentionDays: number }> => {
-    const r = await client.get<unknown>(`/orgs/${organizationId}/retention`);
-    const parsed = z.object({ organizationId: z.string().min(1), retentionDays: z.number().int().positive() }).safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned invalid retention settings.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
-  },
-  set: async (organizationId: string, days: number): Promise<{ organizationId: string; retentionDays: number }> => {
-    const r = await client.put<unknown>(`/orgs/${organizationId}/retention`, { organizationId, days });
-    const parsed = z.object({ organizationId: z.string().min(1), retentionDays: z.number().int().positive() }).safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned invalid retention settings.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
-  },
-  sweep: async (organizationId: string): Promise<{ swept: Array<{ table: string; deletedRows: number; cutoff: string }> }> => {
-    const r = await client.post<unknown>(`/orgs/${organizationId}/retention/sweep`);
-    const parsed = z.object({
-      swept: z.array(z.object({ table: z.string().min(1), deletedRows: z.number().int().nonnegative(), cutoff: z.string() })),
-    }).safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned invalid retention sweep data.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
   },
 };
 
