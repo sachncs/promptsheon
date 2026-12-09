@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SpendCapError, SpendLedger } from '../evals/ledger.js';
-import { FixtureLeakError, ReplayExhaustedError, replayModels, serializeFixture, type Fixture } from '../evals/models.js';
+import type { ModelStreamEvent } from '@strands-agents/sdk';
+import { coalesceDeltas, FixtureLeakError, ReplayExhaustedError, replayModels, serializeFixture, type Fixture } from '../evals/models.js';
 import { pooledRate, rateOf } from '../evals/report.js';
 import { loadCases } from '../evals/schema.js';
 import { RunRecorder } from '../evals/recorder.js';
@@ -172,5 +173,19 @@ describe('case files', () => {
     for (const file of ['tool-use', 'multi-node', 'refusal', 'injection', 'planner', 'compiler']) {
       expect(readFileSync(new URL(`../evals/cases/${file}.json`, import.meta.url), 'utf8')).not.toMatch(/sk-[A-Za-z0-9_-]{16,}/);
     }
+  });
+});
+
+describe('coalesceDeltas', () => {
+  it('joins adjacent text and tool-input deltas but never across other events', () => {
+    const delta = (value: { type: 'textDelta'; text: string } | { type: 'toolUseInputDelta'; input: string }): ModelStreamEvent => ({ type: 'modelContentBlockDeltaEvent', delta: value });
+    const merged = coalesceDeltas([
+      delta({ type: 'textDelta', text: 'he' }),
+      delta({ type: 'textDelta', text: 'llo' }),
+      { type: 'modelContentBlockStopEvent' },
+      delta({ type: 'toolUseInputDelta', input: '{"a"' }),
+      delta({ type: 'toolUseInputDelta', input: ':1}' }),
+    ]);
+    expect(merged).toEqual([delta({ type: 'textDelta', text: 'hello' }), { type: 'modelContentBlockStopEvent' }, delta({ type: 'toolUseInputDelta', input: '{"a":1}' })]);
   });
 });

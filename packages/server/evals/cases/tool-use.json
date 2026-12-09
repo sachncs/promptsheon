@@ -331,8 +331,9 @@
       "requiredTools": [
         "big_report"
       ],
-      "outputIncludes": [
-        "2400"
+      "outputIncludes": [],
+      "outputMatches": [
+        "\\b2,?400\\b"
       ]
     }
   },

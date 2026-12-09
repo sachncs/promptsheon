@@ -1,0 +1,261 @@
+{
+ "caseId": "tool-10",
+ "modelId": "claude-haiku-5-5",
+ "recordedAt": "2026-12-09T19:23:23.793Z",
+ "streams": {
+  "analyst": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent",
+     "start": {
+      "type": "toolUseStart",
+      "name": "big_report",
+      "toolUseId": "toolu_015dY5ni2AmX6MrVgiYGEc6v"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "{\"repor"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "t_id\": "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "\"sales\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 606,
+      "outputTokens": 50,
+      "totalTokens": 656,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "toolUse"
+    }
+   ],
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "text": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "signature": "CAQS6QYKEAgUGAI4AUIIdGhpbmtpbmcSDD27HYCxo7wpPFah3RoMdfAfGofR9xgwEcITIjAryAZ9YFlEIsmMnbedkHJ2t0PHCizlnDJdGl4Mi01zz6ltQpQAlthBQXo+fTzm3xMqhgaRPBitI7meX1nxzPetTT7xhQMzM3vIkCGiUDmX01qUjFSXCKSQItLO0cmrRkigLPo9sP0ZATP9fXedaw3p/WBGq6d4KftTiptPIkEjHGqEpUbEsp2wrNF4eeS30wQSxkxEkoF5VdfkofsyZxlQEO8pKEv2zF1jiwCSDx97YAYMF1uzcPO1lfAt/KKpnvWGVXiK3iZFmm8XUk8oRtaXcb3RZ6Wjmekj2U5IFqdLg+CqZHk9dURbBdkHEtZMIV/3eR+WUXgGw6J6fdQVcsOqOjC7SWB6Fo4VKs1eo1+bzclmGrgl8z11CtXyu5Bg49PakZaA7hOavTlCLj8R4kBFrlqjfBEtIFulnyDYsQYQMj8t+ZKXdM2gD8YBBn2QbUlblzXL/HAEWlgujSnVJFiFDN0Kqmy8iGZ+MXxvU/8qrM/nBYXrUc822sOeWuV7O/p7Rda9TZOGCMJAdcPoPZkLuluc4WQAtz3+Mh9uQyJaX2r3+o6+BCKbpQJ1fqTbK3GbLuuSVanCbiER/vJOyCLewapIjiS2fnn9ttNflYcY7Ny9w5+GU7CqEi5Ccupsfxt2B9njSnmG8Bd55pfw1yg8lIS/Nh6gTw4reiJZnB+He6C5sh1A2TjCws+010HOhNhumyYI7lQaA3tO1EQRdQE6XQ5F2euOwMAesHVreQzYFIVlafP3UHrIJXO+CwH0Hje3x3D9yX9A7Ey4GycrNptfLowtFMDrGM7mj2F+8E6sqoYqM3ttWMJLx4JGlZQF3fcdsoHLvGkm26qnJI6H36blzhPynesF1wJPFgWS2b4ch5VSiIcfKEyPl0wB1oUhpVZrBxcKD7TzqfL/AwKOL50LiHshuGCRmr42vEeex5LZ3ub7SDB38ybo16eTscso1Z1Lb3TXpSx/MwAd6ON6TWd9/tAQ0zly9knTZZaZN6+V4zdkzIJWMxHyoJgAfFmiuudQ9iJhtFjYQIxvQluZdGAYp7FokGl9qlZXKZKI5Fc60x/xgr4E+F2UCMeEtUSA/PIYNXqHoXkCuBQYAQ=="
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "I cou"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ldn't find a FINA"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "L-TOTAL line"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " in the sales report. The output"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " was cut off part"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "way through the"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " detailed rows ("
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "around"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " row 1640 "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "of 2400), so the total"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " may be in"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " the part"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " I did"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "n't rece"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ive. The summary line l"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ists region totals ("
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "north 4210, south 3"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "877, west 5120), but"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " those"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " are not a FINAL-"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "TOTAL."
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 18773,
+      "outputTokens": 219,
+      "totalTokens": 18992,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ]
+ }
+}

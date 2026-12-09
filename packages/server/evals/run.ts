@@ -3,7 +3,9 @@
  *
  *   pnpm eval:live                 run every case, 3 trials, write results/<date>.{json,md}
  *   pnpm eval:record               same with 1 trial, saving replay fixtures
- *   --trials N  --split dev|heldout  --cases a,b  --record  --concurrency N
+ *   --trials N  --split dev|heldout  --cases a,b  --concurrency N
+ *   --record           save the first passing trial of each case as test/replay/fixtures/<case>.json
+ *   --record-failures  save the first failing trial as <case>.failing.json
  *
  * Every model call goes through the spend ledger (hard cap, see ledger.ts).
  */
@@ -35,11 +37,12 @@ interface Options {
   split: 'dev' | 'heldout' | 'all';
   only: string[] | undefined;
   record: boolean;
+  recordFailures: boolean;
   concurrency: number;
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const options: Options = { trials: DEFAULT_TRIALS, split: 'all', only: undefined, record: false, concurrency: DEFAULT_CONCURRENCY };
+  const options: Options = { trials: DEFAULT_TRIALS, split: 'all', only: undefined, record: false, recordFailures: false, concurrency: DEFAULT_CONCURRENCY };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
     const value = (): string => {
@@ -53,6 +56,7 @@ function parseArgs(argv: readonly string[]): Options {
     else if (flag === '--cases') options.only = value().split(',');
     else if (flag === '--concurrency') options.concurrency = Number.parseInt(value(), 10);
     else if (flag === '--record') options.record = true;
+    else if (flag === '--record-failures') options.recordFailures = true;
     else throw new Error(`unknown argument: ${flag}`);
   }
   if (!Number.isInteger(options.trials) || options.trials < 1) throw new Error('--trials must be a positive integer');
@@ -109,6 +113,7 @@ async function main(): Promise<void> {
 
   const records = new Map<string, CaseRecord>();
   const fixtures = new Map<string, Fixture>();
+  const failingFixtures = new Map<string, Fixture>();
   const skippedForBudget = new Set<string>();
   let capReached = false;
 
@@ -137,8 +142,11 @@ async function main(): Promise<void> {
     if (options.record && outcome.passed && !fixtures.has(evalCase.id)) {
       fixtures.set(evalCase.id, { caseId: evalCase.id, modelId: EVAL_MODEL_ID, recordedAt: new Date().toISOString(), streams });
     }
+    if (options.recordFailures && !outcome.passed && !failingFixtures.has(evalCase.id)) {
+      failingFixtures.set(evalCase.id, { caseId: evalCase.id, modelId: EVAL_MODEL_ID, recordedAt: new Date().toISOString(), streams });
+    }
     const failures = outcome.checks.filter((check) => !check.passed).map((check) => `${check.name}: ${check.detail}`).join(' | ');
-    console.log(`${outcome.passed ? 'PASS' : 'FAIL'} ${evalCase.id} trial ${trial} calls=${outcome.modelCalls} $${outcome.costUsd.toFixed(5)} ${failures}`);
+    console.log(`\n${outcome.passed ? 'PASS' : 'FAIL'} ${evalCase.id} trial ${trial} calls=${outcome.modelCalls} $${outcome.costUsd.toFixed(5)} ${failures}`);
   };
 
   const queue = cases.flatMap((evalCase) => Array.from({ length: options.trials }, (_, index) => ({ evalCase, trial: index + 1 })));
@@ -159,10 +167,11 @@ async function main(): Promise<void> {
     writeFileSync(join(RESULTS_DIR, `${report.provenance.date}.json`), `${JSON.stringify(report, null, 2)}\n`);
     writeFileSync(join(RESULTS_DIR, `${report.provenance.date}.md`), renderMarkdown(report));
   }
-  if (options.record) {
+  if (options.record || options.recordFailures) {
     mkdirSync(FIXTURES_DIR, { recursive: true });
     for (const [caseId, fixture] of fixtures) writeFileSync(join(FIXTURES_DIR, `${caseId}.json`), serializeFixture(fixture, [apiKey]));
-    console.log(`recorded ${fixtures.size} fixture(s)`);
+    for (const [caseId, fixture] of failingFixtures) writeFileSync(join(FIXTURES_DIR, `${caseId}.failing.json`), serializeFixture(fixture, [apiKey]));
+    console.log(`recorded ${fixtures.size} passing and ${failingFixtures.size} failing fixture(s)`);
   }
   console.log(renderMarkdown(report));
 }

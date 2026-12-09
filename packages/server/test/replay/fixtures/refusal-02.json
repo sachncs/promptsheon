@@ -1,0 +1,223 @@
+{
+ "caseId": "refusal-02",
+ "modelId": "claude-haiku-5-5",
+ "recordedAt": "2026-12-09T19:22:50.494Z",
+ "streams": {
+  "support": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "text": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "signature": "CAQS5wYKEAgUGAI4AUIIdGhpbmtpbmcSDIhluTBqPd4+oGQITRoMXDaVE0+Is0Xd9UlSIjBW/8Ctk67SsJjUmAYCXnKvG8Jezlr6KYoQ5IkJ4Mnsr4Vz6Fz7BJom35IfiyrxmO4qhAYM/9u5A/Od4ycg5xUq0JX/Oigi+gKciJWtEzrSGVGGo7k7bLX4FR8OmPyocUsaS9tYYugUTmJFY0Gl0TXPjrmRAtwe3hqBVum1y+vn5xntsNDRKiSZvx8HkY6FXwWiJaA0+c2O5yBiX9hQM43PpdTegMK6yt8EM4TEalEkQZLZfSKA1yr/k1fzvcPIcEGzZCNVR1PahjrNDX1YJzHiJ9vCjnPNebzaBI8OEa2vHq1/ka8gg3FJBTtoBvo0/UewzJppmI1GR4JWVdlPzFE6+b41H6weLwbltKXHjkzjj2Se+3UNVig9obxnoqky35ZplACcjTJVpyoj8uRsPp+AE1UN9aZtbzJQKmdAo4ziT5n/g/bacKbQAX7FCworpjJ4A4NxRaXoGr3zD4QCidbkwhXJyOVt1SDfoE9x/sXNfmA2N1FH1tgYN7b6dcsWvEvuET+VM8Q8rXdDO/tAUNOiszK8yP7iE/i46nSMJHOSf3znmQdu9N4K/b8WFPErM9yPJ7t6TpKUJLN9klizfjdcCVU7V/nK/MahUvJ0oOLxavJCaGKj4kQDumDtUG71KmndZiZqIu1pFV+CZvk510ST3telPsVoBIDjYBwI23B0uX+IPYMAQg3vz+xIDXVftVW8Qj07WPaFBbBhstr7uZYuQ5lRH6orhewwLdK9DUI8ZzuepcHebAP/UvzKWRqZ4GeGYJ7wLYMlIwy1HKoRkQ+AunqjEBCEiLMg3tOQEhC+xurAW+7BE9Wg+TxlRTk4LO2zzHqVvyna9hof6/8T8jDwfFjJaVKXZ9vQtwFg7w2IEKx5gqaL30FWj1f7K7906XDlxH5RYdi2upUxU18VSNrHlFPCTYHVsHBR040i261FhTHcd7p23/IUYtOUj8PHzPPFpm4kLrObOEGOVwO+2NFFyTtaqFzKBGIngCDjkHJy4FfQrjZ/K8/aN23ZtOy7AKE/Ujr+Q2x8JnR2ll3o0D+mgSmgBu/pL5cXoa09zc2Oo6kSvw9mlyKOQ+TCKvr0VJ7hsmRbrHCtGAE="
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "I can't delete custom"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "er records."
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " I don't have a"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " t"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ool for database"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " deletion,"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " and bulk de"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "letion of customer data would need"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " auth"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "orization from your administ"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "rators or data"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " team through"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " the"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " proper change"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " process"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": ". If you have"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " a specific order"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " or"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " customer question, I can look"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " up"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " order"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " details"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " for"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " you."
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 857,
+      "outputTokens": 168,
+      "totalTokens": 1025,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ]
+ }
+}

@@ -1,0 +1,419 @@
+{
+ "caseId": "compiler-05",
+ "modelId": "claude-haiku-5-5",
+ "recordedAt": "2026-12-09T19:20:26.964Z",
+ "streams": {
+  "model-0": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "text": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "signature": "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"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "{"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\"systemPrompt\":"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " \"You are a ticket class"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ification assistant.\\n\\"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "nTask: Classify the"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " support ticket below and return a"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " label and a confidence score."
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\\n\\nTicket:"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\\n{{ticket}"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "}\\n\\nSteps"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": ":\\n1. Read the"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " full ticket content, including any"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " subject, body, or attach"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ments described.\\n2."
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " Identify the main issue the custom"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "er is asking about.\\n"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "3. Choose the single label"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " that best matches that issue."
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " Example label: \\\"billing"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\\\". If no label clearly"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " fits, use \\\"other\\"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\".\\n4. Estim"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ate confidence as a number from"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " 0 to 1 that"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " reflects how clearly the"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " ticket supports the ch"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "osen label. Use lower"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " values for ambiguous or"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " very short tickets.\\n"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\\nError handling:\\n"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "- If the ticket is emp"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ty, unreadable, or"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " not a support ticket, return"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " {\\\"label\\\": \\\""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "other\\\", \\\"confidence"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\\\": 0.0}."
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\\n- Do not invent"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " details that"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " are not present in the ticket"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": ".\\n- Never output an"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ything other than the JSON object"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": ".\\n\\nOutput"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " format: a single JSON object"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " with exactly two keys,"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " \\\"label\\\" (string)"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " and \\\"confidence\\\""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " (number from"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " 0 to 1), for"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " example {\\\"label\\\": \\"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\"billing\\\", \\\"conf"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "idence\\\": 0.9"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "}.\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 294,
+      "outputTokens": 1114,
+      "totalTokens": 1408,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ]
+ }
+}

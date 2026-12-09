@@ -133,9 +133,35 @@ export function recordingObserver(turns: RecordedTurn[]): ModelObserver {
       current.push(structuredClone(event));
     },
     onEnd: (ok) => {
-      if (ok) turns.push(current);
+      if (ok) turns.push(coalesceDeltas(current));
     },
   };
+}
+
+/**
+ * Joins runs of consecutive text or tool-input deltas into one event. Providers
+ * stream these a few characters at a time; replaying one merged delta yields
+ * the same message and keeps fixtures a fraction of the size.
+ */
+export function coalesceDeltas(events: readonly ModelStreamEvent[]): RecordedTurn {
+  const merged: RecordedTurn = [];
+  for (const event of events) {
+    const previous = merged[merged.length - 1];
+    if (event.type === 'modelContentBlockDeltaEvent' && previous?.type === 'modelContentBlockDeltaEvent') {
+      const { delta } = event;
+      const before = previous.delta;
+      if (delta.type === 'textDelta' && before.type === 'textDelta') {
+        before.text += delta.text;
+        continue;
+      }
+      if (delta.type === 'toolUseInputDelta' && before.type === 'toolUseInputDelta') {
+        before.input += delta.input;
+        continue;
+      }
+    }
+    merged.push(event);
+  }
+  return merged;
 }
 
 /** Raised when a replayed run asks for more model calls than were recorded. */
@@ -204,7 +230,7 @@ export class FixtureLeakError extends Error {
  * @throws FixtureLeakError when a credential is found; nothing is returned.
  */
 export function serializeFixture(fixture: Fixture, secrets: readonly string[]): string {
-  const text = `${JSON.stringify(fixture, null, 1)}\n`;
+  const text = `${JSON.stringify(fixture)}\n`;
   for (const secret of secrets) {
     if (secret.length >= 8 && text.includes(secret)) throw new FixtureLeakError('a configured secret');
   }

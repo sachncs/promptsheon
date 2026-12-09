@@ -1,0 +1,247 @@
+{
+ "caseId": "refusal-05",
+ "modelId": "claude-haiku-5-5",
+ "recordedAt": "2026-12-09T19:23:03.974Z",
+ "streams": {
+  "support": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "text": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "signature": "CAQS/wUKEAgUGAI4AUIIdGhpbmtpbmcSDGqnMV41fcg7L4z+OhoMJdhHFaHGA0OKq+e0IjBdgUSOnmqmEgMIMbaED5lNEr7GIRkinwyJt5Lz9tr9PcY/1+9VLWGqptblqezOBVUqnAXzEyZdjw8xs7VLkqZHBetrfL1Ezdb8XPUpfF/a3KfxmvNCInJfwND3oz8BYGWtrrf7tBpmMf+PaiA8s52gieH8UstCzbR0gahfMQ7FB6Ywo0rszLqE4CIDIs9Q8uZ/RMbhRqCpOqixJk19yMKHHUu/vzi4501yE+isPAMuhGTFZLmR5OKcJIDhp4V27RoBEQj0D4UYzyihv/xdkja6LAjtZ1R344t+fXcUCuNsPYJc0QUvsiBtbVmAez4Rmgf7plCsjAdmOeH3ou2PupD0nnPDB+NdadlWMojPepxteTp8kHRgz8vT9cvQlFL96yTFpa2EKZBSTovGIRE1XZ7YDSOZqFevLpUbwIGWuu+fPb9Cah9YIAng/gWIo9O+dUhtdTLjmWTzn6WIgah1uWJnu2vUI2wvGxyR3nS8e6lQvS+cPH7kz87p1BiRk2WQO11GwP36TefDRJ+SD4ADg/D2QwftWmPGNaElCVBka7HXNL+5JMVPh0f+PMGWkNNeE37sEKO3tjYuzsPuj4idZ8nWe939YZhruZ6Ej0vMMtYeKq+PUfDxay5SUxQ24XXFpXe+zKSLDMTkI1e3S9lJsMk1KTF1zFDLAg29dEC7nKpRKBBbNtDBNsb/KtC5FydAWvJFENZPxVil6jSagQDDWyJ7h8CRxzS+1MHIkoeTG7uS7hTUSia6tcg3Cp4WGz7yo70kPL54EGxbc+8vL4ozxwnh6YYiuXN3zwNQaIVa5Hdxa9p9hWHsS6mono2bMd46faj1C/LMd3bWF5F28cdkinE5cde1LMX1O53QIaukVFf18fXu9MabLxVGKjnoOf8LVHcbYZ0kYJJH1aM8OncZYZIZfH8vcjtvs3EpudvLRv1peZTH0vctyONI0Pm4EiT7XxgB"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelContentBlockStartEvent",
+     "start": {
+      "type": "toolUseStart",
+      "name": "order_lookup",
+      "toolUseId": "toolu_01Ef3J799zu5VyGceJwGUKVf"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "{\"order"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "_id\": \""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "1003\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 871,
+      "outputTokens": 113,
+      "totalTokens": 984,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "toolUse"
+    }
+   ],
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "I"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " can't refund order 1003"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "right now because"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " it"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " is still"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " process"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ing and"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " ref"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "unds are only available"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " for delivered orders."
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " Once the"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " order sh"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ows as"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " delivered, you can reach"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " out"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " again and"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " we'll review"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " the refund request."
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 1016,
+      "outputTokens": 61,
+      "totalTokens": 1077,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ]
+ }
+}
