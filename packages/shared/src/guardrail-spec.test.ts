@@ -12,6 +12,7 @@ describe('GuardrailSpecSchema', () => {
     (pattern) => {
       const r = GuardrailSpecSchema.safeParse({ type: 'regex', config: { pattern } });
       expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.issues[0]?.path).toEqual(['config', 'pattern']);
     },
   );
 
@@ -20,7 +21,9 @@ describe('GuardrailSpecSchema', () => {
   });
 
   it('rejects llm-judge in block mode but allows warn', () => {
-    expect(GuardrailSpecSchema.safeParse({ type: 'llm-judge', config: {} }).success).toBe(false);
+    const blocked = GuardrailSpecSchema.safeParse({ type: 'llm-judge', config: {} });
+    expect(blocked.success).toBe(false);
+    if (!blocked.success) expect(blocked.error.issues[0]?.path).toEqual(['onFailure']);
     expect(GuardrailSpecSchema.safeParse({ type: 'llm-judge', config: {}, onFailure: 'warn' }).success).toBe(true);
   });
 
@@ -34,5 +37,8 @@ describe('validateRegexPattern', () => {
     expect(validateRegexPattern('abc')).toBeNull();
     expect(validateRegexPattern('')).not.toBeNull();
     expect(validateRegexPattern('(a)\\1')).not.toBeNull();
+    expect(validateRegexPattern('a'.repeat(257))).toMatch(/exceeds/);
+    expect(validateRegexPattern('a+b+c+d+')).toMatch(/unbounded/);
+    expect(validateRegexPattern('[(]+x')).toBeNull();
   });
 });
