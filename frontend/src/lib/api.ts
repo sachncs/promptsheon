@@ -157,6 +157,30 @@ export interface VaultKeyRotation {
   reencrypted: number;
 }
 
+export interface SigningKey {
+  id: string;
+  organizationId: string;
+  label: string;
+  fingerprint: string;
+  publicKeyPem: string;
+  createdBy: string;
+  createdAt: string;
+  deactivatedAt: string | null;
+}
+
+const SigningKeySchema = z.object({
+  id: z.string().min(1),
+  organizationId: z.string().min(1),
+  label: z.string().min(1),
+  fingerprint: z.string().min(1),
+  publicKeyPem: z.string().min(1),
+  createdBy: z.string().min(1),
+  createdAt: z.string(),
+  deactivatedAt: z.string().nullable(),
+});
+
+const SigningKeyListSchema = z.array(SigningKeySchema);
+
 const VaultKeyringEntrySchema = z.object({
   id: z.number().int(),
   label: z.string(),
@@ -2658,6 +2682,56 @@ export const vaultApi = {
     const parsed = VaultSecretMetadataSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid vault secret metadata.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
+  },
+};
+
+export const signingKeysApi = {
+  list: async (organizationId: string): Promise<SigningKey[]> => {
+    const r = await client.get<unknown>(`/orgs/${encodeURIComponent(organizationId)}/signing-keys`);
+    const parsed = SigningKeyListSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid signing keys.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
+  upload: async (organizationId: string, label: string, publicKeyPem: string): Promise<SigningKey> => {
+    const r = await client.post<unknown>(`/orgs/${encodeURIComponent(organizationId)}/signing-keys`, { organizationId, label, publicKeyPem });
+    const parsed = SigningKeySchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid signing key.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
+  deactivate: async (organizationId: string, keyId: string): Promise<SigningKey> => {
+    const r = await client.delete<unknown>(`/orgs/${encodeURIComponent(organizationId)}/signing-keys/${encodeURIComponent(keyId)}`);
+    const parsed = SigningKeySchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid signing key.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
+};
+
+const RetentionSettingSchema = z.object({ organizationId: z.string().min(1), retentionDays: z.number().int().positive() });
+const RetentionSweepSchema = z.object({
+  swept: z.array(z.object({ table: z.string().min(1), deletedRows: z.number().int().nonnegative(), cutoff: z.string() })),
+});
+
+export type RetentionSetting = z.infer<typeof RetentionSettingSchema>;
+export type RetentionSweepResult = z.infer<typeof RetentionSweepSchema>;
+
+export const retentionApi = {
+  get: async (organizationId: string): Promise<RetentionSetting> => {
+    const r = await client.get<unknown>(`/orgs/${encodeURIComponent(organizationId)}/retention`);
+    const parsed = RetentionSettingSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid retention settings.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
+  set: async (organizationId: string, days: number): Promise<RetentionSetting> => {
+    const r = await client.put<unknown>(`/orgs/${encodeURIComponent(organizationId)}/retention`, { organizationId, days });
+    const parsed = RetentionSettingSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid retention settings.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
+  sweep: async (organizationId: string): Promise<RetentionSweepResult> => {
+    const r = await client.post<unknown>(`/orgs/${encodeURIComponent(organizationId)}/retention/sweep`);
+    const parsed = RetentionSweepSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid retention sweep data.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
   },
 };
 

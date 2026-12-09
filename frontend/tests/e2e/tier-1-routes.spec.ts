@@ -20,6 +20,8 @@ const ROUTES = [
   '/app/users',
   '/app/webhooks',
   '/app/settings',
+  '/app/settings/signing-keys',
+  '/app/settings/retention',
   '/app/approvals',
   '/app/approvals/test-id',
   '/app/alerts/active',

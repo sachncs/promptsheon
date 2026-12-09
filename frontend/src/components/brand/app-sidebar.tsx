@@ -95,6 +95,8 @@ const groups: NavGroup[] = [
       { href: '/app/admin/teams', label: 'Teams + SSO', icon: Users },
       { href: '/app/admin/security', label: 'Prompt security', icon: Users },
       { href: '/app/vault', label: 'Vault', icon: KeyRound },
+      { href: '/app/settings/signing-keys', label: 'Signing keys', icon: ShieldCheck },
+      { href: '/app/settings/retention', label: 'Data retention', icon: Gauge },
       { href: '/app/workspaces', label: 'Workspaces', icon: FolderOpen },
       { href: '/app/users', label: 'Users', icon: Users },
       { href: '/app/api-keys', label: 'API keys', icon: KeyRound },
