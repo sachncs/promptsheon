@@ -1,3 +1,4 @@
+/** Event types a server-sent stream can carry. */
 export type SseEventType =
   | 'log'
   | 'progress'
@@ -7,6 +8,7 @@ export type SseEventType =
   | 'heartbeat'
   | 'alert';
 
+/** A server-sent event with its type, payload, time and optional execution id. */
 export interface SseEvent {
   type: SseEventType;
   data: unknown;
@@ -14,6 +16,7 @@ export interface SseEvent {
   executionId?: string;
 }
 
+/** A connected stream consumer that can be sent events and closed. */
 export interface SseClient {
   id: string;
   send(event: SseEvent): void;

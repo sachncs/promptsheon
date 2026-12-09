@@ -1,3 +1,4 @@
+/** A cron schedule that runs the handler registered for its `kind`. */
 export interface Schedule {
   id: string;
   workspaceId: string;

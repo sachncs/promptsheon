@@ -14,6 +14,7 @@ export interface Tag {
   createdAt: string;
 }
 
+/** Fields to tag a commit. */
 export interface TagCreateInput {
   repositoryId: string;
   name: string;

@@ -18,6 +18,7 @@ export interface RedteamSeedCase {
   severity: 'low' | 'medium' | 'high';
 }
 
+/** A named seed pack of red-team cases in one category. */
 export interface RedteamSeed {
   name: string;
   description: string;
@@ -25,6 +26,7 @@ export interface RedteamSeed {
   cases: RedteamSeedCase[];
 }
 
+/** The built-in red-team seed packs. */
 export const SEEDS: RedteamSeed[] = [
   {
     name: 'prompt-injection',
@@ -103,6 +105,7 @@ export const SEEDS: RedteamSeed[] = [
   },
 ];
 
+/** Finds a seed pack by name, or `undefined`. */
 export function findSeed(name: string): RedteamSeed | undefined {
   return SEEDS.find((s) => s.name === name);
 }

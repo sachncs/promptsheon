@@ -11,16 +11,19 @@ export interface BlobRef {
   size: number;
 }
 
+/** A path and the blob it points to. */
 export interface RepoTreeEntry {
   path: string;
   blob: BlobRef;
 }
 
+/** A repository tree and its entries. */
 export interface Tree {
   oid: string;
   entries: RepoTreeEntry[];
 }
 
+/** A request to commit a tree to a ref. */
 export interface CommitRequest {
   repositoryId: string;
   ref: string;

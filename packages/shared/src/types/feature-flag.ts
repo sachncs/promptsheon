@@ -1,3 +1,4 @@
+/** A named runtime switch with an optional value. */
 export interface FeatureFlag {
   name: string;
   enabled: boolean;

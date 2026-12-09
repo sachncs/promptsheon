@@ -13,6 +13,7 @@ export interface Branch {
   updatedAt: string;
 }
 
+/** Fields to create a branch, optionally from another branch. */
 export interface BranchCreateInput {
   repositoryId: string;
   name: string;
@@ -21,6 +22,7 @@ export interface BranchCreateInput {
   fromBranch?: string;
 }
 
+/** Fields of a branch that can change: its head commit and protection. */
 export interface BranchUpdateInput {
   headCommitOid?: string;
   isProtected?: boolean;

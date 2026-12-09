@@ -8,6 +8,7 @@
 
 export type MergeRequestStatus = 'open' | 'merged' | 'closed';
 
+/** A request to merge a source branch into a target branch, with its review state. */
 export interface MergeRequest {
   id: string;
   repositoryId: string;
@@ -27,6 +28,7 @@ export interface MergeRequest {
   mergedAt: string | null;
 }
 
+/** One reviewer's decision on a merge request. */
 export interface MergeRequestApproval {
   mergeRequestId: string;
   userId: string;
@@ -35,6 +37,7 @@ export interface MergeRequestApproval {
   createdAt: string;
 }
 
+/** A review comment on a merge request, optionally on a path. */
 export interface MergeRequestComment {
   id: string;
   mergeRequestId: string;
@@ -44,6 +47,7 @@ export interface MergeRequestComment {
   createdAt: string;
 }
 
+/** Fields to open a merge request. */
 export interface MergeRequestCreateInput {
   repositoryId: string;
   title: string;
@@ -55,6 +59,7 @@ export interface MergeRequestCreateInput {
   requestedReviewers?: string[];
 }
 
+/** A reviewer's decision and optional comment. */
 export interface MergeRequestDecisionInput {
   userId: string;
   decision: 'approve' | 'request_changes';

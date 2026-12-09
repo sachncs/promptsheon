@@ -11,6 +11,10 @@ const gunzipAsync = promisify(gunzip);
 const MAX_OBJECT_ON_DISK_BYTES = 64 * 1024 * 1024;
 const MAX_OBJECT_INFLATED_BYTES = 256 * 1024 * 1024;
 
+/**
+ * Result of verifying the object store: whether it is valid, how many objects were checked, which
+ * are corrupt and which entries were unexpected.
+ */
 export interface CasVerificationReport {
   valid: boolean;
   objectsChecked: number;
@@ -18,6 +22,10 @@ export interface CasVerificationReport {
   unexpectedEntries: string[];
 }
 
+/**
+ * Content-addressed object store on disk. Objects are written once under the hash of their content
+ * and verified on read, so corruption is detected rather than returned.
+ */
 export class CasStore {
   readonly objectsDir: string;
   readonly refsDir: string;

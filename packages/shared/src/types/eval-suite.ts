@@ -19,6 +19,10 @@ export interface EvalSuite {
   updatedAt: string;
 }
 
+/**
+ * An immutable version of an evaluation suite: its graders, pass threshold, borderline band and
+ * trial counts.
+ */
 export interface EvalSuiteVersion {
   id: string;
   suiteId: string;
@@ -33,8 +37,10 @@ export interface EvalSuiteVersion {
   createdAt: string;
 }
 
+/** The kinds of grader a suite can use. */
 export type GraderKind = 'regex_match' | 'schema_state_check' | 'tool_call_assertion' | 'transcript_diff' | 'llm_rubric';
 
+/** One grader in a suite: its kind, name, weight and configuration. */
 export interface GraderSpec {
   kind: GraderKind;
   name: string;
@@ -42,6 +48,7 @@ export interface GraderSpec {
   config: GraderConfig;
 }
 
+/** Configuration of a grader, discriminated by `kind`. */
 export type GraderConfig =
   | RegexMatchConfig
   | SchemaStateCheckConfig
@@ -49,6 +56,7 @@ export type GraderConfig =
   | TranscriptDiffConfig
   | LlmRubricConfig;
 
+/** Passes when a field of the output matches a pattern. */
 export interface RegexMatchConfig {
   kind: 'regex_match';
   pattern: string;
@@ -56,6 +64,7 @@ export interface RegexMatchConfig {
   field: 'output' | 'transcript' | 'metadata';
 }
 
+/** Passes when the output state satisfies a schema or expression. */
 export interface SchemaStateCheckConfig {
   kind: 'schema_state_check';
   schema: Record<string, unknown>;
@@ -63,6 +72,7 @@ export interface SchemaStateCheckConfig {
   field: 'output' | 'finalState';
 }
 
+/** Passes when the run made the asserted tool calls. */
 export interface ToolCallAssertionConfig {
   kind: 'tool_call_assertion';
   calls: Array<{
@@ -72,12 +82,14 @@ export interface ToolCallAssertionConfig {
   }>;
 }
 
+/** Passes when the transcript matches a reference transcript. */
 export interface TranscriptDiffConfig {
   kind: 'transcript_diff';
   referenceTranscript: string; // base64
   ignoreTimestamps?: boolean;
 }
 
+/** Scores the output against a rubric with an LLM judge, optionally anchored by examples. */
 export interface LlmRubricConfig {
   kind: 'llm_rubric';
   rubric: string;
@@ -96,6 +108,7 @@ export interface EvalSuiteRunInput {
   reason: 'manual' | 'release.gate' | 'schedule' | 'incident';
 }
 
+/** Progress of a suite run: `running`, `completed` or `failed`. */
 export type EvalSuiteRunStatus = 'running' | 'completed' | 'failed';
 
 /** Durable summary of one suite execution. */

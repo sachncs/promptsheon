@@ -1,3 +1,4 @@
+/** A replicated system setting with its version vector and tombstone for conflict-free merging. */
 export interface SystemConfig {
   key: string;
   value: string;

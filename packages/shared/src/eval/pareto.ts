@@ -16,6 +16,10 @@ export interface ExperimentPoint {
   costMicros: number;
 }
 
+/**
+ * A variant placed on the pass-rate, resistance and cost trade-off, flagged when it lies on the
+ * frontier or is dominated.
+ */
 export interface ParetoPoint {
   label: string;
   passRate: number;
@@ -37,6 +41,10 @@ function dominates(a: ExperimentPoint, b: ExperimentPoint): boolean {
   );
 }
 
+/**
+ * Marks each point as on the Pareto frontier or dominated, naming a dominating point. Pure and
+ * deterministic.
+ */
 export function paretoFrontier(points: ExperimentPoint[]): ParetoPoint[] {
   const frontier: ParetoPoint[] = [];
   for (const p of points) {

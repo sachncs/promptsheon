@@ -1,11 +1,13 @@
 import type Database from 'better-sqlite3';
 
+/** A migration already applied to a database. */
 export interface MigrationRecord {
   version: number;
   name: string;
   appliedAt: string;
 }
 
+/** A migration's version, name and `up` SQL. */
 export interface MigrationSql {
   version: number;
   name: string;
@@ -50,6 +52,7 @@ export function applyMigrations(
   }
 }
 
+/** Lists the migrations recorded as applied, oldest first. */
 export function appliedMigrations(db: Database.Database): MigrationRecord[] {
   const rows = db.prepare('SELECT version, name, applied_at FROM _migrations ORDER BY version')
     .all() as Array<{ version: number; name: string; applied_at: string }>;

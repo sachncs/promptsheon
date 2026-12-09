@@ -1,3 +1,4 @@
+/** An organization, the tenant boundary for data. */
 export interface Org {
   id: string;
   name: string;
@@ -6,6 +7,7 @@ export interface Org {
   updatedAt: string;
 }
 
+/** A team within an organization. */
 export interface Team {
   id: string;
   orgId: string;
@@ -13,8 +15,10 @@ export interface Team {
   createdAt: string;
 }
 
+/** A member's role in an organization. */
 export type OrgRole = 'admin' | 'approver' | 'editor' | 'viewer';
 
+/** A user's membership and role in an organization. */
 export interface OrgMember {
   orgId: string;
   userId: string;
@@ -22,6 +26,7 @@ export interface OrgMember {
   joinedAt: string;
 }
 
+/** A user's membership in a team. */
 export interface TeamMember {
   teamId: string;
   userId: string;

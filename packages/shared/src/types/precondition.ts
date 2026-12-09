@@ -1,3 +1,4 @@
+/** A named command that must succeed before a capability runs. */
 export interface Precondition {
   id: string;
   capabilityId: string;

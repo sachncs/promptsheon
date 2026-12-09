@@ -1,3 +1,4 @@
+/** Provider credentials held in memory; never logged or returned by the API. */
 export interface LlmCredentials {
   openaiApiKey?: string;
   anthropicApiKey?: string;
@@ -9,6 +10,10 @@ export interface LlmCredentials {
   };
 }
 
+/**
+ * Immutable server configuration loaded from the environment: server, LLM, cost caps,
+ * authentication and self-evolve settings.
+ */
 export interface AppConfig {
   server: {
     port: number;

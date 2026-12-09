@@ -1,3 +1,4 @@
+/** An encrypted vault entry. The plaintext is never part of the record. */
 export interface VaultEntry {
   id: string;
   workspaceId: string;
