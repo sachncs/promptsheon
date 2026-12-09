@@ -16,7 +16,9 @@ const frame = (event: string, data: unknown): string => `event: ${event}\ndata: 
 const sse = (...frames: string[]): Response =>
   new Response(frames.join(''), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 
+// These tests exercise wire parsing with placeholder models; pricing is covered in llm-router-pricing.
 const router = (): LlmRouter => new LlmRouter(undefined, undefined, undefined, {
+  allowUnpricedModels: true,
   retry: { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 },
 });
 

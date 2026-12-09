@@ -348,10 +348,15 @@ export class LlmRouter {
   /**
    * Stream provider output as soon as it is available. Providers that do not
    * expose a streaming protocol are represented as one deterministic chunk.
-   * The final chunk carries the provider's usage and stop reason; a stream
-   * that ends early or reports an error raises a {@link ProviderError}.
+   * The final chunk carries the provider's usage and stop reason, a refusal
+   * included, so the caller sees it rather than an empty success; a stream
+   * that ends early or reports an error raises a {@link ProviderError}. A
+   * model without a verified price is refused, as in {@link complete}.
    */
   async *stream(req: LlmCompleteRequest): AsyncIterable<LlmStreamChunk> {
+    if (!this.allowUnpricedModels && !hasVerifiedPrice(req.provider, req.model)) {
+      throw configurationError(req.provider, unpricedModelMessage(req.model));
+    }
     switch (req.provider) {
       case 'openai':
       case 'anthropic':

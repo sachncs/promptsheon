@@ -16,6 +16,16 @@ describe('LlmRouter unpriced models', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('refuses to stream a model without a verified price before calling the provider', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const router = new LlmRouter({ openaiApiKey: 'test-key' });
+    const chunks = router.stream({ prompt: 'hello', model: 'unpriced-model', temperature: 0, provider: 'openai' })[Symbol.asyncIterator]();
+
+    await expect(chunks.next()).rejects.toThrow('no verified price for unpriced-model; cost caps cannot be enforced');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
   it('completes an unpriced model at zero cost when explicitly allowed', async () => {
     const router = new LlmRouter(undefined, undefined, { send: bedrock() }, { allowUnpricedModels: true });
 
