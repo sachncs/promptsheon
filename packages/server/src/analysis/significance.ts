@@ -1,79 +1,89 @@
 /**
  * Statistical significance for A/B experiment pass-rates.
  *
- * Two methods are provided so callers can pick the one that fits
- * their audience:
+ * Experiments here are small (often 5-30 cases per variant), so the module
+ * favours methods that stay valid at small n:
  *
- *   - **Frequentist** (two-proportion z-test). Cheap, well-known,
- *     easy to defend. Returns a p-value against the null hypothesis
- *     that the two variants have identical pass-rates.
+ *   - **Frequentist**: two-sided Fisher exact test on the 2x2 pass/fail
+ *     table, Wilson score intervals per variant and a Newcombe hybrid-score
+ *     interval for the difference. A pooled z-test is deliberately absent:
+ *     it is anti-conservative at small n (3/3 vs 0/3 gives p ~ 0.014 while
+ *     the exact p is 0.10).
  *
- *   - **Bayesian** (beta-binomial Monte Carlo). Each variant's
- *     pass-rate is given a Beta(1+passes, 1+fails) posterior;
- *     the probability that variant A beats variant B is the
- *     fraction of posterior samples where p_A > p_B, with a
- *     95% credible interval around each variant's pass-rate.
+ *   - **Bayesian**: Beta(1 + passes, 1 + fails) posteriors sampled by Monte
+ *     Carlo, giving P(A > B) and 95% credible intervals. The random stream is
+ *     injectable and seeded by default so a report is reproducible.
  *
- * The frequentist p-value is appropriate when the auditor needs a
- * null-hypothesis test ("would we see this delta by chance?"); the
- * Bayesian summary is more useful for product-side decisions
- * ("how confident are we that A > B?"). Both ship; the route layer
- * returns both.
+ * A variant pair with fewer than `minCases` conclusive cases in either arm is
+ * reported as `inconclusive` rather than significant or not.
  */
+
+/** Smallest per-variant sample for which a significance verdict is issued. */
+export const DEFAULT_MIN_CASES = 5;
+
+/** Default family-wise significance level. */
+export const DEFAULT_ALPHA = 0.05;
+
+/** Default number of posterior draws per variant pair. */
+export const DEFAULT_BAYES_SAMPLES = 10_000;
+
+/** Seed used when the caller does not supply one, so reports are reproducible. */
+export const DEFAULT_SEED = 0x5eed;
+
+const Z_95 = 1.959964;
 
 /**
- * Standard normal CDF via the Abramowitz & Stegun approximation
- * to erf. CDF(z) = 0.5 * (1 + erf(z / sqrt(2))). Accurate to
- * ~1.5e-7 across the full real line, no special functions needed.
+ * Conclusive pass/fail counts for one variant. Cases that errored or were
+ * borderline are excluded from `cases` and counted in `unscored`, so every
+ * test below sees the same denominator.
  */
-export function normalCdf(z: number): number {
-  const sign = z < 0 ? -1 : 1;
-  const abs = Math.abs(z) / Math.SQRT2;
-  const t = 1 / (1 + 0.3275911 * abs);
-  const a1 = 0.254829592;
-  const a2 = -0.284496736;
-  const a3 = 1.421413741;
-  const a4 = -1.453152027;
-  const a5 = 1.061405429;
-  const y =
-    1 -
-    (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) *
-      t *
-      Math.exp(-abs * abs);
-  const erf = sign * y;
-  return 0.5 * (1 + erf);
-}
-
 export interface VariantStats {
   label: string;
+  /** Conclusive cases: `passes + fails`. */
   cases: number;
   passes: number;
   fails: number;
+  /** `passes / cases`, or 0 with no conclusive cases. */
   passRate: number;
+  /** Cases excluded as error or borderline. */
+  unscored: number;
 }
+
+/** Closed interval `[low, high]`. */
+export type Interval = [number, number];
+
+/** Outcome of one pairwise comparison. */
+export type PairVerdict = 'significant' | 'not_significant' | 'inconclusive';
 
 export interface PairwiseSignificance {
   a: string;
   b: string;
-  /** Two-proportion z-test. Two-sided. */
-  zScore: number;
-  /** P-value that the two pass-rates are equal. */
+  /** Two-sided Fisher exact p-value for equal pass-rates. */
   pValue: number;
-  /** 95% Wald interval for `p_a - p_b`. */
+  /** `passRate(a) - passRate(b)`. */
   meanDiff: number;
-  diffCi95: [number, number];
-  /** Significant at α=0.05? */
+  /** 95% Newcombe hybrid-score interval for `meanDiff`. */
+  diffCi95: Interval;
+  /** 95% Wilson interval for variant `a`'s pass-rate. */
+  intervalA: Interval;
+  /** 95% Wilson interval for variant `b`'s pass-rate. */
+  intervalB: Interval;
+  /** `inconclusive` when either arm has fewer than `minCases` conclusive cases. */
+  verdict: PairVerdict;
+  /** True only when `verdict === 'significant'` at the Bonferroni-adjusted alpha. */
   significant: boolean;
 }
 
 export interface BayesianSummary {
-  /** P(A > B) estimated from 10k Beta(1+passes,1+fails) draws. */
+  /** P(A > B) estimated from posterior draws. */
   probABeatsB: number;
   /** 95% credible interval on pass-rate for variant A. */
-  credibleIntervalA: [number, number];
+  credibleIntervalA: Interval;
   /** 95% credible interval on pass-rate for variant B. */
-  credibleIntervalB: [number, number];
+  credibleIntervalB: Interval;
 }
+
+export type ReportVerdict = 'winner' | 'no_difference' | 'inconclusive';
 
 export interface SignificanceReport {
   variants: VariantStats[];
@@ -81,229 +91,205 @@ export interface SignificanceReport {
   pairwise: PairwiseSignificance[];
   bayesian: Array<BayesianSummary & { a: string; b: string }>;
   winner: string | null;
-  /** Variant stats ranked by pass-rate desc. */
+  /** `inconclusive` when any compared arm is below `minCases`. */
+  verdict: ReportVerdict;
+  /** Variant labels ranked by pass-rate desc. */
   ranking: string[];
-  /** True when at least one pair is significant at α=0.05. */
+  /** True when at least one pair is significant. */
   anySignificant: boolean;
+  /** Per-comparison alpha after Bonferroni correction across all pairs. */
+  alphaAdjusted: number;
+  minCases: number;
 }
 
-/**
- * Two-proportion z-test (pooled variance). Two-sided p-value.
- *
- * Returns `null` when either sample has zero observations — the
- * caller should treat the result as "insufficient data".
- */
-export function twoProportionZTest(
+/** Source of uniform random numbers in [0, 1). */
+export type RandomSource = () => number;
+
+/** Deterministic uniform generator (mulberry32) for reproducible Monte Carlo. */
+export function createSeededRandom(seed: number): RandomSource {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Wilson score interval for `passes` out of `total`; `[0, 1]` when `total` is 0. */
+export function wilsonInterval(passes: number, total: number, z: number = Z_95): Interval {
+  if (total === 0) return [0, 1];
+  const p = passes / total;
+  const z2 = z * z;
+  const denom = 1 + z2 / total;
+  const center = (p + z2 / (2 * total)) / denom;
+  const half = (z * Math.sqrt((p * (1 - p)) / total + z2 / (4 * total * total))) / denom;
+  return [Math.max(0, center - half), Math.min(1, center + half)];
+}
+
+/** Newcombe hybrid-score interval for `pA - pB`, built from the two Wilson intervals. */
+export function newcombeDiffInterval(
   a: { passes: number; total: number },
   b: { passes: number; total: number },
-): { zScore: number; pValue: number; meanDiff: number; diffCi95: [number, number] } | null {
-  if (a.total === 0 || b.total === 0) return null;
-  const pA = a.passes / a.total;
-  const pB = b.passes / b.total;
-  const pooled = (a.passes + b.passes) / (a.total + b.total);
-  const se = Math.sqrt(pooled * (1 - pooled) * (1 / a.total + 1 / b.total));
-  if (se === 0) return null;
-  const z = (pA - pB) / se;
-  // Two-sided p-value.
-  const pValue = 2 * (1 - normalCdf(Math.abs(z)));
-  const meanDiff = pA - pB;
-  // Wald CI for the difference (unpooled SE).
-  const seDiff = Math.sqrt((pA * (1 - pA)) / a.total + (pB * (1 - pB)) / b.total);
-  const diffCi95: [number, number] = [meanDiff - 1.96 * seDiff, meanDiff + 1.96 * seDiff];
-  return { zScore: z, pValue, meanDiff, diffCi95 };
-}
-
-/**
- * Beta quantile via the inverse regularized incomplete beta function
- * approximation. Used for credible-interval endpoints on a Beta
- * posterior.
- *
- * Good enough for credible intervals (4 decimal places is fine for
- * 95% endpoints).
- */
-function betaInv(p: number, alpha: number, beta: number): number {
-  if (p <= 0) return 0;
-  if (p >= 1) return 1;
-  // Initial guess from the normal approximation to the Beta mean.
-  const mean = alpha / (alpha + beta);
-  const variance = (alpha * beta) / ((alpha + beta) ** 2 * (alpha + beta + 1));
-  const sd = Math.sqrt(variance);
-  // Newton-Raphson on the regularized incomplete beta function.
-  let x = mean + sd * (p - 0.5) * 2;
-  x = Math.min(Math.max(x, 1e-6), 1 - 1e-6);
-  for (let i = 0; i < 64; i += 1) {
-    const fx = regularizedIncompleteBeta(x, alpha, beta) - p;
-    if (Math.abs(fx) < 1e-9) return x;
-    const dfx = betaPdf(x, alpha, beta);
-    if (dfx === 0) break;
-    x = x - fx / dfx;
-    x = Math.min(Math.max(x, 1e-9), 1 - 1e-9);
-  }
-  return x;
-}
-
-function betaPdf(x: number, alpha: number, beta: number): number {
-  if (x <= 0 || x >= 1) return 0;
-  // ln Beta density; we use the log form to avoid overflow at large α, β.
-  const log =
-    (alpha - 1) * Math.log(x) +
-    (beta - 1) * Math.log(1 - x) -
-    (logGamma(alpha) + logGamma(beta) - logGamma(alpha + beta));
-  return Math.exp(log);
-}
-
-function regularizedIncompleteBeta(x: number, a: number, b: number): number {
-  // Continued-fraction expansion. Reference: Numerical Recipes §6.4.
-  if (x <= 0) return 0;
-  if (x >= 1) return 1;
-  const bt = Math.exp(
-    logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x),
-  );
-  if (x < (a + 1) / (a + b + 2)) {
-    return (bt * betacf(x, a, b)) / a;
-  }
-  return 1 - (bt * betacf(1 - x, b, a)) / b;
-}
-
-function betacf(x: number, a: number, b: number): number {
-  const maxIter = 200;
-  const eps = 3e-7;
-  const qab = a + b;
-  const qap = a + 1;
-  const qam = a - 1;
-  let c = 1;
-  let d = 1 - (qab * x) / qap;
-  if (Math.abs(d) < 1e-30) d = 1e-30;
-  d = 1 / d;
-  let h = d;
-  for (let m = 1; m <= maxIter; m += 1) {
-    const m2 = 2 * m;
-    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
-    d = 1 + aa * d;
-    if (Math.abs(d) < 1e-30) d = 1e-30;
-    c = 1 + aa / c;
-    if (Math.abs(c) < 1e-30) c = 1e-30;
-    d = 1 / d;
-    h *= d * c;
-    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
-    d = 1 + aa * d;
-    if (Math.abs(d) < 1e-30) d = 1e-30;
-    c = 1 + aa / c;
-    if (Math.abs(c) < 1e-30) c = 1e-30;
-    d = 1 / d;
-    const del = d * c;
-    h *= del;
-    if (Math.abs(del - 1) < eps) break;
-  }
-  return h;
-}
-
-function logGamma(x: number): number {
-  // Lanczos approximation; accurate to ~10 sig figs for x > 0.
-  const c = [
-    76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155,
-    0.1208650973866179e-2, -0.5395239384953e-5,
+): Interval {
+  const pA = a.total === 0 ? 0 : a.passes / a.total;
+  const pB = b.total === 0 ? 0 : b.passes / b.total;
+  const [lA, uA] = wilsonInterval(a.passes, a.total);
+  const [lB, uB] = wilsonInterval(b.passes, b.total);
+  const diff = pA - pB;
+  return [
+    Math.max(-1, diff - Math.sqrt((pA - lA) ** 2 + (uB - pB) ** 2)),
+    Math.min(1, diff + Math.sqrt((uA - pA) ** 2 + (pB - lB) ** 2)),
   ];
-  let y = x;
-  let series = 1.000000000190015;
-  for (let j = 0; j < 6; j += 1) series += c[j]! / ++y;
-  const logSqrt2Pi = Math.log(Math.sqrt(2 * Math.PI));
-  return (
-    -logSqrt2Pi -
-    (x + 0.5) * Math.log(x + 5.5) +
-    Math.log(series) -
-    (x + 0.5) +
-    Math.log(x)
-  );
+}
+
+/** Natural log of `n!`, summed directly; inputs here are experiment sizes, so this stays cheap. */
+function logFactorial(n: number): number {
+  let sum = 0;
+  for (let i = 2; i <= n; i += 1) sum += Math.log(i);
+  return sum;
 }
 
 /**
- * Beta(α, β) random sample via two Gamma samples. Marsaglia & Tsang.
+ * Two-sided Fisher exact test for two pass/total samples: the sum of the
+ * hypergeometric probabilities of every table (with the same margins) that is
+ * no more likely than the observed one. Returns `null` when either sample is
+ * empty.
  */
-function betaSample(alpha: number, beta: number): number {
-  const x = gammaSample(alpha);
-  const y = gammaSample(beta);
+export function fisherExactTest(
+  a: { passes: number; total: number },
+  b: { passes: number; total: number },
+): number | null {
+  if (a.total === 0 || b.total === 0) return null;
+  const totalAll = a.total + b.total;
+  const passesAll = a.passes + b.passes;
+  const logNumerators = logFactorial(a.total) + logFactorial(b.total) + logFactorial(passesAll) + logFactorial(totalAll - passesAll);
+  const logDenominator = logFactorial(totalAll);
+  const logProbability = (x: number): number =>
+    logNumerators -
+    logDenominator -
+    (logFactorial(x) + logFactorial(a.total - x) + logFactorial(passesAll - x) + logFactorial(b.total - passesAll + x));
+
+  const observed = logProbability(a.passes);
+  const low = Math.max(0, passesAll - b.total);
+  const high = Math.min(a.total, passesAll);
+  let p = 0;
+  for (let x = low; x <= high; x += 1) {
+    const lp = logProbability(x);
+    // Relative tolerance so tables tied with the observed one in exact
+    // arithmetic are not dropped by floating-point noise.
+    if (lp <= observed + 1e-9) p += Math.exp(lp);
+  }
+  return Math.min(1, p);
+}
+
+/** Beta(alpha, beta) draw as a ratio of two Gamma draws. */
+function betaSample(alpha: number, beta: number, random: RandomSource): number {
+  const x = gammaSample(alpha, random);
+  const y = gammaSample(beta, random);
   return x / (x + y);
 }
 
-function gammaSample(shape: number): number {
+/** Gamma(shape, 1) draw by Marsaglia & Tsang's method. */
+function gammaSample(shape: number, random: RandomSource): number {
   if (shape < 1) {
-    const u = Math.random();
-    return gammaSample(shape + 1) * Math.pow(u, 1 / shape);
+    return gammaSample(shape + 1, random) * Math.pow(random() || Number.MIN_VALUE, 1 / shape);
   }
   const d = shape - 1 / 3;
   const c = 1 / Math.sqrt(9 * d);
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
+  for (;;) {
     let v: number;
     let x: number;
     do {
-      x = randn();
+      x = standardNormal(random);
       v = 1 + c * x;
     } while (v <= 0);
     v = v * v * v;
-    const u = Math.random();
+    const u = random();
     if (u < 1 - 0.0331 * x * x * x * x) return d * v;
     if (Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v;
   }
 }
 
-// Box-Muller; we use a single draw and discard the second.
-function randn(): number {
-  const u = Math.random() || 1e-12;
-  const v = Math.random();
+/** Box-Muller; one draw is used and the pair's second value discarded. */
+function standardNormal(random: RandomSource): number {
+  const u = random() || 1e-12;
+  const v = random();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
+function quantile(sorted: number[], q: number): number {
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0;
+}
+
 /**
- * Bayesian summary: P(A > B) and credible intervals via Monte Carlo.
+ * Bayesian summary: P(A > B) and 95% credible intervals via Monte Carlo.
+ * Pass `random` to control the stream; the default is seeded with
+ * {@link DEFAULT_SEED}.
  */
 export function bayesianCompare(
   a: { passes: number; fails: number },
   b: { passes: number; fails: number },
-  options: { samples?: number } = {},
+  options: { samples?: number; random?: RandomSource } = {},
 ): BayesianSummary {
-  const samples = options.samples ?? 10_000;
-  const alphaA = 1 + a.passes;
-  const betaA = 1 + a.fails;
-  const alphaB = 1 + b.passes;
-  const betaB = 1 + b.fails;
+  const samples = options.samples ?? DEFAULT_BAYES_SAMPLES;
+  const random = options.random ?? createSeededRandom(DEFAULT_SEED);
   let aWins = 0;
   const drawsA: number[] = [];
   const drawsB: number[] = [];
   for (let i = 0; i < samples; i += 1) {
-    const pA = betaSample(alphaA, betaA);
-    const pB = betaSample(alphaB, betaB);
+    const pA = betaSample(1 + a.passes, 1 + a.fails, random);
+    const pB = betaSample(1 + b.passes, 1 + b.fails, random);
     if (pA > pB) aWins += 1;
     drawsA.push(pA);
     drawsB.push(pB);
   }
-  drawsA.sort();
-  drawsB.sort();
-  const q025 = (xs: number[]) => xs[Math.floor(xs.length * 0.025)]!;
-  const q975 = (xs: number[]) => xs[Math.floor(xs.length * 0.975)]!;
+  // Numeric comparator: the default sort is lexicographic and mis-orders
+  // values that stringify in exponent form.
+  drawsA.sort((x, y) => x - y);
+  drawsB.sort((x, y) => x - y);
   return {
     probABeatsB: aWins / samples,
-    credibleIntervalA: [q025(drawsA), q975(drawsA)],
-    credibleIntervalB: [q025(drawsB), q975(drawsB)],
+    credibleIntervalA: [quantile(drawsA, 0.025), quantile(drawsA, 0.975)],
+    credibleIntervalB: [quantile(drawsB, 0.025), quantile(drawsB, 0.975)],
   };
 }
 
+/** Options for {@link buildSignificanceReport}. */
+export interface SignificanceOptions {
+  /** Family-wise significance level (default {@link DEFAULT_ALPHA}). */
+  alpha?: number;
+  bayesSamples?: number;
+  /** Minimum conclusive cases per arm for a verdict (default {@link DEFAULT_MIN_CASES}). */
+  minCases?: number;
+  /** Seed for the Bayesian stream (default {@link DEFAULT_SEED}); ignored when `random` is given. */
+  seed?: number;
+  random?: RandomSource;
+}
+
 /**
- * Build the full significance report for an experiment. Caller
- * supplies per-variant counts (label + passes + total). Returns
- * null when there is fewer than one variant with at least one
- * observation — the caller should treat that as "no signal".
+ * Build the full significance report for an experiment from per-variant
+ * conclusive counts. Returns null when no variant has any observation.
+ *
+ * The alpha is Bonferroni-corrected across all pairs. A winner needs the
+ * strictly highest pass-rate and a significant result against every other
+ * variant; a tie at the top or any under-sampled comparison yields no winner,
+ * and the latter reports `inconclusive`.
  */
 export function buildSignificanceReport(
   variants: VariantStats[],
-  options: { alpha?: number; bayesSamples?: number } = {},
+  options: SignificanceOptions = {},
 ): SignificanceReport | null {
   const observed = variants.filter((v) => v.cases > 0);
   if (observed.length === 0) return null;
 
-  const alpha = options.alpha ?? 0.05;
-  const bayesSamples = options.bayesSamples ?? 10_000;
+  const alpha = options.alpha ?? DEFAULT_ALPHA;
+  const bayesSamples = options.bayesSamples ?? DEFAULT_BAYES_SAMPLES;
+  const minCases = options.minCases ?? DEFAULT_MIN_CASES;
+  const random = options.random ?? createSeededRandom(options.seed ?? DEFAULT_SEED);
+  const pairCount = (observed.length * (observed.length - 1)) / 2;
+  const alphaAdjusted = alpha / Math.max(1, pairCount);
 
   const pairwise: PairwiseSignificance[] = [];
   const bayesian: Array<BayesianSummary & { a: string; b: string }> = [];
@@ -311,56 +297,55 @@ export function buildSignificanceReport(
     for (let j = i + 1; j < observed.length; j += 1) {
       const va = observed[i]!;
       const vb = observed[j]!;
-      const ft = twoProportionZTest(
-        { passes: va.passes, total: va.cases },
-        { passes: vb.passes, total: vb.cases },
-      );
-      if (ft) {
-        pairwise.push({
-          a: va.label,
-          b: vb.label,
-          zScore: ft.zScore,
-          pValue: ft.pValue,
-          meanDiff: ft.meanDiff,
-          diffCi95: ft.diffCi95,
-          significant: ft.pValue < alpha,
-        });
-      }
+      const countsA = { passes: va.passes, total: va.cases };
+      const countsB = { passes: vb.passes, total: vb.cases };
+      const pValue = fisherExactTest(countsA, countsB)!;
+      const verdict: PairVerdict =
+        va.cases < minCases || vb.cases < minCases
+          ? 'inconclusive'
+          : pValue < alphaAdjusted
+            ? 'significant'
+            : 'not_significant';
+      pairwise.push({
+        a: va.label,
+        b: vb.label,
+        pValue,
+        meanDiff: va.passRate - vb.passRate,
+        diffCi95: newcombeDiffInterval(countsA, countsB),
+        intervalA: wilsonInterval(va.passes, va.cases),
+        intervalB: wilsonInterval(vb.passes, vb.cases),
+        verdict,
+        significant: verdict === 'significant',
+      });
       bayesian.push({
         a: va.label,
         b: vb.label,
         ...bayesianCompare(
           { passes: va.passes, fails: va.fails },
           { passes: vb.passes, fails: vb.fails },
-          { samples: bayesSamples },
+          { samples: bayesSamples, random },
         ),
       });
     }
   }
 
-  // Winner: the variant with the highest pass-rate whose pairwise
-  // test against the runner-up is significant. If no pair is
-  // significant, the experiment is inconclusive — winner is null.
-  const sorted = [...observed].sort((a, b) => b.passRate - a.passRate);
-  const ranking = sorted.map((v) => v.label);
-  let winner: string | null = null;
-  if (pairwise.length > 0) {
-    const top = sorted[0]!;
-    const runnerUp = sorted[1] ?? null;
-    if (runnerUp) {
-      const sig = pairwise.find(
-        (p) => (p.a === top.label && p.b === runnerUp.label) || (p.b === top.label && p.a === runnerUp.label),
-      );
-      if (sig && sig.significant) winner = top.label;
-    }
-  }
+  const ranked = [...observed].sort((x, y) => y.passRate - x.passRate || x.label.localeCompare(y.label));
+  const top = ranked[0]!;
+  const tiedAtTop = ranked.length > 1 && ranked[1]!.passRate === top.passRate;
+  const topPairs = pairwise.filter((p) => p.a === top.label || p.b === top.label);
+  const winner =
+    !tiedAtTop && topPairs.length > 0 && topPairs.every((p) => p.significant) ? top.label : null;
+  const underSampled = observed.length < 2 || pairwise.some((p) => p.verdict === 'inconclusive');
 
   return {
     variants: observed,
     pairwise,
     bayesian,
     winner,
-    ranking,
+    verdict: winner ? 'winner' : underSampled ? 'inconclusive' : 'no_difference',
+    ranking: ranked.map((v) => v.label),
     anySignificant: pairwise.some((p) => p.significant),
+    alphaAdjusted,
+    minCases,
   };
 }

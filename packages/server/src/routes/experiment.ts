@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parseBody, parseParams, parseQuery } from './validate.js';
+import { DEFAULT_ALPHA, DEFAULT_BAYES_SAMPLES, DEFAULT_MIN_CASES } from '../analysis/significance.js';
 import type { ExperimentRepo } from '../repos/experiment.js';
 
 const VariantSchema = z.object({
@@ -16,8 +17,9 @@ const AssignmentSchema = z.object({
 });
 
 const ExperimentSummaryQuerySchema = z.object({
-  alpha: z.coerce.number().min(0).max(1).default(0.05),
-  bayesSamples: z.coerce.number().int().min(100).max(100_000).default(10_000),
+  alpha: z.coerce.number().min(0).max(1).default(DEFAULT_ALPHA),
+  bayesSamples: z.coerce.number().int().min(100).max(100_000).default(DEFAULT_BAYES_SAMPLES),
+  minCases: z.coerce.number().int().min(1).max(10_000).default(DEFAULT_MIN_CASES),
 });
 
 const ReleaseParamsSchema = z.object({
@@ -48,8 +50,9 @@ export function registerExperimentRoutes(app: FastifyInstance, deps: ExperimentD
 
   /**
    * Statistical-significance summary: which variant actually
-   * beats the others, with both a frequentist p-value and a
-   * Bayesian posterior summary. Returns 200 with `{ summary: null }`
+   * beats the others, with an exact (Fisher) p-value, Wilson/Newcombe
+   * intervals and a Bayesian posterior summary; arms below `minCases`
+   * conclusive cases report `inconclusive`. Returns 200 with `{ summary: null }`
    * when the release has no observations yet — not 404 — because
    * "no data yet" is a normal experiment state.
    */
@@ -59,11 +62,8 @@ export function registerExperimentRoutes(app: FastifyInstance, deps: ExperimentD
     const { id } = parsedParams.data;
     const parsed = parseQuery(reply, ExperimentSummaryQuerySchema, request.query);
     if (!parsed.ok) return;
-    const { alpha, bayesSamples } = parsed.data;
-    const summary = deps.experimentRepo.summarize(id, {
-      alpha,
-      bayesSamples,
-    });
+    const { alpha, bayesSamples, minCases } = parsed.data;
+    const summary = deps.experimentRepo.summarize(id, { alpha, bayesSamples, minCases });
     return reply.send({ summary });
   });
 

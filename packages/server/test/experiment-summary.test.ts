@@ -93,4 +93,38 @@ describe('ExperimentRepo.summarize', () => {
     expect(repo.summarize('rel-1', { alpha: 1.0, bayesSamples: 200 })!.anySignificant).toBe(true);
     expect(repo.summarize('rel-1', { alpha: 0.0, bayesSamples: 200 })!.anySignificant).toBe(false);
   });
+
+  it('excludes error and borderline outcomes from every method and reports them as unscored', () => {
+    const a = repo.createVariant({ releaseId: 'rel-1', label: 'a', config: '{}', weight: 0.5 });
+    const b = repo.createVariant({ releaseId: 'rel-1', label: 'b', config: '{}', weight: 0.5 });
+    const record = (variantId: string, outcome: string, count: number) => {
+      for (let i = 0; i < count; i += 1) {
+        repo.recordAssignment({ experimentId: variantId, caseId: `${outcome}${i}`, variantId, outcome });
+      }
+    };
+    record(a.id, 'pass', 8);
+    record(a.id, 'fail', 2);
+    record(a.id, 'error', 5);
+    record(b.id, 'pass', 2);
+    record(b.id, 'fail', 8);
+    record(b.id, 'borderline', 3);
+
+    const stats = repo.variantStats('rel-1');
+    expect(stats[0]).toMatchObject({ label: 'a', cases: 10, passes: 8, fails: 2, unscored: 5, passRate: 0.8 });
+    expect(stats[1]).toMatchObject({ label: 'b', cases: 10, passes: 2, fails: 8, unscored: 3, passRate: 0.2 });
+    expect(repo.compare('rel-1').map((v) => [v.cases, v.passRate, v.unscored])).toEqual([[10, 0.8, 5], [10, 0.2, 3]]);
+    expect(repo.summarize('rel-1', { bayesSamples: 200 })!.variants.map((v) => v.cases)).toEqual([10, 10]);
+  });
+
+  it('reports inconclusive for a tiny experiment instead of a winner', () => {
+    const a = repo.createVariant({ releaseId: 'rel-1', label: 'a', config: '{}', weight: 0.5 });
+    const b = repo.createVariant({ releaseId: 'rel-1', label: 'b', config: '{}', weight: 0.5 });
+    for (let i = 0; i < 3; i += 1) {
+      repo.recordAssignment({ experimentId: a.id, caseId: `c${i}`, variantId: a.id, outcome: 'pass' });
+      repo.recordAssignment({ experimentId: b.id, caseId: `c${i}`, variantId: b.id, outcome: 'fail' });
+    }
+    const summary = repo.summarize('rel-1', { bayesSamples: 200 })!;
+    expect(summary.winner).toBeNull();
+    expect(summary.verdict).toBe('inconclusive');
+  });
 });
