@@ -127,6 +127,30 @@ describe('KnowledgeService', () => {
     expect(repo.log('org-b', 5).every((entry) => entry.action === 'import' && entry.actor === 'human:carol')).toBe(true);
   });
 
+  it('drops a carried-over review when an import changes what was reviewed', () => {
+    const created = service.author(ORG, input({ id: 'policies/refunds', title: 'Refunds', body: 'Refunds within 17 days.' }), ALICE);
+    service.verify(ORG, 'policies/refunds', 'human:bob', created.revision);
+    const exported = service.exportBundle(ORG);
+
+    // Re-importing an unchanged export keeps the review.
+    expect(service.importBundle(ORG, exported, 'human:carol').issues).toEqual([]);
+    expect(service.read(ORG, 'policies/refunds')).toMatchObject({ trustTier: 'human-reviewed' });
+
+    // Editing the facts while leaving the old `verified` entry does not.
+    const edited = exported.map((file) => ({ ...file, content: file.content.replace('17 days', '45 days') }));
+    const { issues } = service.importBundle(ORG, edited, 'human:carol');
+    expect(issues).toEqual([expect.objectContaining({ severity: 'warning', path: 'policies/refunds.md' })]);
+    expect(service.read(ORG, 'policies/refunds')).toMatchObject({ body: 'Refunds within 45 days.', trustTier: 'unverified', verified: [] });
+
+    // A review added alongside the edit is a new sign-off and is kept.
+    const reviewed = service.exportBundle(ORG).map((file) => ({
+      ...file,
+      content: file.content.replace('45 days', '30 days').replace('---\n\nRefunds', 'verified:\n  - by: human:dana\n    at: "2026-12-09T10:00:00.000Z"\n---\n\nRefunds'),
+    }));
+    service.importBundle(ORG, reviewed, 'human:carol');
+    expect(service.read(ORG, 'policies/refunds')).toMatchObject({ body: 'Refunds within 30 days.', verified: [{ by: 'human:dana' }] });
+  });
+
   it('imports nothing from a non-conformant bundle', () => {
     expect(() => service.importBundle(ORG, [
       { path: 'good.md', content: '---\ntype: Policy\n---\n' },

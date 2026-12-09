@@ -3,6 +3,7 @@ import {
   isStale,
   linkedConceptIds,
   readBundle,
+  serializeConcept,
   relationClosure,
   renderBundle,
   trustTier,
@@ -12,6 +13,7 @@ import {
   type OkfFile,
   type OkfIssue,
   type RelationType,
+  type TrustEvent,
   type TrustTier,
 } from '@promptsheon/shared';
 import type { KnowledgeLogEntry, KnowledgeRepo, StoredConcept } from '../repos/knowledge.js';
@@ -365,15 +367,29 @@ export class KnowledgeService {
 
   /**
    * Import an OKF bundle atomically. The bundle must be conformant and must
-   * not introduce ontology errors; concepts keep the trust fields their
-   * producer recorded. Returns the saved concepts and non-fatal issues.
+   * not introduce ontology errors. A new concept keeps the trust fields its
+   * producer recorded. When an existing concept's content changes, reviews
+   * carried over from the stored revision vouched for the old content and
+   * are dropped, with a warning; reviews the bundle adds are kept. Returns
+   * the saved concepts and non-fatal issues.
    */
   importBundle(organizationId: string, files: readonly OkfFile[], actor: string): { saved: StoredConcept[]; issues: OkfIssue[] } {
     const check = readBundle(files);
     if (!check.conformant) throw new KnowledgeBundleError(check.issues);
-    this.assertOntology(organizationId, check.concepts);
-    const saved = this.repo.saveMany(organizationId, check.concepts.map((concept) => ({ concept })), { action: 'import', actor });
-    return { saved, issues: check.issues };
+    const issues = [...check.issues];
+    const concepts = check.concepts.map((concept) => {
+      const current = this.repo.get(organizationId, concept.id);
+      if (!current || reviewedContent(current) === reviewedContent(concept)) return concept;
+      const stale = new Set(current.verified.map(reviewKey));
+      const verified = concept.verified.filter((review) => !stale.has(reviewKey(review)));
+      if (verified.length < concept.verified.length) {
+        issues.push({ severity: 'warning', path: `${concept.id}.md`, message: 'content changed since it was reviewed; the earlier review no longer applies' });
+      }
+      return { ...concept, verified };
+    });
+    this.assertOntology(organizationId, concepts);
+    const saved = this.repo.saveMany(organizationId, concepts.map((concept) => ({ concept })), { action: 'import', actor });
+    return { saved, issues };
   }
 
   /** Ontology problems of the organization's current knowledge. */
@@ -435,6 +451,16 @@ function dedupeRelations(relations: KnowledgeConceptInput['relations']): Knowled
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** What a review vouches for: the serialised concept without its review and authorship records. */
+function reviewedContent(concept: KnowledgeConcept): string {
+  const { generated: _generated, ...content } = concept;
+  return serializeConcept({ ...content, verified: [] });
+}
+
+function reviewKey(review: TrustEvent): string {
+  return `${review.by}@${review.at}`;
 }
 
 function round(value: number): number {
