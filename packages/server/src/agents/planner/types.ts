@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PlannedDag } from '@promptsheon/shared';
 
 /**
  * A single sub-idea produced by the IdeaDecomposer agent.
@@ -41,23 +42,7 @@ export interface IdeaInput {
 }
 
 /**
- * Final output of the IdeaPlanner: a complete Manifest DAG + goal + eval suite.
+ * Final output of the IdeaPlanner: a complete Manifest DAG + goal + eval
+ * suite. Defined once in `@promptsheon/shared` so server and frontend agree.
  */
-export interface PlannedDAG {
-  goal: string;
-  acceptanceCriteria: string[];
-  nodes: Array<{
-    id: string;
-    name: string;
-    description: string;
-    goal: string;
-    suggestedPrompt: string;
-  }>;
-  edges: Array<{
-    from: string;
-    to: string;
-    mapping: Record<string, string>;
-  }>;
-  syntheticCases: Array<{ input: unknown; expected: unknown }>;
-  passThreshold: number;
-}
+export type PlannedDAG = PlannedDag;
