@@ -1,6 +1,7 @@
 import type { CanaryRollbackService } from '../application/canary-rollback-service.js';
 import type { ReleaseRepo } from '../repos/release.js';
 
+/** Minimal structured logger the monitor reports through. */
 export interface CanaryRollbackMonitorLogger {
   info(data: Record<string, unknown>, message: string): void;
   error(data: Record<string, unknown>, message: string): void;
@@ -33,9 +34,14 @@ export class CanaryRollbackMonitor {
     this.running = true;
     try {
       for (const candidate of this.releases.listCanaryReleases()) {
-        const result = this.rollback.assess(candidate.releaseId, candidate.organizationId, 'system:canary-monitor');
-        if (result.action === 'rolled_back') {
-          this.logger.info({ ...result }, 'canary release automatically rolled back');
+        // One failing release must not starve the assessment of the others.
+        try {
+          const result = this.rollback.assess(candidate.releaseId, candidate.organizationId, 'system:canary-monitor');
+          if (result.action === 'rolled_back') {
+            this.logger.info({ ...result }, 'canary release automatically rolled back');
+          }
+        } catch (error) {
+          this.logger.error({ error, releaseId: candidate.releaseId }, 'canary assessment failed');
         }
       }
     } catch (error) {
