@@ -144,6 +144,18 @@ describe('GoalBasedEvolutionAgent', () => {
       expect(result.error).toMatch(/^scoring unavailable: unsupported LLM provider/);
     });
 
+    it('fails closed when one of several declared scorers cannot run', async () => {
+      const config = buildTestConfig();
+      const agent = build({ config });
+      executor.nodeStatus = 'completed';
+      config.llm.defaultProvider = 'unavailable-provider' as AppConfig['llm']['defaultProvider'];
+      const manifest = manifestWithPrompt('p', { evaluation: { datasets: [], scorers: ['helpfulness', 'coherence'], passThreshold: 0.5 } });
+      const result = await agent.evolve('h', manifest, opts);
+      expect(result.passed).toBe(false);
+      expect(result.iterations).toBe(0);
+      expect(result.error).toMatch(/^scoring unavailable: .*evaluator error/);
+    });
+
     it('passes on the baseline and persists the real cost and history', async () => {
       executor.nodeStatus = 'completed';
       executor.costPerCall = 0.25;

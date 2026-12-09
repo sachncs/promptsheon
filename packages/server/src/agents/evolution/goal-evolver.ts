@@ -502,6 +502,12 @@ export class GoalBasedEvolutionAgent {
           inputs: { goal },
           toolCalls,
         });
+        // The runner records a scorer that could not run as errored rather than throwing;
+        // an aggregate missing a scorer is not a score.
+        if (suiteResult.errored) {
+          const reasons = suiteResult.scorerResults.filter((result) => result.errored).map((result) => result.reasoning);
+          throw new Error(reasons.join('; '));
+        }
         return { score: suiteResult.aggregateScore, holdoutScore: null, failures: [] };
       }
 
