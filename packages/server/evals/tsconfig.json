@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": { "noEmit": true, "rootDir": "..", "declaration": false, "sourceMap": false },
-  "include": ["./**/*.ts", "../src/**/*.ts", "../test/replay/**/*.ts", "../test/eval-*.test.ts", "../test/helpers/scripted-model.ts"]
+  "include": ["./**/*.ts", "../src/**/*.ts", "../test/replay/**/*.ts", "../test/eval-trajectory.test.ts", "../test/eval-harness.test.ts", "../test/eval-harness.test.ts", "../test/helpers/scripted-model.ts"]
 }
