@@ -15,4 +15,10 @@ describe('evaluation suite run input limits', () => {
     });
     expect(result.success).toBe(false);
   });
+
+  it('requires at least one trial instead of grading an invented one', () => {
+    expect(RunSuiteSchema.safeParse({}).success).toBe(false);
+    expect(RunSuiteSchema.safeParse({ trials: [] }).success).toBe(false);
+    expect(RunSuiteSchema.safeParse({ trials: [{ caseId: 'case-1', output: 'ok' }] }).success).toBe(true);
+  });
 });

@@ -17,14 +17,30 @@ export interface EvalSuiteRunInput {
   suiteVersionId?: string;
   n?: number;
   k?: number;
-  trials?: EvalTrial[];
+  /** The trials to grade; a run grades only what it is given. */
+  trials: EvalTrial[];
 }
 
 /** Minimal grader result required by the suite use cases. */
 interface GraderResult {
-  results: unknown[];
+  results: ReadonlyArray<{ evaluated?: boolean }>;
   weightedScore: number;
   passed: boolean;
+  /** Hard graders whose failure vetoed the trial. */
+  vetoedBy?: readonly string[];
+}
+
+/**
+ * A suite passes when its mean score clears the threshold and no trial
+ * failed a requirement: a hard grader vetoed it, or a grader could not
+ * evaluate it. A high mean must not hide a decidable failure, and an
+ * unscored rubric must not count towards a pass.
+ */
+function suitePasses(graded: readonly GraderResult[], threshold: number): boolean {
+  if (graded.length === 0) return false;
+  const mean = graded.reduce((total, result) => total + result.weightedScore, 0) / graded.length;
+  return mean >= threshold && graded.every((result) =>
+    (result.vetoedBy?.length ?? 0) === 0 && result.results.every((grader) => grader.evaluated !== false));
 }
 
 /** Port for deterministic or provider-backed grader implementations. */
@@ -146,7 +162,7 @@ export class EvalSuiteService {
         : this.store.findVersion(suiteId, suite.currentVersion);
     if (!version) return { kind: 'version-not-found' };
 
-    const trials = input.trials ?? [{ caseId: 'sample-1', output: 'hello', finalState: {} }];
+    const trials = input.trials;
     const n = input.n ?? trials.length;
     const k = input.k ?? 1;
     const runner = this.graders.create(version.graderConfig);
@@ -183,7 +199,7 @@ export class EvalSuiteService {
       });
     });
     const passAtKValue = passAtK(n, k, successes);
-    const passed = rawScore >= suite.passThreshold;
+    const passed = suitePasses(results.map(({ result }) => result), suite.passThreshold);
     this.runStore?.finishRun({
       id: runId,
       passAtK: passAtKValue,
@@ -227,7 +243,7 @@ export class EvalSuiteService {
       const runner = this.graders.create(version.graderConfig);
       const graded = trials.map((trial) => runner.run(trial));
       const rawScore = graded.reduce((total, result) => total + result.weightedScore, 0) / Math.max(1, graded.length);
-      return [{ suiteId: suite.id, suiteName: suite.name, ok: rawScore >= suite.passThreshold, rawScore, threshold: suite.passThreshold }];
+      return [{ suiteId: suite.id, suiteName: suite.name, ok: suitePasses(graded, suite.passThreshold), rawScore, threshold: suite.passThreshold }];
     });
     return {
       ok: summaries.every((summary) => summary.ok),

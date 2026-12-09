@@ -227,13 +227,13 @@ export class PromptsheonClient {
   }
 
   runSuite(suiteId: string, input: Partial<EvalSuiteRunInput> & {
-    trials?: Array<{
+    trials: Array<{
       caseId: string; output: string; transcript?: string; finalState?: Record<string, unknown>;
       toolCalls?: Array<{ tool: string; args: Record<string, unknown>; result?: unknown }>;
       referenceTranscript?: string;
     }>;
   }): Promise<unknown> {
-    return this.call({ method: 'POST', path: `/eval-suites/${suiteId}/run`, body: input ?? {} });
+    return this.call({ method: 'POST', path: `/eval-suites/${suiteId}/run`, body: input });
   }
 
   evalGate(repoId: string, trials: Array<{ caseId: string; output: string; finalState?: Record<string, unknown> }>): Promise<unknown> {

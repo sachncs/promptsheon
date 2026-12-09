@@ -119,8 +119,8 @@ export const RunSuiteSchema = z.object({
         referenceTranscript: z.string().max(100_000).optional(),
       }),
     )
-    .max(100, 'a suite run may contain at most 100 trials')
-    .optional(),
+    .min(1, 'a suite run needs at least one trial')
+    .max(100, 'a suite run may contain at most 100 trials'),
 });
 
 const GateSchema = z.object({
