@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AppConfig, Manifest } from '@promptsheon/shared';
 import type { ExecutionTrace, NodeRunResult } from '../src/agents/executor/executor.js';
+import { buildTestConfig } from './helpers/config.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -25,12 +26,7 @@ function loadAllMigrations() {
 }
 
 function buildConfig(): AppConfig {
-  return {
-    server: { port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '/tmp/cas', frontendPath: '/tmp/web', corsOrigin: '', logLevel: 'info' },
-    llm: { provider: 'openai', modelId: 'gpt-4', apiKeyEnv: 'OPENAI_API_KEY', maxRetries: 3, timeoutMs: 30000 },
-    auth: { enabled: false, jwtSecret: '' },
-    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrentCycles: 3 },
-  };
+  return buildTestConfig();
 }
 
 function buildManifest(overrides: Partial<Manifest> = {}): Manifest {
@@ -38,7 +34,7 @@ function buildManifest(overrides: Partial<Manifest> = {}): Manifest {
     id: 'm-leaf',
     version: 1,
     prompt: { systemPrompt: 'x', userTemplate: '{{input}}' },
-    model: { provider: 'openai', modelId: 'gpt-4', temperature: 0.7, maxTokens: 100 },
+    model: { provider: 'simulated', modelId: 'promptsheon-simulator', temperature: 0.7, maxTokens: 100 },
     runtime: { timeoutMs: 1000, nodeTimeoutMs: 1000, totalTimeoutMs: 5000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 },
     context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
     memory: { enabled: false, type: 'stateless' },
@@ -52,7 +48,7 @@ function buildManifest(overrides: Partial<Manifest> = {}): Manifest {
   return {
     id: 'm', version: 1,
     prompt: { systemPrompt: 'x', userTemplate: '{{input}}' },
-    model: { provider: 'openai', modelId: 'gpt-4', temperature: 0.7, maxTokens: 100 },
+    model: { provider: 'simulated', modelId: 'promptsheon-simulator', temperature: 0.7, maxTokens: 100 },
     runtime: { timeoutMs: 1000, nodeTimeoutMs: 1000, totalTimeoutMs: 5000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 },
     context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
     memory: { enabled: false, type: 'stateless' },
@@ -280,15 +276,26 @@ describe('GoalBasedEvolutionAgent', () => {
       expect(result.error).toContain('LLM rate limit');
     });
 
-    it('falls back to heuristic when primary scorer is unavailable (no LLM key)', async () => {
+    it('fails closed when the scorer is unavailable', async () => {
+      const config = buildConfig();
+      agent = new GoalBasedEvolutionAgent({
+        config,
+        hub,
+        executor: executor as unknown as ManifestGraphExecutor,
+        cas: new FakeCas() as never,
+      });
+      // Judges are built per scoring call, so an unbuildable provider set
+      // after construction stands in for a judge outage.
+      config.llm.defaultProvider = 'unavailable-provider' as AppConfig['llm']['defaultProvider'];
       const m = buildManifest();
       executor.trace.nodeResults = {
         a: { nodeId: 'a', status: 'completed', output: 'ok', latencyMs: 100, costUsd: 0, totalTokens: 10, error: '' },
         b: { nodeId: 'b', status: 'completed', output: 'ok', latencyMs: 100, costUsd: 0, totalTokens: 10, error: '' },
       };
-      const result = await agent.evolve('h', m, { maxIterations: 1, cooldownMs: 0, costBudget: 100 });
-      expect(result.passed).toBe(true);
-      expect(result.iterations).toBe(1);
+      const result = await agent.evolve('h', m, { maxIterations: 3, cooldownMs: 0, costBudget: 100 });
+      expect(result.passed).toBe(false);
+      expect(result.iterations).toBe(0);
+      expect(result.error).toMatch(/^scoring unavailable: unsupported LLM provider/);
     });
 
     it('honors manifest.metadata.primaryScorer override', async () => {
