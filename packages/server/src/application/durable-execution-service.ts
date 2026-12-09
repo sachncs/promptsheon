@@ -346,12 +346,17 @@ const GUARDRAIL_TYPE_CONFIG_KEYS = [
 function guardrailSpec(guardrail: AgentSpecificationRecord['specification']['guardrails'][number]): GuardrailSpec {
   const declared = GuardrailSpecSchema.shape.type.safeParse(guardrail.config['type']);
   const inferred = GUARDRAIL_TYPE_CONFIG_KEYS.find(([key]) => key in guardrail.config)?.[1];
-  return GuardrailSpecSchema.parse({
+  const parsed = GuardrailSpecSchema.safeParse({
     type: declared.success ? declared.data : inferred ?? 'llm-judge',
     config: { rule: guardrail.rule, ...guardrail.config },
     enabled: true,
     onFailure: guardrail.failureMode,
   });
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((issue) => issue.message).join('; ');
+    throw new Error(`guardrail "${guardrail.rule}" cannot be enforced: ${detail}`);
+  }
+  return parsed.data;
 }
 
 /**
