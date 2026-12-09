@@ -50,6 +50,7 @@ import { ToolRegistry } from './application/execution-ports.js';
 import { createBuiltinToolAdapters } from './tools/builtin.js';
 import { createKnowledgeToolAdapters } from './tools/knowledge.js';
 import { KnowledgeService } from './application/knowledge-service.js';
+import { KnowledgeCuratorAgent } from './agents/knowledge/curator.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { LlmResponseCacheRepo } from './repos/llm-response-cache.js';
 import type Database from 'better-sqlite3';
@@ -424,6 +425,11 @@ async function main() {
     mrDeps: {
       branchRepo: repos.branch,
       mrRepo: repos.mergeRequest,
+    },
+    knowledgeDeps: {
+      knowledge: knowledgeService,
+      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService }),
+      adminOnly,
     },
     signingDeps: {
       repositoryService,

@@ -42,6 +42,7 @@ import { registerContentsRoutes, type ContentsDeps } from './contents.js';
 import { registerCommitRoutes, type CommitDeps } from './commits.js';
 import { registerMergeRequestRoutes, type MRDeps } from './mr.js';
 import { registerSigningRoutes, type SigningDeps } from './signing.js';
+import { registerKnowledgeRoutes, type KnowledgeDeps } from './knowledge.js';
 import { registerEvalSuiteRoutes, type EvalSuiteRouteDeps } from './eval-suite.js';
 import { registerVaultRoutes, type VaultRouteDeps } from './vault.js';
 import { registerFallbackRouteDoc, registerOpenApiRoutes } from '../openapi.js';
@@ -169,6 +170,7 @@ export interface AppDeps {
   commitDeps: Omit<CommitDeps, 'repositoryService'>;
   mrDeps: Omit<MRDeps, 'repositoryService'>;
   signingDeps: SigningDeps;
+  knowledgeDeps: KnowledgeDeps;
   evalSuiteDeps: EvalSuiteRouteDeps;
   vaultDeps: VaultRouteDeps;
   retentionDeps: RetentionRouteDeps;
@@ -336,6 +338,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     repositoryService: deps.repoDeps.repositoryService,
   });
   registerSigningRoutes(app, deps.signingDeps);
+  registerKnowledgeRoutes(app, deps.knowledgeDeps);
   const suiteExecution = deps.evalSuiteDeps.suiteExecution ?? new EvalSuiteService(
     deps.evalSuiteDeps.suiteRepo,
     {
