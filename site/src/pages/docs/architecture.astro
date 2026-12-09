@@ -2,9 +2,9 @@
 import DocsLayout from '@components/DocsLayout.astro';
 ---
 
-<DocsLayout title="Architecture" description="The control-plane model behind Promptsheon: immutable agent specifications, evidence-producing execution, and bounded adaptation.">
+<DocsLayout title="Architecture" description="The control-plane model behind Promptsheon: immutable specifications, the executor data flow, guardrails, spend caps, and gated revision proposals.">
   <h2>The system in one sentence</h2>
-  <p>Promptsheon is an adaptive agent engineering platform for building, executing, evaluating, and continuously improving AI agents and multi-agent systems.</p>
+  <p>Promptsheon is a self-hosted agent engineering platform for building, executing, and evaluating AI agents and multi-agent systems, and for reviewing proposed improvements.</p>
 
   <h2>The product model</h2>
   <p>An agent is not just a prompt attached to a model. It is an immutable, content-addressed executable specification composed of role, objective, prompts, guardrails, capabilities, tools, permissions, context, model and routing policies, execution rules, evaluation intent, budgets, and lifecycle.</p>
@@ -12,16 +12,16 @@ import DocsLayout from '@components/DocsLayout.astro';
           + permissions + context + model + routing
           + execution + evaluation + budget + lifecycle
 
-Create → Execute → Observe → Evaluate → Compare
-       → Learn → Mutate → Validate → Promote</code></pre>
+Create → Execute → Observe → Evaluate
+       → Propose → Validate → Approve → Release</code></pre>
 
   <h2>Four control-plane responsibilities</h2>
   <div class="not-prose grid gap-3 sm:grid-cols-2">
     {[
       ['Architect', 'Translates an objective into an executable organization: agent responsibilities, topology, interfaces, capabilities, and evaluation strategy.'],
-      ['Operator', 'Executes the specification: scheduling, parallelism, model routing, tools, retries, state, caching, and result materialization.'],
-      ['Evaluator', 'Measures quality and efficiency before, during, and after execution, then turns observations into comparable evidence.'],
-      ['Governor', 'Enforces hard limits for context, tokens, models, latency, cost, concurrency, tools, permissions, memory, and execution.'],
+      ['Operator', 'Executes the manifest graph in dependency order: guardrails, model calls, tools, retries, and a recorded trace.'],
+      ['Evaluator', 'Scores outputs against datasets with deterministic scorers or an LLM judge and records the result as comparable evidence.'],
+      ['Governor', 'Enforces spend caps, output-token limits, timeouts, tool permissions, and rate limits.'],
     ].map(([name, text]) => (
       <div class="rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] p-5"><h3 class="text-[15px] font-semibold text-[var(--ink-strong)]">{name}</h3><p class="mt-2 text-[13px] leading-relaxed text-[var(--ink-muted)]">{text}</p></div>
     ))}
@@ -47,6 +47,22 @@ Create → Execute → Observe → Evaluate → Compare
  infrastructure adapter  →  SQLite, vault, provider</code></pre>
   <p>Routes parse and translate. Services decide. Repositories persist. Domain code owns rules. When a route needs to construct a database repository or reach into a provider directly, that is a boundary smell.</p>
 
+  <h2>Executor data flow</h2>
+  <p>The executor (<code>packages/server/src/agents/executor/</code>) runs one node at a time in dependency order. Independent nodes may run in parallel. For each node it does the following.</p>
+  <ol>
+    <li>Resolves upstream inputs from each incoming edge. Without an edge mapping the whole upstream output is delivered under the upstream node id. With a mapping, each entry names a dot-separated path into the upstream JSON output, or <code>$</code> for the whole text. A path that is missing fails the run; a node never runs on silently missing data.</li>
+    <li>Builds the prompt: the system prompt, a <code>User input</code> section from the template, and an <code>Upstream inputs</code> section with one <code>## name</code> block per delivered value. Name nodes after the value they carry, or the downstream model may hedge about what the value means.</li>
+    <li>Runs pre-guardrails on the inputs, then checks the spend cap. A node whose estimated cost would pass a cap is blocked before the model is called.</li>
+    <li>Calls the model, with tools if the node declares them, under the node's turn limit, output-token limit, and timeout. Transient provider failures are retried; others fail the node.</li>
+    <li>Runs post-guardrails on the output, records tokens, latency, and cost in the trace, and settles the actual spend against the ledger.</li>
+  </ol>
+  <h2>Guardrails and tool boundary</h2>
+  <p>A manifest may declare guardrails of type <code>regex</code>, <code>schema</code>, <code>blocklist</code>, and <code>pii-redaction</code>. Each fails with <code>block</code>, <code>warn</code>, or <code>redact</code>. Regex patterns that can backtrack catastrophically are rejected at validation, values over 100,000 characters fail closed, and a misconfigured guardrail is reported as a configuration error rather than passing. The <code>llm-judge</code> type is not implemented, so a blocking one is rejected.</p>
+  <p>Tool calls cross a trust boundary. Arguments that contain the node's system prompt or a configured canary string are refused, tool output is scanned for injection, and a result over 32,768 characters is truncated with a marker so one tool cannot exhaust the context window.</p>
+  <h2>Spend caps</h2>
+  <p>Three caps apply: per invocation, per organization per day, and per capability per day. They default to $5, $100, and $50 and are set with <code>PROMPTSHEON_COST_PER_INVOCATION_USD</code>, <code>PROMPTSHEON_COST_ORG_DAILY_USD</code>, and <code>PROMPTSHEON_COST_CAPABILITY_DAILY_USD</code>. Prices come from one table (<code>llm/pricing.ts</code>) so every surface reports the same cost. Self-evolution cycles have their own cap, <code>PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD</code> (default $1).</p>
+  <h2>Self-evolution cycle</h2>
+  <p>A cycle measures a capability's active release in the target environment (default <code>prod</code>) against its dataset, then asks the goal evolver for a revised prompt. If the revision beats the release on held-out cases by a margin, it is filed as a mutation proposal. A proposal is not a release: it still needs an independent eval-suite run, an approval, and the release gate. Cycles start from <code>POST /api/capabilities/:id/self-evolve/run</code>, from a monitor that watches the 24-hour mean of live <code>judge_score</code> (at least 5 samples), or from a <code>self-evolve</code> schedule. Cycles are stored in <code>self_evolve_cycles</code>, and a cycle interrupted by a restart is marked failed at boot.</p>
   <h2>Release lifecycle</h2>
   <p>Draft, review, approval, canary, active, and rollback are explicit transitions. The release service checks the current state, approval requirements, authorization, and audit side effects before changing persistence. Consumers should use the service rather than duplicating transition rules.</p>
 

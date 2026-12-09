@@ -64,6 +64,39 @@ promptsheon manifest scan "$MANIFEST_HASH" --json</code></pre>
     <li>Health and readiness endpoints are available at <code>/api/health</code> and <code>/api/ready</code>.</li>
   </ul>
 
+  <h2>Self-evolution endpoints</h2>
+  <p>These endpoints back the self-evolution cycle. A cycle only files a mutation proposal; releasing it still goes through an eval-suite run, approval, and the release gate.</p>
+  <pre><code>POST /api/capabilities/:id/self-evolve/run     # 202 with the running cycle
+POST /api/self-evolve/run                      # same, capabilityId in the body
+GET  /api/capabilities/:id/self-evolve         # state
+GET  /api/capabilities/:id/self-evolve/cycles?limit=N</code></pre>
+  <p>State reports <code>enabled</code>, <code>status</code> (<code>idle</code>, <code>running</code>, <code>healthy</code>, <code>proposed</code>, <code>no_improvement</code>, <code>failed</code>), <code>cycleCount</code>, <code>lastEvalScore</code>, <code>lastRevisionHash</code>, <code>lastProposalId</code>, <code>lastError</code>, <code>nextEligibleAt</code>, and <code>lastCycle</code>. A run is refused with one of these codes.</p>
+  <div class="not-prose my-4 overflow-x-auto rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)]">
+    <table class="w-full text-left text-[13px]">
+      <thead><tr class="border-b border-[var(--line)] text-[11px] uppercase tracking-[0.12em] text-[var(--ink-subtle)]"><th class="px-4 py-3">Status</th><th class="px-4 py-3">Code</th><th class="px-4 py-3">Meaning</th></tr></thead>
+      <tbody class="divide-y divide-[var(--line)] text-[var(--ink-muted)]">
+        {[
+          ['409', 'SELF_EVOLVE_DISABLED', 'The server flag or the capability setting is off.'],
+          ['409', 'SELF_EVOLVE_IN_PROGRESS', 'A cycle is already running for this capability.'],
+          ['429', 'SELF_EVOLVE_COOLDOWN', 'Too soon after the last cycle. Honour Retry-After.'],
+          ['409', 'SELF_EVOLVE_REVISION_LIMIT', 'The release already has the maximum number of proposals.'],
+          ['409', 'SELF_EVOLVE_NO_ACTIVE_RELEASE', 'No active release in the target environment.'],
+          ['409', 'SELF_EVOLVE_DATASET_MISSING', 'The capability has no dataset to measure against.'],
+          ['422', 'SELF_EVOLVE_INVALID_MANIFEST', 'The active release manifest does not validate.'],
+        ].map(([status, code, text]) => (
+          <tr><td class="px-4 py-2.5 font-mono">{status}</td><td class="px-4 py-2.5 font-mono">{code}</td><td class="px-4 py-2.5">{text}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Recent changes</h2>
+  <ul>
+    <li>Cost rollups (<code>/api/analytics/cost</code> and the budget forecast) are scoped to the requesting organization. Earlier builds could include other tenants' spend.</li>
+    <li>Failed schedule fires advance to the next cron slot instead of retrying immediately. Only <code>self-evolve</code> schedules have a handler; eval and release-rotation schedules are disabled on their first fire.</li>
+    <li>Self-evolution state and cycles are new endpoints; cycles persist in <code>self_evolve_cycles</code>.</li>
+  </ul>
+
   <h2>CI release shape</h2>
   <pre><code># validate and evaluate the candidate
 pnpm test

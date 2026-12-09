@@ -5,14 +5,14 @@ const base = import.meta.env.BASE_URL;
 
 const guides = [
   { title: 'Product model', text: 'Understand the Architect, Operator, Evaluator, and Governor model before you build.', href: `${base}docs/product/`, tag: 'Start here' },
-  { title: 'Quickstart', text: 'Run the platform locally, connect a provider, and ship a first capability.', href: `${base}docs/quickstart/`, tag: '10 minutes' },
+  { title: 'Quickstart', text: 'Run the platform locally, set an Anthropic key and a spend cap, and execute a first graph.', href: `${base}docs/quickstart/`, tag: 'Minutes' },
   { title: 'Local development', text: 'Understand the workspace, run each surface independently, and debug the request path.', href: `${base}docs/local-development/`, tag: 'Build locally' },
-  { title: 'Testing', text: 'Choose the right test tier for domain rules, APIs, browser flows, and release confidence.', href: `${base}docs/testing/`, tag: 'Quality gates' },
-  { title: 'Architecture', text: 'Understand manifests, content addressing, application boundaries, policy, and release state.', href: `${base}docs/architecture/`, tag: 'Foundations' },
+  { title: 'Testing', text: 'Choose the right tier: offline unit and replay tests, budget-capped live evals, browser flows, and the site build.', href: `${base}docs/testing/`, tag: 'Quality gates' },
+  { title: 'Architecture', text: 'Understand manifests, the executor data flow, guardrails, spend caps, content addressing, and release state.', href: `${base}docs/architecture/`, tag: 'Foundations' },
   { title: 'API & SDK', text: 'Integrate the control plane from automation, CI, the CLI, or your own service.', href: `${base}docs/api/`, tag: 'Integration' },
   { title: 'Deployment', text: 'Promote a known build into a production-shaped environment with safe configuration and rollback.', href: `${base}docs/deployment/`, tag: 'Ship safely' },
   { title: 'Operations', text: 'Deploy safely, configure production, monitor readiness, back up data, and troubleshoot failures.', href: `${base}docs/operations/`, tag: 'Production' },
-  { title: 'Troubleshooting', text: 'Follow evidence-first checks for startup, authentication, provider, release, and UI failures.', href: `${base}docs/troubleshooting/`, tag: 'Recovery' },
+  { title: 'Troubleshooting', text: 'Follow evidence-first checks for startup, authentication, provider errors, spend caps, self-evolve refusals, and UI failures.', href: `${base}docs/troubleshooting/`, tag: 'Recovery' },
   { title: 'Contributing', text: 'Make changes that fit the architecture, pass the quality bar, and remain easy to review.', href: `${base}docs/contributing/`, tag: 'Open source' },
 ];
 
@@ -20,7 +20,7 @@ const paths = [
   {
     number: '01',
     title: 'Build a capability',
-    text: 'Run locally, define an AgentSpec, evaluate it, and promote your first evidence-backed candidate.',
+    text: 'Run locally, define a graph, evaluate it against a dataset, and release it through the approval gate.',
     href: `${base}docs/quickstart/`,
     action: 'Start with the quickstart',
   },
@@ -74,10 +74,10 @@ const paths = [
 
   <section class="mt-14 rounded-2xl border border-[var(--line)] bg-[var(--bg-code)] p-6 text-[#E8ECF5] sm:p-8">
     <div class="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--brand-silver)]">The mental model</div>
-    <h2 class="mt-3 text-[25px] font-semibold tracking-tight">Promptsheon is an adaptive system for agent improvement.</h2>
-    <p class="mt-3 max-w-2xl text-[14px] leading-relaxed text-white/65">You define an agentic system as an immutable specification. The platform executes it, measures evidence, learns what changed, and validates better candidates under real resource constraints.</p>
+    <h2 class="mt-3 text-[25px] font-semibold tracking-tight">Promptsheon is a control plane for measurable agent improvement.</h2>
+    <p class="mt-3 max-w-2xl text-[14px] leading-relaxed text-white/65">You define an agentic system as an immutable specification. The platform executes it under spend caps, measures it against datasets, and can propose a better prompt. A person still approves, and the release gate decides whether it ships.</p>
     <div class="mt-7 grid gap-3 text-[12px] sm:grid-cols-4">
-      {['Create', 'Execute', 'Evaluate', 'Promote'].map((step, index) => (
+      {['Create', 'Execute', 'Evaluate', 'Approve'].map((step, index) => (
         <div class="rounded-lg border border-white/10 bg-white/[0.04] p-3">
           <div class="font-mono text-white/40">0{index + 1}</div>
           <div class="mt-2 font-medium text-white">{step}</div>
