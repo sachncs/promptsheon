@@ -22,8 +22,11 @@ export interface TraceScoreSummaryOptions {
   evaluator?: string;
 }
 
+/** Caller-supplied options for one automatic evaluation run. */
 export interface TraceAutoEvalOptions {
   judgeModel?: string;
+  /** Overrides the server's configured provider for the judge. */
+  judgeProvider?: string;
   judgePrompt?: string;
 }
 

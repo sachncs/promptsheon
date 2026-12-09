@@ -5,6 +5,7 @@ import { parseBody, parseParams, parseQuery } from './validate.js';
 
 const RunAutoEvalSchema = z.object({
   judgeModel: z.string().min(1).max(120).optional(),
+  judgeProvider: z.string().min(1).max(120).optional(),
   judgePrompt: z.string().min(1).max(4000).optional(),
 });
 

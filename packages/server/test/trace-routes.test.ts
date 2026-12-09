@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerTraceRoutes } from '../src/routes/trace.js';
+import { registerTraceScoreRoutes } from '../src/routes/trace-score.js';
 import { TraceService, type TraceServiceDependencies } from '../src/application/trace-service.js';
 
 function makeService(): TraceService {
@@ -57,6 +58,32 @@ describe('trace prompt-risk route', () => {
 
     const response = await app.inject({ method: 'GET', url: '/api/traces/prompt-risk' });
     expect(response.statusCode).toBe(401);
+    await app.close();
+  });
+});
+
+describe('trace auto-eval route', () => {
+  it('forwards an optional judge provider to the evaluator', async () => {
+    const run = vi.fn(async () => 1);
+    const service = new TraceService({
+      traces: { findByIdInOrg: vi.fn(() => ({}) as never) } as never,
+      scores: {} as never,
+      evaluator: { run },
+    });
+    const app = Fastify();
+    app.addHook('onRequest', async (request) => {
+      request.orgContext = { userId: 'admin', orgId: 'org-a', role: 'admin' };
+    });
+    registerTraceScoreRoutes(app, { service });
+    await app.ready();
+    const id = '00000000-0000-4000-8000-000000000001';
+
+    const response = await app.inject({
+      method: 'POST', url: `/api/traces/${id}/auto-eval`, payload: { judgeModel: 'judge-1', judgeProvider: 'anthropic' },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(run).toHaveBeenCalledWith(id, { judgeModel: 'judge-1', judgeProvider: 'anthropic' });
     await app.close();
   });
 });
