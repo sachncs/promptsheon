@@ -1,7 +1,7 @@
 import type { Finding, PromptVerdict } from '../repos/prompt-scan.js';
 import type Database from 'better-sqlite3';
 import { AuditChain } from '../audit/chain.js';
-import { scan } from '../security/prompt-scanner.js';
+import { normalizeForScan, scan } from '../security/prompt-scanner.js';
 
 export interface FirewallDecision {
   verdict: PromptVerdict;
@@ -40,7 +40,7 @@ export class FirewallPolicy {
     if (text === null) {
       return { verdict: 'clean', findings: [], action: 'allow' };
     }
-    const { verdict, findings } = scan({ text });
+    const { verdict, findings } = scan({ text: normalizeForScan(text) });
     if (verdict === 'clean') {
       return { verdict, findings, action: 'allow' };
     }

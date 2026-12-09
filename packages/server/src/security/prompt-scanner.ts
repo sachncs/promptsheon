@@ -234,3 +234,14 @@ export function listRules(): Array<{ rule: string; severity: FindingSeverity; de
   return ALL_RULES.map((r) => ({ rule: r.rule, severity: r.severity, description: r.description }));
 }
 
+
+/** Characters used to hide or split a marker from naive matching (zero-width, bidi controls, soft hyphen, BOM). */
+const INVISIBLE = /[\u200B-\u200F\u2060\u2066-\u2069\uFEFF\u00AD]/g;
+
+/**
+ * Strips invisible characters and applies NFKC so fullwidth or zero-width
+ * obfuscation of a marker cannot dodge the scanner's regexes.
+ */
+export function normalizeForScan(text: string): string {
+  return text.replace(INVISIBLE, '').normalize('NFKC');
+}
