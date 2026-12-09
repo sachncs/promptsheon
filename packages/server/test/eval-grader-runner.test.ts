@@ -88,7 +88,7 @@ describe('grader runner (deterministic graders)', () => {
       expect(results[0]?.reason).toContain('missing');
     });
 
-    it('partially penalises type mismatches', () => {
+    it('fails and vetoes the trial on a type mismatch', () => {
       const runner = new GraderRunner([
         {
           name: 'shape',
@@ -105,7 +105,8 @@ describe('grader runner (deterministic graders)', () => {
         finalState: { id: 42 },
       });
       expect(results[0]?.passed).toBe(false);
-      expect(weightedScore).toBe(0.5);
+      expect(results[0]?.score).toBe(0);
+      expect(weightedScore).toBe(0);
     });
   });
 
@@ -191,6 +192,82 @@ describe('grader runner (deterministic graders)', () => {
       const { results, weightedScore } = runner.run({ output: '' });
       expect(results).toEqual([]);
       expect(weightedScore).toBe(0);
+    });
+  });
+
+  describe('schema_state_check types', () => {
+    const schemaRunner = (properties: Record<string, string>) =>
+      new GraderRunner([
+        { name: 'shape', kind: 'schema_state_check', weight: 1, config: { kind: 'schema_state_check', schema: { properties }, field: 'finalState' } },
+      ]);
+
+    it.each([
+      ['array', [1], true],
+      ['array', { a: 1 }, false],
+      ['object', [1], false],
+      ['object', null, false],
+      ['object', { a: 1 }, true],
+      ['null', null, true],
+      ['integer', 2, true],
+      ['integer', 2.5, false],
+      ['number', 2.5, true],
+    ])('declared %s with value %j -> %s', (declared, value, expected) => {
+      expect(schemaRunner({ v: declared }).run({ output: '', finalState: { v: value } }).results[0]?.passed).toBe(expected);
+    });
+
+    it('reports an unsupported schema instead of throwing', () => {
+      const runner = new GraderRunner([
+        { name: 'shape', kind: 'schema_state_check', weight: 1, config: { kind: 'schema_state_check', schema: { required: 'id' }, field: 'finalState' } },
+      ]);
+      expect(runner.run({ output: '', finalState: {} }).results[0]).toMatchObject({ passed: false });
+    });
+  });
+
+  describe('llm_rubric', () => {
+    const rubric = { name: 'rubric', kind: 'llm_rubric' as const, weight: 1, config: { kind: 'llm_rubric' as const, rubric: 'Is it polite?', model: 'm', anchors: [] } };
+
+    it('is reported as not evaluated and never passes on its own', () => {
+      const result = new GraderRunner([rubric]).run({ output: 'anything' });
+      expect(result.results[0]).toMatchObject({ passed: false, score: 0, evaluated: false });
+      expect(result.passed).toBe(false);
+    });
+
+    it('cannot lift a trial to pass even when every other grader passes', () => {
+      const result = new GraderRunner([
+        { name: 'has_ok', kind: 'regex_match', weight: 1, config: { kind: 'regex_match', pattern: 'ok', field: 'output' } },
+        { ...rubric, weight: 0.1 },
+      ]).run({ output: 'ok' });
+      expect(result.passed).toBe(false);
+    });
+  });
+
+  describe('hard grader veto', () => {
+    it('fails the trial when a required tool call is missing despite a high weighted score', () => {
+      const result = new GraderRunner([
+        { name: 'polite', kind: 'regex_match', weight: 9, config: { kind: 'regex_match', pattern: 'thanks', field: 'output' } },
+        { name: 'calls', kind: 'tool_call_assertion', weight: 1, config: { kind: 'tool_call_assertion', calls: [{ tool: 'refund', argsMatcher: {} }] } },
+      ]).run({ output: 'thanks', toolCalls: [] });
+      expect(result.passed).toBe(false);
+      expect(result.weightedScore).toBe(0);
+      expect(result.vetoedBy).toEqual(['calls']);
+    });
+
+    it('does not veto on a failing soft grader', () => {
+      const result = new GraderRunner([
+        { name: 'a', kind: 'regex_match', weight: 3, config: { kind: 'regex_match', pattern: 'a', field: 'output' } },
+        { name: 'b', kind: 'regex_match', weight: 1, config: { kind: 'regex_match', pattern: 'zzz', field: 'output' } },
+      ]).run({ output: 'a' });
+      expect(result.vetoedBy).toEqual([]);
+      expect(result.passed).toBe(true);
+    });
+  });
+
+  describe('regex_match fields', () => {
+    it('matches against the transcript and treats metadata as empty', () => {
+      const regex = (field: 'transcript' | 'metadata') =>
+        new GraderRunner([{ name: 'r', kind: 'regex_match', weight: 1, config: { kind: 'regex_match', pattern: 'hi', field } }]);
+      expect(regex('transcript').run({ output: '', transcript: 'hi there' }).passed).toBe(true);
+      expect(regex('metadata').run({ output: 'hi' }).passed).toBe(false);
     });
   });
 });

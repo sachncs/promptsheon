@@ -1,44 +1,66 @@
 import type {
-  GraderConfig,
+  GraderKind,
+  LlmRubricConfig,
   RegexMatchConfig,
   SchemaStateCheckConfig,
   ToolCallAssertionConfig,
   TranscriptDiffConfig,
   GraderSpec,
 } from '@promptsheon/shared';
+import { z } from 'zod';
+import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 
+/** Trial data a grader set is applied to. */
 export interface GraderRunInput {
   output: string;
   transcript?: string;
   finalState?: Record<string, unknown>;
-  toolCalls?: Array<{ tool: string; args: Record<string, unknown>; result?: unknown }>;
+  toolCalls?: ToolCallRecord[];
   referenceTranscript?: string;
 }
 
+/** Outcome of one grader. `evaluated: false` means it could not be scored and never counts as a pass. */
 export interface GraderResult {
   name: string;
   weight: number;
   passed: boolean;
   score: number;
   reason: string;
+  evaluated: boolean;
 }
 
+/** Outcome of a whole grader set against one trial. */
 export type GraderRunResult = {
   results: GraderResult[];
+  /** Weighted mean of grader scores; 0 when a hard grader vetoed the trial. */
   weightedScore: number;
   passed: boolean;
+  /** Names of hard graders that failed and vetoed the trial. */
+  vetoedBy: string[];
 };
 
+/** Score at or above which a weighted trial score counts as a pass. */
+const PASS_SCORE = 0.5;
+
 /**
- * Static grader runner — applies a set of grader specs to a run.
- * No LLM calls; LLM-rubric grading is handled by the existing
- * EvaluationAgent with the spec passed through. The runner here
- * covers the four deterministic graders + the LLM rubric shape so
- * that the CI gate can run without an LLM round-trip.
+ * Graders that encode a requirement rather than a quality preference: a
+ * missing tool call or a wrong final state cannot be offset by other graders
+ * scoring well, so a failure vetoes the trial.
+ */
+const HARD_GRADER_KINDS: ReadonlySet<GraderKind> = new Set(['schema_state_check', 'tool_call_assertion']);
+
+type GraderOutcome = { passed: boolean; score: number; reason: string; evaluated?: boolean };
+
+/**
+ * Static grader runner: applies a set of grader specs to a run without any
+ * model call, so a CI gate needs no LLM round-trip. `llm_rubric` graders need
+ * a judge and are reported as not evaluated, which fails the trial rather than
+ * letting an unscored rubric inflate the result.
  */
 export class GraderRunner {
   constructor(private readonly specs: GraderSpec[]) {}
 
+  /** Grades one trial. */
   run(input: GraderRunInput): GraderRunResult {
     const results: GraderResult[] = this.specs.map((spec) => {
       const match = this.runOne(spec, input);
@@ -48,20 +70,30 @@ export class GraderRunner {
         passed: match.passed,
         score: match.score,
         reason: match.reason,
+        evaluated: match.evaluated ?? true,
       };
     });
 
     const totalWeight = results.reduce((s, r) => s + r.weight, 0) || 1;
-    const weightedScore =
-      results.reduce((s, r) => s + r.score * r.weight, 0) / totalWeight;
-    return { results, weightedScore, passed: weightedScore >= 0.5 };
+    const meanScore = results.reduce((s, r) => s + r.score * r.weight, 0) / totalWeight;
+    const vetoedBy = this.specs
+      .filter((spec, i) => HARD_GRADER_KINDS.has(spec.kind) && !results[i]!.passed)
+      .map((spec) => spec.name);
+    const vetoed = vetoedBy.length > 0;
+    const allEvaluated = results.every((r) => r.evaluated);
+    return {
+      results,
+      weightedScore: vetoed ? 0 : meanScore,
+      passed: !vetoed && allEvaluated && meanScore >= PASS_SCORE,
+      vetoedBy,
+    };
   }
 
   private runOne(
     spec: GraderSpec,
     input: GraderRunInput,
-  ): { passed: boolean; score: number; reason: string } {
-    const cfg = spec.config as GraderConfig;
+  ): GraderOutcome {
+    const cfg = spec.config;
     switch (cfg.kind) {
       case 'regex_match':
         return this.regexMatch(spec.name, cfg, input);
@@ -77,13 +109,12 @@ export class GraderRunner {
   }
 
   private regexMatch(name: string, cfg: RegexMatchConfig, input: GraderRunInput) {
-    const target = input[cfg.field as 'output' | 'transcript'];
-    const haystack = typeof target === 'string' ? target : '';
+    const haystack = (cfg.field === 'output' ? input.output : cfg.field === 'transcript' ? input.transcript : undefined) ?? '';
     let re: RegExp;
     try {
       re = new RegExp(cfg.pattern, cfg.flags ?? '');
     } catch (err) {
-      return { passed: false, score: 0, reason: `${name}: invalid regex (${(err as Error).message})` };
+      return { passed: false, score: 0, reason: `${name}: invalid regex (${err instanceof Error ? err.message : String(err)})` };
     }
     const passed = re.test(haystack);
     return {
@@ -93,29 +124,23 @@ export class GraderRunner {
     };
   }
 
-  private schemaStateCheck(name: string, cfg: SchemaStateCheckConfig, input: GraderRunInput) {
+  private schemaStateCheck(name: string, cfg: SchemaStateCheckConfig, input: GraderRunInput): GraderOutcome {
     const target = input.finalState ?? {};
-    // Lightweight structural check: every required key in `schema.required`
-    // must exist on `target`; every key in `schema.properties` must match its
-    // declared type. This is not a full JSON-Schema engine and intentionally
-    // covers the common cases.
-    const schema = cfg.schema;
-    const required = (schema['required'] as string[] | undefined) ?? [];
-    const properties = (schema['properties'] as Record<string, string> | undefined) ?? {};
+    // Lightweight structural check, not a JSON-Schema engine: every key in
+    // `required` must exist and every key in `properties` must have the
+    // declared primitive type.
+    const parsed = StateSchema.safeParse(cfg.schema);
+    if (!parsed.success) return { passed: false, score: 0, reason: `${name}: unsupported schema (${parsed.error.issues[0]?.message ?? 'invalid'})` };
+    const { required = [], properties = {} } = parsed.data;
     const missing = required.filter((k) => !(k in target));
     if (missing.length > 0) {
       return { passed: false, score: 0, reason: `${name}: missing keys (${missing.join(', ')})` };
     }
     const mismatches = Object.entries(properties)
-      .map(([k, declaredType]) => ({ k, declaredType, actual: (target as Record<string, unknown>)[k] }))
-      .filter((m) => typeof m.actual !== m.declaredType.toLowerCase())
-      .map((m) => m.k);
+      .filter(([k, declaredType]) => k in target && !hasType(target[k], declaredType))
+      .map(([k]) => k);
     if (mismatches.length > 0) {
-      return {
-        passed: false,
-        score: 0.5,
-        reason: `${name}: type mismatch (${mismatches.join(', ')})`,
-      };
+      return { passed: false, score: 0, reason: `${name}: type mismatch (${mismatches.join(', ')})` };
     }
     return { passed: true, score: 1, reason: `${name}: schema satisfied` };
   }
@@ -163,16 +188,31 @@ export class GraderRunner {
     };
   }
 
-  private llmRubric(name: string, cfg: { rubric: string }, _input: GraderRunInput) {
-    // Without a model call the runner reports 'unscored' and the
-    // gate uses 1 (forgiving) so a missing model run doesn't fail
-    // the gate by accident. The real score comes from the
-    // existing eval agent via the run pipeline.
-    return {
-      passed: true,
-      score: 1,
-      reason: `${name}: llm_rubric queued (handled by EvaluationAgent)`,
-    };
+  private llmRubric(name: string, _cfg: LlmRubricConfig, _input: GraderRunInput): GraderOutcome {
+    // A rubric needs a judge model; this runner has none, so the grader is
+    // reported as not evaluated and can never count as a pass.
+    return { passed: false, score: 0, evaluated: false, reason: `${name}: llm_rubric not evaluated (requires a judge)` };
+  }
+}
+
+const StateSchema = z.object({
+  required: z.array(z.string()).optional(),
+  properties: z.record(z.string(), z.string()).optional(),
+});
+
+/** Primitive type test that, unlike `typeof`, tells arrays and null from objects and honours `integer`. */
+function hasType(value: unknown, declaredType: string): boolean {
+  switch (declaredType.toLowerCase()) {
+    case 'array':
+      return Array.isArray(value);
+    case 'null':
+      return value === null;
+    case 'object':
+      return typeof value === 'object' && value !== null && !Array.isArray(value);
+    case 'integer':
+      return Number.isInteger(value);
+    default:
+      return typeof value === declaredType.toLowerCase();
   }
 }
 
