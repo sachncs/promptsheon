@@ -13,6 +13,23 @@ PROMPTSHEON_WEBHOOK_SECRET=&lt;random-secret&gt;
 PROMPTSHEON_SCIM_TOKEN=&lt;random-secret&gt;
 PROMPTSHEON_DB_PATH=/var/lib/promptsheon/promptsheon.db
 PROMPTSHEON_CAS_PATH=/var/lib/promptsheon/cas</code></pre>
+  <h2>Provider and spend limits</h2>
+  <pre><code>PROMPTSHEON_LLM_PROVIDER=anthropic
+PROMPTSHEON_LLM_MODEL=claude-haiku-5-5
+PROMPTSHEON_LLM_API_KEY_ENV=ANTHROPIC_API_KEY
+PROMPTSHEON_LLM_MAX_RETRIES=5
+PROMPTSHEON_LLM_TIMEOUT_MS=120000
+PROMPTSHEON_COST_PER_INVOCATION_USD=5
+PROMPTSHEON_COST_ORG_DAILY_USD=100
+PROMPTSHEON_COST_CAPABILITY_DAILY_USD=50</code></pre>
+  <p>Inject the key through your secret manager and name the variable in <code>PROMPTSHEON_LLM_API_KEY_ENV</code>. Cost caps are checked before each model call and settled against a ledger afterwards; set them to the most you are willing to lose in a day, not the expected spend. Output tokens per call are bounded by the node's limit (4096 when none is set).</p>
+  <h2>Self-evolution</h2>
+  <pre><code>PROMPTSHEON_SELF_EVOLVE_ENABLED=false
+PROMPTSHEON_SELF_EVOLVE_COOLDOWN_SEC=900
+PROMPTSHEON_SELF_EVOLVE_MAX_CONCURRENT=3
+PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD=1
+PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE=0</code></pre>
+  <p>Self-evolution runs only when the server flag and the capability's <code>selfEvolveEnabled</code> are both on. The monitor needs live judge scores, so <code>PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE</code> must be above zero; at least 5 samples in the last 24 hours must average below the capability's minimum score before a cycle starts. Each cycle is capped by <code>PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD</code>. Cycles produce mutation proposals only; review them with an eval-suite run and an approval. Only <code>self-evolve</code> schedules have a handler. Eval and release-rotation schedules have none and are disabled on their first fire. A failed schedule fire advances to the next cron slot.
 
   <h2>Health, readiness, and shutdown</h2>
   <p>Use <code>/api/health</code> for liveness and <code>/api/ready</code> for traffic admission. A failed database probe returns 503 rather than presenting a false healthy response. Send SIGTERM during deploys so schedulers, SSE connections, and the database close cleanly.</p>
@@ -21,7 +38,8 @@ PROMPTSHEON_CAS_PATH=/var/lib/promptsheon/cas</code></pre>
   <ul>
     <li>Readiness failures and database quick-check latency.</li>
     <li>Request duration and error rate grouped by route and request ID.</li>
-    <li>LLM provider latency, retries, failures, token cost, and fallback usage.</li>
+    <li>LLM provider latency, retries, failures, and token cost against the daily caps.</li>
+    <li>Self-evolution state per capability (<code>GET /api/capabilities/:id/self-evolve</code>) and cycles that ended <code>failed</code>.</li>
     <li>Evaluation score movement before and after release promotion.</li>
     <li>Audit-chain verification and webhook replay/rejection events.</li>
     <li>CAS and SQLite disk usage, backup freshness, and migration status.</li>

@@ -3,14 +3,17 @@ import DocsLayout from '@components/DocsLayout.astro';
 const base = import.meta.env.BASE_URL;
 ---
 
-<DocsLayout title="Testing" description="Use focused tests for fast feedback, then widen verification to the full user journey and production surface.">
+<DocsLayout title="Testing" description="Use focused tests for fast feedback, then widen verification to replayed model runs, budget-capped live evals, and the full user journey.">
   <h2>Run the quality gates</h2>
   <pre><code>pnpm typecheck
 pnpm test
 pnpm --dir frontend lint
 pnpm --dir frontend typecheck
 pnpm --dir frontend test:e2e
-pnpm build:site</code></pre>
+pnpm build:site
+pnpm check:docs
+pnpm check:claims
+pnpm knip</code></pre>
   <p>Run the narrowest relevant check while iterating, then run the complete set before merging. A green unit suite does not prove that a browser journey, generated docs route, or deployment asset works.</p>
 
   <h2>Test by boundary</h2>
@@ -25,6 +28,20 @@ pnpm build:site</code></pre>
     ))}
   </div>
 
+  <h2>Test tiers for agent behaviour</h2>
+  <div class="not-prose grid gap-3 sm:grid-cols-2">
+    {[
+      ['Offline unit and integration', 'Run in <code>pnpm test</code> across shared, server, CLI, and SDK. No network and no provider key. Providers are simulated or injected.'],
+      ['Offline replay', 'Recorded live runs (one fixture per eval case) are played back through the real executor and checked against the same trajectory rules. They run in <code>pnpm test</code> and catch regressions in tool loops, data flow, truncation, and injection handling without spending tokens.'],
+      ['Live evals', 'Run from <code>packages/server</code> with <code>pnpm eval:live</code>. They call the real model, need <code>ANTHROPIC_API_KEY</code>, and are never part of <code>pnpm test</code>. A persistent ledger refuses any call that could push cumulative spend past a $3 cap.'],
+      ['Judge calibration', '<code>pnpm eval:judge</code> scores recorded outputs; <code>pnpm eval:calibrate</code> reports agreement with human labels as TPR, TNR, and Cohen kappa. Until a person labels the outputs, the kappa is pending.'],
+    ].map(([title, text]) => (
+      <article class="rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] p-5"><h3 class="text-[15px] font-semibold text-[var(--ink-strong)]">{title}</h3><p class="mt-2 text-[13px] leading-relaxed text-[var(--ink-muted)]" set:html={text} /></article>
+    ))}
+  </div>
+  <h2>The recorded live run</h2>
+  <p>The committed report is <code>packages/server/evals/results/2026-12-10.md</code>: 40 cases (28 dev, 12 held-out), 3 trials each, on <code>claude-haiku-5-5</code>. All 120 trials passed (95% Wilson interval 96.9% to 100%); the held-out split passed 36 of 36. Trials of one case are correlated, so the interval is optimistic and the per-case table is the better guide. Cumulative live spend across every run so far is $0.57. A previous run passed 114 of 120 and exposed an over-strict check and an intermittent planner failure that has not recurred; that planner failure is still open.</p>
+  <p>These numbers describe a small, author-written suite against one model. They show the executor, planner, and compiler behave on those cases. They do not predict accuracy on your workload; write cases from your own data.</p>
   <h2>Before opening a change</h2>
   <ol>
     <li>Add a regression test for the failure or behavior that motivated the change.</li>

@@ -2,7 +2,7 @@
 import DocsLayout from '@components/DocsLayout.astro';
 ---
 
-<DocsLayout title="Quickstart" description="Get a local adaptive agent platform running, configure an LLM provider, and execute your first measurable AgentSpec.">
+<DocsLayout title="Quickstart" description="Get a local platform running, point it at Anthropic Haiku with a spend cap, and execute your first graph.">
   <h2>What you will have at the end</h2>
   <p>A local Promptsheon instance with the Fastify API, Next.js console, SQLite persistence, and a first agent specification ready to execute and evaluate. The default setup is intentionally local and self-hosted so you can inspect every boundary.</p>
 
@@ -15,23 +15,33 @@ pnpm dev</code></pre>
   <p>Open <code>http://localhost:3000</code>. The API runs on <code>http://localhost:8080</code>. Onboarding creates the first administrator, organization, and provider configuration.</p>
 
   <h2>2. Configure a provider</h2>
-  <p>Choose OpenAI, Anthropic, Bedrock, or an OpenAI/Anthropic-compatible custom endpoint. Credentials are stored through the vault boundary and are never written to <code>system_config</code> in plain text. For an unattended environment, provide the provider credentials through the deployment secret manager before boot.</p>
+  <p>Supported providers are OpenAI, Anthropic, Bedrock, a custom OpenAI- or Anthropic-compatible endpoint, and a <code>simulated</code> provider that makes no network calls. The shipped <code>.env.example</code> defaults to OpenAI; the settings below use Anthropic Haiku, which is inexpensive for first runs.</p>
+  <pre><code>PROMPTSHEON_LLM_PROVIDER=anthropic
+PROMPTSHEON_LLM_MODEL=claude-haiku-5-5
+PROMPTSHEON_LLM_API_KEY_ENV=ANTHROPIC_API_KEY
+ANTHROPIC_API_KEY=&lt;your key&gt;
+
+# spend caps, in USD
+PROMPTSHEON_COST_PER_INVOCATION_USD=0.10
+PROMPTSHEON_COST_CAPABILITY_DAILY_USD=1
+PROMPTSHEON_COST_ORG_DAILY_USD=5</code></pre>
+  <p>Never commit the key. Credentials entered during onboarding are stored through the vault boundary and are not written to <code>system_config</code> in plain text. Defaults without these overrides are $5 per invocation, $50 per capability per day, and $100 per organization per day. A node whose estimated cost would pass a cap is blocked before the model is called. With the simulated provider the platform runs offline, but evals that use an LLM judge need a real key.</p>
   <div class="not-prose my-6 rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-[13px] leading-relaxed text-[var(--ink)]"><strong>Production note:</strong> local defaults are for development only. Production requires authentication, explicit CORS, webhook and SCIM secrets, and a persistent database/CAS path.</div>
 
-  <h2>3. Create an AgentSpec</h2>
-  <p>An AgentSpec is an immutable composition of prompts, nodes, tools, policies, runtime limits, and evaluation intent. Start small: one classification step, one tool or retrieval step, and one response step with a guardrail.</p>
+  <h2>3. Define a graph</h2>
+  <p>A manifest is an immutable composition of nodes, prompts, tools, guardrails, and limits, identified by its content hash. Start small: one classification step, one tool or retrieval step, and one response step with a guardrail. The sketch below is illustrative, not the literal manifest format.</p>
   <pre><code>name: refund-triage
 version: 1
 graph:
-  - classify: &#123; model: claude-3-5 &#125;
+  - classify: &#123; model: claude-haiku-5-5 &#125;
   - retrieve: &#123; tool: orders &#125;
-  - respond: &#123; guardrail: pii-redact &#125;</code></pre>
+  - respond: &#123; guardrail: pii-redaction &#125;</code></pre>
 
   <h2>4. Observe and evaluate</h2>
-  <p>Attach a dataset and run deterministic or LLM-judge scorers. Review outcome quality alongside latency, token use, cost, tool calls, and failures. The evidence should explain not only whether the run passed, but what to improve next.</p>
+  <p>Attach a dataset and run deterministic or LLM-judge scorers. The LLM judge calls your provider, so it spends tokens against the caps above. Review scores alongside latency, token use, cost, tool calls, and failures in the execution trace.</p>
 
-  <h2>5. Validate and promote</h2>
-  <p>Compare a candidate against the last known-good content hash through replay or controlled traffic. Promote only when quality and efficiency improve under the same workload; keep the previous identity available for recovery.</p>
+  <h2>5. Approve and release</h2>
+  <p>Release through the approval gate. The creator cannot approve their own release, and the previous content hash stays available for rollback. Self-evolution is off by default (<code>PROMPTSHEON_SELF_EVOLVE_ENABLED=false</code>). When you enable it, revisions arrive as mutation proposals that you evaluate and approve like any other change; nothing activates automatically.</p>
 
   <h2>Where to go next</h2>
   <ul>

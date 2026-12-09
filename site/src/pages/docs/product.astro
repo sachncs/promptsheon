@@ -4,9 +4,9 @@ import DocsLayout from '@components/DocsLayout.astro';
 
 <DocsLayout title="Product model" description="The product thesis, control-plane responsibilities, and evidence loop that define Promptsheon.">
   <h2>The thesis</h2>
-  <p>Most agent platforms focus on running agents. Promptsheon focuses on making agent systems improve. It is a platform for building, executing, evaluating, and continuously improving AI agents and multi-agent systems.</p>
+  <p>Most agent platforms focus on running agents. Promptsheon focuses on making agent changes reviewable. It is a self-hosted platform for building, executing, and evaluating AI agents and multi-agent systems, and for proposing improvements that people approve.</p>
 
-  <p>The fundamental unit is not a prompt or even a running agent. It is an immutable, measurable, evolvable computational specification. Every meaningful change creates a new identity, so improvement remains inspectable, reversible, reproducible, and attributable.</p>
+  <p>The fundamental unit is not a prompt or even a running agent. It is an immutable, measurable, reviewable specification. Every meaningful change creates a new identity, so improvement remains inspectable, reversible, reproducible, and attributable.</p>
 
   <h2>An agent is a specification</h2>
   <pre><code>Agent = role + objective + prompt + guardrails
@@ -15,33 +15,31 @@ import DocsLayout from '@components/DocsLayout.astro';
       + execution + memory + evaluation
       + budget + lifecycle</code></pre>
 
-  <p>Each component can be content-addressed and evolved independently. An agent identity is the composition of those component identities, not a mutable label. This gives teams a precise lineage of what changed and why.</p>
+  <p>The compiled manifest is content-addressed, so its identity is a hash of its content rather than a mutable label. This gives teams a precise lineage of what changed and why.</p>
 
   <h2>The four responsibilities</h2>
   <h3>Architect</h3>
-  <p>Translates an objective into an executable organization: responsibilities, topology, interfaces, capabilities, and success criteria. Its output is an immutable specification graph.</p>
+  <p>The planner turns an idea into a graph of sub-capabilities with synthetic test cases. Each stage gets one attempt plus two repair rounds; an unusable idea yields a one-node degraded plan instead of an error. The output is a draft that you review before compiling it into a manifest.</p>
 
   <h3>Operator</h3>
-  <p>Executes that graph as a dependency-aware runtime. It schedules work, runs independent actions in parallel, routes models, invokes tools, manages retries, reuses safe results, and materializes outputs.</p>
+  <p>Executes that graph in dependency order. It applies guardrails, calls the configured model and tools, retries transient provider failures, and records a trace.</p>
 
   <h3>Evaluator</h3>
-  <p>Measures the system before, during, and after execution. It observes outcome quality, failures, context use, model use, tool use, latency, tokens, cost, retries, and human intervention.</p>
+  <p>Scores outputs against datasets and records failures, tool use, latency, tokens, and cost for every run.</p>
 
   <h3>Governor</h3>
-  <p>Enforces hard constraints for scarce resources: context, tokens, models, latency, cost, concurrency, tools, permissions, memory, and execution time. The objective is quality under constraints, not quality at unlimited cost.</p>
+  <p>Enforces hard limits: per-call and daily spend caps, output-token limits, per-node timeouts, tool permissions, and rate limits. The objective is quality under constraints, not quality at unlimited cost.</p>
 
   <h2>The improvement loop</h2>
-  <pre><code>Create → Execute → Observe → Evaluate → Compare
-       → Learn → Mutate → Validate → Promote</code></pre>
-
-  <p>A candidate should not replace a production agent because it looks promising. Compare it against comparable workloads through benchmark suites, historical replay, shadow execution, or controlled rollout. Promote only when the evidence supports the expected improvement and the existing version remains recoverable.</p>
-
-  <h2>What the system learns</h2>
+  <pre><code>Create → Execute → Observe → Evaluate
+       → Propose → Validate → Approve → Release</code></pre>
+  <p>A candidate never replaces a production agent because it looks promising. Execution traces and eval scores are the evidence. When a capability has self-evolution enabled and its live score drops below your minimum, a cycle measures the active release against its dataset and asks the goal evolver for a revised prompt. A revision that beats the release on held-out cases by a margin is filed as a mutation proposal. The proposal still needs an independent eval-suite run, an approval, and the release gate. Nothing activates automatically.</p>
+  <h2>What is measured today</h2>
   <ul>
-    <li>Which prompts, models, routes, tools, and guardrails improve a workload.</li>
-    <li>Which context is actually used and which context only adds tokens.</li>
-    <li>When a fast model is sufficient and when escalation is justified.</li>
-    <li>Which permissions are unnecessary or which missing capabilities cause failure.</li>
-    <li>When one agent is enough and when multi-agent coordination earns its cost.</li>
+    <li>Per-node tokens, latency, and cost in every execution trace, priced from one table.</li>
+    <li>Dataset scores from deterministic scorers and an LLM judge (the judge needs a provider key).</li>
+    <li>Live <code>judge_score</code> samples, when <code>PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE</code> is above zero.</li>
+    <li>Guardrail failures, blocked tool calls, and spend-cap refusals.</li>
   </ul>
+  <p>The platform does not yet learn cross-workload patterns on its own or choose models for you. Routing is configuration, and promotion is a human decision.</p>
 </DocsLayout>
