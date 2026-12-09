@@ -134,3 +134,28 @@ describe('fetchOutbound', () => {
     ).rejects.toThrow(/allowlist/);
   });
 });
+
+describe('fetchOutbound credential handling across redirects', () => {
+  const publicResolver = async (): Promise<string[]> => ['93.184.216.34'];
+
+  it('drops credential headers when a redirect leaves the origin but keeps them on the same origin', async () => {
+    const seen: Array<{ url: string; headers: Headers }> = [];
+    const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: String(input), headers: new Headers(init?.headers) });
+      if (seen.length === 1) return new Response(null, { status: 302, headers: { location: '/same' } });
+      if (seen.length === 2) return new Response(null, { status: 302, headers: { location: 'https://other.example.net/x' } });
+      return new Response('ok');
+    });
+    await fetchOutbound(
+      'https://api.example.com/a',
+      { headers: { Authorization: 'Bearer s3cret', Cookie: 'sid=1', 'X-Trace': 't' } },
+      {},
+      { resolve: publicResolver, fetchImpl },
+    );
+    expect(seen[1]?.headers.get('authorization')).toBe('Bearer s3cret');
+    expect(seen[2]?.url).toBe('https://other.example.net/x');
+    expect(seen[2]?.headers.get('authorization')).toBeNull();
+    expect(seen[2]?.headers.get('cookie')).toBeNull();
+    expect(seen[2]?.headers.get('x-trace')).toBe('t');
+  });
+});

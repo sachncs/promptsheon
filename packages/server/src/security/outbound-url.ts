@@ -4,6 +4,9 @@ import { isIP } from 'node:net';
 /** Maximum redirect hops {@link fetchOutbound} follows before failing. */
 export const MAX_OUTBOUND_REDIRECTS = 5;
 
+/** Headers that authenticate the caller and must never follow a redirect to another origin. */
+const CREDENTIAL_HEADERS = ['authorization', 'cookie', 'proxy-authorization'] as const;
+
 /** Restrictions applied to every server-initiated outbound request. */
 export interface OutboundUrlPolicy {
   allowedHosts?: readonly string[];
@@ -106,15 +109,19 @@ export async function fetchOutbound(
   let target = raw;
   let method = init.method;
   let body = init.body;
+  let headers = init.headers;
   for (let hop = 0; hop <= MAX_OUTBOUND_REDIRECTS; hop += 1) {
     const checked = await validateResolvedOutboundUrl(target, policy, deps.resolve);
     if (!checked.ok) throw new OutboundRequestError(`outbound request blocked: ${checked.reason}`);
-    const response = await fetchImpl(checked.url, { ...init, method, body, redirect: 'manual' });
+    const response = await fetchImpl(checked.url, { ...init, method, body, headers, redirect: 'manual' });
     if (response.status < 300 || response.status >= 400) return response;
     const location = response.headers.get('location');
     if (!location) return response;
     await response.body?.cancel();
-    target = new URL(location, checked.url).toString();
+    const next = new URL(location, checked.url);
+    // Credentials are scoped to the origin the caller addressed, not to wherever it redirects.
+    if (next.origin !== checked.url.origin) headers = withoutCredentialHeaders(headers);
+    target = next.toString();
     // 303 (and 301/302 on POST) downgrade to GET without a body; 307/308 preserve both.
     if (response.status === 303 || ((response.status === 301 || response.status === 302) && method?.toUpperCase() === 'POST')) {
       method = 'GET';
@@ -122,6 +129,12 @@ export async function fetchOutbound(
     }
   }
   throw new OutboundRequestError(`outbound request blocked: more than ${MAX_OUTBOUND_REDIRECTS} redirects`);
+}
+
+function withoutCredentialHeaders(headers: HeadersInit | undefined): Headers {
+  const stripped = new Headers(headers);
+  for (const name of CREDENTIAL_HEADERS) stripped.delete(name);
+  return stripped;
 }
 
 /**
