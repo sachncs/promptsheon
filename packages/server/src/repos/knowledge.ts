@@ -217,6 +217,20 @@ export class KnowledgeRepo {
     return write.immediate();
   }
 
+  /**
+   * Save several concepts atomically: either every write applies or none
+   * does. Each write may name the revision it expects, as in {@link save}.
+   */
+  saveMany(
+    organizationId: string,
+    writes: ReadonlyArray<{ concept: KnowledgeConcept; expectedRevision?: number }>,
+    options: Omit<SaveConceptOptions, 'expectedRevision'>,
+  ): StoredConcept[] {
+    const write = this.db.transaction(() => writes.map(({ concept, expectedRevision }) =>
+      this.save(organizationId, concept, { ...options, ...(expectedRevision !== undefined ? { expectedRevision } : {}) })));
+    return write.immediate();
+  }
+
   /** Full-text matches for `query`, best first. Empty when the query has no words. */
   search(organizationId: string, query: string, limit: number): KnowledgeMatch[] {
     const expression = toFtsQuery(query);
