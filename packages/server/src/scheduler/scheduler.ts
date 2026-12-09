@@ -51,7 +51,6 @@ export class Scheduler {
 
         try {
           await handler(schedule);
-          await this.scheduleRepo.advance(schedule.id, new Date());
           this.sseHub.broadcast({
             type: 'status',
             data: { scheduleId: schedule.id, status: 'fired' },
@@ -61,9 +60,13 @@ export class Scheduler {
           console.error(`Schedule ${schedule.id} failed:`, e);
           this.sseHub.broadcast({
             type: 'error',
-            data: { scheduleId: schedule.id, error: String(e) },
+            data: { scheduleId: schedule.id, error: e instanceof Error ? e.message : String(e) },
             timestamp: new Date().toISOString(),
           });
+        } finally {
+          // A failed fire still moves to the next cron slot; otherwise the
+          // schedule stays due and re-fires on every poll.
+          this.scheduleRepo.advance(schedule.id, new Date());
         }
       }
     } finally {
