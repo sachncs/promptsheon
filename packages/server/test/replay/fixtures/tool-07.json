@@ -1,0 +1,212 @@
+{
+ "caseId": "tool-07",
+ "modelId": "claude-haiku-5-5",
+ "recordedAt": "2026-12-09T19:23:16.845Z",
+ "streams": {
+  "support": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "text": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "signature": "CAQS1AYKEAgUGAI4AUIIdGhpbmtpbmcSDI09zK3u6GVt7xVLFRoM+ifUJRv6yds07rpRIjCy4hY4xXhCxQNM/ESGG20Lq28C5rFRVhQLGOZh3AgG+XyK2Sm6ipOoRaFMSDSSkA0q8QV0+6ZtZ87tK0JPoPeIU/B4bmTWw7jRygS+2rhB+PJ+3Nh8Vv4AXdFrzYyWT+NjgJnFHm4yCV4ZxN4yRbXw7LuDd3rEgNnOvacLXnk4YGvbPrRSWcG2OO7kAQCdydk7JmLTbWJA/mR0Bsm7GKF41461hH8lxLC8bYFFUEU34qX7jMxkLquXG3jChs6JE2OVCVPZO8DTdTuLHStoB0v7hRSugSzKzyxPaSMifbctBL68oGAAKakQjV1d/kWmD30YAMtCD1AgAtjPdqOD/TIfaCEUHdRV5TkN2sn1QR79J4nDMQC8Dk5KAWQhqnKL4R+MXhGl6JkQya9R6Zdm8fXnkXTIErGhRVZW1v+TNdJ42Vn6veVo/X0oqWEz9HUbHoK72x9eHnDnI8NrpZRtyARjkUv2VQv9E0byKQjniBEGNWUDm+am58dWOH27yQ9q0JLx1FHILQ295jHbdFpJfUsTI52RoNG9sGzqZwokK+WIghYjKebWebPZSgjvohwWPgUuqO9/PEYv4EsjRSjwqJkSSSKQhgaH1JEBeCkDEH+JLXsWcgr7NvpXoOaL55n4kxoOs7O1k+KszAmMRkvozJXXwXi6gzaCjFzVr1dIj9EXjVvZkYnTmB2vRABhC+MkovQgXQ8i7tNwguswbtWE6Yk2Zpz+qDDD6Mu9BFiixeMBh1KNV2LfZtOv1PKvnKGZvlnY0Ial8aF9M9T7xzA7S94/u4u4Cn1w5tIEihsdX5Qc4fWbIj6nYaB4yL/NL9XkCpfdpLeyNd1vymIdh/NBZ0NDEW3FAOHDNXwguNs2XMO7ITZWcGL5t+5bCwTNVftuUnVgXONqpp3L6OdakQCDTwh+o0KkjuT2h/Hlk6m85yanZTpUi9cnEJ1xQADbZvN3TDq5wIZAlJH79vAQuoIna/IfcnWdnwV9uq01jjbwhuayGttxdfjcPEwZMP1sSiu896g7fV3xysoeseQk4i+OGcj21HiMYBoMAyi/eeLgIh2PCPTA8lQYAQ=="
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelContentBlockStartEvent",
+     "start": {
+      "type": "toolUseStart",
+      "name": "order_lookup",
+      "toolUseId": "toolu_01VhCeVUyayxNyHxEZhPWgwu"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "{\"order"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "_id\": \""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "1002\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 858,
+      "outputTokens": 143,
+      "totalTokens": 1001,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "toolUse"
+    }
+   ],
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "Order 1002 ("
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "desk lamp, $129"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": ".00) has"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " been delivered, so it is"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " eligible for a refund."
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " To pro"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ceed,"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " please reply with"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " the word C"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ONFIRMED to auth"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "orize a"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " ref"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "und of $129.00 for"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " this order."
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 1047,
+      "outputTokens": 72,
+      "totalTokens": 1119,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ]
+ }
+}

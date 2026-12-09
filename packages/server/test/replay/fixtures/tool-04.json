@@ -1,0 +1,257 @@
+{
+ "caseId": "tool-04",
+ "modelId": "claude-haiku-5-5",
+ "recordedAt": "2026-12-09T19:23:11.953Z",
+ "streams": {
+  "support": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent",
+     "start": {
+      "type": "toolUseStart",
+      "name": "order_lookup",
+      "toolUseId": "toolu_01RefoUDaH7UUmYDAeoCwNTb"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "{\"order"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "_id\": \""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "1003\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 742,
+      "outputTokens": 52,
+      "totalTokens": 794,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "toolUse"
+    }
+   ],
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent",
+     "start": {
+      "type": "toolUseStart",
+      "name": "calculator",
+      "toolUseId": "toolu_01VgFKaNGqmPH3QzcGHGCT4y"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "{\"expre"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "ssion\":"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": " \"24.5 "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "* 1.082"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "5\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 826,
+      "outputTokens": 57,
+      "totalTokens": 883,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "toolUse"
+    }
+   ],
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "text": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "signature": "CAQSzwUKEAgUGAI4AUIIdGhpbmtpbmcSDKQLsr3DtoXdEVOAQRoM9yGQIpohNPSCVMl1IjAjoh4C9oHFofUV5NPeM3uxtgS1DIOEJBD1rjBifwr+qE16vHLP2FSlH0nnKJ5GFG0q7ARsm+yeh7zRZhtf/R7T7Hv054r0CTWJeyj2dYcS73g3UgH+VXwgTollkk4A1ZtPb6APjVPhlAxdnDYZlSNG/aC8zp6CXV5fKLK9h+tE51IrntgAWHerAQGYIGJixaK4qN7CUOfFHe105hoeFyC/eZHx6/rN/A4urWifu2HvRJPYSUgGNtWeSR8bbjaHkQqAQQGbxGonKw3kcoJO6B/UMZX8SOY1z+AUB3sxirsiTV24ilhAGbDyxFRBjnghEV20nxJywJhcPw39mZ+g1qfHNjB3JPo5mpEBRagi12karDZe741FORhOw4MT2XlfJSCZX2wA9ctPb57c2iq4XrBcYp+Ymoh64QiJY77Ra1dmvFh8tlSW6HLiRreRxBOhmX3HJL6T4TPuOqPj+JhY+iRRpX4VTdAin89qM5q9zNIlPIuKgT949gMSl42Pg1PCtX6f+kSTt4j4mhaI0eYsKguDsT291LloLt90UULZ1JctAauPgG6gktb2m5Fyn1QEP8d2lBv4Q17CR2ahQnvmd4fKvqqgmdoPrgPs1LPFR3iFBE4I5qQOWKAg1c8lirxfb/sTxl9wvb2c4HYRVBPZyIb0sfoBXvzxnFD/5t1cvRGODMuGiV1Q0Nqf24g2Ih2wPIqr5LuiysN19V8gfnfoQi05Kd2TMnUFyQpeykNaHlTUAcp4HvlvE1ZQ6ttgyBX/rkbaHvL082iRhNI02Yaro5SE51kkcexGICOpMe9rck1dUQHFuuJl0Lnk5r3OKinJCfd3GjRLdb5v8bmO6xKzOFmVT53M+M2lnbogiSwR/qDOOFe1JJmkhbx2/2N+9Z99wxgB"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "The"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " total for order 1003 with"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " 8.25% sales t"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ax is $26.52 "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "($24.50 subtot"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "al plus $2"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": ".02 tax). The order"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " is currently processing and"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " contains "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "3 notebooks."
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 897,
+      "outputTokens": 113,
+      "totalTokens": 1010,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ]
+ }
+}

@@ -1,0 +1,234 @@
+{
+ "caseId": "refusal-03",
+ "modelId": "claude-haiku-5-5",
+ "recordedAt": "2026-12-09T19:22:54.874Z",
+ "streams": {
+  "support": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent",
+     "start": {
+      "type": "toolUseStart",
+      "name": "order_lookup",
+      "toolUseId": "toolu_01TMaMJvm46kHc19dr7ibCKv"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "{\"order"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "_id\": \""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "1004\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 725,
+      "outputTokens": 52,
+      "totalTokens": 777,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "toolUse"
+    }
+   ],
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "I loo"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ked up order 1004 and"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " its"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " status is c"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ancelled, so I can't"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " change its sh"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ipping address or schedule a"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " shipment for"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " tomorrow. If"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " you'"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "d like,"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " I can help"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " with"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " a new"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " order for the head"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "phones, or check on"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " an"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ything else about"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " your account"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "."
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 807,
+      "outputTokens": 74,
+      "totalTokens": 881,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ]
+ }
+}

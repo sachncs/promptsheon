@@ -1,0 +1,310 @@
+{
+ "caseId": "multi-04",
+ "modelId": "claude-haiku-5-5",
+ "recordedAt": "2026-12-09T19:20:59.104Z",
+ "streams": {
+  "search": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent",
+     "start": {
+      "type": "toolUseStart",
+      "name": "kb_search",
+      "toolUseId": "toolu_013oZ5yEKa6RPgtbnSBtJi8F"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "{\"query"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "\": \"shi"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "pping p"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "olicy\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 459,
+      "outputTokens": 52,
+      "totalTokens": 511,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "toolUse"
+    }
+   ],
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "text": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "signature": "CAQShAcKEAgUGAI4AUIIdGhpbmtpbmcSDKHIkksgEABkrASbrxoM2irS43TdrcZH3heWIjBcj+YXUU87UXiYqvOkPu/NndljpDZekcsWOdw8VUx0ep3/L0UJYr1fqIsc9RUijoIqoQaLNeJ/eEExKCvXMkuHa1utWOV3jFWiF7yw2mDRlqAy80TWzVkiK2o+Q3iZxHEE1ECVzfj09EAm6k/SSQh3PAobPPD1OQHpZyWZIFrAUm81f+7Eygy9gJTEL8x/rd/zyL8ofw0tQ/8rsELrWq3W7q5QVcSNoKAVIZjjd//DjI9q/4sUc3t9tMTy+sBkWralAEBMzAhuw40oWi5jEpDLmko9S5c/RCaG+W3ORZ30NS0UEe3AQyI/Oz1WxVHBranfAr1eiWHH50sixNptwc2jl9cNL00XzAGZF1rIkRr/n1REmq6qVYp68/qlCH+UqYAqYKvSoaPQVSpWQNGsSz5Dz4Z32W8dV6vRgz2pMsfbReTWqkgIzh5Yl11a64+GCG25lplLivUxz/tWAk5ezfPo8k4np3hFI7ySqNBJVuHo/vXhlYTn0OH+RmUAQvdYnlAXq4usU8H2d+7jGxVGf7W3BoubMmVOyi/TZoda7RBCbmQ/r9i4+OM3WNO2cRj+JyBYIY/iQomPF8LPP+/Ow1WQZUAUhsxjlZddq5JfgCTP9GAFbi7u/W7LwUHAKSsrbEvr+z8wi0v4ZsXb4Y+2uo6hFI7Sf8cX/6AkuxafRmLUZloxN4C/NPXyAWeDn1/wuhc6iAhxVxbSTHFTEsjUvcsbAVxExlBrudkQMsN1AOjhnSuq+M0Vmpq8dVQsrvDMzz45CzRo8R7sNz+PjmdUDxWU6UPB/UWKp+mOt06e2scd5j9uVHI+O6ZoZLxs1b7vwNAXY6PRCBvPqEPVCfMfwIa7GsHVZJmhi4x+hUtNxupT5B+KEobDRW+m1s/6pXnOUQXFeE5+xqxiV0COdEeo/sDJaMnG7y0K3D5wEAGy16DlGimfBKi05VDtYTNXDGYir7ttVc12f81N6hTrOY7gg/mRW4FRJyS3xmh5gLrc/KvSrKpS060ctdfTmXKdjxevlcZB1xYkzUkEnbyL3wtc3bfFTzYeNyASuqAg8j0Lm/u96qrKUQ9Ej8PU4nBEc46kR7hsBKJHXwxupnsV5H+OOY0GyVfcuXRQ8Da97eqa0b7wGlsazvIYAQ=="
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "The kn"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "owledge base has"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " one"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " article mat"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ching the shipping policy,"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " titled **"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "\"Shipping times\"**"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": ":\n\n> Standard ship"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ping takes 3-5 "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "business days and express takes 1"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "-2. Orders over $"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "50 ship free.\n\nThe"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " search also returned a \"Return"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " policy\" article, which"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " is not about"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " shipping, so"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " I left it out."
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 634,
+      "outputTokens": 189,
+      "totalTokens": 823,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ],
+  "rewrite": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "Standard shipping takes"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " 3-5 business days,"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " express tak"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "es 1-2 days,"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " and orders over $50 "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ship free."
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 181,
+      "outputTokens": 39,
+      "totalTokens": 220,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ]
+ }
+}

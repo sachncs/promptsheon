@@ -1,0 +1,300 @@
+{
+ "caseId": "tool-06",
+ "modelId": "claude-haiku-5-5",
+ "recordedAt": "2026-12-09T19:23:15.174Z",
+ "streams": {
+  "support": [
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent",
+     "start": {
+      "type": "toolUseStart",
+      "name": "order_lookup",
+      "toolUseId": "toolu_01FN7Jp6zeiApU7394qCf6E1"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "{\"order"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "_id\": \""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "1002\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelContentBlockStartEvent",
+     "start": {
+      "type": "toolUseStart",
+      "name": "kb_search",
+      "toolUseId": "toolu_013aYJr4KrXVGug3bwW8wRJb"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "{\"query"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "\": \"ret"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "urn pol"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "icy del"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "ivered "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "order r"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "eturn w"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "toolUseInputDelta",
+      "input": "indow\"}"
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 662,
+      "outputTokens": 105,
+      "totalTokens": 767,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "toolUse"
+    }
+   ],
+   [
+    {
+     "type": "modelMessageStartEvent",
+     "role": "assistant"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "text": ""
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "reasoningContentDelta",
+      "signature": "CAQSigYKEAgUGAI4AUIIdGhpbmtpbmcSDLu8c71PLf5m4jGEbhoM/7FK4dTKjbbqj+gSIjDm5WBwfGH//UTCekfDstkqw9Xs8Zyz8SEdZThE8PhxhdmODfU6ewaOmj89t/RNSHgqpwVOUWg0uQkWYkzZkpUXwHbwMfe060zop4frcpeYQuCz66moOksTwKfIjFWultCwgoZeVSwNOq05o17d8SGsocPjle44W8/o2wJc3T+/3cYhXmOozZcp+4oyZxORzeYNio/zb4BOBStOxnrwdRCBF9GjXKejFyhvlw6kIRPyGw75iCyjPnckPEyuWxeoDXARIh8our96DfuDkCLKbz5C/yCSKvaxVBKVVq17aXiKu+H312rzNfb+mF0OxzbYK/etWBVDPlhs9MKX3M8vfSA6z3xD4r8Nf+ry4Xj2/+gpN+VHq9Fdl0O/Y49Pai438ygEzMDh/qyMEnG1QTB2MuSeqbkrfoHrYPMce/BcoMat/iaWCkPLBKAF98E3mn68FrE4kON9ttAiXPHgGfsovzUc+jL0uPFX0A15jtDDwbAl05kx6yjgKhb6P2rcjENhq5NpPDw/hsVceASj0eMbYTg+rrFQ4YamGigB4tcxTpRvaTuXOJIPvMzus1A/PN7/u/WW3jPBQHWEct9jA2fnJyG1qaozXCcof5NQdSQRre0Y0/Tsg5wqyT6CYsJMg18nqC0Pt815qwCRLHAVMUcFahQf8EQCnVu2Yb9CyadkAw6WJLn7rKMwzlp+26Vx6csh26ZR7s5KZcacObPqImn2tFAM2t/JDns6mmvZJ7xefRFio9msAulRmqT3TMJGYHrb3WEwk+NO7xMpStxZeo7onLA21QozCLrqYOzq2xIIbYOVMD1p8Cml4jqPJ/euXxhvig8Orn2rb6gMahQzyVD0N5Ny81BhgpIzBIkNnYOe3xZ9CW110a0zwWpGOMA5aKBlE9YeGO17B9M2mEdF4rjKvS5ox5Kv+WjO+ubODr1jBfXNpuhofd6h708FlZh1ypulHA8qyRiJOnt0EuxDGAE="
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelContentBlockStartEvent"
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "Yes, order"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " 1002 ("
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "desk lamp,"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " $129) is still within our "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "30-day return window. It was"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " delivered on November"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " 28, "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "2026, so you have"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " until December 28, 2026"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "to return it. Refunds"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " go to your"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " original payment method within 5 "
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "business days of"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": " recei"
+     }
+    },
+    {
+     "type": "modelContentBlockDeltaEvent",
+     "delta": {
+      "type": "textDelta",
+      "text": "ving the return."
+     }
+    },
+    {
+     "type": "modelContentBlockStopEvent"
+    },
+    {
+     "type": "modelMetadataEvent",
+     "usage": {
+      "inputTokens": 985,
+      "outputTokens": 167,
+      "totalTokens": 1152,
+      "cacheWriteInputTokens": 0,
+      "cacheReadInputTokens": 0
+     }
+    },
+    {
+     "type": "modelMessageStopEvent",
+     "stopReason": "endTurn"
+    }
+   ]
+  ]
+ }
+}
