@@ -7,6 +7,7 @@ import type {
   TranscriptDiffConfig,
   GraderSpec,
 } from '@promptsheon/shared';
+import { validateRegexPattern } from '@promptsheon/shared';
 import { z } from 'zod';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 
@@ -116,6 +117,9 @@ export class GraderRunner {
     } catch (err) {
       return { passed: false, score: 0, reason: `${name}: invalid regex (${err instanceof Error ? err.message : String(err)})` };
     }
+    // Suites stored before patterns were screened at write time may still hold unsafe ones.
+    const rejection = validateRegexPattern(cfg.pattern);
+    if (rejection) return { passed: false, score: 0, reason: `${name}: unsafe regex (${rejection})` };
     const passed = re.test(haystack);
     return {
       passed,

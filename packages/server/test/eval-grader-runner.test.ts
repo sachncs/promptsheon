@@ -35,6 +35,17 @@ describe('grader runner (deterministic graders)', () => {
       expect(results[0]?.reason).toContain('invalid regex');
     });
 
+    it('refuses a catastrophically backtracking pattern instead of running it', () => {
+      const runner = new GraderRunner([
+        { name: 'redos', kind: 'regex_match', weight: 1, config: { kind: 'regex_match', pattern: '(a+)+$', field: 'output' } },
+      ]);
+      const started = performance.now();
+      const { results, passed } = runner.run({ output: `${'a'.repeat(40)}!` });
+      expect(performance.now() - started).toBeLessThan(100);
+      expect(passed).toBe(false);
+      expect(results[0]?.reason).toContain('unsafe regex');
+    });
+
     it('weights multiple graders into a single score', () => {
       const runner = new GraderRunner([
         { name: 'has_hello', kind: 'regex_match', weight: 1, config: { kind: 'regex_match', pattern: 'hello', field: 'output' } },

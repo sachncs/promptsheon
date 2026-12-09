@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   cohensKappa,
   krippendorffAlpha,
+  validateRegexPattern,
   type GraderSpec,
 } from '@promptsheon/shared';
 import {
@@ -21,7 +22,8 @@ function organizationIdOf(request: FastifyRequest): string | undefined {
   return request.orgContext?.orgId ?? request.agentOrgId;
 }
 
-const CreateSuiteSchema = z.object({
+/** Body of `POST /api/eval-suites`; exported for its input tests. */
+export const CreateSuiteSchema = z.object({
   capabilityId: z.string(),
   repositoryId: z.string().nullable().optional(),
   name: z.string().min(1).max(120),
@@ -44,7 +46,10 @@ const CreateSuiteSchema = z.object({
         config: z.discriminatedUnion('kind', [
           z.object({
             kind: z.literal('regex_match'),
-            pattern: z.string(),
+            pattern: z.string().superRefine((pattern, ctx) => {
+              const rejection = validateRegexPattern(pattern);
+              if (rejection) ctx.addIssue({ code: 'custom', message: `unsafe regex: ${rejection}` });
+            }),
             flags: z.string().optional(),
             field: z.enum(['output', 'transcript', 'metadata']),
           }),
