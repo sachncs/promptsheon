@@ -426,6 +426,7 @@ async function main() {
       repositoryService,
       commitRepo: repos.commit,
       signingKeyRepo: repos.signingKey,
+      adminOnly,
     },
     evalSuiteDeps: {
       suiteRepo: repos.evalSuite,

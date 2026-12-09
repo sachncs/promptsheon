@@ -51,12 +51,16 @@ export function generateEd25519KeyPair(): { publicKeyPem: string; privateKeyPem:
 export class SigningKeyRepo {
   constructor(private db: Database.Database) {}
 
-  list(orgId: string): SigningKey[] {
-    const rows = this.db
-      .prepare(
-        'SELECT * FROM signing_keys WHERE organization_id = ? AND deactivated_at IS NULL ORDER BY created_at DESC',
-      )
-      .all(orgId) as Row[];
+  /**
+   * List an organization's signing keys, newest first. Deactivated keys are
+   * left out unless `includeDeactivated` is set, because they can no longer
+   * sign but still verify the signatures they made.
+   */
+  list(orgId: string, includeDeactivated = false): SigningKey[] {
+    const sql = includeDeactivated
+      ? 'SELECT * FROM signing_keys WHERE organization_id = ? ORDER BY created_at DESC'
+      : 'SELECT * FROM signing_keys WHERE organization_id = ? AND deactivated_at IS NULL ORDER BY created_at DESC';
+    const rows = this.db.prepare(sql).all(orgId) as Row[];
     return rows.map(toKey);
   }
 

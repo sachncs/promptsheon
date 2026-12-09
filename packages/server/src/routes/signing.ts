@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { CommitRepo, deriveCommitOid } from '../repos/commit.js';
@@ -33,6 +33,9 @@ const SigningKeyParamsSchema = z.object({
   id: z.string().trim().min(1).max(255),
   keyId: z.string().trim().min(1).max(255),
 });
+const ListKeysQuerySchema = z.object({
+  includeDeactivated: z.enum(['true', 'false']).optional(),
+});
 const CommitOidParamsSchema = z.object({ oid: z.string().trim().min(1).max(200) });
 
 /** Collaborators injected into the signing route registration. */
@@ -40,6 +43,8 @@ export interface SigningDeps {
   repositoryService: RepositoryService;
   commitRepo: CommitRepo;
   signingKeyRepo: SigningKeyRepo;
+  /** True when the caller may register or deactivate the organization's keys. */
+  adminOnly: (request: FastifyRequest) => boolean;
 }
 
 function organizationIdOf(request: { orgContext?: { orgId?: string }; agentOrgId?: string }): string | undefined {
@@ -100,12 +105,16 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     if (organizationId && organizationId !== id) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
     }
-    return reply.send(deps.signingKeyRepo.list(id));
+    const query = ListKeysQuerySchema.safeParse(request.query ?? {});
+    if (!query.success) {
+      return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'includeDeactivated must be true or false' } });
+    }
+    return reply.send(deps.signingKeyRepo.list(id, query.data.includeDeactivated === 'true'));
   });
   registerRouteDoc({
     method: 'get',
     path: '/api/orgs/:id/signing-keys',
-    summary: 'List active operator signing keys',
+    summary: 'List operator signing keys; deactivated keys only with includeDeactivated=true',
     tags: ['signing'],
   });
 
@@ -116,6 +125,9 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     const organizationId = organizationIdOf(request);
     if (organizationId && organizationId !== id) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
+    }
+    if (!deps.adminOnly(request)) {
+      return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'only an organization admin can manage signing keys' } });
     }
     const parsed = parseBody(reply, UploadKeySchema, request.body);
     if (!parsed.ok) return;
@@ -151,6 +163,9 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     const organizationId = organizationIdOf(request);
     if (organizationId && organizationId !== id) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
+    }
+    if (!deps.adminOnly(request)) {
+      return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'only an organization admin can manage signing keys' } });
     }
     const updated = organizationId
       ? deps.signingKeyRepo.deactivateInOrg(keyId, organizationId)
