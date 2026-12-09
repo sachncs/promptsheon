@@ -37,7 +37,7 @@ export default function AgentSpecificationsDocsPage() {
   "objective": "Answer questions with evidence.",
   "prompt": { "system": "Be precise." },
   "modelPolicy": {
-    "provider": "simulator",
+    "provider": "simulated",
     "model": "promptsheon-simulator"
   },
   "lifecycle": { "owner": "team-research" }

@@ -36,8 +36,8 @@ export default function NewAgentPage({ searchParams }: { searchParams: Promise<{
   const [role, setRole] = useState('Research assistant');
   const [objective, setObjective] = useState('Answer questions with evidence.');
   const [systemPrompt, setSystemPrompt] = useState('Be precise, cite evidence, and say when you are uncertain.');
-  const [provider, setProvider] = useState('simulator');
-  const [model, setModel] = useState('simulator');
+  const [provider, setProvider] = useState('simulated');
+  const [model, setModel] = useState('promptsheon-simulator');
   const [owner, setOwner] = useState('workspace team');
   const [changeReason, setChangeReason] = useState('Initial agent specification');
   const [advancedJson, setAdvancedJson] = useState('{}');

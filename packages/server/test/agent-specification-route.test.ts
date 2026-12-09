@@ -10,7 +10,7 @@ describe('agent specification routes', () => {
     role: 'Research assistant',
     objective: 'Answer questions with evidence.',
     prompt: { system: 'Be precise.' },
-    modelPolicy: { provider: 'simulator', model: 'simulator' },
+    modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
     lifecycle: { owner: 'team-research' },
   };
 

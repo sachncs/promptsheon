@@ -45,7 +45,7 @@ describe('DurableExecutionService', () => {
       role: 'Simulator assistant',
       objective: 'Answer the supplied input.',
       prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulator', model: 'promptsheon-simulator' },
+      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
       lifecycle: { owner: 'test-team' },
     });
     let executedManifest: { nodes: Array<{ name: string }>; model: { provider: string; modelId: string }; metadata: Record<string, unknown> } | undefined;
@@ -67,7 +67,7 @@ describe('DurableExecutionService', () => {
     await worker.stop();
 
     expect(executedManifest).toMatchObject({
-      model: { provider: 'simulator', modelId: 'promptsheon-simulator' },
+      model: { provider: 'simulated', modelId: 'promptsheon-simulator' },
       metadata: { agentHash, workspaceId: 'ws1' },
     });
     expect(executedManifest?.nodes[0]?.name).toBe('Simulator assistant');
@@ -79,7 +79,7 @@ describe('DurableExecutionService', () => {
       role: 'Sampled assistant',
       objective: 'Record sampled evaluation.',
       prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulator', model: 'promptsheon-simulator' },
+      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
       lifecycle: { owner: 'test-team' },
     });
     const evaluated: string[] = [];
@@ -112,7 +112,7 @@ describe('DurableExecutionService', () => {
       role: 'Sampled assistant',
       objective: 'Record sampled evaluation.',
       prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulator', model: 'promptsheon-simulator' },
+      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
       lifecycle: { owner: 'test-team' },
     });
     const evaluated: string[] = [];
@@ -150,7 +150,7 @@ describe('DurableExecutionService', () => {
       role: 'Evidence assistant',
       objective: 'Record completion evidence.',
       prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulator', model: 'promptsheon-simulator' },
+      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
       lifecycle: { owner: 'test-team' },
     });
     const service = new DurableExecutionService(
@@ -184,7 +184,7 @@ describe('DurableExecutionService', () => {
     const agentHash = 'c'.repeat(64);
     const specification = AgentSpecificationSchema.parse({
       role: 'Quota assistant', objective: 'Respect usage limits.', prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulator', model: 'promptsheon-simulator' }, lifecycle: { owner: 'test-team' },
+      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' }, lifecycle: { owner: 'test-team' },
     });
     let executeCalls = 0;
     const service = new DurableExecutionService(
