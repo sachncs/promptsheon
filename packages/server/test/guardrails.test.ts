@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { runGuardrail, runAllGuardrails } from '../src/agents/executor/guardrails.js';
+import { runGuardrail, runAllGuardrails, validateRegexPattern } from '../src/agents/executor/guardrails.js';
 import { SseHub } from '../src/sse/hub.js';
 import type { GuardrailSpec, Manifest } from '@promptsheon/shared';
 import type { AppConfig } from '@promptsheon/shared';
@@ -87,9 +87,103 @@ describe('runGuardrail: pii-redaction', () => {
 });
 
 describe('runGuardrail: llm-judge', () => {
-  it('always passes (would require async LLM)', () => {
-    const spec: GuardrailSpec = { type: 'llm-judge', config: {}, enabled: true, onFailure: 'block' };
-    expect(runGuardrail(spec, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['anything'], phase: 'pre' })).toBeNull();
+  it('fails closed because no judge is implemented', () => {
+    const spec: GuardrailSpec = { type: 'llm-judge', config: {}, enabled: true, onFailure: 'warn' };
+    expect(runGuardrail(spec, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['anything'], phase: 'pre' }))
+      .toContain('llm-judge guardrails are not implemented');
+  });
+
+  it('still blocks in runAllGuardrails even when onFailure is warn', () => {
+    const hub = new SseHub();
+    const specs: GuardrailSpec[] = [{ type: 'llm-judge', config: {}, enabled: true, onFailure: 'warn' }];
+    const result = runAllGuardrails(specs, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['x'], phase: 'pre' }, { hub, config: buildConfig() });
+    expect(result.allowed).toBe(false);
+    hub.stop?.();
+  });
+
+  it('is ignored when disabled', () => {
+    const spec: GuardrailSpec = { type: 'llm-judge', config: {}, enabled: false, onFailure: 'block' };
+    expect(runGuardrail(spec, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['x'], phase: 'pre' })).toBeNull();
+  });
+});
+
+describe('regex guardrail safety', () => {
+  const ctx = (values: unknown[]) => ({ manifest: buildManifest(), nodeId: 'n', executionId: 'e', values, phase: 'pre' as const });
+  const regexSpec = (pattern: unknown): GuardrailSpec => ({ type: 'regex', config: { pattern }, enabled: true, onFailure: 'warn' });
+
+  it.each(['(a+)+$', '(a*)*b', '(a|aa)+c', '((a+))+', '(.*a){20}x', '(\\w+\\s?)*$', '(a+){2,}'])(
+    'rejects catastrophic-backtracking pattern %s without evaluating it', (pattern) => {
+      const started = performance.now();
+      const result = runGuardrail(regexSpec(pattern), ctx(['a'.repeat(5000) + '!']));
+      expect(result).toContain('invalid guardrail configuration');
+      expect(performance.now() - started).toBeLessThan(200);
+    },
+  );
+
+  it('rejects invalid, empty, non-string, over-long and back-referencing patterns', () => {
+    for (const pattern of ['(', '', 42, 'a'.repeat(300), '(a)\\1']) {
+      expect(runGuardrail(regexSpec(pattern), ctx(['x']))).toContain('invalid guardrail configuration');
+    }
+  });
+
+  it('exposes validateRegexPattern for manifest-time checks', () => {
+    expect(validateRegexPattern('^[a-z]+@example\\.com$')).toBeNull();
+    expect(validateRegexPattern('(a+)+')).toContain('nested');
+  });
+
+  it('fails closed on values too large to scan safely', () => {
+    expect(runGuardrail(regexSpec('forbidden'), ctx(['x'.repeat(200_000)]))).toContain('too large');
+  });
+
+  it('a misconfigured regex guardrail blocks even with onFailure warn', () => {
+    const hub = new SseHub();
+    const result = runAllGuardrails([regexSpec('(a+)+')], ctx(['hi']), { hub, config: buildConfig() });
+    expect(result.allowed).toBe(false);
+    hub.stop?.();
+  });
+});
+
+describe('blocklist and unknown guardrail configuration', () => {
+  const ctx = (values: unknown[]) => ({ manifest: buildManifest(), nodeId: 'n', executionId: 'e', values, phase: 'pre' as const });
+
+  it('rejects a blocklist whose terms are not strings', () => {
+    const spec = { type: 'blocklist', config: { terms: [1, 2] }, enabled: true, onFailure: 'block' } as GuardrailSpec;
+    expect(runGuardrail(spec, ctx(['x']))).toContain('invalid guardrail configuration');
+  });
+
+  it('rejects an unknown guardrail type instead of passing silently', () => {
+    const spec = { type: 'mystery', config: {}, enabled: true, onFailure: 'block' } as unknown as GuardrailSpec;
+    expect(runGuardrail(spec, ctx(['x']))).toContain('unknown guardrail type');
+  });
+});
+
+describe('schema guardrail type validation', () => {
+  const ctx = (values: unknown[]) => ({ manifest: buildManifest(), nodeId: 'n', executionId: 'e', values, phase: 'post' as const });
+  const spec = (config: Record<string, unknown>): GuardrailSpec => ({ type: 'schema', config, enabled: true, onFailure: 'block' });
+
+  it('rejects a wrongly typed property', () => {
+    expect(runGuardrail(spec({ types: { age: 'number' } }), ctx([{ age: '41' }]))).toContain('age');
+  });
+
+  it('accepts correctly typed properties', () => {
+    expect(runGuardrail(spec({ types: { age: 'number', tags: 'array', note: 'null' } }), ctx([{ age: 41, tags: [], note: null }]))).toBeNull();
+  });
+
+  it('rejects a missing required key', () => {
+    expect(runGuardrail(spec({ required: ['id'] }), ctx([{ name: 'x' }]))).toContain('missing required');
+  });
+
+  it('validates a JSON string value the way the executor passes inputs', () => {
+    expect(runGuardrail(spec({ allowedKeys: ['a'], types: { a: 'string' } }), ctx(['{"a":1}']))).toContain('a');
+    expect(runGuardrail(spec({ allowedKeys: ['a'], types: { a: 'string' } }), ctx(['{"a":"ok"}']))).toBeNull();
+  });
+
+  it('rejects a non-JSON string when structure is required', () => {
+    expect(runGuardrail(spec({ required: ['id'] }), ctx(['plain text']))).toContain('expected an object');
+  });
+
+  it('rejects malformed schema configuration', () => {
+    expect(runGuardrail(spec({ types: { a: 'bigint' } }), ctx([{}]))).toContain('invalid guardrail configuration');
   });
 });
 
