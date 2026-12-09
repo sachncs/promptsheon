@@ -37,12 +37,17 @@ export class RouterModelAdapter implements ModelAdapter {
       provider,
       signal: request.signal,
     }));
-    if (request.signal.aborted) throw new Error('model invocation cancelled');
+    // From here on the response was billed, so a rejection must carry its cost.
+    const billed = { costUsd: response.costUsd, promptTokens: response.promptTokens, completionTokens: response.completionTokens };
+    if (request.signal.aborted) {
+      throw new ProviderError({ provider, kind: 'aborted', message: 'model invocation cancelled', billed });
+    }
     if (response.stopReason === 'max_tokens' || response.stopReason === 'pause_turn') {
       throw new ProviderError({
         provider,
         kind: 'truncated',
         message: `${request.model} stopped before finishing (${response.stopReason}); raise the output token limit`,
+        billed,
       });
     }
     return {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CostLimitConfig } from '../src/hardening/cost-caps.js';
 import { DEFAULT_MAX_TURNS } from '../src/agents/executor/executor.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
+import { ProviderError } from '../src/llm/provider-error.js';
 import { buildTestDb } from './helpers/db.js';
 import { ScriptedModel, textTurn, toolUseTurn, type ScriptedTurn } from './helpers/scripted-model.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
@@ -187,5 +188,18 @@ describe('unpriced models under cost caps', () => {
     const trace = await harness.executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e1', inputs: {} });
 
     expect(trace.status).toBe('completed');
+  });
+
+  it('books what a rejected answer was billed against the trace and the cost ledger', async () => {
+    const costCap = ledgerCap(5);
+    const billed = new ProviderError({ provider: 'scripted', kind: 'truncated', message: 'stopped early', billed: { costUsd: 0.04, promptTokens: 300, completionTokens: 900 } });
+    const harness = buildExecutorHarness({ modelAdapter: new ScriptedAdapter([billed]), costCap, costOrgId: 'org-1' });
+
+    const trace = await harness.executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e1', inputs: {} });
+
+    expect(trace.status).toBe('failed');
+    expect(trace.nodeResults['a']).toMatchObject({ status: 'failed', costUsd: 0.04, totalTokens: 1200 });
+    expect(trace.totalCost).toBeCloseTo(0.04, 9);
+    expect(costCap.ledger.todayUsed('org-1')).toBeCloseTo(0.04, 9);
   });
 });

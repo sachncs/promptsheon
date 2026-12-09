@@ -53,4 +53,20 @@ describe('RouterModelAdapter', () => {
     ) });
     await expect(adapter.invoke(request(new AbortController().signal))).rejects.toMatchObject({ name: 'ProviderError', kind: 'truncated', retryable: false });
   });
+
+  it('carries the billed cost of a truncated answer, and of one cancelled after it arrived', async () => {
+    const truncated = new RouterModelAdapter({ complete: async (input) => (
+      { content: 'cut off', promptTokens: 40, completionTokens: 100, costUsd: 0.25, model: input.model, stopReason: 'max_tokens' as const }
+    ) });
+    await expect(truncated.invoke(request(new AbortController().signal)))
+      .rejects.toMatchObject({ kind: 'truncated', billed: { costUsd: 0.25, promptTokens: 40, completionTokens: 100 } });
+
+    const controller = new AbortController();
+    const cancelled = new RouterModelAdapter({ complete: async (input) => {
+      controller.abort();
+      return { content: 'ok', promptTokens: 4, completionTokens: 5, costUsd: 0.5, model: input.model, stopReason: 'end_turn' as const };
+    } });
+    await expect(cancelled.invoke(request(controller.signal)))
+      .rejects.toMatchObject({ kind: 'aborted', message: 'model invocation cancelled', billed: { costUsd: 0.5 } });
+  });
 });

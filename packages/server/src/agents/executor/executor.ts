@@ -621,6 +621,10 @@ export class ManifestGraphExecutor {
           timestamp: new Date().toISOString(),
         });
       } catch (e) {
+        // A rejected answer the provider already charged for still counts against the budget.
+        if (e instanceof ProviderError && e.billed) {
+          settleOnce({ costUsd: e.billed.costUsd, totalTokens: e.billed.promptTokens + e.billed.completionTokens });
+        }
         const message = e instanceof Error ? e.message : String(e);
         if (timedOut) {
           settleFailure(node, 'failed', new ExecutionTimeoutError().message, nodeStartedAt);

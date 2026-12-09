@@ -20,6 +20,7 @@ import {
   DEFAULT_RETRY_POLICY,
   ProviderError,
   classifyHttpStatus,
+  type BilledUsage,
   type RetryPolicy,
 } from './provider-error.js';
 import { parseAnthropicStream, parseOpenAiStream } from './streams.js';
@@ -208,12 +209,12 @@ function foldUsage(usage: z.infer<typeof UsageSchema>): Pick<ProviderCompletion,
  * A refusal, content-filter stop or tool call is not an answer to a plain
  * text prompt; surfacing it as an empty success would hide the failure.
  */
-function assertUsableStop(provider: string, stopReason: LlmStopReason): void {
+function assertUsableStop(provider: string, stopReason: LlmStopReason, billed: BilledUsage): void {
   if (stopReason === 'refusal' || stopReason === 'content_filter') {
-    throw new ProviderError({ provider, kind: 'refusal', message: `${provider} declined to answer (stop reason: ${stopReason})` });
+    throw new ProviderError({ provider, kind: 'refusal', message: `${provider} declined to answer (stop reason: ${stopReason})`, billed });
   }
   if (stopReason === 'tool_use') {
-    throw new ProviderError({ provider, kind: 'unexpected_output', message: `${provider} requested a tool call but no tools were offered` });
+    throw new ProviderError({ provider, kind: 'unexpected_output', message: `${provider} requested a tool call but no tools were offered`, billed });
   }
 }
 
@@ -320,7 +321,6 @@ export class LlmRouter {
       default:
         throw configurationError(req.provider, `unknown provider: ${req.provider}`);
     }
-    assertUsableStop(req.provider, result.stopReason);
     const promptTokens = result.promptTokens ?? estimateTokens(req.prompt);
     const completionTokens = result.completionTokens ?? estimateTokens(result.content);
     const cacheRead = result.cacheReadTokens ?? 0;
@@ -332,6 +332,7 @@ export class LlmRouter {
       cacheWriteInputTokens: cacheWrite,
     // Undefined only for a model allowed without a price, whose spend counts as zero.
     }) ?? 0;
+    assertUsableStop(req.provider, result.stopReason, { costUsd, promptTokens, completionTokens });
     return {
       content: result.content,
       promptTokens,

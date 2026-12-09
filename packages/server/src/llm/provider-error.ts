@@ -41,7 +41,16 @@ export interface ProviderErrorInit {
   statusCode?: number;
   /** Delay the provider asked for via `retry-after`, in milliseconds. */
   retryAfterMs?: number;
+  /** What the provider charged for a response this error rejects; see {@link ProviderError.billed}. */
+  billed?: BilledUsage;
   cause?: unknown;
+}
+
+/** Usage and priced cost of a provider response that was billed even though the call failed. */
+export interface BilledUsage {
+  costUsd: number;
+  promptTokens: number;
+  completionTokens: number;
 }
 
 /**
@@ -56,6 +65,12 @@ export class ProviderError extends Error {
   readonly retryAfterMs?: number;
   /** True only for transient failures: 429, 529, 5xx, timeouts and network errors. */
   readonly retryable: boolean;
+  /**
+   * Set when the provider answered and charged for it but the answer was
+   * rejected (a refusal, a truncation, a cancellation after the response).
+   * Spend accounting must book it: the money is gone either way.
+   */
+  readonly billed?: BilledUsage;
 
   constructor(init: ProviderErrorInit) {
     super(init.message, init.cause === undefined ? undefined : { cause: init.cause });
@@ -64,6 +79,7 @@ export class ProviderError extends Error {
     this.kind = init.kind;
     if (init.statusCode !== undefined) this.statusCode = init.statusCode;
     if (init.retryAfterMs !== undefined) this.retryAfterMs = init.retryAfterMs;
+    if (init.billed !== undefined) this.billed = init.billed;
     this.retryable = RETRYABLE_KINDS.has(init.kind);
   }
 }

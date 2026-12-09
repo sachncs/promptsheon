@@ -186,6 +186,14 @@ describe('completion outcome', () => {
     expect(error).toMatchObject({ name: 'ProviderError', kind, retryable: false });
   });
 
+  it('reports what a refused answer was billed, so spend accounting can book it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(anthropicBody({ stop_reason: 'refusal', usage: { input_tokens: 1000, output_tokens: 200 } })));
+    const error = await routerWith([]).complete(anthropicRequest()).catch((e: unknown) => e);
+    const costUsd = computeCostUsd('claude-haiku-5-5', { inputTokens: 1000, outputTokens: 200 });
+    expect(costUsd).toBeGreaterThan(0);
+    expect(error).toMatchObject({ kind: 'refusal', billed: { costUsd, promptTokens: 1000, completionTokens: 200 } });
+  });
+
   it('prices cache reads and writes through the shared price table', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(anthropicBody({
       usage: { input_tokens: 100, output_tokens: 50, cache_creation_input_tokens: 1000, cache_read_input_tokens: 4000 },
