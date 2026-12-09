@@ -1,32 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerIdeaRoutes } from '../src/routes/idea.js';
-import type { IdeaPlannerAgent } from '../src/agents/planner/index.js';
-import type { AppConfig } from '@promptsheon/shared';
+import { PlannerUnavailableError, type IdeaPlannerAgent } from '../src/agents/planner/index.js';
 
-
-function buildConfig(): AppConfig {
-  return {
-    server: {
-      port: 8080,
-      host: '127.0.0.1',
-      dbPath: ':memory:',
-      casPath: '/tmp/cas',
-      frontendPath: '/tmp/web',
-      corsOrigin: '',
-      logLevel: 'info',
-    },
-    llm: {
-      provider: 'openai',
-      modelId: 'gpt-4',
-      apiKeyEnv: 'OPENAI_API_KEY',
-      maxRetries: 3,
-      timeoutMs: 30000,
-    },
-    auth: { enabled: false, jwtSecret: '' },
-    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrentCycles: 3 },
-  };
-}
 
 class StubPlannerAgent {
   planCalls = 0;
@@ -118,5 +94,52 @@ describe('POST /api/ideas/plan', () => {
     });
     await localApp.close();
     expect(response.statusCode).toBe(503);
+  });
+
+  it('rejects more constraints than the cap', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/ideas/plan',
+      payload: { idea: 'x', constraints: Array.from({ length: 21 }, (_, i) => `c${i}`) },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(planner.planCalls).toBe(0);
+  });
+
+  it('rejects too many or oversized examples', async () => {
+    const tooMany = await app.inject({
+      method: 'POST',
+      url: '/api/ideas/plan',
+      payload: { idea: 'x', examples: Array.from({ length: 11 }, () => ({ input: 'a', expected: 'b' })) },
+    });
+    const tooBig = await app.inject({
+      method: 'POST',
+      url: '/api/ideas/plan',
+      payload: { idea: 'x', examples: [{ input: 'a'.repeat(10_001), expected: 'b' }] },
+    });
+    expect(tooMany.statusCode).toBe(422);
+    expect(tooBig.statusCode).toBe(422);
+  });
+
+  it('passes a degraded plan through with 200 and its flag', async () => {
+    planner.response = { goal: 'x', nodes: [], edges: [], syntheticCases: [], passThreshold: 0.5, acceptanceCriteria: [], degraded: true, degradedReason: 'model output unusable' };
+    const response = await app.inject({ method: 'POST', url: '/api/ideas/plan', payload: { idea: 'x' } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ degraded: true, degradedReason: 'model output unusable' });
+  });
+
+  it('maps PlannerUnavailableError to the standard 503 error shape', async () => {
+    const unavailable = {
+      plan: async () => {
+        throw new PlannerUnavailableError('provider down');
+      },
+    };
+    const localApp = Fastify();
+    await registerIdeaRoutes(localApp, { planner: unavailable as unknown as IdeaPlannerAgent });
+    await localApp.ready();
+    const response = await localApp.inject({ method: 'POST', url: '/api/ideas/plan', payload: { idea: 'x' } });
+    await localApp.close();
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: { code: 'PLANNER_UNAVAILABLE', message: 'Planner failed to decompose idea' } });
   });
 });
