@@ -2,6 +2,7 @@ import type { AppConfig, Manifest } from '@promptsheon/shared';
 import { Agent, type AgentResult, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { SseHub } from '../../sse/hub.js';
 import { extractText } from '../utils.js';
+import { attachSpendGuard } from './spend-guard.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { ProviderError } from '../../llm/provider-error.js';
 import { isTransientProviderError } from './error-classification.js';
@@ -78,6 +79,12 @@ const TOOL_JOURNAL_PREFIX = 'tool:';
 
 /** Rough characters-per-token ratio used only to estimate cost before a call. */
 const CHARS_PER_TOKEN = 4;
+
+/**
+ * Model turns a tool-using node may take when its manifest sets no `limits.turns`,
+ * so a model that keeps calling tools cannot loop forever.
+ */
+export const DEFAULT_MAX_TURNS = 10;
 
 /** Output-token ceiling assumed when neither the model nor the node sets one. */
 const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
@@ -340,6 +347,7 @@ export class ManifestGraphExecutor {
 
       // Cost-cap budget held for this node until its actual spend is known.
       let reservedUsd = 0;
+      let estimatedCostUsd = 0;
       let spendSettled = false;
       const settleOnce = (spend: { costUsd: number; totalTokens: number }): void => {
         if (spendSettled) return;
@@ -384,11 +392,11 @@ export class ManifestGraphExecutor {
         // The estimate is reserved synchronously with the check, so parallel
         // branches cannot each pass against the same headroom.
         if (this.deps.costCap) {
-          const estimatedCost = computeCostUsd(node.manifest.model.modelId, {
+          estimatedCostUsd = computeCostUsd(node.manifest.model.modelId, {
             inputTokens: prompt.length / CHARS_PER_TOKEN,
             outputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
           }) ?? 0;
-          const capResult = this.checkCostHeadroom(ledgerScope, estimatedCost, this.deps.costCap);
+          const capResult = this.checkCostHeadroom(ledgerScope, estimatedCostUsd, this.deps.costCap);
           if (!capResult.allowed) {
             this.deps.hub.broadcast({
               type: 'error',
@@ -397,7 +405,7 @@ export class ManifestGraphExecutor {
             });
             throw new NodeBlockedError(`cost-cap: ${capResult.reason}`);
           }
-          reservedUsd = estimatedCost;
+          reservedUsd = estimatedCostUsd;
           this.reservedCostUsd.set(ledgerScope.orgId, (this.reservedCostUsd.get(ledgerScope.orgId) ?? 0) + reservedUsd);
         }
 
@@ -415,7 +423,7 @@ export class ManifestGraphExecutor {
           ? { ...metricsHookCtx, invocationStartedAt: Date.now() }
           : undefined;
         const agentKey = `${options.executionId}:${node.id}`;
-        const limits = buildInvocationLimits(node.limits);
+        const limits = buildInvocationLimits({ ...node.limits, turns: node.limits.turns ?? DEFAULT_MAX_TURNS });
         const provider = node.manifest.model.provider;
         const providerKey = `${tenant}:${provider}`;
         const breaker = this.providerCircuitBreakers.get(providerKey) ?? new CircuitBreaker(`durable-provider:${providerKey}`);
@@ -486,6 +494,29 @@ export class ManifestGraphExecutor {
             } : {}),
           });
           this.liveAgents.set(agentKey, agent);
+          const costCap = this.deps.costCap;
+          const spendGuard = costCap ? attachSpendGuard(agent, {
+            modelId: node.manifest.model.modelId,
+            estimateUsd: estimatedCostUsd,
+            perInvocationUsd: costCap.perInvocationUsd,
+            usage: () => {
+              const usage = agent.metrics?.accumulatedUsage;
+              return usage ? toTokenUsage(usage) : undefined;
+            },
+            heldUsd: () => reservedUsd,
+            reserve: (additionalUsd) => {
+              const verdict = this.checkCostHeadroom(ledgerScope, additionalUsd, costCap);
+              if (!verdict.allowed) return verdict.reason;
+              reservedUsd += additionalUsd;
+              this.reservedCostUsd.set(ledgerScope.orgId, (this.reservedCostUsd.get(ledgerScope.orgId) ?? 0) + additionalUsd);
+              return undefined;
+            },
+            onBlocked: (reason) => this.deps.hub.broadcast({
+              type: 'error',
+              data: { kind: 'cost_cap_blocked', executionId: options.executionId, nodeId: node.id, reason },
+              timestamp: new Date().toISOString(),
+            }),
+          }) : undefined;
           let invocation: AgentResult | undefined;
           try {
             invocation = await providerLimiter.run(
@@ -500,6 +531,11 @@ export class ManifestGraphExecutor {
               costUsd: usage ? computeCostUsd(node.manifest.model.modelId, toTokenUsage(usage)) ?? 0 : 0,
               totalTokens: usage?.totalTokens ?? 0,
             });
+          }
+          const blockedReason = spendGuard?.blockedReason();
+          if (blockedReason !== undefined) throw new NodeBlockedError(`cost-cap: ${blockedReason}`);
+          if (invocation.stopReason === 'limitTurns') {
+            throw new NodeBlockedError(`turn limit of ${limits?.turns ?? DEFAULT_MAX_TURNS} reached before the model finished`);
           }
           outputText = extractText(invocation);
         }
