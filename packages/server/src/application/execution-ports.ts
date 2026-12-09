@@ -29,6 +29,12 @@ export interface ToolInvocationContext {
   organizationId: string;
   executionId: string;
   signal: AbortSignal;
+  /**
+   * Stable key (`executionId:nodeId:toolUseId`) identifying one model tool
+   * call. Side-effecting tools can use it to deduplicate a call that is
+   * replayed after a crash.
+   */
+  idempotencyKey?: string;
 }
 
 /** Registered tool definition and bounded invocation port. */
