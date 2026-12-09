@@ -4,25 +4,23 @@ This record describes the strongest release state that can be verified without
 an external LLM credential. It is intentionally not a certification or a
 production-capacity claim.
 
-## Verified on 2026-09-30
+## Verified on 2026-12-10
 
-The following evidence was produced from the repository and hosted CI run for
-commit `abea0e5`:
+The following evidence was produced from the repository and hosted CI run
+`48434022696` for commit `50eb1b3`:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Workspace type-check and frontend lint | Pass | CI `36723408218` |
-| Public site build, docs, claims, and inventory checks | Pass | CI `36723408218` |
-| Software bill of materials validation | Pass | SPDX document with 1,114 resolved packages |
-| Server and shared package tests | Pass | CI `36723408218` |
-| Production application build | Pass | CI `36723408218` |
-| Credential-free browser journey | Pass | CI `36723408218` |
-| Container build and readiness smoke check | Pass | CI `36723408218` |
-| LLM provider credential usage | Not used | All browser and execution checks use the deterministic simulator |
-
-The hosted run includes provider-native streaming, sampled deterministic
-auto-evaluation, organization-bound SCIM route authentication, and the CI
-Docker runtime configuration required by that SCIM boundary.
+| Workspace type-check (including server tests and the eval harness), frontend lint, knip | Pass | CI `48434022696` |
+| Public site build, docs, claims, and inventory checks | Pass | CI `48434022696` |
+| Software bill of materials validation | Pass | SPDX document with 1,170 packages |
+| Server and shared package tests (1,479 server tests, recorded eval replays) | Pass | CI `48434022696` |
+| Production application build and built-server smoke test | Pass | CI `48434022696` |
+| Credential-free browser journeys (every Playwright spec) | Pass | CI `48434022696` |
+| Container build and readiness smoke check | Pass | CI `48434022696` |
+| Credential-free reliability baselines | Pass | CI `48434022696` |
+| Backup and restore drill | Pass, small data set | Local drill on a copy of a browser-test database: integrity `ok`, all 111 tables, 75 migrations and the audit chain identical after restore; 113 rows, so it shows the procedure works, not its behaviour at production scale |
+| LLM provider credential usage | Not used | All browser and execution checks use the deterministic simulator; live evals are a separate, manual job |
 
 ## Included in this release state
 
@@ -47,13 +45,16 @@ open before an enterprise GA declaration:
    endpoint now has an organization-bound token boundary, but that is not a
    substitute for the complete enterprise identity lifecycle.
 3. Representative production load, soak, stress, provider-outage, worker-crash,
-   database-restart, and restore-drill reports.
-4. Provider-specific usage and cost reconciliation. Provider-native streaming
+   database-restart, and production-scale restore-drill reports.
+4. LLM-judge calibration against human labels: the labelling file in
+   `packages/server/evals/labels` has no human verdicts yet, so judge
+   agreement (TPR, TNR, Cohen's kappa) is unmeasured.
+5. Provider-specific usage and cost reconciliation. Provider-native streaming
    is implemented for OpenAI-compatible and Anthropic event streams, while
    providers without native streaming use an explicit single-chunk fallback.
-5. Deployment-managed signing for exported compliance evidence and a documented
+6. Deployment-managed signing for exported compliance evidence and a documented
    migration rollback procedure for the target hosting platform.
-6. Browser compatibility, visual regression, and accessibility review beyond
+7. Browser compatibility, visual regression, and accessibility review beyond
    the credential-free Chromium foundation checks.
 
 ## Release decision
