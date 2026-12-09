@@ -83,3 +83,7 @@ site/.astro/
 # Root pnpm-lock.yaml is committed (single workspace lockfile
 # after #51). The old packages/pnpm-lock.yaml has been
 # removed; do not re-introduce a nested lockfile per package.
+
+# Live evaluation spend ledger (local accounting, never committed)
+packages/server/evals/.ledger.json
+packages/server/evals/.ledger.json.tmp
