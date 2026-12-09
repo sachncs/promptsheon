@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Capability } from '@promptsheon/shared';
-import type { EvolutionAgent } from '../agents/evolution/evolution.js';
 import type { CapabilityRepo } from '../repos/capability.js';
 import { parseBody, parseParams } from './validate.js';
 
@@ -16,6 +15,9 @@ const SELF_EVOLVE_UNAVAILABLE = {
     message: 'Self-evolve cycles are not available; use POST /api/manifests/:hash/evolve to propose a governed revision',
   },
 };
+
+/** No cycle ever runs, so every capability reports the same idle state. */
+const IDLE_STATE = { status: 'idle', cycleCount: 0 } as const;
 
 const RunCycleSchema = z.object({
   capabilityId: z.string().min(1),
@@ -39,7 +41,6 @@ function rejectRun(reply: FastifyReply, capability: Capability): FastifyReply {
 /** Registers the self-evolve state endpoints and the (unavailable) run endpoints. */
 export function registerSelfEvolveRoutes(
   app: FastifyInstance,
-  evolutionAgent: EvolutionAgent,
   capabilityRepo: CapabilityRepo,
 ) {
   app.post('/api/self-evolve/run', async (request, reply) => {
@@ -65,7 +66,7 @@ export function registerSelfEvolveRoutes(
     if (!capabilityRepo.findByIdInOrg(capabilityId, organizationId)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Capability not found' } });
     }
-    return reply.send(evolutionAgent.getState(capabilityId));
+    return reply.send(IDLE_STATE);
   });
 
   /**
@@ -82,7 +83,7 @@ export function registerSelfEvolveRoutes(
     if (!capabilityRepo.findByIdInOrg(capabilityId, organizationId)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Capability not found' } });
     }
-    return reply.send(evolutionAgent.getState(capabilityId));
+    return reply.send(IDLE_STATE);
   });
 
   app.post('/api/capabilities/:capabilityId/self-evolve/run', async (request, reply) => {

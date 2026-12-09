@@ -186,7 +186,7 @@ All endpoints live under `/api/`. Endpoints with `:id` style parameters expect a
 
 | Method | Path | Purpose | Body | Response |
 |--------|------|---------|------|----------|
-| `POST` | `/api/self-evolve/run` | Trigger one evolution cycle for a capability via the Strands `EvolutionAgent` | `RunCycleSchema` (`capabilityId`) | `200 { action: 'revised' \| 'no_change', state: SelfEvolveState }` / `404` |
+| `POST` | `/api/self-evolve/run` | Not implemented: no cycle runs | `RunCycleSchema` (`capabilityId`) | `404` / `409 SELF_EVOLVE_DISABLED` / `501 SELF_EVOLVE_NOT_IMPLEMENTED` |
 | `GET` | `/api/self-evolve/:capabilityId/state` | Fetch the current evolution state for a capability | — | `200 SelfEvolveState` (or `{ status: 'idle', cycleCount: 0 }`) |
 
 ---

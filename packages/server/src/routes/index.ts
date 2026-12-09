@@ -103,9 +103,7 @@ import type { ScheduleRepo } from '../repos/schedule.js';
 import { ScheduleService } from '../application/schedule-service.js';
 import type { SseHub } from '../sse/hub.js';
 import type { SettingsResolver } from '../settings/resolver.js';
-import type { InvocationAgent } from '../agents/invocation.js';
 import type { EvaluationAgent } from '../agents/evaluation/evaluation.js';
-import type { EvolutionAgent } from '../agents/evolution/evolution.js';
 import type { ReasoningCompiler } from '../agents/compiler/compiler.js';
 import type { IdeaPlannerAgent } from '../agents/planner/index.js';
 import type { ManifestGraphExecutor } from '../agents/executor/index.js';
@@ -140,10 +138,8 @@ export interface AppDeps {
   sseHub: SseHub;
   settingsResolver: SettingsResolver;
   llmSettings: LlmSettingsService;
-  invocationAgent: InvocationAgent;
   evalAgent: EvaluationAgent;
   evalRouteConfig: EvalRouteConfig;
-  evolutionAgent: EvolutionAgent;
   compiler: ReasoningCompiler;
   planner: IdeaPlannerAgent;
   executor: ManifestGraphExecutor;
@@ -268,7 +264,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerScheduleRoutes(app, new ScheduleService(deps.scheduleRepo));
   registerSettingsRoutes(app, deps.settingsResolver);
   registerSseRoutes(app, deps.sseHub);
-  registerSelfEvolveRoutes(app, deps.evolutionAgent, deps.capabilityRepo);
+  registerSelfEvolveRoutes(app, deps.capabilityRepo);
   registerApprovalRoutes(app, { releaseRepo: deps.releaseRepo, manifestRepo: deps.manifestRepo });
   registerCompilerRoutes(app, deps.compiler);
   registerHealthRoutes(

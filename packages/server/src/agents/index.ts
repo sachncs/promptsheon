@@ -1,5 +1,4 @@
 export { createModel } from './model.js';
-export { InvocationAgent } from './invocation.js';
 export { GoalBasedEvolutionAgent } from './evolution/index.js';
 export type { EvolutionOptions, EvolutionResult, IterationRecord } from './evolution/index.js';
 export { EvaluationAgent } from './evaluation/index.js';
