@@ -1011,6 +1011,11 @@
     },
     {
       "file": "packages/server/src/routes/self-evolve.ts",
+      "method": "GET",
+      "path": "/api/capabilities/:capabilityId/self-evolve/cycles"
+    },
+    {
+      "file": "packages/server/src/routes/self-evolve.ts",
       "method": "POST",
       "path": "/api/capabilities/:capabilityId/self-evolve/run"
     },
@@ -1380,6 +1385,7 @@
     "packages/server/src/application/release-signing.ts",
     "packages/server/src/application/repository-service.ts",
     "packages/server/src/application/schedule-service.ts",
+    "packages/server/src/application/self-evolve-service.ts",
     "packages/server/src/application/trace-service.ts",
     "packages/server/src/application/workspace-service.ts"
   ],
@@ -1424,6 +1430,7 @@
     "packages/server/src/repos/repo.ts",
     "packages/server/src/repos/schedule.ts",
     "packages/server/src/repos/search.ts",
+    "packages/server/src/repos/self-evolve-cycle.ts",
     "packages/server/src/repos/signing-key.ts",
     "packages/server/src/repos/system-config.ts",
     "packages/server/src/repos/tag.ts",
@@ -1512,7 +1519,8 @@
     "packages/shared/db/migrations/070_execution_job_actor.up.sql",
     "packages/shared/db/migrations/071_user_quota_reservations.up.sql",
     "packages/shared/db/migrations/072_goal_evolution_state.up.sql",
-    "packages/shared/db/migrations/073_cost_ledger.up.sql"
+    "packages/shared/db/migrations/073_cost_ledger.up.sql",
+    "packages/shared/db/migrations/074_self_evolve_cycles.up.sql"
   ],
   "frontendRoutes": [
     {
@@ -1896,6 +1904,8 @@
     "packages/server/src/scheduler/canary-rollback-monitor.ts",
     "packages/server/src/scheduler/cron.ts",
     "packages/server/src/scheduler/retention-sweeper.ts",
-    "packages/server/src/scheduler/scheduler.ts"
+    "packages/server/src/scheduler/scheduler.ts",
+    "packages/server/src/scheduler/self-evolve-monitor.ts",
+    "packages/server/src/scheduler/self-evolve-schedule.ts"
   ]
 }
