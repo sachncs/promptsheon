@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { runGuardrail, runAllGuardrails, validateRegexPattern } from '../src/agents/executor/guardrails.js';
+import { validateRegexPattern } from '@promptsheon/shared';
+import { runGuardrail, runAllGuardrails } from '../src/agents/executor/guardrails.js';
 import { SseHub } from '../src/sse/hub.js';
 import type { GuardrailSpec, Manifest } from '@promptsheon/shared';
 import type { AppConfig } from '@promptsheon/shared';
