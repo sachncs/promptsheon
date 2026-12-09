@@ -2,6 +2,7 @@ import type { AppConfig, Manifest } from '@promptsheon/shared';
 import { Agent, type AgentResult, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { SseHub } from '../../sse/hub.js';
 import { extractText } from '../utils.js';
+import { attachModelCallEvidence } from './model-call-evidence.js';
 import { attachSpendGuard } from './spend-guard.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { ProviderError } from '../../llm/provider-error.js';
@@ -494,15 +495,16 @@ export class ManifestGraphExecutor {
             } : {}),
           });
           this.liveAgents.set(agentKey, agent);
+          const accumulatedUsage = (): TokenUsage | undefined => {
+            const usage = agent.metrics?.accumulatedUsage;
+            return usage ? toTokenUsage(usage) : undefined;
+          };
           const costCap = this.deps.costCap;
           const spendGuard = costCap ? attachSpendGuard(agent, {
             modelId: node.manifest.model.modelId,
             estimateUsd: estimatedCostUsd,
             perInvocationUsd: costCap.perInvocationUsd,
-            usage: () => {
-              const usage = agent.metrics?.accumulatedUsage;
-              return usage ? toTokenUsage(usage) : undefined;
-            },
+            usage: accumulatedUsage,
             heldUsd: () => reservedUsd,
             reserve: (additionalUsd) => {
               const verdict = this.checkCostHeadroom(ledgerScope, additionalUsd, costCap);
@@ -517,6 +519,12 @@ export class ManifestGraphExecutor {
               timestamp: new Date().toISOString(),
             }),
           }) : undefined;
+          attachModelCallEvidence(agent, {
+            provider,
+            modelId: node.manifest.model.modelId,
+            usage: accumulatedUsage,
+            record: (payload) => this.recordEvidence(options, manifestHash, node.id, 'model.called', payload),
+          });
           let invocation: AgentResult | undefined;
           try {
             invocation = await providerLimiter.run(

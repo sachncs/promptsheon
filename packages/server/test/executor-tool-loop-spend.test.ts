@@ -5,7 +5,7 @@ import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestDb } from './helpers/db.js';
 import { ScriptedModel, textTurn, toolUseTurn, type ScriptedTurn } from './helpers/scripted-model.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
-import { buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
+import { RecordingEvidence, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
 
 /** 20k input tokens on claude-haiku-5-5 cost $0.002; a few turns stay below its long-prompt tier. */
 const TURN_USAGE = { inputTokens: 20_000, outputTokens: 0 };
@@ -81,5 +81,41 @@ describe('tool-loop spend control', () => {
     expect(trace.status).toBe('failed');
     expect(trace.nodeResults['n1']?.error).toContain(`turn limit of ${DEFAULT_MAX_TURNS}`);
     expect(model.calls).toHaveLength(DEFAULT_MAX_TURNS);
+  });
+});
+
+describe('tool-loop model evidence', () => {
+  it('records one model.called entry per model call with its own tokens and cost', async () => {
+    const evidence = new RecordingEvidence();
+    const model = new ScriptedModel([
+      { ...toolUseTurn('lookup', { i: 0 }, 'tu-0'), usage: { inputTokens: 1000, outputTokens: 10 } },
+      { ...textTurn('final answer'), usage: { inputTokens: 3000, outputTokens: 40 } },
+    ]);
+    const { registry, authorizer } = buildToolRegistry([buildTool('lookup')]);
+    const { executor } = buildExecutorHarness({ modelFactory: () => model, evidence });
+
+    await executor.execute('hash', buildManifest([toolNode('claude-haiku-5-5')]), {
+      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
+    });
+
+    const calls = evidence.payloads('model.called');
+    expect(calls.map((call) => [call['promptTokens'], call['completionTokens']])).toEqual([[1000, 10], [3000, 40]]);
+    expect(calls[0]?.['costUsd']).toBeCloseTo((1000 * 0.1 + 10 * 0.5) / 1_000_000, 9);
+    expect(calls[1]?.['costUsd']).toBeCloseTo((3000 * 0.1 + 40 * 0.5) / 1_000_000, 9);
+    expect(calls[1]).toMatchObject({ provider: 'simulated', model: 'claude-haiku-5-5', outputLength: 'final answer'.length });
+    expect(calls[1]?.['latencyMs']).toBeGreaterThanOrEqual(0);
+  });
+
+  it('records nothing for a model call the spend guard cancelled', async () => {
+    const evidence = new RecordingEvidence();
+    const model = new ScriptedModel([...loopingTurns(8), textTurn('never reached')]);
+    const { registry, authorizer } = buildToolRegistry([buildTool('lookup')]);
+    const { executor } = buildExecutorHarness({ modelFactory: () => model, evidence, costCap: ledgerCap(0.005), costOrgId: 'org-1' });
+
+    await executor.execute('hash', buildManifest([toolNode('claude-haiku-5-5')]), {
+      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
+    });
+
+    expect(evidence.payloads('model.called')).toHaveLength(model.calls.length);
   });
 });
