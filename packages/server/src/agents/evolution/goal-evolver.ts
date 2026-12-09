@@ -377,7 +377,7 @@ export class GoalBasedEvolutionAgent {
     if (!this.deps.mutationProposalRepo || !options.organizationId) {
       throw new Error('proposal mode requires mutation proposal storage and organization context');
     }
-    const promptOf = (manifest: Manifest) => manifest.nodes.find((node) => node.id === candidate.nodeId)?.manifest.prompt.systemPrompt ?? '';
+    const promptOf = (manifest: Manifest) => promptAt(manifest, candidate.nodeId) ?? '';
     const simulated = this.deps.config.llm.defaultProvider === 'simulated';
     return this.deps.mutationProposalRepo.create({
       organizationId: options.organizationId,
@@ -426,7 +426,7 @@ export class GoalBasedEvolutionAgent {
       score: scoring.score,
       holdoutScore: scoring.holdoutScore,
       failures: scoring.failures,
-      weakestNode: this.findWeakestNode(trace),
+      weakestNode: this.findWeakestNode(trace, manifest),
     };
   }
 
@@ -653,7 +653,9 @@ export class GoalBasedEvolutionAgent {
     return `passThreshold ${manifest.evaluation.passThreshold}`;
   }
 
-  private findWeakestNode(trace: ExecutionTrace): string | null {
+  private findWeakestNode(trace: ExecutionTrace, manifest: Manifest): string | null {
+    // A single-prompt manifest has no nodes: its own prompt is the only thing to revise.
+    if (manifest.nodes.length === 0) return ROOT_TARGET;
     const candidates = Object.entries(trace.nodeResults)
       .filter(([, n]) => n.status === 'failed' || n.error)
       .sort((a, b) => b[1].latencyMs - a[1].latencyMs);
@@ -670,8 +672,10 @@ export class GoalBasedEvolutionAgent {
    */
   private async reviseNode(context: RunContext, base: ScoredManifest, nodeId: string): Promise<Revision> {
     const { manifest } = base;
+    const currentPrompt = promptAt(manifest, nodeId);
+    if (currentPrompt === undefined) throw new Error(`node ${nodeId} not found`);
     const node = manifest.nodes.find((n) => n.id === nodeId);
-    if (!node) throw new Error(`node ${nodeId} not found`);
+    const target = node ? `${node.id} (${node.name}): ${node.goal}` : 'The capability itself (a single prompt with no sub-capabilities)';
 
     const prompt = `# Parent goal
 
@@ -679,10 +683,10 @@ ${this.resolveGoal(manifest)}
 
 # Sub-capability to revise
 
-${node.id} (${node.name}): ${node.goal}
+${target}
 
 Current system prompt:
-${node.manifest.prompt.systemPrompt}
+${currentPrompt}
 
 # Current score: ${base.score.toFixed(2)} (pass threshold ${passThresholdOf(context.options, manifest).toFixed(2)})
 ${renderFailures(base.failures)}
@@ -694,7 +698,7 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     if (!this.deps.reviserModel && this.deps.config.llm.defaultProvider === 'simulated') {
       revision = {
         revisedSubManifest: {
-          systemPrompt: `${node.manifest.prompt.systemPrompt}\n\nSimulation refinement: clarify the goal and preserve deterministic behaviour.`,
+          systemPrompt: `${currentPrompt}\n\nSimulation refinement: clarify the goal and preserve deterministic behaviour.`,
         },
         changes: ['Added a deterministic local-simulator refinement.'],
         reasoning: 'No provider call was made; this candidate is repeatable and credential-free for local development.',
@@ -704,7 +708,7 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     }
 
     const revisedPrompt = revision.revisedSubManifest.systemPrompt;
-    if (revisedPrompt === node.manifest.prompt.systemPrompt) throw new Error('reviser returned the current prompt unchanged');
+    if (revisedPrompt === currentPrompt) throw new Error('reviser returned the current prompt unchanged');
     if (revisedPrompt.length > MAX_REVISED_PROMPT_CHARS) throw new Error(`revised prompt exceeds ${MAX_REVISED_PROMPT_CHARS} characters`);
     return revision;
   }
@@ -734,8 +738,10 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
   }
 
   private applyRevision(manifest: Manifest, nodeId: string, revision: Revision): Manifest {
+    const systemPrompt = revision.revisedSubManifest.systemPrompt;
     return {
       ...manifest,
+      ...(nodeId === ROOT_TARGET ? { prompt: { ...manifest.prompt, systemPrompt } } : {}),
       nodes: manifest.nodes.map((n) =>
         n.id === nodeId
           ? {
@@ -744,7 +750,7 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
                 ...n.manifest,
                 prompt: {
                   ...n.manifest.prompt,
-                  systemPrompt: revision.revisedSubManifest.systemPrompt,
+                  systemPrompt,
                 },
               },
             }
@@ -803,6 +809,15 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Revision target naming a manifest's own prompt, used when it has no nodes. */
+const ROOT_TARGET = '$root';
+
+/** The system prompt a revision target currently has, or undefined for an unknown node. */
+function promptAt(manifest: Manifest, nodeId: string): string | undefined {
+  if (nodeId === ROOT_TARGET) return manifest.prompt.systemPrompt;
+  return manifest.nodes.find((node) => node.id === nodeId)?.manifest.prompt.systemPrompt;
 }
 
 /** The score that counts as passing for this run. */
