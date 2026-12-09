@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { z } from 'zod';
-import { ManifestSchema, PlannedDagSchema } from '@promptsheon/shared/validation';
+import { ManifestSchema, PlannedDagSchema, type KnowledgeConceptInput } from '@promptsheon/shared/validation';
 import type { Manifest } from '@promptsheon/shared';
 import type { Execution } from '@promptsheon/shared';
 import type { Schedule } from '@promptsheon/shared';
@@ -3521,4 +3521,72 @@ export const searchApi = {
     const r = await client.get<unknown>(`/search?q=${encodeURIComponent(q)}${type ? `&type=${encodeURIComponent(type)}` : ''}`);
     return parseSearchResults(r.data);
   },
+};
+
+const KnowledgeStatusSchema = z.enum(['draft', 'stable', 'deprecated']);
+const TrustTierSchema = z.enum(['unverified', 'machine-confirmed', 'human-reviewed']);
+const TrustEventSchema = z.object({ by: z.string(), at: z.string().optional() });
+
+const ConceptSummarySchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  title: z.string(),
+  description: z.string(),
+  status: KnowledgeStatusSchema,
+  trustTier: TrustTierSchema,
+  stale: z.boolean(),
+  revision: z.number().int(),
+});
+/** A knowledge concept without its body, as lists and search show it. */
+export type ConceptSummary = z.infer<typeof ConceptSummarySchema>;
+
+const ResolvedRelationSchema = z.object({ type: z.string(), conceptId: z.string(), title: z.string().nullable() });
+/** A relation to another concept, with that concept's title when it exists. */
+export type ResolvedRelation = z.infer<typeof ResolvedRelationSchema>;
+
+const ConceptViewSchema = ConceptSummarySchema.extend({
+  body: z.string(),
+  aliases: z.array(z.string()),
+  tags: z.array(z.string()),
+  resource: z.string().optional(),
+  sources: z.array(z.object({ resource: z.string(), id: z.string().optional(), title: z.string().optional(), author: z.string().optional(), lastModified: z.string().optional() })),
+  generated: TrustEventSchema.optional(),
+  verified: z.array(TrustEventSchema),
+  staleAfter: z.string().optional(),
+  contentHash: z.string(),
+  updatedAt: z.string(),
+  outgoing: z.array(ResolvedRelationSchema),
+  incoming: z.array(ResolvedRelationSchema),
+  broader: z.array(ResolvedRelationSchema),
+  linked: z.array(ResolvedRelationSchema),
+});
+/** A knowledge concept with its body and its neighbourhood in the ontology. */
+export type ConceptView = z.infer<typeof ConceptViewSchema>;
+
+const OkfIssueSchema = z.object({ severity: z.enum(['error', 'warning']), path: z.string(), message: z.string() });
+/** A problem found in the knowledge base's OKF content or ontology. */
+export type OkfIssue = z.infer<typeof OkfIssueSchema>;
+
+const SavedConceptSchema = z.object({ id: z.string(), revision: z.number().int(), status: KnowledgeStatusSchema });
+
+function parseKnowledge<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.infer<S> {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new ApiError('The server returned invalid knowledge data.', { code: 'INVALID_RESPONSE' });
+  return parsed.data;
+}
+
+/** Organization knowledge base: concepts, curation, review and lifecycle. */
+export const knowledgeApi = {
+  list: async (): Promise<{ items: ConceptSummary[]; ontologyIssues: OkfIssue[] }> =>
+    parseKnowledge(z.object({ items: z.array(ConceptSummarySchema), ontologyIssues: z.array(OkfIssueSchema) }), (await client.get<unknown>('/knowledge/concepts')).data),
+  read: async (id: string): Promise<ConceptView> =>
+    parseKnowledge(ConceptViewSchema, (await client.get<unknown>('/knowledge/concept', { params: { id } })).data),
+  save: async (concept: KnowledgeConceptInput, expectedRevision?: number): Promise<z.infer<typeof SavedConceptSchema>> =>
+    parseKnowledge(SavedConceptSchema, (await client.put<unknown>('/knowledge/concept', { concept, ...(expectedRevision !== undefined ? { expectedRevision } : {}) })).data),
+  verify: async (id: string, expectedRevision: number): Promise<z.infer<typeof SavedConceptSchema>> =>
+    parseKnowledge(SavedConceptSchema, (await client.post<unknown>('/knowledge/concept/verify', { id, expectedRevision })).data),
+  deprecate: async (id: string, expectedRevision: number, supersededBy?: string): Promise<z.infer<typeof SavedConceptSchema>> =>
+    parseKnowledge(SavedConceptSchema, (await client.post<unknown>('/knowledge/concept/deprecate', { id, expectedRevision, ...(supersededBy ? { supersededBy } : {}) })).data),
+  curate: async (document: { title: string; text: string; resource?: string }): Promise<{ drafts: Array<z.infer<typeof SavedConceptSchema>>; producer: string }> =>
+    parseKnowledge(z.object({ drafts: z.array(SavedConceptSchema), producer: z.string() }), (await client.post<unknown>('/knowledge/curate', document)).data),
 };
