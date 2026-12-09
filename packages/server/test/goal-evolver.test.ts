@@ -253,6 +253,17 @@ describe('GoalBasedEvolutionAgent', () => {
       expect(result.manifestHash).toBe('h');
     });
 
+    it('stops after three model calls when the reviser never returns valid structured output', async () => {
+      const reviser = new ScriptedModel(Array.from({ length: 6 }, () => structuredOutputTurn({ unexpected: true })));
+      const { agent } = datasetAgent(() => 0.3, { reviserModel: reviser, config: liveConfig() });
+
+      const result = await agent.evolve('h', datasetManifest(), direct);
+
+      expect(result.error).toContain('revision failed: no valid structured output after 3 attempts');
+      expect(reviser.calls).toHaveLength(3);
+      expect(result.manifestHash).toBe('h');
+    });
+
     it('rejects a revision that returns the current prompt unchanged', async () => {
       const { agent } = datasetAgent(() => 0.3, { reviserModel: new ScriptedModel([revision('v1')]), config: liveConfig() });
       const result = await agent.evolve('h', datasetManifest(), direct);

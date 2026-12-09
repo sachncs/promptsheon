@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AppConfig, CasStore, Manifest, MutationProposal } from '@promptsheon/shared';
-import { Agent, DefaultModelRetryStrategy, ExponentialBackoff, type Model } from '@strands-agents/sdk';
+import { Agent, BeforeModelCallEvent, DefaultModelRetryStrategy, ExponentialBackoff, StructuredOutputError, type Model } from '@strands-agents/sdk';
 import { createModel } from '../model.js';
 import { ManifestGraphExecutor, validateDag } from '../executor/index.js';
 import type { ExecutionTrace } from '../executor/index.js';
@@ -22,6 +22,13 @@ import { RunLock } from './run-lock.js';
 export { EvolutionCapacityError, EvolutionInProgressError } from './run-lock.js';
 
 const MAX_DATASET_CASES = 100;
+/**
+ * Model calls one revision may spend. The SDK feeds structured-output
+ * validation errors back to the model and retries without limit, so an
+ * unbounded call would burn tokens on a model that never converges: one
+ * attempt plus two repair rounds.
+ */
+const MAX_REVISER_MODEL_CALLS = 3;
 /** Held-out improvement a candidate must show over its baseline to be accepted. */
 const DEFAULT_MIN_IMPROVEMENT = 0.05;
 /** Tolerance that keeps `0.7 + 0.05` style margins from failing on float error. */
@@ -728,10 +735,25 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
         backoff: new ExponentialBackoff({ baseMs: 1000, maxMs: 10000 }),
       }),
     });
-    const result = await agent.invoke(prompt);
-    const usage = result.metrics?.accumulatedUsage;
-    const measured = usage ? computeCostUsd(this.deps.config.llm.defaultModel, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }) : undefined;
-    context.meter.record(measured ?? estimate);
+    let modelCalls = 0;
+    agent.addHook(BeforeModelCallEvent, (event) => {
+      modelCalls += 1;
+      if (modelCalls > MAX_REVISER_MODEL_CALLS) event.cancel = true;
+    });
+    const measuredCost = (usage: { inputTokens: number; outputTokens: number } | undefined): number | undefined =>
+      usage ? computeCostUsd(this.deps.config.llm.defaultModel, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }) : undefined;
+    let result;
+    try {
+      result = await agent.invoke(prompt);
+    } catch (e) {
+      // Raised when the budget above cancels the model call after repeated invalid answers.
+      if (e instanceof StructuredOutputError) {
+        context.meter.record(measuredCost(agent.metrics?.accumulatedUsage) ?? estimate);
+        throw new Error(`revision failed: no valid structured output after ${MAX_REVISER_MODEL_CALLS} attempts`, { cause: e });
+      }
+      throw e;
+    }
+    context.meter.record(measuredCost(result.metrics?.accumulatedUsage) ?? estimate);
     const parsed = RevisionSchema.safeParse(result.structuredOutput);
     if (!parsed.success) throw new Error(`reviser returned an invalid revision: ${parsed.error.message}`, { cause: parsed.error });
     return parsed.data;
