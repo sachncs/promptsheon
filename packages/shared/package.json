@@ -29,6 +29,11 @@
       "types": "./dist/src/types/config.d.ts",
       "import": "./dist/src/types/config.js",
       "default": "./dist/src/types/config.js"
+    },
+    "./knowledge": {
+      "types": "./dist/src/knowledge/index.d.ts",
+      "import": "./dist/src/knowledge/index.js",
+      "default": "./dist/src/knowledge/index.js"
     }
   },
   "files": [
@@ -43,6 +48,7 @@
   "dependencies": {
     "@types/better-sqlite3": "^7.6.13",
     "better-sqlite3": "^12.11.1",
+    "yaml": "^2.9.1",
     "zod": "^4.6.5"
   },
   "devDependencies": {

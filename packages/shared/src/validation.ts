@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { validateRegexPattern } from './regex-safety.js';
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from './types/config.js';
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
+import { RELATION_TYPES, isValidActor, isValidConceptId } from './knowledge/okf.js';
 
 /** Zod schema validating the request body that creates a workspace. */
 export const CreateWorkspaceSchema = z.object({
@@ -510,6 +511,55 @@ export function mergeDraftManifest(input: unknown): Record<string, unknown> {
   out['updatedAt'] = typeof out['updatedAt'] === 'string' ? out['updatedAt'] : '';
   return out;
 }
+
+/** Size bounds on one knowledge concept accepted from a client or a curator agent. */
+export const KNOWLEDGE_LIMITS = {
+  bodyChars: 20_000,
+  descriptionChars: 500,
+  listItems: 30,
+  relations: 50,
+} as const;
+
+/** Zod schema for a concept ID: lowercase `/`-separated path segments, not `index` or `log`. */
+export const ConceptIdSchema = z.string().trim().refine(isValidConceptId, {
+  message: 'concept ID must be lowercase path segments of a-z, 0-9, ".", "_" or "-", e.g. policies/refunds',
+});
+
+/** Zod schema for one typed ontology relation. */
+export const KnowledgeRelationSchema = z.object({
+  type: z.enum(RELATION_TYPES),
+  target: ConceptIdSchema,
+}).strict();
+
+/** Zod schema for one provenance source of a concept (OKF §5.1). */
+export const KnowledgeSourceSchema = z.object({
+  resource: z.string().trim().min(1).max(2_000),
+  id: z.string().trim().min(1).max(100).optional(),
+  title: z.string().trim().max(300).optional(),
+  author: z.string().trim().refine(isValidActor, { message: 'author must be an OKF actor' }).optional(),
+  lastModified: z.iso.datetime({ offset: true }).optional(),
+}).strict();
+
+/**
+ * Zod schema for the editable fields of a knowledge concept. Trust fields
+ * (`generated`, `verified`) and lifecycle `status` are never client input:
+ * the server sets them from the authenticated actor.
+ */
+export const KnowledgeConceptInputSchema = z.object({
+  id: ConceptIdSchema,
+  type: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(1).max(300),
+  description: z.string().trim().max(KNOWLEDGE_LIMITS.descriptionChars).default(''),
+  resource: z.string().trim().min(1).max(2_000).optional(),
+  tags: z.array(z.string().trim().min(1).max(60)).max(KNOWLEDGE_LIMITS.listItems).default([]),
+  aliases: z.array(z.string().trim().min(1).max(120)).max(KNOWLEDGE_LIMITS.listItems).default([]),
+  relations: z.array(KnowledgeRelationSchema).max(KNOWLEDGE_LIMITS.relations).default([]),
+  sources: z.array(KnowledgeSourceSchema).max(KNOWLEDGE_LIMITS.listItems).default([]),
+  staleAfter: z.iso.datetime({ offset: true }).optional(),
+  body: z.string().max(KNOWLEDGE_LIMITS.bodyChars).default(''),
+}).strict();
+/** Validated editable fields of a knowledge concept. */
+export type KnowledgeConceptInput = z.output<typeof KnowledgeConceptInputSchema>;
 
 export * from './dag-graph.js';
 export * from './planned-dag.js';

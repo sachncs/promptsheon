@@ -11,3 +11,4 @@ export * from './eval/pareto.js';
 export * from './redteam/seeds.js';
 export * from './builtin-tools.js';
 export * from './regex-safety.js';
+export * from './knowledge/index.js';
