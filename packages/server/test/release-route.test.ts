@@ -178,6 +178,34 @@ describe('POST /api/releases/:id/rollback', () => {
     expect(body.reactivated.id).toBe(v1);
   });
 
+  it('records release transitions for a manual rollback', async () => {
+    const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
+    const v2 = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
+    repo.updateStatus(v1, 'active');
+    repo.updateStatus(v1, 'rolled_back');
+    repo.updateStatus(v2, 'active');
+
+    const response = await app.inject({ method: 'POST', url: `/api/releases/${v2}/rollback`, payload: {} });
+
+    expect(response.statusCode).toBe(200);
+    expect(repo.listTransitions(v2).map((t) => [t.fromStatus, t.toStatus])).toEqual([['active', 'rolled_back']]);
+    expect(repo.listTransitions(v1).map((t) => [t.fromStatus, t.toStatus])).toEqual([['rolled_back', 'active']]);
+  });
+
+  it('rejects a rollback target from another capability or environment', async () => {
+    const current = makeRelease(repo, 'cap1', 'prod', 3, 'alice');
+    const otherEnv = makeRelease(repo, 'cap1', 'staging', 1, 'alice');
+    repo.updateStatus(current, 'active');
+    repo.updateStatus(otherEnv, 'active');
+    repo.updateStatus(otherEnv, 'rolled_back');
+
+    const response = await app.inject({ method: 'POST', url: `/api/releases/${current}/rollback`, payload: { toReleaseId: otherEnv } });
+
+    expect(response.statusCode).toBe(409);
+    expect(repo.findById(current)?.status).toBe('active');
+    expect(repo.findById(otherEnv)?.status).toBe('rolled_back');
+  });
+
   it('returns 404 when no previous release exists', async () => {
     const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
     repo.updateStatus(v1, 'active');
