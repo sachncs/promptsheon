@@ -5,6 +5,10 @@ import type { CostLimitConfig } from './hardening/cost-caps.js';
 import { SqliteCostLedger } from './repos/cost-ledger.js';
 import { LlmRouter } from './llm/router.js';
 import { DEFAULT_RETRY_POLICY } from './llm/provider-error.js';
+import type { Repos } from './repos/factory.js';
+import { ReleaseService, type AuditWriter } from './application/release-service.js';
+import { createReleaseEvaluationGate } from './application/release-evaluation.js';
+import { verifyReleaseSignature } from './application/release-signing.js';
 
 /**
  * Builds the spend caps handed to the executor. Spend is persisted in the
@@ -21,5 +25,22 @@ export function buildLlmRouter(config: AppConfig): LlmRouter {
   return new LlmRouter(config.llm.credentials, config.llm.baseUrl, undefined, {
     timeoutMs: config.llm.timeoutMs,
     retry: { ...DEFAULT_RETRY_POLICY, maxAttempts: config.llm.maxRetries + 1 },
+  });
+}
+
+/**
+ * Builds the release service with its production promotion gates: approvals,
+ * the newest completed evaluation, and a valid operator signature.
+ */
+export function buildReleaseService(
+  repos: Pick<Repos, 'release' | 'manifest' | 'eval' | 'signingKey'>,
+  auditChain: AuditWriter,
+): ReleaseService {
+  return new ReleaseService(repos.release, repos.manifest, auditChain, {}, createReleaseEvaluationGate(repos.eval), {
+    hasValidSignature: (release, organizationId) => {
+      if (!release.signedKeyId) return false;
+      const key = repos.signingKey.findByIdInOrg(release.signedKeyId, organizationId);
+      return Boolean(key && !key.deactivatedAt && verifyReleaseSignature(release, key.publicKeyPem));
+    },
   });
 }
