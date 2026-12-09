@@ -40,6 +40,12 @@ function routerWith(sleeps: number[], overrides: { maxAttempts?: number; random?
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('provider retry policy', () => {
+  it('refuses to follow a redirect from a provider endpoint', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(anthropicBody()));
+    await routerWith([]).complete(anthropicRequest());
+    expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error' });
+  });
+
   it('retries a 429 and honours retry-after', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json('{}', 429, { 'retry-after': '2' }))

@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { FastifyReply } from 'fastify';
 import { NotFoundError } from '@promptsheon/shared';
+import { validateResolvedOutboundUrl, type OutboundUrlPolicy } from '../security/outbound-url.js';
 
 /** Successful validation result carrying the parsed data. */
 export interface Parsed<T> {
@@ -73,4 +74,18 @@ function parse<S extends z.ZodTypeAny>(
     },
   });
   return { ok: false };
+}
+
+/**
+ * Checks a URL a caller supplied for the server to call, such as a custom
+ * provider's base URL, against the outbound policy, so a request cannot point
+ * the server at a private or local address. Replies 422 `OUTBOUND_URL_BLOCKED`
+ * and returns false when it is refused; an absent URL is allowed.
+ */
+export async function allowCallerUrl(reply: FastifyReply, url: string | undefined, policy: OutboundUrlPolicy): Promise<boolean> {
+  if (url === undefined) return true;
+  const checked = await validateResolvedOutboundUrl(url, policy);
+  if (checked.ok) return true;
+  await reply.code(422).send({ error: { code: 'OUTBOUND_URL_BLOCKED', message: `baseUrl refused: ${checked.reason}` } });
+  return false;
 }

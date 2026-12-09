@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { parseBody } from './validate.js';
+import { allowCallerUrl, parseBody } from './validate.js';
+import type { OutboundUrlPolicy } from '../security/outbound-url.js';
 import type { SettingsResolver } from '../settings/resolver.js';
 import type { UserRepo } from '../repos/user.js';
 import type { OrgRepo, MembershipRepo } from '../repos/org.js';
@@ -94,6 +95,8 @@ export function registerBootstrapRoutes(
     membershipRepo: MembershipRepo;
     settingsResolver: SettingsResolver;
     llmRouter: LlmRouter;
+    /** Policy a caller-supplied custom provider `baseUrl` must pass. */
+    outboundPolicy: OutboundUrlPolicy;
     apiKeyRepo?: ApiKeyRepo;
     llmSettings: LlmSettingsService;
     auditChain?: AuditChain;
@@ -200,6 +203,7 @@ export function registerBootstrapRoutes(
   app.post('/api/bootstrap/validate-llm', async (request, reply) => {
     const parsed = parseBody(reply, ValidateLlmSchema, request.body);
     if (!parsed.ok) return;
+    if (!(await allowCallerUrl(reply, parsed.data.baseUrl, deps.outboundPolicy))) return;
 
     // ValidateLlmSchema accepts partial data (apiKey optional, baseUrl
     // optional) and the .refine() at the bottom guarantees the
@@ -244,6 +248,7 @@ export function registerBootstrapRoutes(
   app.post('/api/bootstrap/llm', async (request, reply) => {
     const parsed = parseBody(reply, SaveLlmSchema, request.body);
     if (!parsed.ok) return;
+    if (!(await allowCallerUrl(reply, parsed.data.baseUrl, deps.outboundPolicy))) return;
 
     await deps.llmSettings.save(parsed.data);
 

@@ -24,8 +24,8 @@ describe('playground routes', () => {
     };
     const app = Fastify();
     await app.register(async (instance) => {
-      // The sweep route only completes prompts through the gateway.
-      registerPlaygroundRoutes(instance, { gateway: gateway as unknown as Gateway });
+      // The sweep route only completes prompts through the gateway; the example host need not resolve.
+      registerPlaygroundRoutes(instance, { gateway: gateway as unknown as Gateway, outboundPolicy: { allowPrivateNetworks: true } });
     });
 
     const response = await app.inject({
@@ -52,6 +52,23 @@ describe('playground routes', () => {
       expect.objectContaining({ prompt: 'first', baseUrl: 'https://llm.example.test', apiKey: 'test-key' }),
       expect.objectContaining({ prompt: 'second', baseUrl: 'https://llm.example.test', apiKey: 'test-key' }),
     ]));
+    await app.close();
+  });
+
+  it.each([
+    ['/api/playground/complete', { prompt: 'p', model: 'm', provider: 'custom', baseUrl: 'http://169.254.169.254/latest', apiKey: 'k' }],
+    ['/api/playground/sweep', { base: { prompt: 'p', model: 'm', provider: 'custom', baseUrl: 'http://127.0.0.1:2375', apiKey: 'k' }, variants: [{ prompt: 'v' }] }],
+  ])('refuses a caller-supplied base URL at a private address on %s', async (url, payload) => {
+    let calls = 0;
+    const gateway: Pick<Gateway, 'complete'> = { complete: async () => { calls += 1; throw new Error('must not be called'); } };
+    const app = Fastify();
+    registerPlaygroundRoutes(app, { gateway: gateway as unknown as Gateway, outboundPolicy: {} });
+
+    const response = await app.inject({ method: 'POST', url, payload });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: { code: 'OUTBOUND_URL_BLOCKED' } });
+    expect(calls).toBe(0);
     await app.close();
   });
 });

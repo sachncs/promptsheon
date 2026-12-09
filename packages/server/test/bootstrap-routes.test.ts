@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import Fastify from 'fastify';
 import Database from 'better-sqlite3';
@@ -32,6 +32,7 @@ describe('bootstrap routes', () => {
       membershipRepo,
       settingsResolver,
       llmRouter: new LlmRouter(),
+      outboundPolicy: {},
       apiKeyRepo,
       llmSettings,
     });
@@ -123,6 +124,7 @@ describe('bootstrap routes', () => {
       membershipRepo: memberships,
       settingsResolver,
       llmRouter: new LlmRouter(),
+      outboundPolicy: {},
       llmSettings,
     });
 
@@ -144,6 +146,40 @@ describe('bootstrap routes', () => {
     expect(await settingsResolver.get('llm.provider')).toBe('simulated');
     expect(await llmSettings.hasCredentials('simulated')).toBe(true);
 
+    await app.close();
+    db.close();
+  });
+
+  it.each(['/api/bootstrap/validate-llm', '/api/bootstrap/llm'])('refuses a custom provider at a private address on %s', async (url) => {
+    const db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    await runMigrations(db);
+    const users = new UserRepo(db);
+    const memberships = new MembershipRepo(db);
+    const settingsResolver = new SettingsResolver({}, {}, new SystemConfigRepo(db));
+    const router = new LlmRouter();
+    const probe = vi.spyOn(router, 'probe');
+    const app = Fastify({ logger: false });
+    registerBootstrapRoutes(app, {
+      userRepo: users,
+      orgRepo: new OrgRepo(db),
+      membershipRepo: memberships,
+      settingsResolver,
+      llmRouter: router,
+      outboundPolicy: {},
+      llmSettings: new LlmSettingsService(settingsResolver, new VaultRepo(db, new LocalKms(db)), users, memberships),
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url,
+      payload: { provider: 'custom', model: 'm', apiKey: 'k', baseUrl: 'http://169.254.169.254/latest/meta-data' },
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: { code: 'OUTBOUND_URL_BLOCKED' } });
+    expect(probe).not.toHaveBeenCalled();
+    expect(await settingsResolver.get('llm.baseUrl')).toBeUndefined();
     await app.close();
     db.close();
   });

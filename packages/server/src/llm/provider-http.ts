@@ -39,6 +39,8 @@ async function attempt(request: ProviderHttpRequest): Promise<Response> {
       headers: request.headers,
       ...(request.body === undefined ? {} : { body: request.body }),
       signal,
+      // Provider APIs do not redirect; following one could carry the request, and its key, anywhere.
+      redirect: 'error',
     });
   } catch (cause) {
     if (request.signal?.aborted) {

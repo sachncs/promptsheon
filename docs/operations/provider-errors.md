@@ -29,6 +29,23 @@ Every failure that crosses the provider boundary is a `ProviderError`
   the failed attempt on its trace.
 - Provider and tool calls sit behind separate circuit breakers and concurrency
   gates, scoped per tenant.
+- The gateway falls back to the next provider in its chain only for provider
+  faults (5xx, overload, network, auth, configuration). A `client_error`,
+  `refusal` or `unexpected_output` ends the attempt: another provider would
+  fail the same way, and a refusal must not be retried until a model complies.
+- When the provider answered and billed for a response that is then rejected
+  (a refusal, a truncation, a cancellation after the reply), the error
+  carries the billed usage and the executor books it on the trace and the
+  cost ledger.
+
+## Provider endpoints
+
+Provider requests never follow redirects. A custom provider `baseUrl` sent in
+a request (the playground, or `/api/bootstrap/validate-llm` and
+`/api/bootstrap/llm`) is refused with `422 OUTBOUND_URL_BLOCKED` when it is
+not a valid http(s) URL or when its host is, or resolves to, a private,
+loopback, link-local or otherwise non-public address. Private addresses are
+allowed outside production, so a local model server works in development.
 
 ## Stop reasons
 

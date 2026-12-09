@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Gateway, GatewayRequest } from '../llm/gateway.js';
-import { parseBody, statusCodeOf } from './validate.js';
+import { allowCallerUrl, parseBody, statusCodeOf } from './validate.js';
+import type { OutboundUrlPolicy } from '../security/outbound-url.js';
 
 const CompleteSchema = z.object({
   prompt: z.string().min(1).max(64_000),
@@ -45,13 +46,15 @@ function cacheScopeOf(request: FastifyRequest): string {
  *   POST /api/playground/sweep — fire N variants (different
  *     temperatures or prompt edits) and return side-by-side.
  *
- * Both endpoints run as the calling actor for rate-limit purposes.
+ * Both endpoints run as the calling actor for rate-limit purposes. A
+ * caller-supplied `baseUrl` must pass `outboundPolicy`.
  */
-export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: Gateway }) {
+export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: Gateway; outboundPolicy: OutboundUrlPolicy }) {
   app.post('/api/playground/complete', async (request, reply) => {
     const parsed = parseBody(reply, CompleteSchema, request.body);
     if (!parsed.ok) return;
     const data = parsed.data;
+    if (!(await allowCallerUrl(reply, data.baseUrl, deps.outboundPolicy))) return;
     const gwRequest: GatewayRequest = {
       prompt: data.prompt,
       model: data.model,
@@ -79,6 +82,7 @@ export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: 
     const parsed = parseBody(reply, SweepSchema, request.body);
     if (!parsed.ok) return;
     const { base, variants } = parsed.data;
+    if (!(await allowCallerUrl(reply, base.baseUrl, deps.outboundPolicy))) return;
     const actorId = actorOf(request);
     const results = await Promise.allSettled(
       variants.map((v) =>

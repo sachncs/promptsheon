@@ -215,6 +215,8 @@ export function resolveScimBearerToken(environment: string, configuredToken = pr
 
 /** Registers every route module on the app with its dependencies. */
 export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
+  // Caller-supplied provider URLs follow the server-wide private-network switch, without the eval host allowlist.
+  const providerUrlPolicy = { allowPrivateNetworks: deps.evalRouteConfig.allowPrivateNetworks };
   app.addHook('onRoute', (routeOptions) => {
     if (!routeOptions.url.startsWith('/api/') || routeOptions.url === '/api/openapi.json') return;
     const methods = Array.isArray(routeOptions.method) ? routeOptions.method : [routeOptions.method];
@@ -317,6 +319,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     settingsResolver: deps.settingsResolver,
     llmSettings: deps.llmSettings,
     llmRouter: deps.llmRouter,
+    outboundPolicy: providerUrlPolicy,
     apiKeyRepo: deps.apiKeyRepo,
     auditChain: deps.auditChain,
     e2eSessionEnabled: deps.e2eSessionEnabled,
@@ -387,7 +390,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   });
   registerEvidenceRoutes(app, { repo: deps.evidenceRepo, requireAdmin });
   registerMutationProposalRoutes(app, deps.mutationProposalDeps);
-  registerPlaygroundRoutes(app, { gateway: deps.gateway });
+  registerPlaygroundRoutes(app, { gateway: deps.gateway, outboundPolicy: providerUrlPolicy });
   registerOpenAiGatewayRoutes(app, { gateway: deps.gateway });
   registerAnalyticsRoutes(app, { repo: deps.userAnalyticsRepo });
   registerUserQuotaRoutes(app, { quotaRepo: deps.userQuotaRepo });
