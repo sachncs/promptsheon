@@ -1,15 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { setupObservability, getObservability } from '../src/observability/setup.js';
-import type { AppConfig } from '@promptsheon/shared';
-
-function buildConfig(): AppConfig {
-  return {
-    server: { port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '/tmp/cas', frontendPath: '/tmp/web', corsOrigin: '', logLevel: 'info' },
-    llm: { provider: 'openai', modelId: 'gpt-4', apiKeyEnv: 'OPENAI_API_KEY', maxRetries: 3, timeoutMs: 30000 },
-    auth: { enabled: false, jwtSecret: '' },
-    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrentCycles: 3 },
-  };
-}
+import { buildTestConfig } from './helpers/config.js';
 
 describe('setupObservability', () => {
   beforeEach(() => {
@@ -17,7 +8,7 @@ describe('setupObservability', () => {
   });
 
   it('initializes tracer, meter, and logger', () => {
-    const handles = setupObservability(buildConfig());
+    const handles = setupObservability(buildTestConfig());
     expect(handles.tracer).toBeDefined();
     expect(handles.meter).toBeDefined();
     expect(handles.logger).toBeDefined();
@@ -25,13 +16,13 @@ describe('setupObservability', () => {
   });
 
   it('returns the same handles on subsequent calls (idempotent)', () => {
-    const a = setupObservability(buildConfig());
-    const b = setupObservability(buildConfig());
+    const a = setupObservability(buildTestConfig());
+    const b = setupObservability(buildTestConfig());
     expect(b).toBe(a);
   });
 
   it('logger.info emits a structured line', () => {
-    const handles = setupObservability(buildConfig());
+    const handles = setupObservability(buildTestConfig());
     expect(() => handles.logger.info({ event: 'test', kind: 'observability' }, 'sample log')).not.toThrow();
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EvalSuiteService, type EvalSuiteRunStore, type EvalSuiteStore, type GraderFactory } from '../../src/application/eval-suite-service.js';
+import { EvalSuiteService, type EvalSuiteRunStore, type EvalTrial, type EvalSuiteStore, type GraderFactory } from '../../src/application/eval-suite-service.js';
 import type { EvalSuite, EvalSuiteVersion } from '@promptsheon/shared';
 
 const suite: EvalSuite = {
@@ -47,8 +47,8 @@ function dependencies() {
   };
   const grader: GraderFactory = {
     create: vi.fn(() => ({
-      run: vi.fn((trial) => ({
-        results: [{ caseId: trial.caseId }],
+      run: vi.fn((trial: EvalTrial) => ({
+        results: [{ evaluated: true }],
         weightedScore: trial.caseId === 'borderline' ? 0.85 : 1,
         passed: trial.caseId !== 'borderline',
       })),
@@ -97,7 +97,7 @@ describe('EvalSuiteService', () => {
     vi.mocked(deps.store.findVersionInOrg).mockReturnValue(null);
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
-    expect(service.run(suite.id, 'org-a', {})).toEqual({ kind: 'version-not-found' });
+    expect(service.run(suite.id, 'org-a', { trials: [{ caseId: 'case-1', output: 'ok' }] })).toEqual({ kind: 'version-not-found' });
     expect(deps.grader.create).not.toHaveBeenCalled();
   });
 

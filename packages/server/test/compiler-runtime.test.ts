@@ -1,28 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ManifestSchema, type AppConfig } from '@promptsheon/shared';
+import { ManifestSchema } from '@promptsheon/shared';
 import { ReasoningCompiler } from '../src/agents/compiler/compiler.js';
+import { buildTestConfig } from './helpers/config.js';
 
-const config: AppConfig = {
-  server: {
-    port: 8080,
-    host: '127.0.0.1',
-    dbPath: ':memory:',
-    casPath: '/tmp/promptsheon-test-cas',
-    frontendPath: '',
-    corsOrigin: '',
-    logLevel: 'silent',
-    nodeEnv: 'test',
-  },
-  llm: {
-    defaultProvider: 'simulated',
-    defaultModel: 'promptsheon-simulator',
-    apiKeyEnvVar: 'PROMPTSHEON_API_KEY',
-    maxRetries: 0,
-    timeoutMs: 1_000,
-  },
-  auth: { enabled: false, jwtSecret: '' },
-  selfEvolve: { enabled: false, defaultCooldownSec: 0, maxConcurrent: 1 },
-};
+const config = buildTestConfig();
 
 describe('reasoning compiler runtime', () => {
   it('compiles deterministically without an LLM credential in simulator mode', async () => {

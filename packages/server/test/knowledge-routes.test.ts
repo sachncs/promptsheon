@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
+import type { OrgRole } from '@promptsheon/shared';
 import { KnowledgeService } from '../src/application/knowledge-service.js';
 import { KnowledgeCuratorAgent } from '../src/agents/knowledge/curator.js';
 import { KnowledgeRepo } from '../src/repos/knowledge.js';
@@ -13,7 +14,7 @@ const ORG = 'org-k';
 describe('knowledge routes', () => {
   let db: Database.Database;
   let app: FastifyInstance;
-  let role: 'admin' | 'member';
+  let role: OrgRole;
 
   beforeEach(async () => {
     db = buildTestDb();
@@ -60,7 +61,7 @@ describe('knowledge routes', () => {
 
   it('keeps members to drafts and away from anything agents can read', async () => {
     await put({ id: 'policies/refunds', title: 'Refund policy' });
-    role = 'member';
+    role = 'editor';
     const draft = await put({ id: 'policies/exchanges', title: 'Exchanges' });
     expect(draft.statusCode).toBe(201);
     expect(draft.json().status).toBe('draft');

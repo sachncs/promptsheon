@@ -1,31 +1,38 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { registerOpenAiGatewayRoutes } from '../src/routes/openai-gateway.js';
+import type { Gateway } from '../src/llm/gateway.js';
 
 function gateway(content = 'simulated response') {
   return {
-    complete: vi.fn(async (request: { prompt: string; model: string; provider: string }) => ({
+    complete: vi.fn<Gateway['complete']>(async (request) => ({
       content,
       provider: request.provider,
       model: request.model,
       promptTokens: 4,
       completionTokens: 3,
       costUsd: 0,
+      stopReason: 'end_turn',
       cacheHit: false,
       latencyMs: 1,
     })),
-    stream: vi.fn(async function* (request: { model: string; provider: string }) {
+    stream: vi.fn<Gateway['stream']>(async function* (request) {
       yield { text: content.slice(0, 4), provider: request.provider, model: request.model, cacheHit: false };
       yield { text: content.slice(4), provider: request.provider, model: request.model, cacheHit: false, done: true };
     }),
-  } as never;
+  };
+}
+
+/** The chat-completions route only completes and streams through the gateway. */
+function asGateway(stub: Pick<Gateway, 'complete' | 'stream'>): Gateway {
+  return stub as unknown as Gateway;
 }
 
 describe('OpenAI-compatible gateway route', () => {
   it('maps chat messages to a validated gateway request', async () => {
     const app = Fastify();
     const gw = gateway();
-    registerOpenAiGatewayRoutes(app, { gateway: gw });
+    registerOpenAiGatewayRoutes(app, { gateway: asGateway(gw) });
 
     const response = await app.inject({
       method: 'POST',
@@ -51,7 +58,7 @@ describe('OpenAI-compatible gateway route', () => {
   it('returns an OpenAI-compatible SSE response for streamed requests', async () => {
     const app = Fastify();
     const gw = gateway('streamed');
-    registerOpenAiGatewayRoutes(app, { gateway: gw });
+    registerOpenAiGatewayRoutes(app, { gateway: asGateway(gw) });
 
     const response = await app.inject({
       method: 'POST',
@@ -78,7 +85,7 @@ describe('OpenAI-compatible gateway route', () => {
   it('rejects malformed requests before invoking the gateway', async () => {
     const app = Fastify();
     const gw = gateway();
-    registerOpenAiGatewayRoutes(app, { gateway: gw });
+    registerOpenAiGatewayRoutes(app, { gateway: asGateway(gw) });
 
     const response = await app.inject({ method: 'POST', url: '/v1/chat/completions', payload: { model: 'm' } });
 
@@ -98,12 +105,12 @@ describe('OpenAI-compatible gateway finish_reason', () => {
   it.each(stopCases)('maps stop reason %s to finish_reason %s', async (stopReason, finishReason) => {
     const app = Fastify();
     const gw = {
-      complete: vi.fn(async () => ({ content: 'x', provider: 'simulated', model: 'm', promptTokens: 1, completionTokens: 1, costUsd: 0, stopReason, cacheHit: false, latencyMs: 1 })),
-      stream: vi.fn(async function* () {
+      complete: vi.fn<Gateway['complete']>(async () => ({ content: 'x', provider: 'simulated', model: 'm', promptTokens: 1, completionTokens: 1, costUsd: 0, stopReason, cacheHit: false, latencyMs: 1 })),
+      stream: vi.fn<Gateway['stream']>(async function* () {
         yield { text: 'x', provider: 'simulated', model: 'm', cacheHit: false, stopReason, done: true };
       }),
-    } as never;
-    registerOpenAiGatewayRoutes(app, { gateway: gw });
+    };
+    registerOpenAiGatewayRoutes(app, { gateway: asGateway(gw) });
     const payload = { model: 'm', provider: 'simulated', messages: [{ role: 'user', content: 'hi' }] };
 
     const plain = await app.inject({ method: 'POST', url: '/v1/chat/completions', payload });

@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
     "lint": "tsc --noEmit",
     "bench:security": "node --import tsx src/security/benchmark-cli.ts",
     "firewall": "node --import tsx src/firewall/cli.ts",
@@ -23,8 +23,7 @@
     "eval:live": "node --import tsx evals/run.ts",
     "eval:record": "node --import tsx evals/run.ts --record --trials 1",
     "eval:judge": "node --import tsx evals/judge.ts",
-    "eval:calibrate": "node --import tsx evals/calibrate.ts",
-    "typecheck:evals": "tsc --noEmit -p evals"
+    "eval:calibrate": "node --import tsx evals/calibrate.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.109.1",

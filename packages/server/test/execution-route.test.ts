@@ -15,8 +15,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import type { AppConfig, Manifest } from '@promptsheon/shared';
+import type { Manifest } from '@promptsheon/shared';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { buildTestConfig } from './helpers/config.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -31,15 +33,6 @@ function loadAllMigrations() {
     })
     .filter((m) => m.version !== 0)
     .sort((a, b) => a.version - b.version);
-}
-
-function buildConfig(): AppConfig {
-  return {
-    server: { port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '/tmp/cas', frontendPath: '/tmp/web', corsOrigin: '', logLevel: 'info' },
-    llm: { provider: 'openai', modelId: 'gpt-4', apiKeyEnv: 'OPENAI_API_KEY', maxRetries: 3, timeoutMs: 30000 },
-    auth: { enabled: false, jwtSecret: '' },
-    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrentCycles: 3 },
-  };
 }
 
 function buildLeafManifest(id: string, version = 1, capabilityId = 'cap1'): Manifest {
@@ -91,11 +84,11 @@ describe('POST /api/executions', () => {
     executionRepo = new ExecutionRepo(db);
     const traceRepo = new TraceRepo(db);
     hub = new SseHub();
-    executor = new ManifestGraphExecutor({ config: buildConfig(), hub });
+    executor = new ManifestGraphExecutor({ config: buildTestConfig(), hub });
 
     app = Fastify();
     app.addHook('preHandler', (request, _reply, done) => {
-      (request as Record<string, unknown>)['orgContext'] = { orgId: 'unscoped' };
+      request.orgContext = testOrgContext('unscoped');
       done();
     });
     registerErrorHandler(app);

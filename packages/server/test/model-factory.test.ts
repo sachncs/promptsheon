@@ -6,31 +6,15 @@ import type { AppConfig } from '@promptsheon/shared';
 import { createModel, UnsupportedProviderError } from '../src/agents/model.js';
 import { SimulatedModel } from '../src/agents/simulated-model.js';
 import { DEFAULT_MAX_TOKENS } from '../src/llm/router.js';
+import { buildTestConfig } from './helpers/config.js';
 
 function configFor(provider: AppConfig['llm']['defaultProvider'], baseUrl?: string): AppConfig {
-  return {
-    server: {
-      port: 8080,
-      host: '127.0.0.1',
-      dbPath: ':memory:',
-      casPath: '/tmp/promptsheon-test-cas',
-      frontendPath: '',
-      corsOrigin: '',
-      logLevel: 'silent',
-      nodeEnv: 'test',
-    },
-    llm: {
-      defaultProvider: provider,
-      defaultModel: 'test-model',
-      apiKeyEnvVar: 'PROMPTSHEON_API_KEY',
-      maxRetries: 0,
-      timeoutMs: 1_000,
-      ...(baseUrl ? { baseUrl } : {}),
-      credentials: { anthropicApiKey: 'test-key', openaiApiKey: 'test-key', customApiKey: 'test-key' },
-    },
-    auth: { enabled: false, jwtSecret: '' },
-    selfEvolve: { enabled: false, defaultCooldownSec: 0, maxConcurrent: 1 },
-  };
+  return buildTestConfig({
+    defaultProvider: provider,
+    defaultModel: 'test-model',
+    ...(baseUrl ? { baseUrl } : {}),
+    credentials: { anthropicApiKey: 'test-key', openaiApiKey: 'test-key', customApiKey: 'test-key' },
+  });
 }
 
 describe('createModel', () => {

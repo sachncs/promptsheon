@@ -4,16 +4,6 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Agent } from '@strands-agents/sdk';
 import { SnapshotStore } from '../src/snapshots/store.js';
-import type { AppConfig } from '@promptsheon/shared';
-
-function buildConfig(): AppConfig {
-  return {
-    server: { port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '/tmp/cas', frontendPath: '/tmp/web', corsOrigin: '', logLevel: 'info' },
-    llm: { provider: 'openai', modelId: 'gpt-4', apiKeyEnv: 'OPENAI_API_KEY', maxRetries: 3, timeoutMs: 30000 },
-    auth: { enabled: false, jwtSecret: '' },
-    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrentCycles: 3 },
-  };
-}
 
 describe('SnapshotStore', () => {
   let store: SnapshotStore;
@@ -87,5 +77,3 @@ describe('SnapshotStore', () => {
   });
 });
 
-// Verify config builder used in this test only (unused import warning avoidance)
-void buildConfig;

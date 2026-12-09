@@ -12,6 +12,7 @@ import { ToolRegistry, type ToolAuthorizer } from '../src/application/execution-
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { recordingEvidenceWriter } from './helpers/evidence.js';
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shared', 'db', 'migrations');
 const migrations: MigrationSql[] = readdirSync(migrationsDir)
@@ -189,7 +190,7 @@ describe('DurableExecutionService', () => {
 
   it('flushes execution evidence before marking a job completed', async () => {
     const written: AppendEvidenceInput[] = [];
-    const evidence = new AsyncEvidenceSink({ append: (record) => written.push(record) });
+    const evidence = new AsyncEvidenceSink(recordingEvidenceWriter(written));
     const agentHash = 'b'.repeat(64);
     const specification = AgentSpecificationSchema.parse({
       role: 'Evidence assistant',

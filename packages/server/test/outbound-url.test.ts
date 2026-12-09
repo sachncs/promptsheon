@@ -96,7 +96,7 @@ describe('fetchOutbound', () => {
   const publicResolver = async (): Promise<string[]> => ['93.184.216.34'];
 
   it('never follows a redirect to the metadata endpoint', async () => {
-    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
+    const fetchImpl = vi.fn(async (input: string | URL | Request, _init?: RequestInit) =>
       String(input).includes('public.example.com')
         ? new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data' } })
         : new Response('secret'));

@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyMigrations } from '@promptsheon/shared';
+import { applyMigrations, type OrgRole } from '@promptsheon/shared';
 import { registerApiKeyRoutes } from '../src/routes/api-keys.js';
 import { registerUserRoutes } from '../src/routes/users.js';
 import { registerSettingsRoutes } from '../src/routes/settings.js';
@@ -17,6 +17,7 @@ import { AuditChain } from '../src/audit/chain.js';
 import { SettingsResolver } from '../src/settings/resolver.js';
 import { SystemConfigRepo } from '../src/repos/system-config.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -40,16 +41,13 @@ function openDb(): Database.Database {
   return db;
 }
 
-function buildApp(role: 'admin' | 'editor' | 'reader'): { app: FastifyInstance; db: Database.Database } {
+function buildApp(role: OrgRole): { app: FastifyInstance; db: Database.Database } {
   const db = openDb();
   const app = Fastify({ logger: false });
   registerErrorHandler(app);
   app.addHook('preHandler', (request, _reply, done) => {
-    (request as Record<string, unknown>)['userId'] = 'u-test';
-    (request as Record<string, unknown>)['orgContext'] = {
-      orgId: '00000000-0000-4000-8000-000000000001',
-      role,
-    };
+    request.userId = 'u-test';
+    request.orgContext = testOrgContext('00000000-0000-4000-8000-000000000001', role);
     done();
   });
   const audit = new AuditChain(db);
@@ -98,10 +96,10 @@ describe('admin gating', () => {
     });
   });
 
-  describe('reader role', () => {
+  describe('viewer role', () => {
     let ctx: ReturnType<typeof buildApp>;
     beforeEach(async () => {
-      ctx = buildApp('reader');
+      ctx = buildApp('viewer');
       await ctx.app.ready();
     });
 

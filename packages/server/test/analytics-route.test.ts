@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { registerAnalyticsRoutes } from '../src/routes/analytics.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 describe('user analytics route', () => {
   it('requires organization context and passes it to the repository', async () => {
@@ -16,7 +17,7 @@ describe('user analytics route', () => {
 
     const scopedApp = Fastify({ logger: false });
     scopedApp.addHook('preHandler', (request, _reply, done) => {
-      (request as Record<string, unknown>)['orgContext'] = { orgId: 'org-1' };
+      request.orgContext = testOrgContext('org-1');
       done();
     });
     registerAnalyticsRoutes(scopedApp, { repo: { perDay } } as never);

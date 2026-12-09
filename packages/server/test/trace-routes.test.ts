@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { registerTraceRoutes } from '../src/routes/trace.js';
 import { registerTraceScoreRoutes } from '../src/routes/trace-score.js';
 import { TraceService, type TraceServiceDependencies } from '../src/application/trace-service.js';
+import type { TracePromptRisk } from '../src/repos/trace.js';
 
 function makeService(): TraceService {
   const deps: TraceServiceDependencies = {
@@ -12,7 +13,7 @@ function makeService(): TraceService {
       listByOrg: vi.fn(() => ({ items: [], total: 0 })),
       rollupByOrg: vi.fn(() => []),
       operationalSummary: vi.fn(() => ({ runs: 0, errors: 0, averageLatencyMs: 0, tokens: 0, cost: 0, models: [] })),
-      promptRiskByOrg: vi.fn(() => [{
+      promptRiskByOrg: vi.fn((): TracePromptRisk[] => [{
         promptKey: 'org-a:agent',
         runs: 4,
         errors: 2,
@@ -21,8 +22,8 @@ function makeService(): TraceService {
         cost: 0.12,
         actors: 2,
         lastSeen: '2026-09-30T00:00:00.000Z',
-        signals: ['error-rate', 'token-burn'] as const,
-        risk: 'high' as const,
+        signals: ['error-rate', 'token-burn'],
+        risk: 'high',
       }]),
     },
     scores: { listByRun: vi.fn(() => []), summaryByOrg: vi.fn(() => ({ totals: 0, perEvaluator: [] })) },

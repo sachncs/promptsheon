@@ -10,6 +10,7 @@ import { ReleaseRepo } from '../src/repos/release.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -99,8 +100,8 @@ describe('approval route reconciliation', () => {
     app = Fastify({ logger: false });
     registerErrorHandler(app);
     app.addHook('preHandler', (request, _reply, done) => {
-      (request as Record<string, unknown>)['userId'] = VOTER;
-      (request as Record<string, unknown>)['orgContext'] = { orgId: ORG_ID };
+      request.userId = VOTER;
+      request.orgContext = testOrgContext(ORG_ID, 'viewer', VOTER);
       done();
     });
     registerApprovalRoutes(app, { releaseRepo, manifestRepo });

@@ -68,7 +68,7 @@ export function buildTool(name: string, result: (input: Record<string, unknown>)
 
 /** Declares `name` as a tool on a node manifest. */
 export function withTool(node: SubCapabilityManifest, name: string): SubCapabilityManifest {
-  return { ...node, manifest: { ...node.manifest, tools: [...node.manifest.tools, { name, description: name, inputSchema: { type: 'object' } }] } };
+  return { ...node, manifest: { ...node.manifest, tools: [...node.manifest.tools, { name, description: name, inputSchema: { type: 'object' }, config: {} }] } };
 }
 
 export type { ExecuteOptions, ExecutionTrace, Manifest, Model, BaseModelConfig };

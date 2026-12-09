@@ -1,8 +1,9 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyMigrations, type MigrationSql } from '@promptsheon/shared';
 import { ExecutionJobRepo } from '../src/repos/execution-job.js';
+import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
 import { DurableExecutionService } from '../src/application/durable-execution-service.js';
 import { registerExecutionJobRoutes } from '../src/routes/execution-jobs.js';
 import { WorkspaceRepo } from '../src/repos/workspace.js';
@@ -30,9 +31,10 @@ describe('execution job routes', () => {
       new ExecutionJobRepo(db),
       { get: async () => { throw new Error('not used'); } },
       { execute: async () => ({}) },
+      new ExecutionCheckpointRepo(db),
     );
     app = Fastify();
-    app.addHook('preHandler', async (request) => {
+    app.addHook('preHandler', async (request: FastifyRequest) => {
       request.orgContext = { userId: 'user1', orgId: 'org1', role: 'admin' };
     });
     registerExecutionJobRoutes(app, { service, workspaceRepo: new WorkspaceRepo(db) });
@@ -63,7 +65,7 @@ describe('execution job routes', () => {
 
   it('rejects missing organization context', async () => {
     const unauthenticated = Fastify();
-    const service = new DurableExecutionService(new ExecutionJobRepo(db), { get: async () => { throw new Error('should not get'); } }, { execute: async () => ({}) });
+    const service = new DurableExecutionService(new ExecutionJobRepo(db), { get: async () => { throw new Error('should not get'); } }, { execute: async () => ({}) }, new ExecutionCheckpointRepo(db));
     registerExecutionJobRoutes(unauthenticated, { service, workspaceRepo: new WorkspaceRepo(db) });
     const response = await unauthenticated.inject({ method: 'GET', url: `/api/workspaces/11111111-1111-4111-8111-111111111111/execution-jobs/${crypto.randomUUID()}` });
     expect(response.statusCode).toBe(401);

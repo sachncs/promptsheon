@@ -50,10 +50,10 @@ describe('capability routes', () => {
       url: `/api/capabilities?projectId=${projectId}`,
     });
     expect(listed.statusCode).toBe(200);
-    const items = listed.json<Array<{ name: string }>>();
+    const items = listed.json<Array<{ name: string; selfEvolveEnabled: unknown }>>();
     expect(items).toHaveLength(1);
     expect(items[0]?.name).toBe('refund-triage');
-    expect((items[0] as { selfEvolveEnabled: unknown }).selfEvolveEnabled).toBe(false);
+    expect(items[0]?.selfEvolveEnabled).toBe(false);
   });
 
   it('validates ids and returns not found for missing capabilities', async () => {

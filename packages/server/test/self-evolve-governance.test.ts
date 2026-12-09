@@ -61,7 +61,7 @@ describe('self-evolve governance, end to end', () => {
   });
 
   afterEach(async () => {
-    hub.stop?.();
+    hub.destroy();
     db.close();
     await rm(casDir, { recursive: true, force: true });
   });

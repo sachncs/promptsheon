@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { authMiddleware } from '../src/middleware/auth.js';
-import type { AppConfig } from '@promptsheon/shared';
+import type { ApiKey, AppConfig } from '@promptsheon/shared';
+import type { ApiKeyRepo } from '../src/repos/api-key.js';
 
 type HeaderMap = Record<string, string | string[] | undefined>;
 
@@ -37,14 +38,32 @@ function makeReply(): MockReply {
   };
 }
 
+/** The fields each test sets on the key it looks up; the rest take {@link KEY_DEFAULTS}. */
+type ApiKeyLookup = Pick<ApiKey, 'id' | 'userId' | 'role' | 'revoked'> & Partial<ApiKey>;
+
+const KEY_DEFAULTS: Omit<ApiKey, 'id' | 'userId' | 'role' | 'revoked'> = {
+  organizationId: null,
+  name: 'test key',
+  keyHash: 'hash',
+  keyPrefix: 'psk_',
+  expiresAt: null,
+  lastUsed: null,
+  createdAt: '2024-01-01T00:00:00Z',
+};
+
 function makeApiKeyRepo(opts: {
-  find?: (keyHash: string) => Promise<{ id: string; userId: string; organizationId?: string; role: string; revoked: boolean; expiresAt?: string } | null>;
-  updateLastUsed?: (id: string) => Promise<void>;
-}) {
-  return {
-    findByKeyHash: opts.find ?? (async () => null),
-    updateLastUsed: opts.updateLastUsed ?? (async () => undefined),
+  find?: (keyHash: string) => ApiKeyLookup | null;
+  updateLastUsed?: (id: string) => void;
+}): ApiKeyRepo {
+  const repo: Pick<ApiKeyRepo, 'findByKeyHash' | 'updateLastUsed'> = {
+    findByKeyHash: (keyHash) => {
+      const key = opts.find?.(keyHash) ?? null;
+      return key && { ...KEY_DEFAULTS, ...key };
+    },
+    updateLastUsed: opts.updateLastUsed ?? (() => undefined),
   };
+  // authMiddleware only looks keys up and stamps their last use.
+  return repo as unknown as ApiKeyRepo;
 }
 
 const baseConfig: AppConfig = {
@@ -104,23 +123,23 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
 
   it('accepts Bearer token and stamps the verified identity on the request', async () => {
     const apiKeyRepo = makeApiKeyRepo({
-      find: async () => ({
+      find: () => ({
         id: 'k1',
         userId: 'u1',
         organizationId: 'org-1',
         role: 'admin',
         revoked: false,
       }),
-      updateLastUsed: async () => undefined,
+      updateLastUsed: () => undefined,
     });
     const mw = authMiddleware(baseConfig, apiKeyRepo);
     const req = makeReq({ authorization: 'Bearer abc123' });
     const mock = makeReply();
     await mw(req, mock.reply);
     expect(mock.code).toBe(200);
-    expect((req as unknown as Record<string, string>).userId).toBe('u1');
-    expect((req as unknown as Record<string, string>).userRole).toBe('admin');
-    expect((req as unknown as FastifyRequest).principal).toEqual({
+    expect(req.userId).toBe('u1');
+    expect(req.userRole).toBe('admin');
+    expect(req.principal).toEqual({
       type: 'User',
       id: 'u1',
       orgId: 'org-1',
@@ -130,7 +149,7 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
 
   it('accepts the HttpOnly browser session cookie with the same organization scope', async () => {
     const apiKeyRepo = makeApiKeyRepo({
-      find: async () => ({
+      find: () => ({
         id: 'k-cookie',
         userId: 'u-cookie',
         organizationId: 'org-cookie',
@@ -143,7 +162,7 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
     const mock = makeReply();
     await mw(req, mock.reply);
     expect(mock.code).toBe(200);
-    expect((req as unknown as FastifyRequest).principal).toEqual({
+    expect(req.principal).toEqual({
       type: 'User',
       id: 'u-cookie',
       orgId: 'org-cookie',
@@ -153,7 +172,7 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
 
   it('does not fall back to a cookie when an unsupported authorization scheme is supplied', async () => {
     const apiKeyRepo = makeApiKeyRepo({
-      find: async () => ({
+      find: () => ({
         id: 'k-cookie',
         userId: 'u-cookie',
         organizationId: 'org-cookie',
@@ -170,7 +189,7 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
 
   it('rejects revoked Bearer tokens with 401', async () => {
     const apiKeyRepo = makeApiKeyRepo({
-      find: async () => ({ id: 'k1', userId: 'u1', role: 'admin', revoked: true }),
+      find: () => ({ id: 'k1', userId: 'u1', role: 'admin', revoked: true }),
     });
     const mw = authMiddleware(baseConfig, apiKeyRepo);
     const req = makeReq({ authorization: 'Bearer abc' });
@@ -181,7 +200,7 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
 
   it('rejects expired Bearer tokens with 401', async () => {
     const apiKeyRepo = makeApiKeyRepo({
-      find: async () => ({
+      find: () => ({
         id: 'k1',
         userId: 'u1',
         role: 'admin',
@@ -206,8 +225,8 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
     const mock = makeReply();
     await mw(req, mock.reply);
     expect(mock.code).toBe(200);
-    expect((req as unknown as Record<string, string>).userId).toBe('development');
-    expect((req as unknown as FastifyRequest).principal).toEqual({ type: 'System', id: 'development' });
+    expect(req.userId).toBe('development');
+    expect(req.principal).toEqual({ type: 'System', id: 'development' });
   });
 
   it('uses the configured local system identity when one is available', async () => {
@@ -220,8 +239,8 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
     const mock = makeReply();
     await mw(req, mock.reply);
     expect(mock.code).toBe(200);
-    expect((req as unknown as Record<string, string>).userId).toBe('admin-1');
-    expect((req as unknown as FastifyRequest).principal).toEqual({ type: 'System', id: 'admin-1' });
+    expect(req.userId).toBe('admin-1');
+    expect(req.principal).toEqual({ type: 'System', id: 'admin-1' });
   });
 
   it('tags the request as bootstrap on /api/bootstrap/* paths', async () => {
@@ -230,7 +249,7 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
     const mock = makeReply();
     await mw(req, mock.reply);
     expect(mock.code).toBe(200);
-    expect((req as unknown as Record<string, string>).userId).toBe('bootstrap');
+    expect(req.userId).toBe('bootstrap');
   });
 
   it('lets the SCIM route validate its protocol token and binds its configured org', async () => {
@@ -243,9 +262,9 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
     const mock = makeReply();
     await mw(req, mock.reply);
     expect(mock.code).toBe(200);
-    expect((req as unknown as Record<string, string>).userId).toBe('scim');
-    expect((req as unknown as Record<string, string>).agentOrgId).toBe('org-scim');
-    expect((req as unknown as Record<string, boolean>).orgContextBypass).toBe(true);
+    expect(req.userId).toBe('scim');
+    expect(req.agentOrgId).toBe('org-scim');
+    expect(req.orgContextBypass).toBe(true);
   });
 
   it('tags the request as public on the documented public paths', async () => {
@@ -255,7 +274,7 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
       const mock = makeReply();
       await mw(req, mock.reply);
       expect(mock.code).toBe(200);
-      expect((req as unknown as Record<string, string>).userId).toBe('public');
+      expect(req.userId).toBe('public');
     }
   });
 });

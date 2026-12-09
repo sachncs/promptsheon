@@ -11,6 +11,7 @@ import { buildTestDb } from './helpers/db.js';
 import { buildTestConfig } from './helpers/config.js';
 import { ScriptedAdapter, type ScriptedAdapterStep } from './helpers/scripted-adapter.js';
 import { GatedAdapter } from './helpers/executor-harness.js';
+import type { ModelAdapter } from '../src/application/execution-ports.js';
 
 const AGENT_HASH = 'd'.repeat(64);
 
@@ -38,7 +39,11 @@ describe('DurableExecutionService with the real executor', () => {
     db.close();
   });
 
-  function setup(steps: ScriptedAdapterStep[] | GatedAdapter, specificationOverrides: Record<string, unknown> = {}) {
+  function scripted(steps: ScriptedAdapterStep[]): ScriptedAdapter {
+    return new ScriptedAdapter(steps, 'simulator');
+  }
+
+  function setup<A extends ModelAdapter>(adapter: A, specificationOverrides: Record<string, unknown> = {}) {
     const specification = AgentSpecificationSchema.parse({
       role: 'Assistant',
       objective: 'Answer.',
@@ -47,7 +52,6 @@ describe('DurableExecutionService with the real executor', () => {
       lifecycle: { owner: 'test-team' },
       ...specificationOverrides,
     });
-    const adapter = steps instanceof GatedAdapter ? steps : new ScriptedAdapter(steps, 'simulator');
     const executor = new ManifestGraphExecutor({ config: buildTestConfig(), hub, modelAdapter: adapter });
     const jobs = new ExecutionJobRepo(db);
     const traces = new TraceRepo(db);
@@ -67,7 +71,7 @@ describe('DurableExecutionService with the real executor', () => {
   }
 
   it('completes the job and finalizes the trace as success for a completed run', async () => {
-    const { jobs, service, worker } = setup([{ text: 'fine' }]);
+    const { jobs, service, worker } = setup(scripted([{ text: 'fine' }]));
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hello' }, idempotencyKey: 'ok' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'completed');
@@ -76,7 +80,7 @@ describe('DurableExecutionService with the real executor', () => {
   });
 
   it('fails the job and finalizes the trace as error when the executor returns a failed trace', async () => {
-    const { jobs, service, worker } = setup([new Error('model refused')]);
+    const { jobs, service, worker } = setup(scripted([new Error('model refused')]));
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hello' }, idempotencyKey: 'fail' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
@@ -88,7 +92,7 @@ describe('DurableExecutionService with the real executor', () => {
 
   it('keeps the spend of a run that failed after the model answered on its trace', async () => {
     const guardrails = [{ id: 'g4', kind: 'output', rule: 'No ticket ids', failureMode: 'block', config: { pattern: 'TICKET-\\d+' } }];
-    const { jobs, service, worker } = setup([{ text: 'see TICKET-42', promptTokens: 30, completionTokens: 12, costUsd: 0.25 }], { guardrails });
+    const { jobs, service, worker } = setup(scripted([{ text: 'see TICKET-42', promptTokens: 30, completionTokens: 12, costUsd: 0.25 }]), { guardrails });
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hi' }, idempotencyKey: 'spend' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
@@ -99,7 +103,7 @@ describe('DurableExecutionService with the real executor', () => {
 
   it('requeues a transient provider failure and completes on the retry', async () => {
     const throttled = Object.assign(new Error('rate limited'), { status: 429 });
-    const { adapter, jobs, service, worker } = setup([throttled, { text: 'recovered' }]);
+    const { adapter, jobs, service, worker } = setup(scripted([throttled, { text: 'recovered' }]));
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hello' }, idempotencyKey: 'retry', maxAttempts: 3 });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'completed');
@@ -111,7 +115,7 @@ describe('DurableExecutionService with the real executor', () => {
 
   it('does not retry a permanent provider failure', async () => {
     const bad = Object.assign(new Error('bad request'), { status: 400 });
-    const { adapter, jobs, service, worker } = setup([bad, { text: 'unused' }]);
+    const { adapter, jobs, service, worker } = setup(scripted([bad, { text: 'unused' }]));
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hello' }, idempotencyKey: 'perm', maxAttempts: 3 });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
@@ -136,7 +140,7 @@ describe('DurableExecutionService with the real executor', () => {
 
   it('enforces an input guardrail declared on the agent specification', async () => {
     const guardrails = [{ id: 'g1', kind: 'input', rule: 'No classified terms', failureMode: 'block', config: { terms: ['classified'] } }];
-    const { adapter, jobs, service, worker } = setup([{ text: 'unused' }], { guardrails });
+    const { adapter, jobs, service, worker } = setup(scripted([{ text: 'unused' }]), { guardrails });
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'this is CLASSIFIED' }, idempotencyKey: 'in' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
@@ -148,7 +152,7 @@ describe('DurableExecutionService with the real executor', () => {
 
   it('enforces an output regex guardrail declared on the agent specification', async () => {
     const guardrails = [{ id: 'g2', kind: 'output', rule: 'No ticket ids', failureMode: 'block', config: { pattern: 'TICKET-\\d+' } }];
-    const { jobs, service, worker } = setup([{ text: 'see TICKET-42' }], { guardrails });
+    const { jobs, service, worker } = setup(scripted([{ text: 'see TICKET-42' }]), { guardrails });
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hi' }, idempotencyKey: 'out' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
@@ -159,7 +163,7 @@ describe('DurableExecutionService with the real executor', () => {
 
   it('applies a content guardrail to both input and output', async () => {
     const guardrails = [{ id: 'g3', kind: 'content', rule: 'No profanity', failureMode: 'block', config: { terms: ['darn'] } }];
-    const { jobs, service, worker } = setup([{ text: 'well darn' }], { guardrails });
+    const { jobs, service, worker } = setup(scripted([{ text: 'well darn' }]), { guardrails });
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'clean' }, idempotencyKey: 'content' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');

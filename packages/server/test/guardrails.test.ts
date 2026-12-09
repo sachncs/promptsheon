@@ -3,19 +3,7 @@ import { validateRegexPattern } from '@promptsheon/shared';
 import { runGuardrail, runAllGuardrails } from '../src/agents/executor/guardrails.js';
 import { SseHub } from '../src/sse/hub.js';
 import type { GuardrailSpec, Manifest } from '@promptsheon/shared';
-import type { AppConfig } from '@promptsheon/shared';
-
-function buildConfig(): AppConfig {
-  return {
-    server: {
-      port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '/tmp/cas',
-      frontendPath: '/tmp/web', corsOrigin: '', logLevel: 'info',
-    },
-    llm: { provider: 'openai', modelId: 'gpt-4', apiKeyEnv: 'OPENAI_API_KEY', maxRetries: 3, timeoutMs: 30000 },
-    auth: { enabled: false, jwtSecret: '' },
-    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrentCycles: 3 },
-  };
-}
+import { buildTestConfig } from './helpers/config.js';
 
 function buildManifest(): Manifest {
   return {
@@ -97,9 +85,9 @@ describe('runGuardrail: llm-judge', () => {
   it('still blocks in runAllGuardrails even when onFailure is warn', () => {
     const hub = new SseHub();
     const specs: GuardrailSpec[] = [{ type: 'llm-judge', config: {}, enabled: true, onFailure: 'warn' }];
-    const result = runAllGuardrails(specs, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['x'], phase: 'pre' }, { hub, config: buildConfig() });
+    const result = runAllGuardrails(specs, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['x'], phase: 'pre' }, { hub, config: buildTestConfig() });
     expect(result.allowed).toBe(false);
-    hub.stop?.();
+    hub.destroy();
   });
 
   it('is ignored when disabled', () => {
@@ -138,9 +126,9 @@ describe('regex guardrail safety', () => {
 
   it('a misconfigured regex guardrail blocks even with onFailure warn', () => {
     const hub = new SseHub();
-    const result = runAllGuardrails([regexSpec('(a+)+')], ctx(['hi']), { hub, config: buildConfig() });
+    const result = runAllGuardrails([regexSpec('(a+)+')], ctx(['hi']), { hub, config: buildTestConfig() });
     expect(result.allowed).toBe(false);
-    hub.stop?.();
+    hub.destroy();
   });
 });
 
@@ -191,10 +179,10 @@ describe('schema guardrail type validation', () => {
 describe('runAllGuardrails', () => {
   let hub: SseHub;
   beforeEach(() => { hub = new SseHub(); });
-  afterEach(() => { hub.stop?.(); });
+  afterEach(() => { hub.destroy(); });
 
   it('returns allowed: true when no guardrails', () => {
-    const result = runAllGuardrails([], { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['x'], phase: 'pre' }, { hub, config: buildConfig() });
+    const result = runAllGuardrails([], { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['x'], phase: 'pre' }, { hub, config: buildTestConfig() });
     expect(result.allowed).toBe(true);
   });
 
@@ -202,7 +190,7 @@ describe('runAllGuardrails', () => {
     const specs: GuardrailSpec[] = [
       { type: 'blocklist', config: { terms: ['forbidden'] }, enabled: true, onFailure: 'block' },
     ];
-    const result = runAllGuardrails(specs, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['this is forbidden'], phase: 'pre' }, { hub, config: buildConfig() });
+    const result = runAllGuardrails(specs, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['this is forbidden'], phase: 'pre' }, { hub, config: buildTestConfig() });
     expect(result.allowed).toBe(false);
   });
 
@@ -210,7 +198,7 @@ describe('runAllGuardrails', () => {
     const specs: GuardrailSpec[] = [
       { type: 'blocklist', config: { terms: ['bad'] }, enabled: true, onFailure: 'warn' },
     ];
-    const result = runAllGuardrails(specs, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['bad'], phase: 'pre' }, { hub, config: buildConfig() });
+    const result = runAllGuardrails(specs, { manifest: buildManifest(), nodeId: 'n', executionId: 'e', values: ['bad'], phase: 'pre' }, { hub, config: buildTestConfig() });
     expect(result.allowed).toBe(true);
   });
 });

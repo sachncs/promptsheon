@@ -6,6 +6,7 @@ import { buildTestConfig } from './helpers/config.js';
 import { buildManifest } from './helpers/manifest.js';
 import { adapterNode, buildExecutorHarness, GatedAdapter } from './helpers/executor-harness.js';
 import { ScriptedAdapter } from './helpers/scripted-adapter.js';
+import type { ModelAdapter } from '../src/application/execution-ports.js';
 import { buildRepos } from '../src/repos/factory.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { EvaluationAgent } from '../src/agents/evaluation/evaluation.js';
@@ -48,10 +49,7 @@ function orgOfCapability(capabilityId: string): string {
 
 function seedDataset(repos: Repos, capabilityId: string, expectedOutputs: string[]) {
   const dataset = repos.dataset.create({ capabilityId, name: `ds-${capabilityId}-${Math.random()}` });
-  expectedOutputs.forEach((expected, index) => {
-    repos.dataset.db.prepare("INSERT INTO dataset_cases (id, dataset_id, seq, inputs, expected, description) VALUES (?, ?, ?, '{\"q\":1}', ?, '')")
-      .run(`case-${dataset.id}-${index}`, dataset.id, index + 1, expected);
-  });
+  for (const expected of expectedOutputs) repos.dataset.addCase(dataset.id, { inputs: '{"q":1}', expected });
   return dataset;
 }
 
@@ -69,8 +67,7 @@ describe('scheduled release evaluation and rotation', () => {
   });
   afterEach(() => db.close());
 
-  function buildRunner(steps: ConstructorParameters<typeof ScriptedAdapter>[0] | GatedAdapter) {
-    const adapter = steps instanceof GatedAdapter ? steps : new ScriptedAdapter(steps);
+  function buildRunner<A extends ModelAdapter>(adapter: A) {
     const { executor } = buildExecutorHarness({ modelAdapter: adapter });
     const store = {
       findReleaseInOrg: (id: string, org: string) => repos.release.findByIdInOrg(id, org),
@@ -89,7 +86,7 @@ describe('scheduled release evaluation and rotation', () => {
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
       seedDataset(repos, capabilityId, [YES, YES]);
       seedDataset(repos, capabilityId, [YES]);
-      const { runner, adapter } = buildRunner([{ text: YES }, { text: NO }, { text: YES }]);
+      const { runner, adapter } = buildRunner(new ScriptedAdapter([{ text: YES }, { text: NO }, { text: YES }]));
 
       const outcome = await runner.run(release.id, 'org-a');
 
@@ -113,7 +110,7 @@ describe('scheduled release evaluation and rotation', () => {
       const { capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
       seedDataset(repos, capabilityId, [YES]);
-      const { runner } = buildRunner([new Error('provider down')]);
+      const { runner } = buildRunner(new ScriptedAdapter([new Error('provider down')]));
 
       await runner.run(release.id, 'org-a');
 
@@ -129,7 +126,7 @@ describe('scheduled release evaluation and rotation', () => {
       const { capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
       arrange(repos, capabilityId);
-      const { runner } = buildRunner([]);
+      const { runner } = buildRunner(new ScriptedAdapter([]));
 
       await expect(runner.run(release.id, 'org-a')).rejects.toThrow(message);
       expect(repos.eval.findRunsByReleaseIdInOrg(release.id, 'org-a')).toHaveLength(0);
@@ -142,7 +139,7 @@ describe('scheduled release evaluation and rotation', () => {
       const { capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', manifest);
       seedDataset(repos, capabilityId, [YES]);
-      const { runner } = buildRunner([]);
+      const { runner } = buildRunner(new ScriptedAdapter([]));
 
       await expect(runner.run(release.id, 'org-a')).rejects.toBeInstanceOf(ReleaseEvaluationMisconfiguredError);
       await expect(runner.run(release.id, 'org-a')).rejects.toThrow(message);
@@ -153,7 +150,7 @@ describe('scheduled release evaluation and rotation', () => {
       seedOrg(db, 'b');
       const release = seedRelease(repos, a.capabilityId, 'draft', JSON.stringify(evalManifest()));
       seedDataset(repos, a.capabilityId, [YES]);
-      const { runner, adapter } = buildRunner([{ text: YES }]);
+      const { runner, adapter } = buildRunner(new ScriptedAdapter([{ text: YES }]));
 
       await expect(runner.run(release.id, 'org-b')).rejects.toThrow('no longer exists');
       expect(adapter.requests).toHaveLength(0);
@@ -185,7 +182,7 @@ describe('scheduled release evaluation and rotation', () => {
       const { workspaceId, capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
       seedDataset(repos, capabilityId, [YES]);
-      const { runner } = buildRunner([{ text: YES }]);
+      const { runner } = buildRunner(new ScriptedAdapter([{ text: YES }]));
       const info = vi.fn();
       const handler = buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: runner, logger: { info } });
 

@@ -107,7 +107,7 @@ describe('GoalBasedEvolutionAgent', () => {
   });
 
   afterEach(() => {
-    hub.stop?.();
+    hub.destroy();
     db.close();
   });
 

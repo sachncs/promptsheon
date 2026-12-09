@@ -179,7 +179,7 @@ describe('buildNodeAgent', () => {
 
   it('invokes a registered adapter through the agent tool bridge', async () => {
     const node = buildLeafManifest('adapter-node');
-    node.manifest.tools = [{ name: 'search', description: 'Search', inputSchema: { type: 'object' } }];
+    node.manifest.tools = [{ name: 'search', description: 'Search', inputSchema: { type: 'object' }, config: {} }];
     const registry = new ToolRegistry();
     const calls: Array<{ organizationId: string; executionId: string }> = [];
     const adapter: ToolAdapter = {
@@ -207,6 +207,9 @@ describe('buildNodeAgent', () => {
       cancelSignal: new AbortController().signal,
       invocationState: {},
       toolUse: { name: 'search', toolUseId: 'tool-1', input: { query: 'hello' } },
+      interrupt: () => {
+        throw new Error('the adapter tool bridge never interrupts');
+      },
     };
     const result = await tool.invoke({ query: 'hello' }, context);
     expect(result).toBe(JSON.stringify({ result: 'hello' }));

@@ -1,29 +1,31 @@
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { registerPlaygroundRoutes } from '../src/routes/playground.js';
+import type { Gateway, GatewayRequest } from '../src/llm/gateway.js';
 
 describe('playground routes', () => {
   it('preserves provider connection fields across a sweep', async () => {
-    const requests: Array<Record<string, unknown>> = [];
+    const requests: GatewayRequest[] = [];
+    const gateway: Pick<Gateway, 'complete'> = {
+      complete: async (request) => {
+        requests.push(request);
+        return {
+          content: 'ok',
+          provider: 'custom',
+          model: 'test-model',
+          promptTokens: 1,
+          completionTokens: 1,
+          costUsd: 0,
+          stopReason: 'end_turn',
+          latencyMs: 1,
+          cacheHit: false,
+        };
+      },
+    };
     const app = Fastify();
     await app.register(async (instance) => {
-      registerPlaygroundRoutes(instance, {
-        gateway: {
-          complete: async (request) => {
-            requests.push(request as unknown as Record<string, unknown>);
-            return {
-              content: 'ok',
-              provider: 'custom',
-              model: 'test-model',
-              promptTokens: 1,
-              completionTokens: 1,
-              costUsd: 0,
-              latencyMs: 1,
-              cacheHit: false,
-            };
-          },
-        },
-      } as never);
+      // The sweep route only completes prompts through the gateway.
+      registerPlaygroundRoutes(instance, { gateway: gateway as unknown as Gateway });
     });
 
     const response = await app.inject({

@@ -16,6 +16,7 @@ export function buildTestConfig(llm: Partial<AppConfig['llm']> = {}): AppConfig 
       corsOrigin: '',
       logLevel: 'silent',
       nodeEnv: 'test',
+      fipsMode: false,
     },
     llm: {
       defaultProvider: 'simulated',

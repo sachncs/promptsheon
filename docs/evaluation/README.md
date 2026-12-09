@@ -12,7 +12,7 @@ not only what it said. Contracts are in [agent-contracts.md](agent-contracts.md)
 | `pnpm eval:record` | 1 trial per case; saves the first passing trial as `test/replay/fixtures/<case>.json` | yes |
 | `pnpm eval:judge` | scores recorded outputs with the LLM judge into `evals/labels/to-label.jsonl` | yes |
 | `pnpm eval:calibrate` | judge-vs-human TPR, TNR, Cohen's kappa from the labeled file | no |
-| `pnpm typecheck:evals` | type-checks the harness | no |
+| `pnpm typecheck` | type-checks the server, its tests and this harness | no |
 
 Flags for `evals/run.ts`: `--trials N`, `--split dev|heldout`, `--cases a,b`,
 `--concurrency N`, `--record`, `--record-failures` (saves a failing trial as

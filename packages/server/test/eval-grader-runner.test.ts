@@ -76,6 +76,7 @@ describe('grader runner (deterministic graders)', () => {
         },
       ]);
       const { results } = runner.run({
+        output: '',
         finalState: { id: 'x', ok: true, count: 2 },
       });
       expect(results[0]?.passed).toBe(true);
@@ -94,7 +95,7 @@ describe('grader runner (deterministic graders)', () => {
           },
         },
       ]);
-      const { results } = runner.run({ finalState: { id: 'x' } });
+      const { results } = runner.run({ output: '', finalState: { id: 'x' } });
       expect(results[0]?.passed).toBe(false);
       expect(results[0]?.reason).toContain('missing');
     });
@@ -113,6 +114,7 @@ describe('grader runner (deterministic graders)', () => {
         },
       ]);
       const { results, weightedScore } = runner.run({
+        output: '',
         finalState: { id: 42 },
       });
       expect(results[0]?.passed).toBe(false);
@@ -138,6 +140,7 @@ describe('grader runner (deterministic graders)', () => {
         },
       ]);
       const { results } = runner.run({
+        output: '',
         toolCalls: [
           { tool: 'orders', args: { id: 'o-1' }, result: null },
           { tool: 'shipments', args: { trackingId: 't-1' }, result: null },
@@ -163,6 +166,7 @@ describe('grader runner (deterministic graders)', () => {
         },
       ]);
       const { results } = runner.run({
+        output: '',
         toolCalls: [{ tool: 'orders', args: { id: 'o-1' }, result: null }],
       });
       expect(results[0]?.passed).toBe(false);
@@ -181,6 +185,7 @@ describe('grader runner (deterministic graders)', () => {
         },
       ]);
       const { results } = runner.run({
+        output: '',
         transcript: 'a\nb\nc',
       });
       expect(results[0]?.score).toBe(1);

@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -39,8 +40,8 @@ describe('users routes', () => {
     app = Fastify({ logger: false });
     registerErrorHandler(app);
     app.addHook('preHandler', (request, _reply, done) => {
-      (request as Record<string, unknown>)['userId'] = 'u-admin';
-      (request as Record<string, unknown>)['orgContext'] = { orgId: '00000000-0000-4000-8000-000000000001', role: 'admin' };
+      request.userId = 'u-admin';
+      request.orgContext = testOrgContext('00000000-0000-4000-8000-000000000001', 'admin', 'u-admin');
       done();
     });
     await app.register(async (instance) => {

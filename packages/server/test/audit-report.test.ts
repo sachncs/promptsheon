@@ -8,6 +8,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { AuditChain } from '../src/audit/chain.js';
 import { registerAuditReportRoutes } from '../src/routes/audit-report.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -64,8 +65,8 @@ function buildApp(): { app: FastifyInstance; db: Database.Database } {
   });
   const app = Fastify({ logger: false });
   app.addHook('preHandler', (request, _reply, done) => {
-    (request as Record<string, unknown>)['userId'] = 'u-test';
-    (request as Record<string, unknown>)['orgContext'] = { orgId: 'org-1' };
+    request.userId = 'u-test';
+    request.orgContext = testOrgContext('org-1');
     done();
   });
   registerAuditReportRoutes(app, { auditChain: audit });
@@ -172,7 +173,7 @@ describe('GET /api/audit/report', () => {
     ).run();
     const app = Fastify({ logger: false });
     app.addHook('preHandler', (request, _reply, done) => {
-      (request as Record<string, unknown>)['orgContext'] = { orgId: 'org-1' };
+      request.orgContext = testOrgContext('org-1');
       done();
     });
     registerAuditReportRoutes(app, { auditChain: audit });

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import Database from 'better-sqlite3';
+import type { OrgRole } from '@promptsheon/shared';
 import { SigningKeyRepo, generateEd25519KeyPair } from '../src/repos/signing-key.js';
 import { registerSigningRoutes, type SigningDeps } from '../src/routes/signing.js';
 
@@ -10,7 +11,7 @@ describe('signing key routes', () => {
   let db: Database.Database;
   let repo: SigningKeyRepo;
   let app: FastifyInstance;
-  let role: 'admin' | 'member';
+  let role: OrgRole;
 
   beforeEach(async () => {
     db = new Database(':memory:');
@@ -64,7 +65,7 @@ describe('signing key routes', () => {
 
   it('refuses key registration and deactivation to non-admin members', async () => {
     const created = await upload();
-    role = 'member';
+    role = 'editor';
     expect((await upload()).statusCode).toBe(403);
     const del = await app.inject({ method: 'DELETE', url: `/api/orgs/${ORG}/signing-keys/${created.json().id}` });
     expect(del.statusCode).toBe(403);
@@ -75,7 +76,7 @@ describe('signing key routes', () => {
     const kept = (await upload()).json();
     const retired = (await upload()).json();
     await app.inject({ method: 'DELETE', url: `/api/orgs/${ORG}/signing-keys/${retired.id}` });
-    role = 'member';
+    role = 'editor';
 
     const active = await app.inject({ method: 'GET', url: `/api/orgs/${ORG}/signing-keys` });
     expect(active.json().map((key: { id: string }) => key.id)).toEqual([kept.id]);

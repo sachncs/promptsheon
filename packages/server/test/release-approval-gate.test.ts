@@ -6,6 +6,7 @@ import { ManifestRepo } from '../src/repos/manifest.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { ReleaseOverlayRepo } from '../src/repos/release-overlay.js';
 import { ReleaseService } from '../src/application/release-service.js';
+import { SigningKeyRepo } from '../src/repos/signing-key.js';
 import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -79,7 +80,7 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
 
     app = Fastify({ logger: false });
     app.addHook('onRequest', async (request) => {
-      (request as unknown as { agentOrgId: string }).agentOrgId = 'legacy';
+      request.agentOrgId = 'legacy';
     });
     registerErrorHandler(app);
     await app.register(async (instance) => {
@@ -88,6 +89,7 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
         auditChain: new AuditChain(db),
         overlayRepo: new ReleaseOverlayRepo(db),
         releaseService: new ReleaseService(releaseRepo, manifestRepo, new AuditChain(db)),
+        signingKeyRepo: new SigningKeyRepo(db),
       });
     });
     await app.ready();

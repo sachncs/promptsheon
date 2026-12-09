@@ -16,6 +16,7 @@ import { ExecutionReplayService, type ReplayExecutor } from '../src/application/
 import { SseHub } from '../src/sse/hub.js';
 import type { ExecutionTrace } from '../src/agents/executor/index.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -126,7 +127,7 @@ async function setupHarness(): Promise<TestHarness> {
   const executor = new ManifestGraphExecutor({ config: buildConfig(), hub });
   const app = Fastify();
   app.addHook('preHandler', (request, _reply, done) => {
-    (request as Record<string, unknown>)['orgContext'] = { orgId: 'unscoped' };
+    request.orgContext = testOrgContext('unscoped');
     done();
   });
   registerErrorHandler(app);

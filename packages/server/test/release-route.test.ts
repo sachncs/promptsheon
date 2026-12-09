@@ -292,6 +292,8 @@ describe('POST /api/releases/:id/rollback', () => {
 
     const result = repo.rollbackAtomicallyInOrg(currentId, targetId, 'legacy');
 
+    expect(result).not.toBeNull();
+    if (!result) throw new Error('rollback found no releases');
     expect(result.reactivated.id).toBe(targetId);
     expect(result.rolledBack.id).toBe(currentId);
     expect(repo.findById(currentId)?.status).toBe('rolled_back');

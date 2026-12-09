@@ -59,6 +59,7 @@ describe('CasStore', () => {
       parents: [],
       author: 'tester',
       message: 'initial commit',
+      telemetry: {},
     });
 
     expect(commitHash).toMatch(/^[0-9a-f]{64}$/);

@@ -38,7 +38,7 @@ describe('persistent LLM response cache', () => {
     const store = new LlmResponseCacheRepo(db);
     const cache = new ResponseCache(2, store);
     for (const prompt of ['one', 'two', 'three']) {
-      cache.set({ prompt, model: 'simulator', temperature: 0, provider: 'simulated', content: prompt, promptTokens: 1, completionTokens: 1, costUsd: 0, model: 'simulator', provider: 'simulated' });
+      cache.set({ prompt, model: 'simulator', temperature: 0, provider: 'simulated', content: prompt, promptTokens: 1, completionTokens: 1, costUsd: 0 });
     }
     expect(db.prepare('SELECT COUNT(*) AS count FROM llm_response_cache').get()).toEqual({ count: 2 });
     db.close();

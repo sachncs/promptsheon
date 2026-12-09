@@ -4,12 +4,14 @@ import { ProviderError } from '../src/llm/provider-error.js';
 import { computeCostUsd } from '../src/llm/pricing.js';
 import type { LlmCompleteResult, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
 
-function stubRouter(behaviour: (provider: string) => Promise<LlmCompleteResult>) {
+/** Router whose completions come from `behaviour`; these tests never stream through it. */
+function stubRouter(behaviour: (provider: string) => Promise<LlmCompleteResult>): Pick<LlmRouter, 'complete' | 'stream'> {
   return {
-    async complete(req: Parameters<LlmRouter['complete']>[0]): Promise<LlmCompleteResult> {
-      return behaviour(req.provider);
+    complete: async (req) => behaviour(req.provider),
+    stream: () => {
+      throw new Error('stubRouter does not stream');
     },
-  } as unknown as Pick<LlmRouter, 'complete'>;
+  };
 }
 
 function okResult(provider: string, content = `hello from ${provider}`): LlmCompleteResult {
@@ -28,7 +30,7 @@ describe('ResponseCache', () => {
     const cache = new ResponseCache();
     const request = { prompt: 'hi', model: 'gpt-4', temperature: 0.7, provider: 'openai' };
     expect(cache.get(request)).toBeNull();
-    const set = cache.set({ ...request, content: 'hello', promptTokens: 1, completionTokens: 1, costUsd: 0, model: 'gpt-4', provider: 'openai' });
+    const set = cache.set({ ...request, content: 'hello', promptTokens: 1, completionTokens: 1, costUsd: 0 });
     const got = cache.get(request);
     expect(got?.content).toBe('hello');
     expect(got?.hash).toBe(set.hash);
@@ -63,9 +65,9 @@ describe('ResponseCache', () => {
 
   it('evicts least-recently-used entries past capacity', () => {
     const cache = new ResponseCache(2);
-    cache.set({ prompt: 'a', model: 'm', temperature: 0, provider: 'p', content: '', promptTokens: 0, completionTokens: 0, costUsd: 0, model: 'm', provider: 'p' });
-    cache.set({ prompt: 'b', model: 'm', temperature: 0, provider: 'p', content: '', promptTokens: 0, completionTokens: 0, costUsd: 0, model: 'm', provider: 'p' });
-    cache.set({ prompt: 'c', model: 'm', temperature: 0, provider: 'p', content: '', promptTokens: 0, completionTokens: 0, costUsd: 0, model: 'm', provider: 'p' });
+    cache.set({ prompt: 'a', model: 'm', temperature: 0, provider: 'p', content: '', promptTokens: 0, completionTokens: 0, costUsd: 0 });
+    cache.set({ prompt: 'b', model: 'm', temperature: 0, provider: 'p', content: '', promptTokens: 0, completionTokens: 0, costUsd: 0 });
+    cache.set({ prompt: 'c', model: 'm', temperature: 0, provider: 'p', content: '', promptTokens: 0, completionTokens: 0, costUsd: 0 });
     expect(cache.get({ prompt: 'a', model: 'm', temperature: 0, provider: 'p' })).toBeNull();
     expect(cache.get({ prompt: 'b', model: 'm', temperature: 0, provider: 'p' })?.hash).toBeTruthy();
     expect(cache.get({ prompt: 'c', model: 'm', temperature: 0, provider: 'p' })?.hash).toBeTruthy();
@@ -129,11 +131,11 @@ describe('Gateway', () => {
   it('streams simulator chunks and caches the completed response', async () => {
     const router = {
       async complete(): Promise<LlmCompleteResult> { return okResult('simulated'); },
-      async *stream(): AsyncIterable<{ text: string; done?: boolean }> {
+      async *stream(): AsyncIterable<LlmStreamChunk> {
         yield { text: 'hello ' };
         yield { text: 'world', done: true };
       },
-    } as unknown as Pick<LlmRouter, 'complete' | 'stream'>;
+    } satisfies Pick<LlmRouter, 'complete' | 'stream'>;
     const gw = new Gateway({
       cache: new ResponseCache(),
       fallback: new FallbackChain(['simulated']),
@@ -178,7 +180,6 @@ describe('Gateway', () => {
     cache.set({
       prompt: 'hi', model: 'gpt-4', temperature: 0, provider: 'openai', scopeId: 'unscoped',
       content: 'cached hello', promptTokens: 1, completionTokens: 1, costUsd: 0,
-      model: 'gpt-4', provider: 'openai',
     });
     let routerCalls = 0;
     const router = stubRouter(async () => {

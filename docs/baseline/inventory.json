@@ -1444,6 +1444,7 @@
     "packages/server/src/application/repository-service.ts",
     "packages/server/src/application/schedule-service.ts",
     "packages/server/src/application/self-evolve-service.ts",
+    "packages/server/src/application/specification-guardrails.ts",
     "packages/server/src/application/trace-service.ts",
     "packages/server/src/application/workspace-service.ts"
   ],

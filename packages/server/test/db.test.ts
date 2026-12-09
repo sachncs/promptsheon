@@ -51,6 +51,8 @@ describe('db & WorkspaceRepo', () => {
     const created = repo.create({ name: 'acme' });
     const updated = repo.update(created.id, { name: 'acme-renamed', organization: 'NewCo' });
 
+    expect(updated).not.toBeNull();
+    if (!updated) throw new Error('update returned no workspace');
     expect(updated.id).toBe(created.id);
     expect(updated.name).toBe('acme-renamed');
     expect(updated.organization).toBe('NewCo');
