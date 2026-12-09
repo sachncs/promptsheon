@@ -24,6 +24,7 @@ export function buildCostCap(config: AppConfig, db: Database.Database): CostLimi
 export function buildLlmRouter(config: AppConfig): LlmRouter {
   return new LlmRouter(config.llm.credentials, config.llm.baseUrl, undefined, {
     timeoutMs: config.llm.timeoutMs,
+    allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
     retry: { ...DEFAULT_RETRY_POLICY, maxAttempts: config.llm.maxRetries + 1 },
   });
 }

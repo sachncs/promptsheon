@@ -77,6 +77,13 @@ describe('production composition', () => {
     expect(router.retry.maxAttempts).toBe(3);
   });
 
+  it('passes the unpriced-model opt-out through to the router', () => {
+    const optOut = (llm: Partial<Parameters<typeof buildTestConfig>[0]>) =>
+      (buildLlmRouter(buildTestConfig(llm)) as unknown as { allowUnpricedModels: boolean }).allowUnpricedModels;
+    expect(optOut({})).toBe(false);
+    expect(optOut({ allowUnpricedModels: true })).toBe(true);
+  });
+
   it('refuses to promote a release whose newest evaluation failed after an earlier pass', () => {
     const run = (id: string, status: EvalRun['status'], startedAt: string, score: number): EvalRun => ({
       id, releaseId: 'r1', datasetId: 'd', scorer: 's', score, passed: 0, failed: 0, total: 1, status, startedAt, finishedAt: startedAt,
