@@ -184,10 +184,64 @@ All endpoints live under `/api/`. Endpoints with `:id` style parameters expect a
 
 ## Self-Evolve (`routes/self-evolve.ts`)
 
+A cycle measures the capability's active release (target environment, default `prod`) against its dataset and `selfEvolveMinScore`, lets the goal evolver revise the weakest node, and files a revision that beats the release on held-out cases as a mutation proposal. Nothing activates automatically: the proposal needs an independent eval-suite run, approval and the release gate. Cycles run in the background; each persists in `self_evolve_cycles`.
+
 | Method | Path | Purpose | Body | Response |
 |--------|------|---------|------|----------|
-| `POST` | `/api/self-evolve/run` | Not implemented: no cycle runs | `RunCycleSchema` (`capabilityId`) | `404` / `409 SELF_EVOLVE_DISABLED` / `501 SELF_EVOLVE_NOT_IMPLEMENTED` |
-| `GET` | `/api/self-evolve/:capabilityId/state` | Fetch the current evolution state for a capability | — | `200 SelfEvolveState` (or `{ status: 'idle', cycleCount: 0 }`) |
+| `POST` | `/api/capabilities/:id/self-evolve/run` | Start a cycle | — | `202 { cycle, state }` or a refusal below |
+| `POST` | `/api/self-evolve/run` | Same, capability in the body | `{ capabilityId }` | as above |
+| `GET` | `/api/capabilities/:id/self-evolve` | Current state (alias: `GET /api/self-evolve/:capabilityId/state`) | — | `200 SelfEvolveState` / `404` |
+| `GET` | `/api/capabilities/:id/self-evolve/cycles?limit=N` | Cycle history, newest first (`limit` 1-100, default 20) | — | `200 { cycles }` / `404` |
+
+`SelfEvolveState`: `enabled`, `status` (`idle` | `running` | `healthy` | `proposed` | `no_improvement` | `failed`), `cycleCount`, `lastEvalScore?`, `lastRevisionHash?`, `lastProposalId?`, `lastError?`, `nextEligibleAt?` (epoch ms), `lastCycle?`. A cycle interrupted by a restart is marked `failed` at boot.
+
+Refusals (no spend has happened):
+
+| Status | Code | Cause |
+|--------|------|-------|
+| 404 | `NOT_FOUND` | Unknown capability in this organization |
+| 409 | `SELF_EVOLVE_DISABLED` | `PROMPTSHEON_SELF_EVOLVE_ENABLED` or the capability's `selfEvolveEnabled` is off |
+| 409 | `SELF_EVOLVE_IN_PROGRESS` | A cycle is already running for the capability |
+| 429 | `SELF_EVOLVE_COOLDOWN` | Cooldown not elapsed; `Retry-After` carries the seconds |
+| 409 | `SELF_EVOLVE_REVISION_LIMIT` | `selfEvolveMaxRevisions` proposals already exist for the active release |
+| 409 | `SELF_EVOLVE_NO_ACTIVE_RELEASE` | No active release in the target environment |
+| 409 | `SELF_EVOLVE_DATASET_MISSING` | The evaluation dataset no longer exists |
+| 422 | `SELF_EVOLVE_INVALID_MANIFEST` | The active manifest does not parse |
+
+Each cycle is capped by `PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD` (default 1). Other triggers: a `self-evolve` schedule, and the monitor that starts a cycle when the last 24 hour mean of live `judge_score` (at least 5 samples, needs `PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE` above 0) drops below the minimum. See [self-evolve operations](../../docs/operations/self-evolve.md).
+
+---
+
+## Idea Planner (`routes/idea.ts`)
+
+| Method | Path | Purpose | Body | Response |
+|--------|------|---------|------|----------|
+| `POST` | `/api/ideas/plan` | Decompose a free-form idea into a manifest DAG with goal and synthetic eval cases | `PlanIdeaSchema` | `200 PlannedDAG` / `503 PLANNER_UNAVAILABLE` |
+
+When the model returns unusable output the response is still `200`, with a single-node plan, `degraded: true` and a `degradedReason`. Clients must check `degraded` before presenting the plan as a real decomposition. An unreachable model yields `503`.
+
+---
+
+## OpenAI-compatible gateway (`routes/openai-gateway.ts`)
+
+| Method | Path | Purpose | Body | Response |
+|--------|------|---------|------|----------|
+| `POST` | `/v1/chat/completions` | Chat completion through the gateway (buffered SSE when `stream: true`) | messages, `model`, `provider?`, `temperature?`, `stream?` | `200 chat.completion` / `422` / `429 RATE_LIMITED` / `502 PROVIDER_ERROR` |
+
+`finish_reason` mirrors the provider stop reason: `length` when output hit `max_tokens`, `content_filter` for a refusal or content filter, `stop` otherwise. A truncated answer is therefore never reported as `stop`. A provider failure returns its upstream status (`429`, or `502` when none) with `{ error: { code, message } }`.
+
+---
+
+## Experiments (`routes/experiment.ts`)
+
+| Method | Path | Purpose | Body | Response |
+|--------|------|---------|------|----------|
+| `GET` | `/api/releases/:id/experiments` | Variants, assignments and raw comparison | — | `200` |
+| `GET` | `/api/releases/:id/experiments/summary?alpha&bayesSamples&minCases` | Significance report | — | `200 { summary }` (`summary: null` when there are no observations) |
+| `POST` | `/api/releases/:id/experiments` | Add a variant | variant | `201` |
+| `POST` | `/api/experiments/:variantId/assignments` | Record a case outcome (`pass`, `fail`, `borderline`, `error`) | assignment | `201` |
+
+The summary reports, per pair, a two-sided Fisher exact `pValue`, `meanDiff` with a Newcombe 95% interval `diffCi95`, Wilson 95% `intervalA` / `intervalB`, a `verdict` (`significant` | `not_significant` | `inconclusive`) and `significant`. Alpha is Bonferroni-adjusted across pairs (`alphaAdjusted`). `bayesian` entries give `probABeatsB` and 95% credible intervals. The report `verdict` is `winner`, `no_difference` or `inconclusive`; `winner` is set only when one variant has the strictly highest pass-rate and is significant against every other. An arm with fewer than `minCases` (default 5) conclusive cases, or none, makes the verdict `inconclusive` and names no winner.
 
 ---
 
@@ -204,6 +258,7 @@ All endpoints live under `/api/`. Endpoints with `:id` style parameters expect a
 
 - **Pagination** — query parameters `page` (default 1) and `pageSize` (default 20, max 100) via `PaginationSchema`.
 - **IDs** — UUIDs, validated as `z.string().uuid()` by the relevant schemas.
-- **Error envelope** — every error response is `{ error: { code: ErrorCode, message, issues? } }` (`routes/validate.ts:35`).
+- **Error envelope** — every error response is `{ error: { code: ErrorCode, message, issues? } }` (`routes/validate.ts`). Validation failures are `422 VALIDATION_ERROR`; unknown resources are `404 NOT_FOUND`; a missing organization is `401 NO_ORG_CONTEXT`. A model call stopped by a spend cap fails the node with a reason starting `cost-cap:` rather than an HTTP error; see [cost control](../../docs/operations/cost-control.md).
+- **Release gate** — a release is judged by its newest completed evaluation run (status `passed`, score at least 0.7); see [release gate](../../docs/operations/release-gate.md).
 - **Auth** — when `PROMPTSHEON_AUTH=true`, requests must carry an API key (`Authorization: Bearer <key>` or `X-API-Key`). API keys are bound to one organization at issuance; a conflicting `X-Org-Id` is rejected.
 - **Content-Type** — `application/json` for request and response bodies; `text/event-stream` for SSE.
