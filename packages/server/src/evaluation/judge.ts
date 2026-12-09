@@ -72,7 +72,11 @@ function balancedObjectSpans(text: string): string[] {
         }
       }
     }
-    if (end === -1) break;
+    if (end === -1) {
+      // A stray '{' in prose must not hide a well-formed object after it.
+      from = text.indexOf('{', from + 1);
+      continue;
+    }
     spans.push(text.slice(from, end + 1));
     from = text.indexOf('{', end + 1);
   }
