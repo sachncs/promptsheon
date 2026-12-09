@@ -37,9 +37,9 @@ const base = import.meta.env.BASE_URL;
         class="ps-reveal mx-auto mt-5 max-w-2xl text-[18px] leading-relaxed text-[var(--ink-muted)] sm:text-[19px] text-pretty"
         style="--reveal-delay: 160ms"
       >
-        Promptsheon is an adaptive agent engineering platform for building, executing,
-        evaluating, and continuously improving AI agents and multi-agent systems. Every
-        run becomes evidence for the next better configuration.
+        Promptsheon is a self-hosted platform for building, executing, and
+        evaluating AI agents and multi-agent systems. Scores and traces become
+        evidence, and revisions are proposed for review, never activated on their own.
       </p>
 
       <div
@@ -131,7 +131,7 @@ const base = import.meta.env.BASE_URL;
             </div>
             <ul class="space-y-2">
               {[
-                { type: 'planner',   name: 'classify',  model: 'claude-3-5', tone: '#4E555B' },
+                { type: 'planner',   name: 'classify',  model: 'claude-haiku-5-5', tone: '#4E555B' },
                 { type: 'agent',     name: 'retrieve',  model: 'tool: orders', tone: '#8A9299' },
                 { type: 'guardrail', name: 'reviewer',  model: 'policy v2',   tone: '#B9BEC3' },
                 { type: 'agent',     name: 'respond',   model: 'pii-redact',  tone: '#6C737A' },
@@ -190,7 +190,7 @@ const base = import.meta.env.BASE_URL;
 <span class="text-[#A5B4FC]">name</span>:  refund-triage
 <span class="text-[#A5B4FC]">version</span>: 3
 <span class="text-[#A5B4FC]">graph</span>:
-  <span class="text-[#6C7591]">-</span> <span class="text-[#34D399]">classify</span>:  <span class="text-[#FBBF24]">&#123; model: claude-3-5 &#125;</span>
+  <span class="text-[#6C7591]">-</span> <span class="text-[#34D399]">classify</span>:  <span class="text-[#FBBF24]">&#123; model: claude-haiku-5-5 &#125;</span>
   <span class="text-[#6C7591]">-</span> <span class="text-[#34D399]">retrieve</span>:  <span class="text-[#FBBF24]">&#123; tool: orders &#125;</span>
   <span class="text-[#6C7591]">-</span> <span class="text-[#34D399]">decide</span>:    <span class="text-[#FBBF24]">~ reviewer policy v2</span>   <span class="text-[#6C7591]"># +12 lines</span>
   <span class="text-[#6C7591]">-</span> <span class="text-[#34D399]">respond</span>:   <span class="text-[#F87171]">&#123; guardrail: pii-redact &#125;</span>   <span class="text-[#6C7591]"># scrub list</span>

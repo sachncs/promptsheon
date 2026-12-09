@@ -2,10 +2,10 @@
 const trust = [
   { icon: 'lock',     title: 'Content-addressed',  text: 'Same input, same artifact hash, same provenance.' },
   { icon: 'shield',   title: 'Maker-checker',      text: 'Approval workflow; creators cannot self-approve.' },
-  { icon: 'scroll',   title: 'Hash-linked audit',  text: 'Append-only chain. Public verification endpoint.' },
-  { icon: 'layers',   title: 'Rollback',           text: 'Revert any release in one click. State is preserved.' },
+  { icon: 'scroll',   title: 'Hash-linked audit',  text: 'Append-only chain. Unauthenticated /api/audit/verify endpoint.' },
+  { icon: 'layers',   title: 'Rollback',           text: 'Return to a previous release by content hash. The transition is audited.' },
   { icon: 'key',      title: 'Cedar policies',     text: 'Declarative, testable authorisation for every API call.' },
-  { icon: 'globe',    title: 'Air-gap ready',      text: 'Runs offline. No telemetry. No outbound network calls.' },
+  { icon: 'globe',    title: 'Air-gap capable',    text: 'No telemetry. Offline with the simulated provider or a private model endpoint; otherwise calls go to your provider.' },
 ];
 
 const icons: Record<string, string> = {
@@ -40,8 +40,8 @@ const icons: Record<string, string> = {
               </svg>
             </div>
             <div>
-              <div class="text-[13.5px] font-medium text-[var(--ink-strong)]">SOC&nbsp;2 controls mapped</div>
-              <div class="text-[12.5px] text-[var(--ink-subtle)]">Access, change management, logging, monitoring.</div>
+              <div class="text-[13.5px] font-medium text-[var(--ink-strong)]">SOC&nbsp;2 control mapping</div>
+              <div class="text-[12.5px] text-[var(--ink-subtle)]">A mapping to the criteria. Not a certification.</div>
             </div>
           </div>
           <div class="flex items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] p-4 shadow-soft">
@@ -51,8 +51,8 @@ const icons: Record<string, string> = {
               </svg>
             </div>
             <div>
-              <div class="text-[13.5px] font-medium text-[var(--ink-strong)]">SBOM published per release</div>
-              <div class="text-[12.5px] text-[var(--ink-subtle)]">CycloneDX 1.5 with hash, license, and provenance.</div>
+              <div class="text-[13.5px] font-medium text-[var(--ink-strong)]">SBOM in the repository</div>
+              <div class="text-[12.5px] text-[var(--ink-subtle)]">SPDX 2.3 document at docs/compliance/sbom.json.</div>
             </div>
           </div>
           <div class="flex items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] p-4 shadow-soft">
@@ -63,7 +63,7 @@ const icons: Record<string, string> = {
             </div>
             <div>
               <div class="text-[13.5px] font-medium text-[var(--ink-strong)]">Incident response playbook</div>
-              <div class="text-[12.5px] text-[var(--ink-subtle)]">Documented rollback, evidence collection, disclosure.</div>
+              <div class="text-[12.5px] text-[var(--ink-subtle)]">Documented in docs/compliance/incident-response.md.</div>
             </div>
           </div>
         </div>

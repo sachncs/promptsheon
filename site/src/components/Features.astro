@@ -7,7 +7,7 @@ const features = [
   },
   {
     title: 'Releases with canary',
-    text: 'Weighted traffic split. Live eval scores monitor canary. One-click rollback — hash-linked and signed.',
+    text: 'Weighted traffic split between releases. Rollback returns to a known content hash, and every transition is written to the audit chain.',
     icon: 'rocket',
   },
   {
@@ -22,12 +22,12 @@ const features = [
   },
   {
     title: 'Evaluation engine',
-    text: 'Declarative datasets, pluggable scorers, regression gates, parallel runs. Compare models side by side.',
+    text: 'Declarative datasets, pluggable scorers, regression gates. LLM-judge scoring and live evals need a provider key and run under spend caps.',
     icon: 'flask',
   },
   {
-    title: 'Self-evolution loop',
-    text: 'Watches live eval scores; on regression, re-plans the manifest and re-releases with cooldown.',
+    title: 'Self-evolution proposals',
+    text: 'When live scores drop below your minimum, a cycle drafts a revised prompt. A revision that beats the release on held-out cases is filed as a proposal; it never activates without an eval run, approval and the release gate. Off by default.',
     icon: 'telescope',
   },
 ];
@@ -50,9 +50,9 @@ const icons: Record<string, string> = {
         Six capabilities that ship together.
       </h2>
       <p class="ps-reveal mx-auto mt-5 max-w-2xl text-[17px] leading-relaxed text-[var(--ink-muted)] text-pretty" style="--reveal-delay: 160ms">
-        No bolt-ons. No beta flags. Every release of Promptsheon includes the
-        whole stack — DAG editor, eval engine, audit chain, canary rollout,
-        maker-checker, and the self-evolution loop.
+        One self-hosted stack: DAG editor, eval engine, audit chain, canary
+        releases, maker-checker approvals, and a self-evolution loop that only
+        proposes changes. Self-evolution is disabled until you enable it.
       </p>
     </div>
 

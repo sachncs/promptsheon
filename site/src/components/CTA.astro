@@ -16,13 +16,12 @@ const base = import.meta.env.BASE_URL;
         <LogoMark size={48} />
       </div>
       <h2 class="ps-reveal ps-display mt-8 text-display-lg" style="--reveal-delay: 80ms">
-        Build agents that improve.
+        Build agents you can measure.
       </h2>
       <p class="ps-reveal mx-auto mt-5 max-w-xl text-[17px] leading-relaxed text-[var(--ink-muted)] text-pretty" style="--reveal-delay: 160ms">
-        Set up Promptsheon on your own infrastructure. Configure your provider,
-        create your first AgentSpec, and turn execution evidence into a better candidate.
-        Ten minutes from
-        <code class="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[13.5px] text-[var(--ink)]">git clone</code> to first canary.
+        Set up Promptsheon on your own infrastructure, set an Anthropic key and a
+        spend cap, and run your first graph. A local start takes a few minutes from
+        <code class="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[13.5px] text-[var(--ink)]">git clone</code>.
       </p>
 
       <div class="ps-reveal mx-auto mt-10 max-w-2xl overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--bg-code)] text-left shadow-lift" style="--reveal-delay: 220ms">
@@ -38,11 +37,10 @@ const base = import.meta.env.BASE_URL;
         <pre class="overflow-x-auto p-5 font-mono text-[13px] leading-[1.85] text-[#E8ECF5]"><code><span class="text-[#6C7591]">$</span> git clone https://github.com/sachncs/promptsheon.git
 <span class="text-[#6C7591]">$</span> cd promptsheon
 <span class="text-[#6C7591]">$</span> pnpm install
-<span class="text-[#6C7591]">$</span> cp .env.example .env
+<span class="text-[#6C7591]">$</span> cp .env.example .env   <span class="text-[#6C7591]"># set ANTHROPIC_API_KEY</span>
 <span class="text-[#6C7591]">$</span> pnpm dev
 <span class="text-[#34D399]">▸ backend</span>  listening on http://localhost:8080
-<span class="text-[#34D399]">▸ frontend</span> ready at   http://localhost:3000
-<span class="text-[#A5B4FC]">✓</span> capability <span class="text-[#FBBF24]">refund-triage@v3</span> deployed · sha256:9c4f…a02b</code></pre>
+<span class="text-[#34D399]">▸ frontend</span> ready at   http://localhost:3000</code></pre>
       </div>
 
       <div class="ps-reveal mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row" style="--reveal-delay: 280ms">
