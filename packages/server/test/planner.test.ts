@@ -100,13 +100,35 @@ describe('IdeaPlannerAgent.plan with a real model pipeline', () => {
     expect(PlannedDagSchema.safeParse(plan).success).toBe(true);
   });
 
-  it('degrades when the DAG nodes differ from the decomposed sub-ideas', async () => {
+  it('asks the model to repair DAG nodes that differ from the sub-ideas, and degrades only when it cannot', async () => {
     const wrongNodes = { nodes: [dagNode('classify'), dagNode('invented')], edges: [] };
-    const model = new ScriptedModel([structuredOutputTurn(decomposition), structuredOutputTurn(goal), structuredOutputTurn(wrongNodes)]);
+    const model = new ScriptedModel([
+      structuredOutputTurn(decomposition),
+      structuredOutputTurn(goal),
+      structuredOutputTurn(wrongNodes),
+      structuredOutputTurn(wrongNodes),
+      structuredOutputTurn(wrongNodes),
+    ]);
     const plan = await plannerFor(model).plan({ idea: IDEA });
 
+    expect(JSON.stringify(model.calls[3]?.messages)).toContain('missing: route; unexpected: invented');
     expect(plan.degraded).toBe(true);
-    expect(plan.degradedReason).toContain('missing: route; unexpected: invented');
+    expect(plan.degradedReason).toContain('dagBuilder: no valid structured output after 3 attempts');
+  });
+
+  it('keeps the plan when the model repairs mismatched DAG nodes', async () => {
+    const wrongNodes = { nodes: [dagNode('classify'), dagNode('invented')], edges: [] };
+    const model = new ScriptedModel([
+      structuredOutputTurn(decomposition),
+      structuredOutputTurn(goal),
+      structuredOutputTurn(wrongNodes),
+      structuredOutputTurn(dag),
+      structuredOutputTurn(evalSuite),
+    ]);
+    const plan = await plannerFor(model).plan({ idea: IDEA });
+
+    expect(plan.degraded).toBeFalsy();
+    expect(plan.nodes.map((node) => node.id).sort()).toEqual(['classify', 'route']);
   });
 
   it('degrades when the model answers with plain text instead of structured output', async () => {

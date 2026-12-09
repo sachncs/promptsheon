@@ -30,18 +30,23 @@ const MAX_MODEL_CALLS_PER_STAGE = 3;
 const REASON_DETAIL_MAX = 500;
 
 /**
- * Internal structured output schema for the DAG builder agent.
+ * Internal structured output schema for the DAG builder agent. Every check,
+ * including the one-node-per-sub-idea rule, lives inside the schema so the
+ * SDK returns the exact problem to the model for self-repair instead of the
+ * plan degrading after the stage.
  */
-const DagStructureSchema = z.object({
-  nodes: z.array(PlannedDagNodeSchema).min(PLANNED_DAG_LIMITS.minNodes).max(PLANNED_DAG_LIMITS.maxNodes),
-  edges: z.array(PlannedDagEdgeSchema).max(PLANNED_DAG_LIMITS.maxEdges),
-}).superRefine((dag, ctx) => {
-  // Checked inside the schema so the SDK returns the exact graph problem to
-  // the model for self-repair instead of discovering it a stage later.
-  for (const message of findGraphErrors(dag.nodes.map((n) => n.id), dag.edges)) {
-    ctx.addIssue({ code: 'custom', message, path: ['edges'] });
-  }
-});
+function dagStructureSchema(subIdeaIds: string[]) {
+  return z.object({
+    nodes: z.array(PlannedDagNodeSchema).min(PLANNED_DAG_LIMITS.minNodes).max(PLANNED_DAG_LIMITS.maxNodes),
+    edges: z.array(PlannedDagEdgeSchema).max(PLANNED_DAG_LIMITS.maxEdges),
+  }).superRefine((dag, ctx) => {
+    const mismatch = nodeSetMismatch(dag.nodes.map((n) => n.id), subIdeaIds);
+    if (mismatch) ctx.addIssue({ code: 'custom', message: mismatch, path: ['nodes'] });
+    for (const message of findGraphErrors(dag.nodes.map((n) => n.id), dag.edges)) {
+      ctx.addIssue({ code: 'custom', message, path: ['edges'] });
+    }
+  });
+}
 
 /**
  * Internal structured output schema for the eval synthesizer agent.
@@ -111,7 +116,8 @@ Rules:
 - Use descriptive mapping: e.g. {"research_output": "draft_input"} — field names are illustrative
 - If sub-ideas can run in parallel, do NOT add edges between them (DAG is sparse)
 - Output JSON matching the schema.`,
-      structuredOutputSchema: DagStructureSchema,
+      // The schema depends on the decomposed sub-ideas, so it is passed per invocation.
+      structuredOutputSchema: dagStructureSchema([]),
     }),
     evalSynthesizer: new Agent({
       id: 'evalSynthesizer',
@@ -196,11 +202,11 @@ export class IdeaPlannerAgent {
       agents.goalExtractor, 'goalExtractor', GoalSpecSchema,
       this.goalExtractorPrompt(decomposition.goalCandidate, decomposition.subIdeas.map((s) => s.name)),
     );
+    const subIdeaIds = decomposition.subIdeas.map((s) => s.id);
     const dag = await runStage(
-      agents.dagBuilder, 'dagBuilder', DagStructureSchema,
+      agents.dagBuilder, 'dagBuilder', dagStructureSchema(subIdeaIds),
       this.dagBuilderPrompt(goalSpec, decomposition.subIdeas),
     );
-    assertNodesMatchSubIdeas(dag.nodes.map((n) => n.id), decomposition.subIdeas.map((s) => s.id));
     const evalSuite = await runStage(
       agents.evalSynthesizer, 'evalSynthesizer', EvalSuiteSchema,
       this.evalSynthesizerPrompt(goalSpec, dag.nodes),
@@ -240,7 +246,9 @@ export class IdeaPlannerAgent {
       .map((s) => `- ${s.id} (${s.name}): ${s.description}\n  suggestedPrompt: ${s.suggestedPrompt}`)
       .join('\n')}\n\n# Acceptance criteria\n${goalSpec.acceptanceCriteria
       .map((c, i) => `${i + 1}. ${c}`)
-      .join('\n')}\n\n# Task\nBuild the DAG (nodes + edges) connecting these sub-ideas. Output JSON matching the schema.`;
+      .join('\n')}\n\n# Task\nBuild the DAG (nodes + edges) connecting these sub-ideas. Use exactly one node per sub-idea, with these ids and no others: ${subIdeas
+      .map((s) => s.id)
+      .join(', ')}. Output JSON matching the schema.`;
   }
 
   private evalSynthesizerPrompt(
@@ -342,7 +350,7 @@ async function runStage<S extends z.ZodType>(
   });
   let result;
   try {
-    result = await agent.invoke(prompt);
+    result = await agent.invoke(prompt, { structuredOutputSchema: schema });
   } catch (e) {
     // Raised when the budget above cancels the model call after repeated invalid answers.
     if (e instanceof StructuredOutputError) {
@@ -361,17 +369,14 @@ async function runStage<S extends z.ZodType>(
   return parsed.data;
 }
 
-/** The DAG builder must emit exactly one node per decomposed sub-idea. */
-function assertNodesMatchSubIdeas(nodeIds: string[], subIdeaIds: string[]): void {
+/** Describes how the DAG's node ids differ from the sub-idea ids, or null when they match one to one. */
+function nodeSetMismatch(nodeIds: string[], subIdeaIds: string[]): string | null {
   const expected = new Set(subIdeaIds);
   const actual = new Set(nodeIds);
   const missing = [...expected].filter((id) => !actual.has(id));
   const unexpected = [...actual].filter((id) => !expected.has(id));
-  if (missing.length > 0 || unexpected.length > 0) {
-    throw new PlanValidationError(
-      `dagBuilder: nodes do not match sub-ideas (missing: ${missing.join(', ') || 'none'}; unexpected: ${unexpected.join(', ') || 'none'})`,
-    );
-  }
+  if (missing.length === 0 && unexpected.length === 0) return null;
+  return `nodes must be exactly one per sub-idea (missing: ${missing.join(', ') || 'none'}; unexpected: ${unexpected.join(', ') || 'none'})`;
 }
 
 /** True for failures where the model answered but not usably. */
