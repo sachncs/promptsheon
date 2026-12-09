@@ -22,7 +22,12 @@ export function registerGoalEvolveRoutes(
     const { hash } = parsedParams.data;
     const parsed = parseBody(reply, EvolveSchema, request.body);
     if (!parsed.ok) return;
-    const manifest = deps.manifestRepo.findByHash(hash);
+    const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
+    if (!organizationId) {
+      return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+    }
+    // Org-scoped lookup: a foreign hash must be indistinguishable from a missing one.
+    const manifest = deps.manifestRepo.findByHashInOrg(hash, organizationId);
     if (!manifest) {
       throw new NotFoundError('manifest', hash);
     }
@@ -32,7 +37,7 @@ export function registerGoalEvolveRoutes(
         cooldownMs: parsed.data.cooldownMs,
         costBudget: parsed.data.costBudget,
         approvalMode: 'proposal',
-        organizationId: request.orgContext?.orgId ?? request.agentOrgId,
+        organizationId,
       });
       return reply.send(result);
     } catch (e) {
