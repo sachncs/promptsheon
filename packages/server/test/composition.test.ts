@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
 import type { EvalRun } from '@promptsheon/shared';
-import { buildCostCap, buildLlmRouter } from '../src/composition.js';
+import { buildCostCap, buildLlmRouter, buildReleaseService } from '../src/composition.js';
 import { DEFAULT_COST_CAPS } from '../src/config/env.js';
 import { validateConfig } from '../src/config/validate.js';
 import { checkCostCap } from '../src/hardening/cost-caps.js';
-import { createReleaseEvaluationGate } from '../src/application/release-evaluation.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
+import { buildManifest } from './helpers/manifest.js';
+import { ScriptedAdapter } from './helpers/scripted-adapter.js';
+import { adapterNode, buildExecutorHarness } from './helpers/executor-harness.js';
 
 describe('production composition', () => {
   let db: Database.Database;
@@ -33,6 +35,19 @@ describe('production composition', () => {
     expect(checkCostCap({ ...call, config: restarted }).allowed).toBe(false);
   });
 
+  it('blocks an over-cap node when the executor runs with the production cost cap', async () => {
+    const config = { ...buildTestConfig(), costCaps: { perInvocationUsd: 0.01, orgDailyUsd: 100, capabilityDailyUsd: 100 } };
+    const adapter = new ScriptedAdapter([{ text: 'never', costUsd: 0.1 }]);
+    const base = adapterNode('a');
+    const node = { ...base, manifest: { ...base.manifest, model: { ...base.manifest.model, modelId: 'claude-haiku-5-5', maxTokens: 1_000_000 } } };
+    const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter, costCap: buildCostCap(config, db), costOrgId: 'o1' });
+
+    const trace = await executor.execute('hash', buildManifest([node]), { executionId: 'e1', inputs: {} });
+
+    expect(trace.status).toBe('failed');
+    expect(kinds()).toContain('cost_cap_blocked');
+  });
+
   it('rejects a non-positive cost cap at startup', () => {
     const base = buildTestConfig();
     const config = { ...base, server: { ...base.server, frontendPath: './frontend' }, costCaps: { perInvocationUsd: 0, orgDailyUsd: 1, capabilityDailyUsd: 1 } };
@@ -52,8 +67,22 @@ describe('production composition', () => {
     const run = (id: string, status: EvalRun['status'], startedAt: string, score: number): EvalRun => ({
       id, releaseId: 'r1', datasetId: 'd', scorer: 's', score, passed: 0, failed: 0, total: 1, status, startedAt, finishedAt: startedAt,
     });
-    const runs = [run('old', 'passed', '2026-01-01T00:00:00Z', 0.95), run('new', 'failed', '2026-01-02T00:00:00Z', 0.2)];
-    const gate = createReleaseEvaluationGate({ findRunsByReleaseIdInOrg: () => runs });
-    expect(gate.hasPassingEvaluation('r1', 'o1')).toBe(false);
+    const build = (runs: EvalRun[]) => buildReleaseService({
+      release: { findByIdInOrg: () => ({ id: 'r1', status: 'review', createdBy: 'alice', manifest: '{}' }) },
+      manifest: {
+        computeManifestHash: () => 'h',
+        findApprovals: () => ['bob', 'carol'].map((userId) => ({ userId, vote: 'approve', comment: '', createdAt: '' })),
+      },
+      eval: { findRunsByReleaseIdInOrg: () => runs },
+      signingKey: { findByIdInOrg: () => null },
+    } as never, { append: () => undefined } as never);
+    const request = { releaseId: 'r1', organizationId: 'o1', to: 'approved', actorId: 'bob' } as const;
+    const pass = run('old', 'passed', '2026-01-01T00:00:00Z', 0.95);
+    const fail = run('new', 'failed', '2026-01-02T00:00:00Z', 0.2);
+
+    expect(() => build([pass, fail]).transition(request)).toThrow(/passing evaluation run is required/);
+    expect(() => build([fail, pass]).transition(request)).toThrow(/passing evaluation run is required/);
+    // Passing evaluation clears the evaluation gate; the next gate (signature) is what stops it.
+    expect(() => build([pass]).transition(request)).toThrow(/operator signature/);
   });
 });

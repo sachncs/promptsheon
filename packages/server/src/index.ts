@@ -19,7 +19,6 @@ import { MutationPromotionService } from './application/mutation-promotion-servi
 import { MutationEvaluationService } from './application/mutation-evaluation-service.js';
 import { CanaryRollbackService } from './application/canary-rollback-service.js';
 import { CanaryRollbackMonitor } from './scheduler/canary-rollback-monitor.js';
-import { verifyReleaseSignature } from './application/release-signing.js';
 import { ReasoningCompiler } from './agents/compiler/compiler.js';
 import { IdeaPlannerAgent } from './agents/planner/index.js';
 import { ManifestGraphExecutor } from './agents/executor/index.js';
@@ -32,13 +31,11 @@ import { SnapshotStore } from './snapshots/store.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
 import { WebhookReceiver } from './webhooks/receiver.js';
 import { ChaosConfig } from './hardening/chaos.js';
-import { buildCostCap, buildLlmRouter } from './composition.js';
-import { createReleaseEvaluationGate } from './application/release-evaluation.js';
+import { buildCostCap, buildLlmRouter, buildReleaseService } from './composition.js';
 import { Gateway, ResponseCache, FallbackChain, RateLimiter } from './llm/gateway.js';
 import { LlmSettingsService } from './application/llm-settings-service.js';
 import { IdentityService } from './application/identity-service.js';
 import { RepositoryService } from './application/repository-service.js';
-import { ReleaseService } from './application/release-service.js';
 import { AgentIdentityRepo } from './repos/agent-identity.js';
 import { AgentSpecificationRepo } from './repos/agent-specification.js';
 import { DurableExecutionService } from './application/durable-execution-service.js';
@@ -118,13 +115,7 @@ async function main() {
   const identityService = new IdentityService(new AgentIdentityRepo(db));
 
   const auditChain = new AuditChain(db, config.server.fipsMode);
-  const releaseService = new ReleaseService(repos.release, repos.manifest, auditChain, {}, createReleaseEvaluationGate(repos.eval), {
-    hasValidSignature: (release, organizationId) => {
-      if (!release.signedKeyId) return false;
-      const key = repos.signingKey.findByIdInOrg(release.signedKeyId, organizationId);
-      return Boolean(key && !key.deactivatedAt && verifyReleaseSignature(release, key.publicKeyPem));
-    },
-  });
+  const releaseService = buildReleaseService(repos, auditChain);
   const canaryRollbackService = new CanaryRollbackService(repos.release, repos.eval, auditChain);
   const mutationEvaluationService = new MutationEvaluationService(repos.mutationProposal, repos.evalSuite);
   const app = Fastify({ logger: true, bodyLimit: 2_097_152 });
