@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { createModel } from '../src/agents/model.js';
 import { PRICE_TABLE_VERSION } from '../src/llm/pricing.js';
+import { readApiKey } from './credentials.js';
 import { SpendCapError, SpendLedger, SPEND_CAP_USD } from './ledger.js';
 import { combineObservers, ledgerObserver, ObservedModel, recordingObserver, serializeFixture, type Fixture, type RecordedTurn } from './models.js';
 import { renderMarkdown, type CaseRecord, type Provenance, type Report } from './report.js';
@@ -62,16 +63,6 @@ function parseArgs(argv: readonly string[]): Options {
   if (!Number.isInteger(options.trials) || options.trials < 1) throw new Error('--trials must be a positive integer');
   if (!['dev', 'heldout', 'all'].includes(options.split)) throw new Error('--split must be dev, heldout or all');
   return options;
-}
-
-/** Reads ANTHROPIC_API_KEY from the environment or the repo `.env`, without ever printing it. */
-function readApiKey(): string {
-  const fromEnv = process.env['ANTHROPIC_API_KEY'];
-  if (fromEnv) return fromEnv;
-  const line = readFileSync(join(REPO_ROOT, '.env'), 'utf8').split('\n').find((candidate) => candidate.startsWith('ANTHROPIC_API_KEY='));
-  const key = line?.slice('ANTHROPIC_API_KEY='.length).trim().replace(/^["']|["']$/g, '');
-  if (!key) throw new Error('ANTHROPIC_API_KEY is not set in the environment or the repo .env');
-  return key;
 }
 
 function provenance(): Provenance {
