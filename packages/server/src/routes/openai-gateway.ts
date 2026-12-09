@@ -43,7 +43,7 @@ function scopeOf(request: { userId?: string; orgContext?: { orgId: string }; age
 }
 
 /** Translates a provider-neutral stop reason into the OpenAI `finish_reason` vocabulary. */
-export function finishReasonOf(stopReason: LlmStopReason | undefined): 'stop' | 'length' | 'content_filter' {
+function finishReasonOf(stopReason: LlmStopReason | undefined): 'stop' | 'length' | 'content_filter' {
   switch (stopReason) {
     case 'max_tokens':
       return 'length';

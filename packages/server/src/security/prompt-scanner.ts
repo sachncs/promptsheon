@@ -188,11 +188,6 @@ export function scan(input: ScannerInput, disabled?: Set<string>): {
   const skip = new Set(input.skip ?? []);
   const findings: Finding[] = [];
 
-  const families: Record<'pii' | 'injection' | 'jailbreak', RuleHit[]> = {
-    pii: PII_RULES,
-    injection: INJECTION_RULES,
-    jailbreak: JAILBREAK_RULES,
-  };
   const familyFor = (rule: string): 'pii' | 'injection' | 'jailbreak' | null => {
     if (rule.startsWith('pii.')) return 'pii';
     if (rule.startsWith('injection.')) return 'injection';

@@ -1,4 +1,3 @@
-import type { AppConfig } from '@promptsheon/shared';
 import type { SystemConfigRepo } from '../repos/system-config.js';
 import type { SettingsNotifier } from './notifier.js';
 

@@ -65,7 +65,7 @@ export interface EvolutionOptions {
 }
 
 /** One assessed manifest within an evolution run. */
-export interface IterationRecord {
+interface IterationRecord {
   iteration: number;
   /** The hash of the manifest this record scored. */
   manifestHash: string;

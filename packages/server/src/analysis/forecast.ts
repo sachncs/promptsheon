@@ -152,7 +152,7 @@ export interface ForecastOptions {
   windowDays?: number;
 }
 
-export interface ForecastService {
+interface ForecastService {
   compute(orgId: string, options?: ForecastOptions): CostForecast | null;
   snapshot(orgId: string, options?: ForecastOptions): CostForecastSnapshot | null;
 }
@@ -288,29 +288,4 @@ function sumMicros(
     if (r.day >= startIso && r.day <= endIso) total += r.costMicros;
   }
   return total;
-}
-
-/**
- * Period-aware forecast: uses the *union* of every budget's period
- * so a workspace with both weekly and monthly budgets gets a
- * forecast for each. Returns one snapshot per period present.
- */
-export function forecastByBudgets(
-  service: CostForecastService,
-  orgId: string,
-  budgets: ReadonlyArray<CostBudget>,
-): CostForecast[] {
-  const periods = new Set<BudgetPeriod>();
-  for (const b of budgets) if (b.enabled) periods.add(b.period);
-  const out: CostForecast[] = [];
-  for (const period of periods) {
-    const bounds = periodBounds(period);
-    const snap = service.snapshot(orgId);
-    if (!snap) continue;
-    out.push({
-      snapshot: { ...snap, periodStart: bounds.start, periodEnd: bounds.end },
-      alerts: [],
-    });
-  }
-  return out;
 }

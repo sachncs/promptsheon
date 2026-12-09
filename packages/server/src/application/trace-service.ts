@@ -30,7 +30,7 @@ export interface TraceAutoEvalOptions {
   judgePrompt?: string;
 }
 
-export interface TraceStore {
+interface TraceStore {
   findByIdInOrg(id: string, organizationId: string): TraceRun | null;
   findSpansByRun(traceRunId: string): TraceSpan[];
   listByOrg(organizationId: string, options: TraceListOptions): { items: TraceRun[]; total: number };
@@ -44,7 +44,7 @@ export interface TraceStore {
   promptRiskByOrg(organizationId: string, days?: number, limit?: number): TracePromptRisk[];
 }
 
-export interface TraceScoreStore {
+interface TraceScoreStore {
   listByRun(traceRunId: string): TraceScore[];
   summaryByOrg(organizationId: string, options: TraceScoreSummaryOptions): {
     totals: number;
@@ -52,7 +52,7 @@ export interface TraceScoreStore {
   };
 }
 
-export interface TraceEvaluator {
+interface TraceEvaluator {
   run(traceRunId: string, options: TraceAutoEvalOptions): Promise<number>;
 }
 

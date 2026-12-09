@@ -11,7 +11,6 @@ const ListQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional().default(0),
 });
 
-const VerifyQuerySchema = z.object({});
 const AuditReplicationFrameSchema = z.object({
   rowid: z.number().int().nonnegative(),
   previousHash: z.string(),

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { safeErrorMessage } from '../observability/error-message.js';
 
 /** The trace shape persisted and returned by an execution run. */
-export interface ExecutionTrace {
+interface ExecutionTrace {
   executionId: string;
   manifestHash: string;
   status: 'completed' | 'failed' | 'cancelled';
@@ -69,7 +69,7 @@ export interface ExecutionRunner {
 }
 
 /** Input accepted by the execution persistence adapter. */
-export interface ExecutionRecord {
+interface ExecutionRecord {
   capabilityVersionId: string | null;
   inputs: string;
   inputHash: string;

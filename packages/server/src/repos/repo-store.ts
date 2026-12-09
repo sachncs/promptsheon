@@ -12,11 +12,11 @@ export interface RepoEntry {
  * Content-addressed identifiers for the repo store. The blob oid is
  * `sha256(content)`; the tree oid is `sha256(canonicalJson(entries))`.
  */
-export function sha256(content: Buffer | string): string {
+function sha256(content: Buffer | string): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
-export function canonicalJson(input: Record<string, string>): string {
+function canonicalJson(input: Record<string, string>): string {
   const sorted = Object.keys(input)
     .sort()
     .reduce<Record<string, string>>((acc, k) => {
@@ -26,7 +26,7 @@ export function canonicalJson(input: Record<string, string>): string {
   return JSON.stringify(sorted);
 }
 
-export function treeOid(entries: Record<string, string>): string {
+function treeOid(entries: Record<string, string>): string {
   return sha256(canonicalJson(entries));
 }
 

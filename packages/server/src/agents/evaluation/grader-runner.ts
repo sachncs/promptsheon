@@ -20,7 +20,7 @@ export interface GraderRunInput {
 }
 
 /** Outcome of one grader. `evaluated: false` means it could not be scored and never counts as a pass. */
-export interface GraderResult {
+interface GraderResult {
   name: string;
   weight: number;
   passed: boolean;

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ManifestSchema, mergeDraftManifest } from '@promptsheon/shared';
 import type { ManifestRepo } from '../repos/manifest.js';
-import { parseBody, parseParams } from './validate.js';
+import { parseParams } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
 import type { PromptScanRepo } from '../repos/prompt-scan.js';
 import { scan } from '../security/prompt-scanner.js';

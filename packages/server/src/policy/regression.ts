@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CedarAuthorizer } from './authorizer.js';
 import { principalToUid, type Principal } from './principal.js';
@@ -42,9 +42,8 @@ export function loadPolicyCases(path: string): PolicyCase[] {
  * Run every case against the loaded policy. Returns the pass/fail
  * summary; the caller (CLI) decides what to do with mismatches.
  *
- * `dryRun: true` on the authorizer is irrelevant here — this
- * function actually invokes the engine so the cases are an
- * end-to-end test of the policy + schema + engine pipeline.
+ * The cases are an end-to-end test of the policy + schema + engine
+ * pipeline.
  */
 export async function evaluatePolicy(
   authorizer: CedarAuthorizer,

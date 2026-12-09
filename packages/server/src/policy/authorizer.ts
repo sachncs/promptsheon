@@ -6,8 +6,6 @@ import * as cedar from '@cedar-policy/cedar-wasm';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_POLICY_PATH = resolve(HERE, '..', '..', 'policies', 'promptsheon.cedar');
 
-export type CedarDecision = 'allow' | 'deny';
-
 export interface CedarRequest {
   /**
    * Principal entity UID in our namespace, e.g.
@@ -44,19 +42,15 @@ interface LoadedPolicy {
  * per process (cached) and reuses the parsed source + Schema
  * across every `authorize()` call.
  *
- * `dryRun: true` evaluates the policy without writing a deny;
- * `reasons` always includes the engine's diagnostics either way,
- * which is what `policy:eval` (IN-0.5) uses for the regression
- * matrix.
+ * `reasons` always includes the engine's diagnostics, which is what
+ * `policy:eval` uses for the regression matrix.
  */
 export class CedarAuthorizer {
   private cached: LoadedPolicy | null = null;
   private readonly policyPath: string;
-  private readonly dryRun: boolean;
 
-  constructor(opts: { policyPath?: string; dryRun?: boolean } = {}) {
+  constructor(opts: { policyPath?: string } = {}) {
     this.policyPath = opts.policyPath ?? DEFAULT_POLICY_PATH;
-    this.dryRun = opts.dryRun ?? false;
   }
 
   /**
@@ -183,7 +177,7 @@ function wrapAsEntity(uid: cedar.EntityUidJson): cedar.EntityJson {
  * the policy's `Action::"X"` and `Resource::"Y"` literals parse
  * cleanly.
  */
-export const PROMPTSHEON_SCHEMA = `
+const PROMPTSHEON_SCHEMA = `
 namespace promptsheon {
   // Principal types
   entity User;

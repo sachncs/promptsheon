@@ -21,7 +21,7 @@ export interface EvalSuiteRunInput {
 }
 
 /** Minimal grader result required by the suite use cases. */
-export interface GraderResult {
+interface GraderResult {
   results: unknown[];
   weightedScore: number;
   passed: boolean;

@@ -1,7 +1,6 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { NotFoundError } from '@promptsheon/shared';
 import type { TeamRepo, SsoConfigRepo } from '../repos/team.js';
 import type { AuditChain } from '../audit/chain.js';
 import type { UserRepo } from '../repos/user.js';

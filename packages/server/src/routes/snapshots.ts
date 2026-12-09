@@ -15,7 +15,7 @@ export function registerSnapshotRoutes(app: FastifyInstance, deps: { store: Snap
     if (!parsed.ok) return;
     const agent = deps.getAgent(parsed.data.agentId);
     if (!agent) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Agent not found' } });
-    const { meta, snapshot } = await deps.store.capture(agent);
+    const { meta } = await deps.store.capture(agent);
     return reply.code(201).send({ meta, snapshotPreview: 'redacted' });
   });
 

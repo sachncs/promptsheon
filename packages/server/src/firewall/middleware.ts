@@ -4,7 +4,7 @@ import type { AuditChain } from '../audit/chain.js';
 import { FirewallPolicy, FirewallAuditWriter, extractPromptText } from './policy.js';
 import { forwardToUpstream, warningsToHeader } from './forwarder.js';
 
-export interface FirewallPluginOptions {
+interface FirewallPluginOptions {
   /** Upstream LLM endpoint to forward to. */
   upstreamUrl: string;
   /** Optional headers to attach to every forwarded request. */

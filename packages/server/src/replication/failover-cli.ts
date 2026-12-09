@@ -19,25 +19,6 @@
  * replica means we'd lose writes if we cut over.
  */
 import Database from 'better-sqlite3';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { applyMigrations } from '@promptsheon/shared';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'shared', 'db', 'migrations');
-
-function loadAllMigrations() {
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.up.sql'))
-    .map((f) => {
-      const version = parseInt(f.split('_')[0], 10);
-      const up = readFileSync(join(MIGRATIONS_DIR, f), 'utf-8');
-      return { version, name: f, up };
-    })
-    .filter((m) => m.version !== 0)
-    .sort((a, b) => a.version - b.version);
-}
 
 function envString(key: string, fallback = ''): string {
   return process.env[key] || fallback;

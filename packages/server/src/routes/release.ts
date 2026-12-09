@@ -10,9 +10,7 @@ import { ManifestRepo, computeManifestHashFromJson } from '../repos/manifest.js'
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { AuditChain } from '../audit/chain.js';
 import { createPublicKey, randomUUID, verify } from 'node:crypto';
-import { selectByCanary } from '../application/canary-routing.js';
 import {
-  approvalGate,
   InvalidReleaseTransitionError,
   ReleaseApprovalRequiredError,
   ReleaseNotFoundError,

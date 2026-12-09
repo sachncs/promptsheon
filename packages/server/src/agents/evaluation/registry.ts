@@ -1,5 +1,5 @@
 import type { AppConfig } from '@promptsheon/shared';
-import type { EvalInput, EvalResult, Evaluator } from '../../evaluation/evaluators.js';
+import type { Evaluator } from '../../evaluation/evaluators.js';
 import { buildEvaluatorRegistry, createJudgeEvaluator, getEvaluator } from '../../evaluation/evaluators.js';
 import type { JudgeModelFactory } from '../../evaluation/judge.js';
 

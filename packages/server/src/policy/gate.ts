@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import type { FastifyRequest, FastifyReply } from 'fastify';
 import { CedarAuthorizer } from './authorizer.js';
 import type { Principal } from './principal.js';
 
@@ -23,11 +23,6 @@ export interface CedarGateOptions {
    * production wires the boot-loaded instance via setup.
    */
   authorizer?: CedarAuthorizer;
-}
-
-interface CedarContext {
-  orgId: string;
-  role: string;
 }
 
 /**
@@ -109,14 +104,4 @@ function loadDefaultAuthorizer(): CedarAuthorizer | null {
  */
 export function installDefaultAuthorizer(authorizer: CedarAuthorizer): void {
   defaultAuthorizer = authorizer;
-}
-
-/**
- * Read the org context from the request if orgContextMiddleware
- * ran first. We use this only to attach the orgId to a log
- * line; the Cedar policy does the actual authz.
- */
-export function cedarContextFromRequest(request: FastifyRequest): CedarContext | null {
-  const ctx = request.orgContext;
-  return ctx ?? null;
 }

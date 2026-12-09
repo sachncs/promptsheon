@@ -178,29 +178,3 @@ export function buildRepos(db: Database.Database): Repos {
     goalEvolution: new GoalEvolutionRepo(db),
   };
 }
-
-// Re-export the classes for callers that still want to
-// import them individually (tests, ad-hoc migrations).
-export { WorkspaceRepo } from './workspace.js';
-export { ProjectRepo } from './project.js';
-export { CapabilityRepo } from './capability.js';
-export { VersionRepo } from './version.js';
-export { ReleaseRepo } from './release.js';
-export { ExecutionRepo } from './execution.js';
-export { DatasetRepo } from './dataset.js';
-export { EvalRepo } from './eval.js';
-export { PreconditionRepo } from './precondition.js';
-export { AlertRepo } from './alert.js';
-export { ScheduleRepo } from './schedule.js';
-export { ApiKeyRepo } from './api-key.js';
-export { WebhookRepo } from './webhook.js';
-export { FeatureFlagRepo } from './feature-flag.js';
-export { SystemConfigRepo } from './system-config.js';
-export { IdempotencyRepo } from './idempotency.js';
-export { ManifestRepo, computeManifestHash } from './manifest.js';
-export { AgentSpecificationRepo } from './agent-specification.js';
-export { ExecutionJobRepo } from './execution-job.js';
-export { ExecutionCheckpointRepo } from './execution-checkpoint.js';
-export { EvidenceRepo } from './evidence.js';
-export type { CutoverReport } from './manifest.js';
-export { OrgRepo, TeamRepo, MembershipRepo } from './org.js';

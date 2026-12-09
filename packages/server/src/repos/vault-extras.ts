@@ -2,16 +2,6 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import type { VaultRepo } from './vault.js';
 
-interface ExportRow {
-  id: string;
-  organization_id: string;
-  created_by: string;
-  row_count: string;
-  sha256: string;
-  blob_path: string;
-  created_at: string;
-}
-
 export interface OrgExport {
   id: string;
   organizationId: string;
