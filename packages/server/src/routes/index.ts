@@ -14,6 +14,7 @@ import { registerScheduleRoutes } from './schedule.js';
 import { registerSettingsRoutes } from './settings.js';
 import { registerSseRoutes } from './sse.js';
 import { registerSelfEvolveRoutes } from './self-evolve.js';
+import type { SelfEvolveService } from '../application/self-evolve-service.js';
 import { registerApprovalRoutes } from './approval.js';
 import { registerCompilerRoutes } from './compiler.js';
 import { registerHealthRoutes } from './health.js';
@@ -144,6 +145,7 @@ export interface AppDeps {
   executor: ManifestGraphExecutor;
   manifestRepo: ManifestRepo;
   goalEvolver: GoalBasedEvolutionAgent;
+  selfEvolve: SelfEvolveService;
   getActiveGoals: () => Array<{ manifestHash: string; bestScore: number; iterations: number; lastUpdated: string }>;
   sessionStore: import('../sessions/store.js').SessionStore;
   snapshotStore: import('../snapshots/store.js').SnapshotStore;
@@ -263,7 +265,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerScheduleRoutes(app, new ScheduleService(deps.scheduleRepo));
   registerSettingsRoutes(app, deps.settingsResolver);
   registerSseRoutes(app, deps.sseHub);
-  registerSelfEvolveRoutes(app, deps.capabilityRepo);
+  registerSelfEvolveRoutes(app, deps.selfEvolve);
   registerApprovalRoutes(app, { releaseRepo: deps.releaseRepo, manifestRepo: deps.manifestRepo });
   registerCompilerRoutes(app, deps.compiler);
   registerHealthRoutes(

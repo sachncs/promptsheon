@@ -3,6 +3,8 @@ import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { BaseRepo, type Paginated } from './base.js';
 
+const OwningOrgSchema = z.object({ owning_org_id: z.string() });
+
 const CapabilityRowSchema = z.object({
   id: z.string(),
   project_id: z.string(),
@@ -78,6 +80,16 @@ export class CapabilityRepo extends BaseRepo<Capability> {
        WHERE c.id = ? AND w.org_id = ?`,
     ).get(id, organizationId);
     return row ? toCapability(row) : null;
+  }
+
+  /** Every capability with self-evolve switched on, paired with its organization. */
+  listSelfEvolveEnabled(): Array<{ capability: Capability; organizationId: string }> {
+    const rows = this.db.prepare(
+      `SELECT c.*, w.org_id AS owning_org_id FROM capabilities c JOIN projects p ON p.id = c.project_id
+       JOIN workspaces w ON w.id = p.workspace_id
+       WHERE c.self_evolve_enabled = 1 ORDER BY c.id`,
+    ).all();
+    return rows.map((row) => ({ capability: toCapability(row), organizationId: OwningOrgSchema.parse(row).owning_org_id }));
   }
 
   findManyInOrg(organizationId: string, opts: { page: number; pageSize: number }): Paginated<Capability> {
