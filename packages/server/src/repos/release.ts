@@ -47,6 +47,13 @@ function toRelease(row: unknown): Release {
   };
 }
 
+/** Who performed a rollback and why; recorded as `release_transitions` rows. */
+export interface RollbackTransitionContext {
+  /** Must reference an existing `users.id` (the seeded `api` actor for automation). */
+  actorId: string;
+  reason: string;
+}
+
 export class ReleaseRepo extends BaseRepo<Release> {
   constructor(db: Database.Database) {
     super(db, 'releases');
@@ -248,40 +255,19 @@ export class ReleaseRepo extends BaseRepo<Release> {
   }
 
   /**
-   * Atomically rollback: roll back the current release and reactivate
-   * the target in a single transaction. The UNIQUE(active-per-cap-env)
-   * constraint is satisfied by rolling back first.
+   * Roll `currentId` back and reactivate `targetId` in one transaction,
+   * scoped to the organization.
    *
-   * On success returns `{ rolledBack, reactivated }`. On any failure
-   * the entire transaction is rolled back and the pair is unchanged.
+   * The rolled-back release also loses its canary traffic share. When
+   * `transition` is given, the state changes are recorded in
+   * `release_transitions` inside the same transaction, so history can never
+   * disagree with state. A target that is already active needs no row.
    */
-  rollbackAtomically(
-    currentId: string,
-    targetId: string,
-  ): { rolledBack: Release; reactivated: Release } | null {
-    const current = this.findById(currentId);
-    const target = this.findById(targetId);
-    if (!current || !target) return null;
-    if (currentId === targetId) return null;
-
-    let rolledBack: Release | null = null;
-    let reactivated: Release | null = null;
-    this.db.transaction(() => {
-      const currentUpdate = this.db.prepare("UPDATE releases SET status = 'rolled_back', updated_at = ? WHERE id = ? AND status IN ('canary', 'active')").run(new Date().toISOString(), currentId);
-      if (currentUpdate.changes !== 1) throw new Error('current release changed before rollback');
-      const targetUpdate = this.db.prepare("UPDATE releases SET status = 'active', updated_at = ? WHERE id = ? AND status IN ('active', 'rolled_back')").run(new Date().toISOString(), targetId);
-      if (targetUpdate.changes !== 1) throw new Error('rollback target changed before rollback');
-      rolledBack = { ...current, status: 'rolled_back' };
-      reactivated = { ...target, status: 'active' };
-    })();
-    if (!rolledBack || !reactivated) return null;
-    return { rolledBack, reactivated };
-  }
-
   rollbackAtomicallyInOrg(
     currentId: string,
     targetId: string,
     organizationId: string,
+    transition?: RollbackTransitionContext,
   ): { rolledBack: Release; reactivated: Release } | null {
     const current = this.findByIdInOrg(currentId, organizationId);
     const target = this.findByIdInOrg(targetId, organizationId);
@@ -289,16 +275,52 @@ export class ReleaseRepo extends BaseRepo<Release> {
     let result: { rolledBack: Release; reactivated: Release } | null = null;
     this.db.transaction(() => {
       const now = new Date().toISOString();
-      const currentUpdate = this.db.prepare("UPDATE releases SET status = 'rolled_back', updated_at = ? WHERE id = ? AND status IN ('canary', 'active')").run(now, currentId);
+      const currentUpdate = this.db.prepare("UPDATE releases SET status = 'rolled_back', canary_percent = 0, updated_at = ? WHERE id = ? AND status IN ('canary', 'active')").run(now, currentId);
       if (currentUpdate.changes !== 1) throw new Error('current release changed before rollback');
       const targetUpdate = this.db.prepare("UPDATE releases SET status = 'active', updated_at = ? WHERE id = ? AND status IN ('active', 'rolled_back')").run(now, targetId);
       if (targetUpdate.changes !== 1) throw new Error('rollback target changed before rollback');
+      if (transition) {
+        this.recordTransition(current, 'rolled_back', transition, now);
+        if (target.status !== 'active') this.recordTransition(target, 'active', transition, now);
+      }
       result = {
-        rolledBack: { ...current, status: 'rolled_back' },
+        rolledBack: { ...current, status: 'rolled_back', canaryPercent: 0 },
         reactivated: { ...target, status: 'active' },
       };
     })();
     return result;
+  }
+
+  /**
+   * Take a canary out of service when no active release exists to fall back
+   * to. Only a canary is eligible: rolling back the sole active release would
+   * leave the environment with nothing to serve. Returns null when the release
+   * is not a canary in this organization or changed concurrently.
+   */
+  cutCanaryInOrg(releaseId: string, organizationId: string, transition?: RollbackTransitionContext): Release | null {
+    const canary = this.findByIdInOrg(releaseId, organizationId);
+    if (!canary || canary.status !== 'canary') return null;
+    let result: Release | null = null;
+    this.db.transaction(() => {
+      const now = new Date().toISOString();
+      const update = this.db.prepare("UPDATE releases SET status = 'rolled_back', canary_percent = 0, updated_at = ? WHERE id = ? AND status = 'canary'").run(now, releaseId);
+      if (update.changes !== 1) throw new Error('canary release changed before it was cut');
+      if (transition) this.recordTransition(canary, 'rolled_back', transition, now);
+      result = { ...canary, status: 'rolled_back', canaryPercent: 0 };
+    })();
+    return result;
+  }
+
+  private recordTransition(release: Release, toStatus: Release['status'], context: RollbackTransitionContext, createdAt: string): void {
+    this.appendTransition({
+      id: crypto.randomUUID(),
+      releaseId: release.id,
+      fromStatus: release.status,
+      toStatus,
+      actorId: context.actorId,
+      reason: context.reason,
+      createdAt,
+    });
   }
 
   /**
