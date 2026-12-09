@@ -6,7 +6,6 @@ import type {
   EvalSuiteRun,
   EvalSuiteRunStatus,
   EvalSuiteTrialResult,
-  EvalSuiteRunInput,
   GraderSpec,
 } from '@promptsheon/shared';
 
@@ -523,5 +522,3 @@ export class HumanReviewRepo {
       .get(id) as ReviewRow | undefined) ?? null;
   }
 }
-
-void ({} as unknown as EvalSuiteRunInput);
