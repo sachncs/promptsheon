@@ -3,6 +3,7 @@
  * adversarial patterns to regexes that should be blocked in webhook
  * payloads and user inputs.
  */
+/** One named adversarial-input detector. */
 export interface RedTeamPattern {
   name: string;
   description: string;
@@ -46,10 +47,12 @@ const DEFAULT_PATTERNS: RedTeamPattern[] = [
 const PATTERN_REGISTRY: Map<string, RedTeamPattern> = new Map();
 for (const p of DEFAULT_PATTERNS) PATTERN_REGISTRY.set(p.name, p);
 
+/** Every registered red-team pattern, in registration order. */
 export function listRedTeamPatterns(): RedTeamPattern[] {
   return Array.from(PATTERN_REGISTRY.values());
 }
 
+/** Returns one hit per pattern that matches the input. */
 export function findRedTeamMatches(input: string): Array<{ pattern: RedTeamPattern; match: string }> {
   const matches: Array<{ pattern: RedTeamPattern; match: string }> = [];
   for (const pattern of PATTERN_REGISTRY.values()) {
@@ -59,23 +62,7 @@ export function findRedTeamMatches(input: string): Array<{ pattern: RedTeamPatte
   return matches;
 }
 
-/**
- * Chaos testing helper. Returns a random subset of nodes to fail
- * during DAG execution. Used by integration tests to simulate
- * partial failures.
- */
-export interface ChaosConfig {
-  failureRate: number;
-  failureType: 'timeout' | 'crash' | 'rate-limit';
-}
-
-export function shouldFail(cfg: ChaosConfig, rng: () => number = Math.random): boolean {
-  return rng() < cfg.failureRate;
-}
-
-export class ChaosError extends Error {
-  constructor(public readonly type: 'timeout' | 'crash' | 'rate-limit', public readonly nodeId: string) {
-    super(`chaos failure: ${type} on node ${nodeId}`);
-    this.name = 'ChaosError';
-  }
+/** Human-readable summary of red-team hits (pattern names only; matched text may be sensitive). */
+export function formatRedTeamHits(hits: ReadonlyArray<{ pattern: RedTeamPattern }>): string {
+  return hits.map((hit) => `${hit.pattern.name} (${hit.pattern.severity})`).join(', ');
 }
