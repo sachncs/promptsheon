@@ -142,6 +142,7 @@ const UsageSchema = z.object({
   output_tokens: TokenCount.optional(),
   cache_creation_input_tokens: TokenCount.nullish(),
   cache_read_input_tokens: TokenCount.nullish(),
+  prompt_tokens_details: z.object({ cached_tokens: TokenCount.nullish() }).nullish(),
 }).optional();
 
 const OpenAiCompletionSchema = z.object({
@@ -190,15 +191,23 @@ function parseCompletion<T>(raw: unknown, schema: z.ZodType<T>, provider: string
   return parsed.data;
 }
 
-/** Fields shared by the Anthropic and OpenAI usage blocks, folded into one shape. */
+/**
+ * Fields shared by the Anthropic and OpenAI usage blocks, folded into one
+ * shape whose `promptTokens` includes cached tokens. Anthropic reports cache
+ * reads and writes beside `input_tokens`; OpenAI counts cached tokens inside
+ * `prompt_tokens` and breaks them out in `prompt_tokens_details`.
+ */
 function foldUsage(usage: z.infer<typeof UsageSchema>): Pick<ProviderCompletion, 'promptTokens' | 'completionTokens' | 'cacheReadTokens' | 'cacheWriteTokens'> {
   if (!usage) return {};
-  const cacheRead = usage.cache_read_input_tokens ?? undefined;
-  const cacheWrite = usage.cache_creation_input_tokens ?? undefined;
-  const input = usage.input_tokens ?? usage.prompt_tokens;
+  const openAi = usage.input_tokens === undefined;
+  const cacheRead = (openAi ? usage.prompt_tokens_details?.cached_tokens : usage.cache_read_input_tokens) ?? undefined;
+  const cacheWrite = (openAi ? undefined : usage.cache_creation_input_tokens) ?? undefined;
   const output = usage.output_tokens ?? usage.completion_tokens;
+  const promptTokens = openAi
+    ? usage.prompt_tokens
+    : (usage.input_tokens ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0);
   return {
-    ...(input === undefined ? {} : { promptTokens: input + (cacheRead ?? 0) + (cacheWrite ?? 0) }),
+    ...(promptTokens === undefined ? {} : { promptTokens }),
     ...(output === undefined ? {} : { completionTokens: output }),
     ...(cacheRead === undefined ? {} : { cacheReadTokens: cacheRead }),
     ...(cacheWrite === undefined ? {} : { cacheWriteTokens: cacheWrite }),

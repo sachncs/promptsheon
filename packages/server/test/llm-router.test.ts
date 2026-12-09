@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
+import { computeCostUsd } from '../src/llm/pricing.js';
 import { LlmRouter } from '../src/llm/router.js';
 
 describe('LlmRouter', () => {
@@ -78,6 +79,24 @@ describe('LlmRouter', () => {
       });
       expect(result.promptTokens).toBe(41);
       expect(result.completionTokens).toBe(17);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('prices OpenAI-format cached tokens at the cache-read rate without counting them twice', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({
+        choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 10_000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 8_000 } },
+      }), { status: 200 }),
+    );
+    try {
+      const result = await new LlmRouter().complete({
+        prompt: 'short', model: 'claude-haiku-5-5', temperature: 0, provider: 'openai', apiKey: 'test-key', baseUrl: 'https://provider.example',
+      });
+      expect(result).toMatchObject({ promptTokens: 10_000, cacheReadTokens: 8_000 });
+      expect(result.costUsd).toBeCloseTo(computeCostUsd('claude-haiku-5-5', { inputTokens: 2_000, outputTokens: 100, cacheReadInputTokens: 8_000 }) ?? Number.NaN, 12);
     } finally {
       fetchMock.mockRestore();
     }

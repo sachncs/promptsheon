@@ -130,6 +130,16 @@ describe('OpenAI stream', () => {
     expect(chunks.at(-1)).toEqual({ text: '', done: true, stopReason: 'max_tokens', promptTokens: 12, completionTokens: 4 });
   });
 
+  it('reports cached prompt tokens from the usage chunk', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sse(
+      data({ choices: [{ delta: { content: 'hi' }, finish_reason: 'stop' }] }),
+      data({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 4, prompt_tokens_details: { cached_tokens: 8 } } }),
+      'data: [DONE]\n\n',
+    ));
+    const chunks = await collect(router().stream(openAi()));
+    expect(chunks.at(-1)).toMatchObject({ done: true, promptTokens: 12, cacheReadTokens: 8 });
+  });
+
   it('reports a body that ends without [DONE] or finish_reason as truncated', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(sse(data({ choices: [{ delta: { content: 'hi' } }] })));
     await expect(collect(router().stream(openAi()))).rejects.toMatchObject({ kind: 'truncated' });

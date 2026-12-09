@@ -187,7 +187,12 @@ const OpenAiChunkSchema = z.object({
     delta: z.object({ content: z.string().nullish() }).optional(),
     finish_reason: z.string().nullish(),
   })).optional(),
-  usage: z.object({ prompt_tokens: count.optional(), completion_tokens: count.optional() }).nullish(),
+  usage: z.object({
+    prompt_tokens: count.optional(),
+    completion_tokens: count.optional(),
+    // Cached tokens are counted inside prompt_tokens and broken out here.
+    prompt_tokens_details: z.object({ cached_tokens: count.nullish() }).nullish(),
+  }).nullish(),
   error: z.object({ message: z.string().optional() }).optional(),
 });
 
@@ -200,6 +205,7 @@ export async function* parseOpenAiStream(response: Response, provider: string): 
   let finishReason: string | undefined;
   let promptTokens: number | undefined;
   let completionTokens: number | undefined;
+  let cacheReadTokens: number | undefined;
   let finished = false;
   for await (const frame of sseFrames(response, provider)) {
     if (frame.data === '[DONE]') {
@@ -212,6 +218,8 @@ export async function* parseOpenAiStream(response: Response, provider: string): 
     }
     if (parsed.usage?.prompt_tokens !== undefined) promptTokens = parsed.usage.prompt_tokens;
     if (parsed.usage?.completion_tokens !== undefined) completionTokens = parsed.usage.completion_tokens;
+    const cached = parsed.usage?.prompt_tokens_details?.cached_tokens;
+    if (cached != null) cacheReadTokens = cached;
     const choice = parsed.choices?.[0];
     if (choice?.finish_reason) finishReason = choice.finish_reason;
     const text = choice?.delta?.content ?? '';
@@ -226,5 +234,6 @@ export async function* parseOpenAiStream(response: Response, provider: string): 
     stopReason: finishReason === undefined ? 'end_turn' : mapOpenAiFinishReason(finishReason),
     ...(promptTokens === undefined ? {} : { promptTokens }),
     ...(completionTokens === undefined ? {} : { completionTokens }),
+    ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
   };
 }
