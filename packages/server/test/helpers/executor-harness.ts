@@ -101,3 +101,14 @@ export class GatedAdapter {
     for (const gate of this.gates.splice(0)) gate();
   }
 }
+
+/** Evidence recorder that keeps every event for assertions. */
+export class RecordingEvidence {
+  readonly events: Array<{ eventType: string; stepId?: string | null; payload: unknown }> = [];
+  record(input: { eventType: string; stepId?: string | null; payload: unknown }): void { this.events.push(input); }
+  async flush(): Promise<void> {}
+
+  payloads(eventType: string): Array<Record<string, unknown>> {
+    return this.events.filter((event) => event.eventType === eventType).map((event) => event.payload as Record<string, unknown>);
+  }
+}

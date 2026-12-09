@@ -1,9 +1,14 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CostLimitConfig } from '../src/hardening/cost-caps.js';
+import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
+import { buildTestDb } from './helpers/db.js';
 import { ScriptedModel, textTurn, toolUseTurn } from './helpers/scripted-model.js';
 import { buildLeafManifest, buildManifest, buildSubCapability } from './helpers/manifest.js';
 import { ScriptedAdapter } from './helpers/scripted-adapter.js';
-import { GatedAdapter, MemoryCheckpoints, adapterNode, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
+import { MAX_TOOL_OUTPUT_CHARS } from '../src/agents/executor/node-builder.js';
+import { hashTelemetry } from '../src/observability/redaction.js';
+import { GatedAdapter, MemoryCheckpoints, RecordingEvidence, adapterNode, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
 
 const NODE_BUILDER = new URL('../src/agents/executor/node-builder.ts', import.meta.url);
 
@@ -251,5 +256,220 @@ describe('ManifestGraphExecutor lifecycle', () => {
     expect(trace.status).toBe('failed');
     expect(trace.nodeResults['a']?.error).toContain('wall-clock budget');
     expect(trace.nodeResults['b']).toBeUndefined();
+  });
+});
+
+function pricedNode(id: string, overrides: Partial<ReturnType<typeof adapterNode>> = {}): ReturnType<typeof adapterNode> {
+  const node = adapterNode(id, overrides);
+  return { ...node, manifest: { ...node.manifest, model: { ...node.manifest.model, modelId: 'claude-haiku-5-5', maxTokens: 1_000_000 } } };
+}
+
+const openDbs: Array<{ close(): void }> = [];
+afterEach(() => { for (const db of openDbs.splice(0)) db.close(); });
+
+function newLedger(): SqliteCostLedger {
+  const db = buildTestDb();
+  openDbs.push(db);
+  return new SqliteCostLedger(db);
+}
+
+function costCap(ledger: SqliteCostLedger, orgDailyUsd = 100): CostLimitConfig {
+  return { perInvocationUsd: 100, orgDailyUsd, capabilityDailyUsd: 100, ledger };
+}
+
+describe('ManifestGraphExecutor cost accounting', () => {
+  it('records model cost even when the node later fails on a blocking post-guardrail', async () => {
+    const ledger = newLedger();
+    const adapter = new ScriptedAdapter([{ text: 'the secret', costUsd: 0.25, promptTokens: 10, completionTokens: 5 }]);
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter, costCap: costCap(ledger), costOrgId: 'org-1' });
+    const blocked = { type: 'blocklist' as const, config: { terms: ['secret'] }, enabled: true, onFailure: 'block' as const };
+
+    const trace = await executor.execute('hash', buildManifest([pricedNode('a', { postGuardrails: [blocked] })]), { executionId: 'e1', inputs: {} });
+
+    expect(trace.status).toBe('failed');
+    expect(trace.totalCost).toBeCloseTo(0.25, 6);
+    expect(trace.totalTokens).toBe(15);
+    expect(trace.nodeResults['a']?.costUsd).toBeCloseTo(0.25, 6);
+    expect(ledger.todayUsed('org-1')).toBeCloseTo(0.25, 6);
+  });
+
+  it('records model cost when the checkpoint write fails after the model call', async () => {
+    const ledger = newLedger();
+    const checkpoints = new MemoryCheckpoints();
+    checkpoints.failSaveAfter = 0;
+    const adapter = new ScriptedAdapter([{ text: 'fine', costUsd: 0.1 }]);
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter, costCap: costCap(ledger), costOrgId: 'org-1' });
+
+    const trace = await executor.execute('hash', buildManifest([pricedNode('a')]), { executionId: 'e1', inputs: {}, checkpoints });
+
+    expect(trace.status).toBe('failed');
+    expect(trace.totalCost).toBeCloseTo(0.1, 6);
+    expect(ledger.todayUsed('org-1')).toBeCloseTo(0.1, 6);
+  });
+
+  it('keeps spend from earlier turns when a tool-loop node fails mid-way', async () => {
+    const model = new ScriptedModel([
+      { ...toolUseTurn('lookup', {}, 'tu-1'), usage: { inputTokens: 50_000, outputTokens: 0 } },
+      { error: new Error('provider exploded') },
+    ], 'claude-haiku-5-5');
+    const tool = buildTool('lookup');
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const { executor } = buildExecutorHarness({ modelFactory: () => model });
+    const priced = pricedNode('a');
+    const node = withTool({ ...priced, manifest: { ...priced.manifest, model: { ...priced.manifest.model, provider: 'simulated' } } }, 'lookup');
+
+    const trace = await executor.execute('hash', buildManifest([node]), { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer });
+
+    expect(trace.status).toBe('failed');
+    expect(trace.totalTokens).toBe(50_000);
+    expect(trace.totalCost).toBeCloseTo(0.005, 6);
+  });
+
+  it('reserves the estimate before parallel nodes start so the cap cannot be overshot', async () => {
+    const ledger = newLedger();
+    const adapter = new GatedAdapter();
+    const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter, costCap: costCap(ledger, 0.75), costOrgId: 'org-1' });
+    const manifest = buildManifest(
+      [pricedNode('a'), pricedNode('b')],
+      [],
+      { runtime: { ...buildLeafManifest().runtime, concurrencyLimit: 2 } },
+    );
+
+    const running = executor.execute('hash', manifest, { executionId: 'e1', inputs: {} });
+    await vi.waitFor(() => expect(adapter.started).toHaveLength(1));
+    adapter.release();
+    const trace = await running;
+
+    expect(adapter.started).toHaveLength(1);
+    expect(trace.status).toBe('failed');
+    expect(kinds()).toContain('cost_cap_blocked');
+    expect(ledger.todayUsed('org-1')).toBeCloseTo(0, 6);
+  });
+
+  it('carries checkpointed cost into a resumed trace without recording it in the ledger again', async () => {
+    const ledger = newLedger();
+    const checkpoints = new MemoryCheckpoints();
+    const first = new ScriptedAdapter([{ text: 'a-out', costUsd: 0.2, promptTokens: 4, completionTokens: 4 }, new Error('boom')]);
+    const manifest = buildManifest([pricedNode('a'), pricedNode('b')], [{ from: 'a', to: 'b', mapping: {} }]);
+    const harness = buildExecutorHarness({ modelAdapter: first, costCap: costCap(ledger), costOrgId: 'org-1' });
+    await harness.executor.execute('hash', manifest, { executionId: 'e1', inputs: {}, checkpoints });
+    expect(ledger.todayUsed('org-1')).toBeCloseTo(0.2, 6);
+
+    const second = new ScriptedAdapter([{ text: 'b-out', costUsd: 0.3 }]);
+    const resumed = buildExecutorHarness({ modelAdapter: second, costCap: costCap(ledger), costOrgId: 'org-1' });
+    const trace = await resumed.executor.execute('hash', manifest, { executionId: 'e1', inputs: {}, checkpoints });
+
+    expect(trace.status).toBe('completed');
+    expect(second.requests).toHaveLength(1);
+    expect(second.requests[0]?.input).toContain('## a\na-out');
+    expect(trace.totalCost).toBeCloseTo(0.5, 6);
+    expect(trace.totalTokens).toBe(8 + 2);
+    expect(ledger.todayUsed('org-1')).toBeCloseTo(0.5, 6);
+  });
+});
+
+function simulatedToolNode(id: string): ReturnType<typeof withTool> {
+  const node = adapterNode(id);
+  return withTool({ ...node, manifest: { ...node.manifest, model: { ...node.manifest.model, provider: 'simulated' } } }, 'lookup');
+}
+
+describe('ManifestGraphExecutor tool calls', () => {
+  it('passes an idempotency key and journals the finished call', async () => {
+    const tool = buildTool('lookup');
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+    const model = new ScriptedModel([toolUseTurn('lookup', { q: 1 }, 'tu-9'), textTurn('done')]);
+    const { executor } = buildExecutorHarness({ modelFactory: () => model });
+
+    await executor.execute('hash', buildManifest([simulatedToolNode('n1')]), { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints });
+
+    expect(tool.calls[0]?.idempotencyKey).toBe('e1:n1:tu-9');
+    expect(checkpoints.saved.map((entry) => entry.stepId)).toEqual(['tool:n1:tu-9', 'n1']);
+  });
+
+  it('does not repeat a journaled tool call when a crash hit between the tool and the node checkpoint', async () => {
+    const tool = buildTool('lookup', () => ({ sent: true }));
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+    checkpoints.failSaveAfter = 1;
+    const script = () => [toolUseTurn('lookup', { to: 'x' }, 'tu-1'), textTurn('all sent')];
+    const options = { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
+    const manifest = buildManifest([simulatedToolNode('n1')]);
+
+    const crashed = await buildExecutorHarness({ modelFactory: () => new ScriptedModel(script()) }).executor.execute('hash', manifest, options);
+    expect(crashed.status).toBe('failed');
+    expect(tool.calls).toHaveLength(1);
+
+    checkpoints.failSaveAfter = Number.POSITIVE_INFINITY;
+    const resumedModel = new ScriptedModel(script());
+    const resumed = await buildExecutorHarness({ modelFactory: () => resumedModel }).executor.execute('hash', manifest, options);
+
+    expect(resumed.status).toBe('completed');
+    expect(resumed.nodeResults['n1']?.output).toBe('all sent');
+    expect(tool.calls).toHaveLength(1);
+    expect(JSON.stringify(resumedModel.calls[1]?.messages)).toContain('sent');
+  });
+
+  it('reports cancelled and hands the tool an aborted signal when the caller aborts mid-tool', async () => {
+    let toolSignal: AbortSignal | undefined;
+    let toolStarted = false;
+    const hanging = {
+      ...buildTool('lookup'),
+      invoke: (_input: Record<string, unknown>, context: { signal: AbortSignal }) => new Promise<unknown>((_resolve, reject) => {
+        toolSignal = context.signal;
+        toolStarted = true;
+        context.signal.addEventListener('abort', () => reject(new Error('tool aborted')), { once: true });
+      }),
+    };
+    const { registry, authorizer } = buildToolRegistry([hanging]);
+    const controller = new AbortController();
+    const { executor } = buildExecutorHarness({ modelFactory: () => new ScriptedModel([toolUseTurn('lookup', {}, 'tu-1'), textTurn('never')]) });
+
+    const running = executor.execute('hash', buildManifest([simulatedToolNode('n1')]), { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, signal: controller.signal });
+    await vi.waitFor(() => expect(toolStarted).toBe(true));
+    controller.abort();
+    const trace = await running;
+
+    expect(toolSignal?.aborted).toBe(true);
+    expect(trace.status).toBe('cancelled');
+    expect(trace.nodeResults['n1']?.status).toBe('cancelled');
+  });
+
+  it('opens the tool circuit per organization, not across tenants', async () => {
+    const tool = buildTool('lookup');
+    const failing = { ...tool, invoke: async () => { tool.calls.push({ input: {}, organizationId: 'x', idempotencyKey: undefined }); throw new Error('down'); } };
+    const healthy = buildTool('lookup');
+    const failingRegistry = buildToolRegistry([failing]);
+    const healthyRegistry = buildToolRegistry([healthy]);
+    const { executor } = buildExecutorHarness({ modelFactory: () => new ScriptedModel([toolUseTurn('lookup', {}, 'tu-1'), textTurn('ok')]) });
+    const manifest = buildManifest([simulatedToolNode('n1')]);
+    const run = (organizationId: string, registries: typeof failingRegistry, id: string) => executor.execute('hash', manifest, {
+      executionId: id, inputs: {}, organizationId, toolRegistry: registries.registry, toolAuthorizer: registries.authorizer,
+    });
+
+    for (let attempt = 0; attempt < 5; attempt++) await run('org-a', failingRegistry, `a${attempt}`);
+    await run('org-a', failingRegistry, 'a-open');
+    await run('org-b', healthyRegistry, 'b1');
+
+    expect(tool.calls).toHaveLength(5);
+    expect(healthy.calls).toHaveLength(1);
+  });
+
+  it('caps tool output fed to the model and records the full output hash in evidence', async () => {
+    const huge = 'x'.repeat(MAX_TOOL_OUTPUT_CHARS * 2);
+    const tool = buildTool('lookup', () => huge);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const evidence = new RecordingEvidence();
+    const model = new ScriptedModel([toolUseTurn('lookup', {}, 'tu-1'), textTurn('ok')]);
+    const { executor } = buildExecutorHarness({ modelFactory: () => model, evidence });
+
+    await executor.execute('hash', buildManifest([simulatedToolNode('n1')]), { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer });
+
+    const fedBack = JSON.stringify(model.calls[1]?.messages);
+    expect(fedBack).toContain('truncated');
+    expect(fedBack.length).toBeLessThan(MAX_TOOL_OUTPUT_CHARS + 2_000);
+    expect(evidence.payloads('tool.called')[0]).toMatchObject({
+      name: 'lookup', success: true, outputHash: hashTelemetry(huge), outputLength: JSON.stringify(huge).length,
+    });
   });
 });

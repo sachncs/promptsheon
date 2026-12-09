@@ -1,5 +1,5 @@
 import type { AppConfig, Manifest } from '@promptsheon/shared';
-import { Agent, type BaseModelConfig, type Model } from '@strands-agents/sdk';
+import { Agent, type AgentResult, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { SseHub } from '../../sse/hub.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { buildNodePrompt, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
@@ -8,10 +8,10 @@ import { runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
 import { NotFoundError } from '@promptsheon/shared';
 import type { ManifestRepo } from '../../repos/manifest.js';
 import { ChaosConfig, ChaosFailureError } from '../../hardening/chaos.js';
-import { checkCostCap, recordCost, type CostLimitConfig } from '../../hardening/cost-caps.js';
+import { checkCostCap, recordCost, type CostCheckResult, type CostLimitConfig } from '../../hardening/cost-caps.js';
 import { findRedTeamMatches } from '../../hardening/redteam.js';
 import { CircuitBreaker, ConcurrencyLimiter } from '../../application/execution-resilience.js';
-import type { ModelAdapter, ToolAuthorizer, ToolRegistry } from '../../application/execution-ports.js';
+import type { CheckpointPort, ModelAdapter, ToolAuthorizer, ToolRegistry } from '../../application/execution-ports.js';
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
@@ -63,6 +63,36 @@ function toTokenUsage(usage: NodeUsage): TokenUsage {
   };
 }
 
+/** Checkpoint step-id prefix under which finished tool calls are journaled. */
+const TOOL_JOURNAL_PREFIX = 'tool:';
+
+/** Rough characters-per-token ratio used only to estimate cost before a call. */
+const CHARS_PER_TOKEN = 4;
+
+/** Output-token ceiling assumed when neither the model nor the node sets one. */
+const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
+
+function numberOrZero(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+/** Everything {@link ManifestGraphExecutor} needs to run one authorized tool call. */
+interface ToolCall {
+  name: string;
+  input: Record<string, unknown>;
+  signal: AbortSignal;
+  toolUseId: string;
+  node: Manifest['nodes'][number];
+  organizationId: string;
+  provider: string;
+  options: ExecuteOptions;
+  manifestHash: string;
+  toolRegistry: ToolRegistry;
+  toolAuthorizer: ToolAuthorizer;
+  /** Serialized results of tool calls already completed in an earlier attempt, by journal step id. */
+  toolJournal: ReadonlyMap<string, string>;
+}
+
 /** Raised when the immutable execution wall-clock budget is exhausted. */
 export class ExecutionTimeoutError extends Error {
   constructor() {
@@ -96,10 +126,12 @@ export interface ExecuteOptions {
    * route creates one on the fly.
    */
   traceRunId?: string;
-  checkpoints?: {
-    list(executionId: string): Promise<Array<{ stepId: string; state: 'completed' | 'failed'; output: string }>> | Array<{ stepId: string; state: 'completed' | 'failed'; output: string }>;
-    save(input: { executionId: string; stepId: string; state: 'completed' | 'failed'; output: string; metadata: Record<string, unknown> }): Promise<unknown> | unknown;
-  };
+  /**
+   * Durable journal. Completed node outputs (and the cost they incurred) are
+   * replayed on resume, and each finished tool call is journaled under
+   * `tool:<nodeId>:<toolUseId>` so a replayed model turn does not repeat it.
+   */
+  checkpoints?: CheckpointPort;
 }
 
 /**
@@ -133,6 +165,12 @@ export class ManifestGraphExecutor {
   private readonly providerLimiters = new Map<string, ConcurrencyLimiter>();
   private readonly toolCircuitBreakers = new Map<string, CircuitBreaker>();
   private readonly toolLimiters = new Map<string, ConcurrencyLimiter>();
+  /**
+   * Estimated spend of model calls currently in flight, by organization. The
+   * persistent ledger only learns of spend after a call returns, so this
+   * closes the window in which parallel calls would all pass the same cap.
+   */
+  private readonly reservedCostUsd = new Map<string, number>();
 
   constructor(
     private deps: {
@@ -198,11 +236,15 @@ export class ManifestGraphExecutor {
       totalLatencyMs: 0,
       totalTokens: 0,
     };
-    const recovered = new Map(
-      (await options.checkpoints?.list(options.executionId) ?? [])
-        .filter((checkpoint) => checkpoint.state === 'completed')
-        .map((checkpoint) => [checkpoint.stepId, checkpoint.output]),
-    );
+    const completedSteps = (await options.checkpoints?.list(options.executionId) ?? [])
+      .filter((checkpoint) => checkpoint.state === 'completed');
+    const recovered = new Map(completedSteps.filter((step) => !step.stepId.startsWith(TOOL_JOURNAL_PREFIX)).map((step) => [step.stepId, step]));
+    const toolJournal = new Map(completedSteps.filter((step) => step.stepId.startsWith(TOOL_JOURNAL_PREFIX)).map((step) => [step.stepId, step.output]));
+    const ledgerScope = {
+      orgId: this.deps.costOrgId ?? 'unknown',
+      capabilityId: this.deps.costCapabilityId ?? manifest.metadata['capabilityId'] as string ?? 'unknown',
+    };
+    const tenant = options.organizationId ?? 'unscoped';
 
     // One signal covers caller cancellation and the wall-clock budget so that
     // a timeout stops every in-flight sibling, not only the node that noticed.
@@ -226,6 +268,17 @@ export class ManifestGraphExecutor {
       data: { kind: 'execution_start', executionId: options.executionId, manifestHash, manifestName: manifest.id, startedAt },
       timestamp: startedAt,
     });
+
+    /** Adds a node's spend to the trace and settles it against the cost-cap ledger exactly once. */
+    const settleSpend = (node: Manifest['nodes'][number], spend: { costUsd: number; totalTokens: number }, reservedUsd: number): void => {
+      const result = trace.nodeResults[node.id]!;
+      result.costUsd += spend.costUsd;
+      result.totalTokens += spend.totalTokens;
+      trace.totalCost += spend.costUsd;
+      trace.totalTokens += spend.totalTokens;
+      this.releaseReservation(ledgerScope.orgId, reservedUsd);
+      if (this.deps.costCap && spend.costUsd > 0) recordCost(ledgerScope.orgId, ledgerScope.capabilityId, spend.costUsd, this.deps.costCap);
+    };
 
     const upstreamFor = (node: Manifest['nodes'][number]): UpstreamInput[] =>
       manifest.edges
@@ -263,6 +316,15 @@ export class ManifestGraphExecutor {
         timestamp: new Date().toISOString(),
       });
 
+      // Cost-cap budget held for this node until its actual spend is known.
+      let reservedUsd = 0;
+      let spendSettled = false;
+      const settleOnce = (spend: { costUsd: number; totalTokens: number }): void => {
+        if (spendSettled) return;
+        spendSettled = true;
+        settleSpend(node, spend, reservedUsd);
+      };
+
       try {
         assertWithinBudget();
         runSignal.throwIfAborted();
@@ -280,6 +342,9 @@ export class ManifestGraphExecutor {
           guardrailCount: node.preGuardrails.length,
         });
 
+        const redactedInputs = preCheck.redactedValues[0];
+        const prompt = buildNodePrompt(node, typeof redactedInputs === 'string' ? redactedInputs : JSON.stringify(options.inputs), upstream);
+
         // Red-team scan: any configured pattern matching the inputs blocks
         // the node. The pattern set is global — see `hardening/redteam.ts` —
         // so the scan never depends on optional cost-cap configuration.
@@ -294,18 +359,14 @@ export class ManifestGraphExecutor {
         }
 
         // Pre-invocation cost-cap check. Per-org / per-capability / per-invocation.
+        // The estimate is reserved synchronously with the check, so parallel
+        // branches cannot each pass against the same headroom.
         if (this.deps.costCap) {
-          const estimatedTokens = JSON.stringify(options.inputs).length / 4;
-          const estimatedCost = computeCostUsd(node.manifest.model.modelId, { inputTokens: estimatedTokens, outputTokens: 0 }) ?? 0;
-          const capResult = checkCostCap(
-            {
-              orgId: this.deps.costOrgId ?? 'unknown',
-              capabilityId: this.deps.costCapabilityId ?? manifest.metadata['capabilityId'] as string ?? 'unknown',
-              estimatedCostUsd: estimatedCost,
-              config: this.deps.costCap,
-            },
-            { allowFailover: false },
-          );
+          const estimatedCost = computeCostUsd(node.manifest.model.modelId, {
+            inputTokens: prompt.length / CHARS_PER_TOKEN,
+            outputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+          }) ?? 0;
+          const capResult = this.checkCostHeadroom(ledgerScope, estimatedCost, this.deps.costCap);
           if (!capResult.allowed) {
             this.deps.hub.broadcast({
               type: 'error',
@@ -314,6 +375,8 @@ export class ManifestGraphExecutor {
             });
             throw new NodeBlockedError(`cost-cap: ${capResult.reason}`);
           }
+          reservedUsd = estimatedCost;
+          this.reservedCostUsd.set(ledgerScope.orgId, (this.reservedCostUsd.get(ledgerScope.orgId) ?? 0) + reservedUsd);
         }
 
         if (!preCheck.allowed) throw new NodeBlockedError('pre-guardrail blocked');
@@ -332,13 +395,12 @@ export class ManifestGraphExecutor {
         const agentKey = `${options.executionId}:${node.id}`;
         const limits = buildInvocationLimits(node.limits);
         const provider = node.manifest.model.provider;
-        const breaker = this.providerCircuitBreakers.get(provider) ?? new CircuitBreaker(`durable-provider:${provider}`);
-        this.providerCircuitBreakers.set(provider, breaker);
-        const providerLimiter = this.providerLimiters.get(provider) ?? new ConcurrencyLimiter(this.deps.providerConcurrencyLimit ?? 8);
-        this.providerLimiters.set(provider, providerLimiter);
-        const redactedInputs = preCheck.redactedValues[0];
-        const prompt = buildNodePrompt(node, typeof redactedInputs === 'string' ? redactedInputs : JSON.stringify(options.inputs), upstream);
-        let result: unknown;
+        const providerKey = `${tenant}:${provider}`;
+        const breaker = this.providerCircuitBreakers.get(providerKey) ?? new CircuitBreaker(`durable-provider:${providerKey}`);
+        this.providerCircuitBreakers.set(providerKey, breaker);
+        const providerLimiter = this.providerLimiters.get(providerKey) ?? new ConcurrencyLimiter(this.deps.providerConcurrencyLimit ?? 8);
+        this.providerLimiters.set(providerKey, providerLimiter);
+        let outputText: string;
         if (this.deps.modelAdapter && node.manifest.tools.length === 0 && (this.deps.modelAdapter.provider === '*' || this.deps.modelAdapter.provider === provider)) {
           const modelStartedAt = Date.now();
           const modelSpan = this.openSpan(options, node.id, 'llm', {
@@ -353,7 +415,7 @@ export class ManifestGraphExecutor {
               model: node.manifest.model.modelId,
               systemPrompt: '',
               input: prompt,
-              maxOutputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? 4096,
+              maxOutputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
               temperature: node.manifest.model.temperature ?? 0,
               signal: runSignal,
             })), runSignal);
@@ -368,6 +430,9 @@ export class ManifestGraphExecutor {
             this.closeSpan(modelSpan, 'error');
             throw error;
           }
+          // Spend is booked as soon as the provider has answered, before any
+          // check that can still fail the node.
+          settleOnce({ costUsd: response.costUsd, totalTokens: response.promptTokens + response.completionTokens });
           this.recordEvidence(options, manifestHash, node.id, 'model.called', {
             provider,
             model: node.manifest.model.modelId,
@@ -381,10 +446,7 @@ export class ManifestGraphExecutor {
             latencyMs: Date.now() - modelStartedAt,
             providerRequestId: response.providerRequestId,
           });
-          result = {
-            lastMessage: { content: [{ type: 'textBlock', text: response.text }] },
-            metrics: { accumulatedUsage: { totalTokens: response.promptTokens + response.completionTokens, costUsd: response.costUsd } },
-          };
+          outputText = response.text;
         } else {
           const toolRegistry = options.toolRegistry ?? this.deps.toolRegistry;
           const toolAuthorizer = options.toolAuthorizer ?? this.deps.toolAuthorizer;
@@ -396,50 +458,33 @@ export class ManifestGraphExecutor {
             ...(perNodeHookCtx ? { metricsHookCtx: perNodeHookCtx } : {}),
             toolAdapters,
             ...(toolRegistry && toolAuthorizer && options.organizationId ? {
-              invokeTool: (name, input, signal, _toolUseId) => {
-                const toolKey = `${provider}:${name}`;
-                const toolBreaker = this.toolCircuitBreakers.get(toolKey) ?? new CircuitBreaker(`durable-tool:${toolKey}`);
-                this.toolCircuitBreakers.set(toolKey, toolBreaker);
-                const toolLimiter = this.toolLimiters.get(toolKey) ?? new ConcurrencyLimiter(this.deps.toolConcurrencyLimit ?? 16);
-                this.toolLimiters.set(toolKey, toolLimiter);
-                return toolLimiter.run(
-                  async () => {
-                    const toolStartedAt = Date.now();
-                    const toolSpan = this.openSpan(options, node.id, 'tool', { name });
-                    try {
-                      const result = await toolBreaker.execute(() => toolRegistry.invoke(name, input, {
-                        organizationId: options.organizationId!,
-                        executionId: options.executionId,
-                        signal,
-                      }, toolAuthorizer));
-                      this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: true, inputHash: hashTelemetry(input), latencyMs: Date.now() - toolStartedAt });
-                      this.closeSpan(toolSpan, 'ok');
-                      return result;
-                    } catch (error) {
-                      this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, inputHash: hashTelemetry(input), latencyMs: Date.now() - toolStartedAt, error: error instanceof Error ? error.name : 'unknown' });
-                      this.closeSpan(toolSpan, 'error');
-                      throw error;
-                    }
-                  },
-                  signal,
-                );
-              },
+              invokeTool: (name, input, signal, toolUseId) => this.invokeTool({
+                name, input, signal, toolUseId, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal,
+              }),
             } : {}),
           });
           this.liveAgents.set(agentKey, agent);
+          let invocation: AgentResult | undefined;
           try {
-            result = await providerLimiter.run(
+            invocation = await providerLimiter.run(
               () => breaker.execute(() => agent.invoke(prompt, { ...(limits ? { limits } : {}), cancelSignal: runSignal })),
               runSignal,
             );
           } finally {
             this.liveAgents.delete(agentKey);
+            // Usage accumulated over every completed turn is billed even when a later turn failed.
+            const usage = agent.metrics?.accumulatedUsage;
+            settleOnce({
+              costUsd: usage ? computeCostUsd(node.manifest.model.modelId, toTokenUsage(usage)) ?? 0 : 0,
+              totalTokens: usage?.totalTokens ?? 0,
+            });
           }
+          outputText = this.extractText(invocation);
         }
+        // The SDK ends a cancelled tool loop with a normal-looking result, so
+        // cancellation is checked explicitly rather than inferred from errors.
         assertWithinBudget();
-        const outputText = this.extractText(result);
-        const metrics = (result as { metrics?: { accumulatedUsage?: NodeUsage } }).metrics;
-        const totalTokens = metrics?.accumulatedUsage?.totalTokens ?? 0;
+        runSignal.throwIfAborted();
 
         const postCheck = runAllGuardrails(node.postGuardrails, {
           manifest,
@@ -460,11 +505,15 @@ export class ManifestGraphExecutor {
         const redactedOutput = postCheck.redactedValues[0];
         const finalOutput = typeof redactedOutput === 'string' ? redactedOutput : outputText;
         const latencyMs = Date.now() - nodeStartedAt;
-        const usage = metrics?.accumulatedUsage;
-        const cost = usage?.costUsd
-          ?? (usage ? computeCostUsd(node.manifest.model.modelId, toTokenUsage(usage)) : undefined)
-          ?? 0;
+        const { costUsd: cost, totalTokens } = trace.nodeResults[node.id]!;
 
+        await options.checkpoints?.save({
+          executionId: options.executionId,
+          stepId: node.id,
+          state: 'completed',
+          output: finalOutput,
+          metadata: { totalTokens, latencyMs, costUsd: cost },
+        });
         trace.nodeResults[node.id] = {
           nodeId: node.id,
           status: 'completed',
@@ -474,25 +523,7 @@ export class ManifestGraphExecutor {
           totalTokens,
           error: '',
         };
-        trace.totalCost += cost;
         trace.totalLatencyMs += latencyMs;
-        trace.totalTokens += totalTokens;
-        await options.checkpoints?.save({
-          executionId: options.executionId,
-          stepId: node.id,
-          state: 'completed',
-          output: finalOutput,
-          metadata: { totalTokens, latencyMs, costUsd: cost },
-        });
-
-        if (this.deps.costCap) {
-          recordCost(
-            this.deps.costOrgId ?? 'unknown',
-            this.deps.costCapabilityId ?? manifest.metadata['capabilityId'] as string ?? 'unknown',
-            cost,
-            this.deps.costCap,
-          );
-        }
 
         this.deps.hub.broadcast({
           type: 'status',
@@ -523,15 +554,24 @@ export class ManifestGraphExecutor {
           timestamp: new Date().toISOString(),
         });
         await this.saveFailedCheckpoint(options, node.id, failure.error);
+      } finally {
+        // A node that failed before spending gives its reserved headroom back.
+        if (!spendSettled) settleOnce({ costUsd: 0, totalTokens: 0 });
       }
     };
 
     const pending = new Map(manifest.nodes.map((node) => [node.id, node]));
     const completed = new Set<string>();
     for (const node of manifest.nodes) {
-      const output = recovered.get(node.id);
-      if (output === undefined) continue;
-      trace.nodeResults[node.id] = { nodeId: node.id, status: 'completed', output, latencyMs: 0, costUsd: 0, totalTokens: 0, error: '' };
+      const step = recovered.get(node.id);
+      if (step === undefined) continue;
+      // Spend from the interrupted attempt stays on the trace so budget checks
+      // see the whole run; it is not re-recorded in the cost-cap ledger.
+      const costUsd = numberOrZero(step.metadata?.['costUsd']);
+      const totalTokens = numberOrZero(step.metadata?.['totalTokens']);
+      trace.nodeResults[node.id] = { nodeId: node.id, status: 'completed', output: step.output, latencyMs: 0, costUsd, totalTokens, error: '' };
+      trace.totalCost += costUsd;
+      trace.totalTokens += totalTokens;
       pending.delete(node.id);
       completed.add(node.id);
     }
@@ -571,6 +611,92 @@ export class ManifestGraphExecutor {
       });
     }
     return trace;
+  }
+
+  /**
+   * Checks the per-call cap against the estimate alone and the daily caps
+   * against the estimate plus every in-flight reservation of the organization
+   * (conservative for the per-capability cap, which shares the reservation).
+   */
+  private checkCostHeadroom(scope: { orgId: string; capabilityId: string }, estimatedCostUsd: number, config: CostLimitConfig): CostCheckResult {
+    const perCall = checkCostCap({ ...scope, estimatedCostUsd, config });
+    if (!perCall.allowed) return perCall;
+    const inFlightUsd = this.reservedCostUsd.get(scope.orgId) ?? 0;
+    return checkCostCap({ ...scope, estimatedCostUsd: estimatedCostUsd + inFlightUsd, config: { ...config, perInvocationUsd: Number.POSITIVE_INFINITY } });
+  }
+
+  private releaseReservation(orgId: string, reservedUsd: number): void {
+    if (reservedUsd === 0) return;
+    const remaining = (this.reservedCostUsd.get(orgId) ?? 0) - reservedUsd;
+    if (remaining > 0) this.reservedCostUsd.set(orgId, remaining);
+    else this.reservedCostUsd.delete(orgId);
+  }
+
+  /**
+   * Runs one model tool call through the tenant-scoped breaker and limiter.
+   * A call already journaled as completed by an earlier attempt is replayed
+   * from the journal instead of executing again; a finished call is journaled
+   * before its result is handed back to the model.
+   */
+  private invokeTool(call: ToolCall): Promise<unknown> {
+    const { name, input, signal, toolUseId, node, organizationId, provider, options, manifestHash } = call;
+    const journalStep = `${TOOL_JOURNAL_PREFIX}${node.id}:${toolUseId}`;
+    const inputHash = hashTelemetry(input);
+    const journaled = call.toolJournal.get(journalStep);
+    if (journaled !== undefined) {
+      const replayed: unknown = JSON.parse(journaled);
+      this.recordEvidence(options, manifestHash, node.id, 'tool.called', {
+        name, success: true, replayed: true, inputHash, outputHash: hashTelemetry(replayed), outputLength: journaled.length,
+      });
+      return Promise.resolve(replayed);
+    }
+    const toolKey = `${organizationId}:${provider}:${name}`;
+    const toolBreaker = this.toolCircuitBreakers.get(toolKey) ?? new CircuitBreaker(`durable-tool:${toolKey}`);
+    this.toolCircuitBreakers.set(toolKey, toolBreaker);
+    const toolLimiter = this.toolLimiters.get(toolKey) ?? new ConcurrencyLimiter(this.deps.toolConcurrencyLimit ?? 16);
+    this.toolLimiters.set(toolKey, toolLimiter);
+    return toolLimiter.run(
+      async () => {
+        const toolStartedAt = Date.now();
+        const toolSpan = this.openSpan(options, node.id, 'tool', { name });
+        try {
+          const result = await toolBreaker.execute(() => call.toolRegistry.invoke(name, input, {
+            organizationId,
+            executionId: options.executionId,
+            signal,
+            idempotencyKey: `${options.executionId}:${node.id}:${toolUseId}`,
+          }, call.toolAuthorizer));
+          const serialized = JSON.stringify(result) ?? 'null';
+          const journalWritten = await this.journalToolResult(options, journalStep, name, serialized);
+          this.recordEvidence(options, manifestHash, node.id, 'tool.called', {
+            name, success: true, inputHash, outputHash: hashTelemetry(result), outputLength: serialized.length,
+            journaled: journalWritten, latencyMs: Date.now() - toolStartedAt,
+          });
+          this.closeSpan(toolSpan, 'ok');
+          return result;
+        } catch (error) {
+          this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, inputHash, latencyMs: Date.now() - toolStartedAt, error: error instanceof Error ? error.name : 'unknown' });
+          this.closeSpan(toolSpan, 'error');
+          throw error;
+        }
+      },
+      signal,
+    );
+  }
+
+  /**
+   * Journals a finished tool call. The call already happened, so a journal
+   * write failure must not discard its result; it is reported to the caller
+   * (and evidence) so the lost replay protection is visible.
+   */
+  private async journalToolResult(options: ExecuteOptions, step: string, toolName: string, serialized: string): Promise<boolean> {
+    if (!options.checkpoints) return false;
+    try {
+      await options.checkpoints.save({ executionId: options.executionId, stepId: step, state: 'completed', output: serialized, metadata: { tool: toolName } });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Persists a failed step so operators can see why a resume re-runs it; never masks the original failure. */
