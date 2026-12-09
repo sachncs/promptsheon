@@ -145,6 +145,12 @@ describe('validateConfig (issue #47 — boot-time validation gate)', () => {
       ...baseConfig,
       selfEvolve: { ...baseConfig.selfEvolve, maxConcurrent: 0 },
     })).toThrow(/PROMPTSHEON_SELF_EVOLVE_MAX_CONCURRENT/);
+    for (const cycleBudgetUsd of [0, -1, Number.NaN]) {
+      expect(() => validateConfig({
+        ...baseConfig,
+        selfEvolve: { ...baseConfig.selfEvolve, cycleBudgetUsd },
+      })).toThrow(/PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD/);
+    }
   });
 });
 

@@ -72,5 +72,7 @@ export interface AppConfig {
     enabled: boolean;
     defaultCooldownSec: number;
     maxConcurrent: number;
+    /** USD a single self-evolve cycle may spend on executions, judges and revisions (default 1). */
+    cycleBudgetUsd?: number;
   };
 }
