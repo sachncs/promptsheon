@@ -89,7 +89,6 @@ export type { FeatureFlag } from './feature-flag.js';
 export type { SystemConfig } from './system-config.js';
 export type { AppConfig, LlmCredentials } from './config.js';
 export type { CapabilityContract } from './capability-contract.js';
-export type { SelfEvolveState, SelfEvolveStatus } from './self-evolve.js';
 export type { EnforcerState } from './enforcer.js';
 export type { UserQuota } from './user-quota.js';
 export type { NotificationGroup } from './notification.js';
