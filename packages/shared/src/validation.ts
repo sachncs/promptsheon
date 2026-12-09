@@ -26,7 +26,14 @@ export const CreateCapabilitySchema = z.object({
   description: z.string().max(2000).optional().default(''),
 });
 /** Zod schema validating the request body that updates a capability. */
-export const UpdateCapabilitySchema = CreateCapabilitySchema.omit({ projectId: true }).partial();
+export const UpdateCapabilitySchema = CreateCapabilitySchema.omit({ projectId: true }).partial().extend({
+  selfEvolveEnabled: z.boolean().optional(),
+  selfEvolveMinScore: z.number().min(0).max(1).optional(),
+  selfEvolveMaxRevisions: z.number().int().min(1).max(20).optional(),
+  selfEvolveCooldownSec: z.number().int().min(0).max(604800).optional(),
+  selfEvolveTargetEnv: z.enum(['', 'dev', 'staging', 'prod']).optional(),
+  selfEvolveDatasetId: z.union([z.string().uuid(), z.literal('')]).optional(),
+});
 
 /** Zod schema validating a prompt config. */
 export const PromptConfigSchema = z.object({
