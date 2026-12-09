@@ -219,3 +219,17 @@ describe('Bedrock outcome', () => {
     expect(result.costUsd).toBeGreaterThan(0);
   });
 });
+
+describe('Bedrock cancellation', () => {
+  it('reports a caller abort as aborted, not as a network fault', async () => {
+    const controller = new AbortController();
+    const send = vi.fn().mockImplementation(() => {
+      controller.abort();
+      return Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    });
+    const error = await new LlmRouter(undefined, undefined, { send })
+      .complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'bedrock', signal: controller.signal })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: 'ProviderError', kind: 'aborted', retryable: false });
+  });
+});

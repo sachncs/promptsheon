@@ -197,12 +197,22 @@ function assertUsableStop(provider: string, stopReason: LlmStopReason): void {
   }
 }
 
+const BedrockFailureSchema = z.object({ $metadata: z.object({ httpStatusCode: z.number().int() }) });
+
+function bedrockStatus(cause: unknown): number | undefined {
+  const parsed = BedrockFailureSchema.safeParse(cause);
+  return parsed.success ? parsed.data.$metadata.httpStatusCode : undefined;
+}
+
 /** Maps an AWS SDK failure onto a {@link ProviderError}, keeping the SDK's HTTP status. */
-function bedrockError(cause: unknown): ProviderError {
+function bedrockError(cause: unknown, signal?: AbortSignal): ProviderError {
   if (cause instanceof ProviderError) return cause;
-  const status = (cause as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode;
   const message = cause instanceof Error ? cause.message : String(cause);
-  if (typeof status === 'number') {
+  if (signal?.aborted) {
+    return new ProviderError({ provider: 'bedrock', kind: 'aborted', message: 'Bedrock request was cancelled', cause });
+  }
+  const status = bedrockStatus(cause);
+  if (status !== undefined) {
     return new ProviderError({ provider: 'bedrock', kind: classifyHttpStatus(status), message: `Bedrock responded ${status}: ${message}`, statusCode: status, cause });
   }
   return new ProviderError({ provider: 'bedrock', kind: 'network', message: `Bedrock request failed: ${message}`, cause });
@@ -467,7 +477,7 @@ export class LlmRouter {
         req.signal ? { abortSignal: req.signal } : undefined,
       );
     } catch (cause) {
-      throw bedrockError(cause);
+      throw bedrockError(cause, req.signal);
     }
     const usage = response.usage;
     const cacheRead = usage?.cacheReadInputTokens;
