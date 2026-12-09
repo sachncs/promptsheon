@@ -4,11 +4,11 @@ import {
   SubCapabilityManifestSchema,
   ManifestEdgeSchema,
   GuardrailSpecSchema,
+  GUARDRAIL_TYPES,
+  GUARDRAIL_FAILURE_MODES,
 } from './validation.js';
 import { z } from 'zod';
 
-const GUARDRAIL_TYPES = ['regex', 'schema', 'llm-judge', 'blocklist', 'pii-redaction'] as const;
-const GUARDRAIL_FAILURE_MODES = ['block', 'warn', 'redact'] as const;
 const RETRY_KINDS = ['constant', 'linear', 'exponential'] as const;
 const MEMORY_TYPES = ['stateless', 'session', 'persistent'] as const;
 const CONVERSATION_MANAGER_KINDS = ['sliding-window', 'summarizing'] as const;
