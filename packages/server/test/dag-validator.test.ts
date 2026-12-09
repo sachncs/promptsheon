@@ -4,28 +4,10 @@ import { buildHarnessNodeAgent, buildNodeAgent, buildGraph, buildInvocationLimit
 import { FunctionTool, type ToolContext } from '@strands-agents/sdk';
 import { ToolRegistry, type ToolAdapter } from '../src/application/execution-ports.js';
 import type { AppConfig, Manifest, SubCapabilityManifest } from '@promptsheon/shared';
+import { buildTestConfig } from './helpers/config.js';
 
 function buildConfig(): AppConfig {
-  return {
-    server: {
-      port: 8080,
-      host: '127.0.0.1',
-      dbPath: ':memory:',
-      casPath: '/tmp/cas',
-      frontendPath: '/tmp/web',
-      corsOrigin: '',
-      logLevel: 'info',
-    },
-    llm: {
-      provider: 'openai',
-      modelId: 'gpt-4',
-      apiKeyEnv: 'OPENAI_API_KEY',
-      maxRetries: 3,
-      timeoutMs: 30000,
-    },
-    auth: { enabled: false, jwtSecret: '' },
-    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrentCycles: 3 },
-  };
+  return buildTestConfig();
 }
 
 function buildLeafManifest(id: string, version = 1): SubCapabilityManifest {
@@ -38,7 +20,7 @@ function buildLeafManifest(id: string, version = 1): SubCapabilityManifest {
       id: `${id}-leaf`,
       version,
       prompt: { systemPrompt: 'x', userTemplate: '' },
-      model: { provider: 'openai', modelId: 'gpt-4', temperature: 0.7, maxTokens: 100 },
+      model: { provider: 'simulated', modelId: 'promptsheon-simulator', temperature: 0.7, maxTokens: 100 },
       runtime: { timeoutMs: 1000, nodeTimeoutMs: 1000, totalTimeoutMs: 1000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 },
       context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
       memory: { enabled: false, type: 'stateless' },
@@ -69,7 +51,7 @@ function buildTopManifest(overrides: Partial<Manifest> = {}): Manifest {
     id: 'm1',
     version: 1,
     prompt: { systemPrompt: 'x', userTemplate: '' },
-    model: { provider: 'openai', modelId: 'gpt-4', temperature: 0.7, maxTokens: 100 },
+    model: { provider: 'simulated', modelId: 'promptsheon-simulator', temperature: 0.7, maxTokens: 100 },
     runtime: { timeoutMs: 1000, nodeTimeoutMs: 1000, totalTimeoutMs: 5000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 },
     context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
     memory: { enabled: false, type: 'stateless' },
