@@ -189,10 +189,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: install Chromium
         run: pnpm --dir frontend exec playwright install chromium
+      # Every spec runs: an allowlist of titles silently skipped any spec it did not name.
       - name: run credential-free browser gates
-        run: >-
-          pnpm --dir frontend exec playwright test
-          --grep "tier 1:|tier 2:|tier 3:|tier 4:|tier 5:|tier 6:|tier 7:|tier 8:|tier 9:|tier 10:|tier 11:|tier 12:"
+        run: pnpm --dir frontend exec playwright test
       - name: upload browser diagnostics
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6

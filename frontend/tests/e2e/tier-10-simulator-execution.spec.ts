@@ -58,7 +58,7 @@ function agentManifest(id: string): Record<string, unknown> {
   };
 }
 
-test('executes a simulator manifest and exposes trace evidence without an LLM key', async () => {
+test('tier 10: executes a simulator manifest and exposes trace evidence without an LLM key', async () => {
   const ctx = await request.newContext({ baseURL: BACKEND_URL });
   const session = await bootstrapAdminViaApi(BACKEND_URL, {
     orgName: `Simulator Org ${Date.now()}`,

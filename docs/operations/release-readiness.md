@@ -71,7 +71,6 @@ pnpm typecheck
 pnpm --dir frontend lint
 PROMPTSHEON_E2E_PORT=3022 \
 PROMPTSHEON_E2E_BACKEND_PORT=8102 \
-pnpm --dir frontend exec playwright test \
-  --grep 'tier 1:|tier 2:|tier 3:|tier 4:|tier 5:|tier 6:|tier 7:|tier 8:|tier 9:|tier 10:|tier 11:|tier 12:'
+pnpm --dir frontend exec playwright test
 bash scripts/build-sbom.sh
 ```
