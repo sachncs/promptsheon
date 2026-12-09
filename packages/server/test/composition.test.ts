@@ -48,6 +48,20 @@ describe('production composition', () => {
     expect(kinds()).toContain('cost_cap_blocked');
   });
 
+  it("charges each run's spend to the run's organization", async () => {
+    const config = { ...buildTestConfig(), costCaps: { perInvocationUsd: 1, orgDailyUsd: 100, capabilityDailyUsd: 100 } };
+    const costCap = buildCostCap(config, db);
+    const adapter = new ScriptedAdapter([{ text: 'a', costUsd: 0.002 }, { text: 'b', costUsd: 0.003 }]);
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter, costCap });
+
+    await executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e-a', inputs: {}, organizationId: 'org-a' });
+    await executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e-b', inputs: {}, organizationId: 'org-b' });
+
+    expect(costCap.ledger.todayUsed('org-a')).toBeCloseTo(0.002, 10);
+    expect(costCap.ledger.todayUsed('org-b')).toBeCloseTo(0.003, 10);
+    expect(costCap.ledger.todayUsed('unknown')).toBe(0);
+  });
+
   it('rejects a non-positive cost cap at startup', () => {
     const base = buildTestConfig();
     const config = { ...base, server: { ...base.server, frontendPath: './frontend' }, costCaps: { perInvocationUsd: 0, orgDailyUsd: 1, capabilityDailyUsd: 1 } };

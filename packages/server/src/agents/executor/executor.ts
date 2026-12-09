@@ -259,7 +259,9 @@ export class ManifestGraphExecutor {
     const recovered = new Map(completedSteps.filter((step) => !step.stepId.startsWith(TOOL_JOURNAL_PREFIX)).map((step) => [step.stepId, step]));
     const toolJournal = new Map(completedSteps.filter((step) => step.stepId.startsWith(TOOL_JOURNAL_PREFIX)).map((step) => [step.stepId, step.output]));
     const ledgerScope = {
-      orgId: this.deps.costOrgId ?? 'unknown',
+      // The executor is shared by every tenant, so the run's organization
+      // owns the spend; a static deps.costOrgId would pool all tenants.
+      orgId: options.organizationId ?? this.deps.costOrgId ?? 'unknown',
       capabilityId: this.deps.costCapabilityId ?? manifest.metadata['capabilityId'] as string ?? 'unknown',
     };
     const tenant = options.organizationId ?? 'unscoped';
