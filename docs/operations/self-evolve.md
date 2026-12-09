@@ -13,6 +13,11 @@ Both switches are required: `PROMPTSHEON_SELF_EVOLVE_ENABLED=true` on the
 server and `selfEvolveEnabled` on the capability. Otherwise a run is refused
 with `409 SELF_EVOLVE_DISABLED`.
 
+Enable it per capability with `PUT /api/capabilities/:id` and
+`{ "selfEvolveEnabled": true }`; the same body accepts `selfEvolveMinScore`,
+`selfEvolveMaxRevisions`, `selfEvolveCooldownSec`, `selfEvolveTargetEnv`
+(`dev`, `staging` or `prod`) and `selfEvolveDatasetId`.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `PROMPTSHEON_SELF_EVOLVE_ENABLED` | false | Server-wide switch. |
