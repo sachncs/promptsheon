@@ -76,3 +76,27 @@ export class ToolRegistry {
     return tool.invoke(input, context);
   }
 }
+
+/** One persisted execution step, as returned by a {@link CheckpointPort}. */
+export interface CheckpointEntry {
+  stepId: string;
+  state: 'completed' | 'failed';
+  output: string;
+  /** Step accounting (`totalTokens`, `costUsd`, ...) saved with the checkpoint. */
+  metadata?: Record<string, unknown>;
+}
+
+/** Input for persisting one execution step. */
+export interface CheckpointSaveInput {
+  executionId: string;
+  stepId: string;
+  state: 'completed' | 'failed';
+  output: string;
+  metadata: Record<string, unknown>;
+}
+
+/** Durable per-step journal that lets an interrupted execution resume. */
+export interface CheckpointPort {
+  list(executionId: string): Promise<CheckpointEntry[]> | CheckpointEntry[];
+  save(input: CheckpointSaveInput): Promise<unknown> | unknown;
+}
