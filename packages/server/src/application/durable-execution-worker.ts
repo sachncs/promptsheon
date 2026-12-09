@@ -1,5 +1,6 @@
 import type { ExecutionJob, ExecutionJobRepo } from '../repos/execution-job.js';
 import { safeErrorMessage } from '../observability/error-message.js';
+import type { CheckpointEntry, CheckpointPort, CheckpointSaveInput } from './execution-ports.js';
 
 export interface ExecutionWorkerOptions {
   workerId: string;
@@ -21,10 +22,7 @@ export interface ExecutionWorkHandler {
 
 export interface ExecutionWorkContext {
   signal: AbortSignal;
-  checkpoint: {
-    list(executionId: string): Promise<Array<{ stepId: string; state: 'completed' | 'failed'; output: string }>>;
-    save(input: { executionId: string; stepId: string; state: 'completed' | 'failed'; output: string; metadata: Record<string, unknown> }): Promise<unknown>;
-  };
+  checkpoint: CheckpointPort;
 }
 
 /** Error metadata used by the worker to decide whether a failed attempt is retryable. */
@@ -51,8 +49,8 @@ export class DurableExecutionWorker {
     private readonly handler: ExecutionWorkHandler,
     private readonly options: ExecutionWorkerOptions,
     private readonly checkpoints?: {
-      list(executionId: string): Array<{ stepId: string; state: 'completed' | 'failed'; output: string }>;
-      save(input: { executionId: string; stepId: string; state: 'completed' | 'failed'; output: string; metadata: Record<string, unknown> }): unknown;
+      list(executionId: string): CheckpointEntry[];
+      save(input: CheckpointSaveInput): unknown;
     },
   ) {
     if (!Number.isInteger(options.maxConcurrency) || options.maxConcurrency < 1) throw new Error('maxConcurrency must be positive');
