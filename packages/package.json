@@ -10,7 +10,7 @@
     "build": "pnpm --dir shared build && pnpm --dir server build && sh -c 'cd ../frontend && pnpm build' && sh -c 'cd ../site && pnpm build'",
     "build:site": "sh -c 'cd ../site && pnpm build'",
     "typecheck": "pnpm --dir shared build && pnpm --dir server typecheck && sh -c 'cd ../frontend && pnpm typecheck' && pnpm --dir cli typecheck && pnpm --dir sdk typecheck && sh -c 'cd ../site && pnpm exec astro check'",
-    "test": "pnpm --dir shared test && pnpm --dir shared build && pnpm --dir server test"
+    "test": "pnpm --dir shared test && pnpm --dir shared build && pnpm --dir server test && pnpm --dir cli test && pnpm --dir sdk test"
   },
   "devDependencies": {
     "typescript": "^5.7.0"
