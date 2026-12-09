@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS self_evolve_cycles (
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL,
   capability_id TEXT NOT NULL,
-  trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'regression')),
+  trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'regression', 'schedule')),
   status TEXT NOT NULL CHECK (status IN ('running', 'healthy', 'proposed', 'no_improvement', 'failed')),
   release_id TEXT NOT NULL,
   source_hash TEXT NOT NULL,

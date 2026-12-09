@@ -2,8 +2,8 @@ import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
-/** What started a cycle: an operator, or the regression monitor. */
-export type SelfEvolveTrigger = 'manual' | 'regression';
+/** What started a cycle: an operator, the regression monitor, or a cron schedule. */
+export type SelfEvolveTrigger = 'manual' | 'regression' | 'schedule';
 
 /**
  * Where a cycle ended up.
@@ -57,7 +57,7 @@ const CycleRowSchema = z.object({
   id: z.string(),
   org_id: z.string(),
   capability_id: z.string(),
-  trigger: z.enum(['manual', 'regression']),
+  trigger: z.enum(['manual', 'regression', 'schedule']),
   status: z.enum(['running', 'healthy', 'proposed', 'no_improvement', 'failed']),
   release_id: z.string(),
   source_hash: z.string(),

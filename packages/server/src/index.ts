@@ -20,6 +20,7 @@ import { MutationEvaluationService } from './application/mutation-evaluation-ser
 import { CanaryRollbackService } from './application/canary-rollback-service.js';
 import { CanaryRollbackMonitor } from './scheduler/canary-rollback-monitor.js';
 import { SelfEvolveMonitor } from './scheduler/self-evolve-monitor.js';
+import { buildSelfEvolveScheduleHandler } from './scheduler/self-evolve-schedule.js';
 import { SelfEvolveService } from './application/self-evolve-service.js';
 import { ReasoningCompiler } from './agents/compiler/compiler.js';
 import { IdeaPlannerAgent } from './agents/planner/index.js';
@@ -472,6 +473,12 @@ async function main() {
   });
 
   const scheduler = new Scheduler(repos.schedule, sseHub);
+  scheduler.registerHandler('self-evolve', buildSelfEvolveScheduleHandler({
+    workspaces: repos.workspace,
+    releases: repos.release,
+    cycles: selfEvolve,
+    logger: app.log,
+  }));
   scheduler.start();
   canaryRollbackMonitor.start();
   selfEvolveMonitor.start();
