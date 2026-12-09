@@ -1,4 +1,14 @@
 /** Provider credentials held in memory; never logged or returned by the API. */
+/**
+ * Provider used when neither the environment nor a manifest names one.
+ * Paired with {@link DEFAULT_LLM_MODEL}, which must have a verified price so
+ * the default setup works under the cost caps.
+ */
+export const DEFAULT_LLM_PROVIDER = 'anthropic';
+
+/** Model used when neither the environment nor a manifest names one: the cheapest priced Claude model. */
+export const DEFAULT_LLM_MODEL = 'claude-haiku-5-5';
+
 export interface LlmCredentials {
   openaiApiKey?: string;
   anthropicApiKey?: string;

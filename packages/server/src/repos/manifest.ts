@@ -5,7 +5,7 @@ import type {
   SubCapabilityManifest,
   ManifestEdge,
 } from '@promptsheon/shared';
-import { NotFoundError } from '@promptsheon/shared';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, NotFoundError } from '@promptsheon/shared';
 
 /**
  * Compute deterministic SHA-256 hash of a Manifest DAG.
@@ -348,8 +348,8 @@ export class ManifestRepo {
         version: 1,
         prompt: { systemPrompt, userTemplate: '{{input}}' },
         model: {
-          provider: typeof legacy['provider'] === 'string' ? legacy['provider'] as string : 'openai',
-          modelId: typeof legacy['model'] === 'string' ? legacy['model'] as string : 'gpt-4',
+          provider: typeof legacy['provider'] === 'string' ? legacy['provider'] as string : DEFAULT_LLM_PROVIDER,
+          modelId: typeof legacy['model'] === 'string' ? legacy['model'] as string : DEFAULT_LLM_MODEL,
           temperature: typeof legacy['temperature'] === 'number' ? legacy['temperature'] as number : 0.7,
           maxTokens: typeof legacy['maxTokens'] === 'number' ? legacy['maxTokens'] as number : 4096,
         },

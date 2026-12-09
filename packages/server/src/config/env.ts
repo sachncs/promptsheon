@@ -1,6 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AppConfig } from '@promptsheon/shared';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, type AppConfig } from '@promptsheon/shared';
 
 /**
  * Load .env from the cwd into process.env (no-op if missing).
@@ -98,8 +98,8 @@ export function loadConfig(): AppConfig {
       autoEvalSampleRate: envFloat('PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE', 0),
     },
     llm: {
-      defaultProvider: envString('PROMPTSHEON_LLM_PROVIDER', 'openai'),
-      defaultModel: envString('PROMPTSHEON_LLM_MODEL', 'gpt-4'),
+      defaultProvider: envString('PROMPTSHEON_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
+      defaultModel: envString('PROMPTSHEON_LLM_MODEL', DEFAULT_LLM_MODEL),
       apiKeyEnvVar: envString('PROMPTSHEON_LLM_API_KEY_ENV', 'OPENAI_API_KEY'),
       maxRetries: envInt('PROMPTSHEON_LLM_MAX_RETRIES', 5),
       timeoutMs: envInt('PROMPTSHEON_LLM_TIMEOUT_MS', 120000),

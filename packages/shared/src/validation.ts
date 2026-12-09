@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { validateRegexPattern } from './regex-safety.js';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from './types/config.js';
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 
 /** Zod schema validating the request body that creates a workspace. */
@@ -460,8 +461,8 @@ export function mergeDraftManifest(input: unknown): Record<string, unknown> {
   };
   const model = (out['model'] ?? {}) as Record<string, unknown>;
   out['model'] = {
-    provider: model['provider'] ?? 'openai',
-    modelId: model['modelId'] ?? 'gpt-4',
+    provider: model['provider'] ?? DEFAULT_LLM_PROVIDER,
+    modelId: model['modelId'] ?? DEFAULT_LLM_MODEL,
     temperature: typeof model['temperature'] === 'number' ? model['temperature'] : 0.7,
     maxTokens: typeof model['maxTokens'] === 'number' ? model['maxTokens'] : 4096,
   };

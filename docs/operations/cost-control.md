@@ -9,7 +9,11 @@ converts token usage to USD for the router, gateway, executor and metrics.
 `claude-haiku-5-5` costs $0.10 per million input tokens and $0.50 per million
 output tokens for prompts up to 100k tokens (a higher tier applies above that).
 The `promptsheon-simulator` model is free. A model with no verified price
-returns `undefined`; the caps treat that as a failure, never as zero.
+returns `undefined`; the caps treat that as a failure, never as zero. Because
+the caps are always on, the router and executor refuse every call to an
+unpriced model unless `PROMPTSHEON_ALLOW_UNPRICED_MODELS=true`, which counts
+its spend as zero. With no model configured the server uses
+`claude-haiku-5-5`, which is priced.
 
 ## Caps
 

@@ -1,5 +1,6 @@
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 import { ManifestSchema } from './validation.js';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from './types/config.js';
 
 /** Fields a test can override when building a valid manifest. */
 export type BuildManifestOverrides = {
@@ -25,8 +26,8 @@ export type BuildManifestOverrides = {
  */
 export function buildValidManifest(overrides: BuildManifestOverrides = {}): Record<string, unknown> {
   const model = {
-    provider: 'openai',
-    modelId: 'gpt-4',
+    provider: DEFAULT_LLM_PROVIDER,
+    modelId: DEFAULT_LLM_MODEL,
     temperature: 0.7,
     maxTokens: 4096,
     ...overrides.model,

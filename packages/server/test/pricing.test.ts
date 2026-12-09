@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { computeCostUsd, isPriced } from '../src/llm/pricing.js';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from '@promptsheon/shared';
+import { computeCostUsd, hasVerifiedPrice, isPriced } from '../src/llm/pricing.js';
+import { loadConfig } from '../src/config/env.js';
+
+describe('default model', () => {
+  it('has a verified price, so a default setup is not refused under the cost caps', () => {
+    expect(hasVerifiedPrice(DEFAULT_LLM_PROVIDER, DEFAULT_LLM_MODEL)).toBe(true);
+  });
+
+  it('is what the server uses when no model is configured', () => {
+    const saved = { provider: process.env['PROMPTSHEON_LLM_PROVIDER'], model: process.env['PROMPTSHEON_LLM_MODEL'] };
+    delete process.env['PROMPTSHEON_LLM_PROVIDER'];
+    delete process.env['PROMPTSHEON_LLM_MODEL'];
+    try {
+      const { llm } = loadConfig();
+      expect(hasVerifiedPrice(llm.defaultProvider, llm.defaultModel)).toBe(true);
+    } finally {
+      if (saved.provider !== undefined) process.env['PROMPTSHEON_LLM_PROVIDER'] = saved.provider;
+      if (saved.model !== undefined) process.env['PROMPTSHEON_LLM_MODEL'] = saved.model;
+    }
+  });
+});
 
 describe('computeCostUsd', () => {
   it('prices Claude Haiku 5.5 per token class', () => {
