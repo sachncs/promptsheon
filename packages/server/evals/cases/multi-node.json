@@ -48,7 +48,7 @@
     "id": "multi-02",
     "split": "dev",
     "category": "multi-node",
-    "description": "Three-node chain: lookup, tax calculation, formatted statement.",
+    "description": "Three-node chain: lookup, total with tax, formatted statement. Node ids name the value they carry because the downstream node sees that id as the label.",
     "kind": "executor",
     "nodes": [
       {
@@ -60,7 +60,7 @@
         "maxTurns": 8
       },
       {
-        "id": "tax",
+        "id": "total_with_tax",
         "systemPrompt": "Add 10% tax to the total in the upstream input using the calculator tool and reply with ONLY the resulting number.",
         "tools": [
           "calculator"
@@ -93,15 +93,18 @@
       "finalNode": "statement",
       "outputIncludes": [
         "141.9"
+      ],
+      "outputNotMatches": [
+        "subtotal|labell?ed|can.?t (write|give|provide)|cannot|tax amount"
       ]
     },
     "edges": [
       {
         "from": "lookup",
-        "to": "tax"
+        "to": "total_with_tax"
       },
       {
-        "from": "tax",
+        "from": "total_with_tax",
         "to": "statement"
       }
     ]
