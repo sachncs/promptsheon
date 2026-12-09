@@ -7,7 +7,7 @@ describe('LlmRouter', () => {
     const send = vi.fn().mockResolvedValue({
       output: { message: { content: [{ text: 'bedrock response' }] } },
     });
-    const router = new LlmRouter(undefined, undefined, { send });
+    const router = new LlmRouter(undefined, undefined, { send }, { allowUnpricedModels: true });
 
     const result = await router.complete({
       prompt: 'hello',
@@ -29,7 +29,7 @@ describe('LlmRouter', () => {
   });
 
   it('fails clearly when Bedrock has no configured region', async () => {
-    const router = new LlmRouter();
+    const router = new LlmRouter(undefined, undefined, undefined, { allowUnpricedModels: true });
 
     await expect(router.complete({
       prompt: 'hello',
@@ -43,7 +43,7 @@ describe('LlmRouter', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ data: [] }), { status: 200 }),
     );
-    const router = new LlmRouter();
+    const router = new LlmRouter(undefined, undefined, undefined, { allowUnpricedModels: true });
 
     await expect(router.probe({
       provider: 'custom',
@@ -66,7 +66,7 @@ describe('LlmRouter', () => {
         usage: { prompt_tokens: 41, completion_tokens: 17 },
       }), { status: 200 }),
     );
-    const router = new LlmRouter();
+    const router = new LlmRouter(undefined, undefined, undefined, { allowUnpricedModels: true });
     try {
       const result = await router.complete({
         prompt: 'short',
@@ -87,7 +87,7 @@ describe('LlmRouter', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ choices: [{}] }), { status: 200 }),
     );
-    const router = new LlmRouter();
+    const router = new LlmRouter(undefined, undefined, undefined, { allowUnpricedModels: true });
     try {
       await expect(router.complete({
         prompt: 'short',
@@ -113,7 +113,7 @@ describe('LlmRouter', () => {
         '',
       ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } }),
     );
-    const router = new LlmRouter();
+    const router = new LlmRouter(undefined, undefined, undefined, { allowUnpricedModels: true });
     try {
       const chunks = [];
       for await (const chunk of router.stream({
@@ -135,7 +135,7 @@ describe('LlmRouter', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('apiKey=provider-secret', { status: 401 }),
     );
-    const router = new LlmRouter();
+    const router = new LlmRouter(undefined, undefined, undefined, { allowUnpricedModels: true });
 
     try {
       await router.probe({

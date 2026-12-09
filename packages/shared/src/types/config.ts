@@ -48,6 +48,12 @@ export interface AppConfig {
     apiKeyEnvVar: string;
     maxRetries: number;
     timeoutMs: number;
+    /**
+     * Permit models with no verified price (see the server's price table).
+     * Their spend cannot be measured, so cost caps cannot bind them; the
+     * default is to refuse such models whenever caps apply.
+     */
+    allowUnpricedModels?: boolean;
     baseUrl?: string;
     credentials?: LlmCredentials;
   };

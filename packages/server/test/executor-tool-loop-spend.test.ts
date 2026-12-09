@@ -5,7 +5,9 @@ import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestDb } from './helpers/db.js';
 import { ScriptedModel, textTurn, toolUseTurn, type ScriptedTurn } from './helpers/scripted-model.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
-import { RecordingEvidence, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
+import { ScriptedAdapter } from './helpers/scripted-adapter.js';
+import { buildTestConfig } from './helpers/config.js';
+import { RecordingEvidence, adapterNode, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
 
 /** 20k input tokens on claude-haiku-5-5 cost $0.002; a few turns stay below its long-prompt tier. */
 const TURN_USAGE = { inputTokens: 20_000, outputTokens: 0 };
@@ -14,9 +16,9 @@ function loopingTurns(count: number): ScriptedTurn[] {
   return Array.from({ length: count }, (_, i) => ({ ...toolUseTurn('lookup', { i }, `tu-${i}`), usage: TURN_USAGE }));
 }
 
-function toolNode(modelId: string) {
+function toolNode(modelId: string, provider = 'simulated') {
   const node = withTool(buildSubCapability('n1'), 'lookup');
-  return { ...node, manifest: { ...node.manifest, model: { ...node.manifest.model, modelId, maxTokens: 1000 } } };
+  return { ...node, manifest: { ...node.manifest, model: { ...node.manifest.model, provider, modelId, maxTokens: 1000 } } };
 }
 
 const openDbs: Array<{ close(): void }> = [];
@@ -117,5 +119,63 @@ describe('tool-loop model evidence', () => {
     });
 
     expect(evidence.payloads('model.called')).toHaveLength(model.calls.length);
+  });
+});
+
+describe('unpriced models under cost caps', () => {
+  const adapter = (provider = 'scripted') => new ScriptedAdapter([{ text: 'answer', costUsd: 0 }], provider);
+
+  function unpricedNode() {
+    const node = adapterNode('a');
+    return { ...node, manifest: { ...node.manifest, model: { ...node.manifest.model, provider: 'openai', modelId: 'gpt-unpriced' } } };
+  }
+
+  it('blocks an adapter node before the provider is called', async () => {
+    const scripted = adapter('*');
+    const harness = buildExecutorHarness({ modelAdapter: scripted, costCap: ledgerCap(5), costOrgId: 'org-1' });
+
+    const trace = await harness.executor.execute('hash', buildManifest([unpricedNode()]), { executionId: 'e1', inputs: {} });
+
+    expect(trace.status).toBe('failed');
+    expect(trace.nodeResults['a']?.error).toContain('no verified price for gpt-unpriced; cost caps cannot be enforced');
+    expect(scripted.requests).toHaveLength(0);
+    expect(harness.kinds()).toContain('cost_cap_blocked');
+  });
+
+  it('blocks a tool node before the model is called', async () => {
+    const model = new ScriptedModel([textTurn('never reached')]);
+    const { registry, authorizer } = buildToolRegistry([buildTool('lookup')]);
+    // An adapter keeps execute() from building a real OpenAI-backed graph up front.
+    const harness = buildExecutorHarness({ modelFactory: () => model, modelAdapter: adapter('unused'), costCap: ledgerCap(5), costOrgId: 'org-1' });
+
+    const trace = await harness.executor.execute('hash', buildManifest([toolNode('gpt-unpriced', 'openai')]), {
+      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
+    });
+
+    expect(trace.nodeResults['n1']?.error).toContain('no verified price for gpt-unpriced');
+    expect(model.calls).toHaveLength(0);
+  });
+
+  it('runs the node when unpriced models are explicitly allowed', async () => {
+    const scripted = adapter('*');
+    const harness = buildExecutorHarness({
+      config: buildTestConfig({ allowUnpricedModels: true }),
+      modelAdapter: scripted,
+      costCap: ledgerCap(5),
+      costOrgId: 'org-1',
+    });
+
+    const trace = await harness.executor.execute('hash', buildManifest([unpricedNode()]), { executionId: 'e1', inputs: {} });
+
+    expect(trace.status).toBe('completed');
+    expect(trace.nodeResults['a']?.output).toBe('answer');
+  });
+
+  it('does not block simulated or scripted models', async () => {
+    const harness = buildExecutorHarness({ modelAdapter: adapter(), costCap: ledgerCap(5), costOrgId: 'org-1' });
+
+    const trace = await harness.executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e1', inputs: {} });
+
+    expect(trace.status).toBe('completed');
   });
 });

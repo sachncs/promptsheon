@@ -103,6 +103,7 @@ export function loadConfig(): AppConfig {
       apiKeyEnvVar: envString('PROMPTSHEON_LLM_API_KEY_ENV', 'OPENAI_API_KEY'),
       maxRetries: envInt('PROMPTSHEON_LLM_MAX_RETRIES', 5),
       timeoutMs: envInt('PROMPTSHEON_LLM_TIMEOUT_MS', 120000),
+      allowUnpricedModels: envBool('PROMPTSHEON_ALLOW_UNPRICED_MODELS', false),
       baseUrl: process.env['LLM_BASE_URL'] || process.env['ANTHROPIC_BASE_URL'] || process.env['OPENAI_BASE_URL'] || undefined,
     },
     costCaps: {

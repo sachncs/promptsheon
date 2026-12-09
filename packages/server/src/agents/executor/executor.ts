@@ -21,7 +21,7 @@ import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { scanToolOutput } from '../../firewall/tool-output.js';
 import { findEgressLeak, labelUntrustedToolOutput, ToolEgressDeniedError } from './tool-boundary.js';
-import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
+import { computeCostUsd, hasVerifiedPrice, unpricedModelMessage, type TokenUsage } from '../../llm/pricing.js';
 
 /** Outcome of one DAG execution, including per-node results and aggregate spend. */
 export interface ExecutionTrace {
@@ -393,6 +393,16 @@ export class ManifestGraphExecutor {
         // The estimate is reserved synchronously with the check, so parallel
         // branches cannot each pass against the same headroom.
         if (this.deps.costCap) {
+          if (!this.deps.config.llm.allowUnpricedModels && !hasVerifiedPrice(node.manifest.model.provider, node.manifest.model.modelId)) {
+            const reason = unpricedModelMessage(node.manifest.model.modelId);
+            this.deps.hub.broadcast({
+              type: 'error',
+              data: { kind: 'cost_cap_blocked', executionId: options.executionId, nodeId: node.id, reason },
+              timestamp: new Date().toISOString(),
+            });
+            throw new NodeBlockedError(`cost-cap: ${reason}`);
+          }
+          // A price is missing only when unpriced models are explicitly allowed; their spend counts as zero.
           estimatedCostUsd = computeCostUsd(node.manifest.model.modelId, {
             inputTokens: prompt.length / CHARS_PER_TOKEN,
             outputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,

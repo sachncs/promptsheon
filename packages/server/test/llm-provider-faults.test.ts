@@ -26,6 +26,7 @@ const json = (body: string, status = 200, headers: Record<string, string> = {}) 
 function routerWith(sleeps: number[], overrides: { maxAttempts?: number; random?: () => number; timeoutMs?: number } = {}): LlmRouter {
   return new LlmRouter(undefined, undefined, undefined, {
     timeoutMs: overrides.timeoutMs ?? 60_000,
+    allowUnpricedModels: true,
     retry: {
       maxAttempts: overrides.maxAttempts ?? 3,
       baseDelayMs: 100,
@@ -200,7 +201,7 @@ describe('completion outcome', () => {
 describe('Bedrock outcome', () => {
   it('classifies an SDK throttle as a typed retryable error and keeps its status', async () => {
     const send = vi.fn().mockRejectedValue(Object.assign(new Error('Too many requests'), { $metadata: { httpStatusCode: 429 } }));
-    const error = await new LlmRouter(undefined, undefined, { send })
+    const error = await new LlmRouter(undefined, undefined, { send }, { allowUnpricedModels: true })
       .complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'bedrock' }).catch((e: unknown) => e);
     expect(error).toMatchObject({ name: 'ProviderError', kind: 'rate_limited', statusCode: 429, retryable: true });
   });
@@ -211,7 +212,7 @@ describe('Bedrock outcome', () => {
       stopReason: 'max_tokens',
       usage: { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 100, cacheWriteInputTokens: 0 },
     });
-    const result = await new LlmRouter(undefined, undefined, { send })
+    const result = await new LlmRouter(undefined, undefined, { send }, { allowUnpricedModels: true })
       .complete({ prompt: 'p', model: 'global.anthropic.claude-haiku-5-5', temperature: 0.5, provider: 'bedrock' });
     expect(result).toMatchObject({ stopReason: 'max_tokens', promptTokens: 110, cacheReadTokens: 100 });
     const input = (send.mock.calls[0]?.[0] as { input: { inferenceConfig: Record<string, unknown> } }).input;
@@ -227,7 +228,7 @@ describe('Bedrock cancellation', () => {
       controller.abort();
       return Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
     });
-    const error = await new LlmRouter(undefined, undefined, { send })
+    const error = await new LlmRouter(undefined, undefined, { send }, { allowUnpricedModels: true })
       .complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'bedrock', signal: controller.signal })
       .catch((e: unknown) => e);
     expect(error).toMatchObject({ name: 'ProviderError', kind: 'aborted', retryable: false });

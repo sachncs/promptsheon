@@ -94,6 +94,9 @@ export function validateConfig(config: AppConfig): void {
   if (!Number.isFinite(config.llm.timeoutMs) || config.llm.timeoutMs <= 0) {
     throw new Error('PROMPTSHEON_LLM_TIMEOUT_MS must be greater than zero');
   }
+  if (config.llm.allowUnpricedModels !== undefined && typeof config.llm.allowUnpricedModels !== 'boolean') {
+    throw new Error('PROMPTSHEON_ALLOW_UNPRICED_MODELS must be a boolean');
+  }
   for (const [key, value] of [
     ['PROMPTSHEON_COST_PER_INVOCATION_USD', config.costCaps?.perInvocationUsd],
     ['PROMPTSHEON_COST_ORG_DAILY_USD', config.costCaps?.orgDailyUsd],

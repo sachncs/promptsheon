@@ -5,7 +5,7 @@ import {
   type ConverseCommandOutput,
 } from '@aws-sdk/client-bedrock-runtime';
 import type { LlmCredentials } from '@promptsheon/shared';
-import { computeCostUsd } from './pricing.js';
+import { computeCostUsd, hasVerifiedPrice, unpricedModelMessage } from './pricing.js';
 import {
   estimateTokens,
   mapAnthropicStopReason,
@@ -115,6 +115,12 @@ export interface LlmRouterOptions {
   timeoutMs?: number;
   /** Retry policy for transient failures; defaults to {@link DEFAULT_RETRY_POLICY}. */
   retry?: RetryPolicy;
+  /**
+   * Complete calls for models without a verified price, recording their cost
+   * as zero. Defaults to false: such a call is refused before it reaches the
+   * provider because its spend could not be measured.
+   */
+  allowUnpricedModels?: boolean;
 }
 
 interface ProviderCompletion {
@@ -239,6 +245,7 @@ function bedrockError(cause: unknown, signal?: AbortSignal): ProviderError {
 export class LlmRouter {
   private readonly timeoutMs: number;
   private readonly retry: RetryPolicy;
+  private readonly allowUnpricedModels: boolean;
 
   constructor(
     private readonly credentials?: LlmCredentials,
@@ -248,6 +255,7 @@ export class LlmRouter {
   ) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.retry = options.retry ?? DEFAULT_RETRY_POLICY;
+    this.allowUnpricedModels = options.allowUnpricedModels ?? false;
   }
 
   async probe(req: LlmProbeRequest): Promise<LlmProbeResult> {
@@ -293,6 +301,9 @@ export class LlmRouter {
    * decide, and must not be cached as a complete answer.
    */
   async complete(req: LlmCompleteRequest): Promise<LlmCompleteResult> {
+    if (!this.allowUnpricedModels && !hasVerifiedPrice(req.provider, req.model)) {
+      throw configurationError(req.provider, unpricedModelMessage(req.model));
+    }
     let result: ProviderCompletion;
     switch (req.provider) {
       case 'openai':
@@ -319,6 +330,7 @@ export class LlmRouter {
       outputTokens: completionTokens,
       cacheReadInputTokens: cacheRead,
       cacheWriteInputTokens: cacheWrite,
+    // Undefined only for a model allowed without a price, whose spend counts as zero.
     }) ?? 0;
     return {
       content: result.content,

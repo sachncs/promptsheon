@@ -1,0 +1,38 @@
+import { describe, expect, it, vi } from 'vitest';
+import { LlmRouter } from '../src/llm/router.js';
+
+const UNPRICED = { prompt: 'hello', model: 'amazon.nova-lite-v1:0', temperature: 0, provider: 'bedrock' as const };
+
+function bedrock() {
+  return vi.fn().mockResolvedValue({ output: { message: { content: [{ text: 'ok' }] } } });
+}
+
+describe('LlmRouter unpriced models', () => {
+  it('refuses a model without a verified price before calling the provider', async () => {
+    const send = bedrock();
+    const router = new LlmRouter(undefined, undefined, { send });
+
+    await expect(router.complete(UNPRICED)).rejects.toThrow('no verified price for amazon.nova-lite-v1:0; cost caps cannot be enforced');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('completes an unpriced model at zero cost when explicitly allowed', async () => {
+    const router = new LlmRouter(undefined, undefined, { send: bedrock() }, { allowUnpricedModels: true });
+
+    await expect(router.complete(UNPRICED)).resolves.toMatchObject({ content: 'ok', costUsd: 0 });
+  });
+
+  it('prices a model in the price table and treats the simulator as free', async () => {
+    const router = new LlmRouter();
+
+    const simulated = await router.complete({ prompt: 'hi', model: 'anything', temperature: 0, provider: 'simulated' });
+    expect(simulated.costUsd).toBe(0);
+
+    const send = vi.fn().mockResolvedValue({
+      output: { message: { content: [{ text: 'ok' }] } },
+      usage: { inputTokens: 1_000, outputTokens: 1_000 },
+    });
+    const priced = await new LlmRouter(undefined, undefined, { send }).complete({ ...UNPRICED, model: 'claude-haiku-5-5' });
+    expect(priced.costUsd).toBeCloseTo((1_000 * 0.1 + 1_000 * 0.5) / 1_000_000, 9);
+  });
+});

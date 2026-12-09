@@ -132,6 +132,13 @@ describe('validateConfig (issue #47 — boot-time validation gate)', () => {
     })).toThrow(/LLM_BASE_URL/);
   });
 
+  it('rejects a non-boolean allowUnpricedModels', () => {
+    expect(() => validateConfig({
+      ...baseConfig,
+      llm: { ...baseConfig.llm, allowUnpricedModels: 'yes' as unknown as boolean },
+    })).toThrow(/PROMPTSHEON_ALLOW_UNPRICED_MODELS/);
+  });
+
   it('rejects invalid LLM retry and timeout settings', () => {
     expect(() => validateConfig({
       ...baseConfig,
@@ -189,6 +196,16 @@ describe('loadConfig environment parsing', () => {
   it('fails fast on malformed boolean environment values', () => {
     withEnvironment('PROMPTSHEON_AUTH', 'sometimes', () => {
       expect(() => loadConfig()).toThrow(/PROMPTSHEON_AUTH must be a boolean/);
+    });
+  });
+
+  it('reads PROMPTSHEON_ALLOW_UNPRICED_MODELS, defaulting to refusing unpriced models', () => {
+    expect(loadConfig().llm.allowUnpricedModels).toBe(false);
+    withEnvironment('PROMPTSHEON_ALLOW_UNPRICED_MODELS', 'true', () => {
+      expect(loadConfig().llm.allowUnpricedModels).toBe(true);
+    });
+    withEnvironment('PROMPTSHEON_ALLOW_UNPRICED_MODELS', 'maybe', () => {
+      expect(() => loadConfig()).toThrow(/PROMPTSHEON_ALLOW_UNPRICED_MODELS must be a boolean/);
     });
   });
 
