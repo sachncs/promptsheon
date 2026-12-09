@@ -20,6 +20,13 @@ Activation also requires the maker-checker approval gate and, where signing is
 required, a valid signature. Mutation proposals, including those filed by
 self-evolve, pass the same gate as a human edit.
 
+The approval gate needs approvals of the release's manifest from at least two
+distinct users, neither of them the release's creator
+(`POST /api/manifests/:hash/approve`). A transition without them answers
+`409 APPROVAL_REQUIRED` with the reason, for example
+`insufficient approvers (1/2)`. The rule has no bypass, so a single-user
+development setup must create two further users to activate a release.
+
 ## Canary rollback
 
 `CanaryRollbackMonitor` polls every canary release (60 second period) and calls
