@@ -5,6 +5,7 @@ import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import type { AppConfig } from '@promptsheon/shared';
 import { createModel, UnsupportedProviderError } from '../src/agents/model.js';
 import { SimulatedModel } from '../src/agents/simulated-model.js';
+import { DEFAULT_MAX_TOKENS } from '../src/llm/router.js';
 
 function configFor(provider: AppConfig['llm']['defaultProvider'], baseUrl?: string): AppConfig {
   return {
@@ -47,6 +48,12 @@ describe('createModel', () => {
     const model = createModel(configFor('simulated'), { provider: 'anthropic', modelId: 'claude-haiku-5-5' });
     expect(model).toBeInstanceOf(AnthropicModel);
     expect(model.getConfig().modelId).toBe('claude-haiku-5-5');
+  });
+
+  it('pins the output budget to the node setting or the router default', () => {
+    expect(createModel(configFor('anthropic'), { provider: 'anthropic', modelId: 'claude-haiku-5-5', maxTokens: 2048 }).getConfig()).toMatchObject({ maxTokens: 2048 });
+    expect(createModel(configFor('anthropic')).getConfig()).toMatchObject({ maxTokens: DEFAULT_MAX_TOKENS });
+    expect(createModel(configFor('bedrock')).getConfig()).toMatchObject({ maxTokens: DEFAULT_MAX_TOKENS });
   });
 
   it('rejects an unknown provider instead of falling back to Bedrock', () => {
