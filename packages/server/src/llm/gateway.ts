@@ -1,6 +1,8 @@
 import { computeCostUsd } from './pricing.js';
 import { createHash } from 'node:crypto';
-import { LlmRouter, type LlmStreamChunk } from '../llm/router.js';
+import { LlmRouter, type LlmCompleteRequest } from '../llm/router.js';
+import { isNormalStop, type LlmStopReason, type LlmStreamChunk } from './completion-types.js';
+import { countsAgainstCircuit } from './provider-error.js';
 import { CircuitBreaker } from '../application/execution-resilience.js';
 
 /**
@@ -32,6 +34,8 @@ export interface CacheLookup {
   model: string;
   temperature: number;
   provider: string;
+  /** Output token budget; part of the cache key because it changes the answer. */
+  maxTokens?: number;
   /** Optional endpoint identity for custom OpenAI/Anthropic-compatible providers. */
   baseUrl?: string;
   /** Tenant or actor namespace; responses must never cross this boundary. */
@@ -57,6 +61,7 @@ function cacheKey(input: CacheLookup): string {
     model: input.model,
     prompt: input.prompt,
     temperature: input.temperature,
+    maxTokens: input.maxTokens ?? null,
     provider: input.provider,
     baseUrl: input.baseUrl ?? null,
     scopeId: input.scopeId ?? null,
@@ -190,7 +195,7 @@ export class FallbackChain {
  */
 export interface GatewayRequest extends CacheLookup {
   stream?: boolean;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   baseUrl?: string;
   apiKey?: string;
 }
@@ -202,6 +207,8 @@ export interface GatewayResponse {
   promptTokens: number;
   completionTokens: number;
   costUsd: number;
+  /** Why generation stopped; a cache hit is always a complete answer (`end_turn`). */
+  stopReason: LlmStopReason;
   cacheHit: boolean;
   latencyMs: number;
 }
@@ -308,6 +315,9 @@ export class RateLimiter {
   }
 }
 
+/** Outcome of a breaker-guarded call; failures that say nothing about provider health are returned, not thrown. */
+type GuardedOutcome<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
 export class Gateway {
   private readonly circuitBreakers = new Map<string, CircuitBreaker>();
 
@@ -333,13 +343,7 @@ export class Gateway {
   }
 
   async complete(request: GatewayRequest, opts: { actorId: string; scopeId?: string } = { actorId: 'unscoped' }): Promise<GatewayResponse> {
-    const rl = this.deps.rateLimiter.take(opts.actorId);
-    if (!rl.allowed) {
-      const err: Error & { statusCode?: number } = new Error('rate limit exceeded');
-      err.statusCode = 429;
-      throw err;
-    }
-
+    this.takeRateLimit(opts.actorId);
     const cacheRequest = { ...request, scopeId: opts.scopeId ?? opts.actorId };
     const cacheHit = this.deps.cache.get(cacheRequest);
     if (cacheHit) {
@@ -350,48 +354,36 @@ export class Gateway {
         promptTokens: cacheHit.promptTokens,
         completionTokens: cacheHit.completionTokens,
         costUsd: cacheHit.costUsd,
+        stopReason: 'end_turn',
         cacheHit: true,
         latencyMs: 0,
       };
     }
 
     const started = Date.now();
-    let lastError: Error | undefined;
-    const providers = [
-      request.provider,
-      ...this.deps.fallback.order().filter((provider) => provider !== request.provider),
-    ];
-    for (const provider of providers) {
+    let lastError: unknown;
+    for (const provider of this.providerOrder(request)) {
       try {
-        const breaker = this.circuitBreakers.get(provider) ?? new CircuitBreaker(
-          `provider:${provider}`,
-          this.deps.circuitBreaker?.failureThreshold,
-          this.deps.circuitBreaker?.cooldownMs,
-        );
-        this.circuitBreakers.set(provider, breaker);
-        const providerRequest = {
-            prompt: request.prompt,
-            model: request.model,
-            temperature: request.temperature,
+        const outcome = await this.guarded(provider, () => this.deps.router.complete(this.providerRequest(request, provider)));
+        if (!outcome.ok) throw outcome.error;
+        const result = outcome.value;
+        // A truncated or paused answer is returned to the caller but never
+        // replayed to later callers as if it were complete.
+        if (isNormalStop(result.stopReason)) {
+          this.deps.cache.set({
+            ...request,
             provider,
-            signal: request.signal,
-            ...(provider === request.provider && request.baseUrl ? { baseUrl: request.baseUrl } : {}),
-            ...(provider === request.provider && request.apiKey ? { apiKey: request.apiKey } : {}),
-          };
-        const result = await breaker.execute(() => this.deps.router.complete(providerRequest));
-        const latencyMs = Date.now() - started;
-        this.deps.cache.set({
-          ...request,
-          provider,
-          content: result.content,
-          promptTokens: result.promptTokens,
-          completionTokens: result.completionTokens,
-          costUsd: result.costUsd,
-        }, cacheRequest);
-        return { ...result, provider, latencyMs, cacheHit: false };
+            content: result.content,
+            promptTokens: result.promptTokens,
+            completionTokens: result.completionTokens,
+            costUsd: result.costUsd,
+          }, cacheRequest);
+        }
+        return { ...result, provider, latencyMs: Date.now() - started, cacheHit: false };
       } catch (err) {
-        lastError = err as Error;
-        // Continue to the next provider in the chain.
+        lastError = err;
+        // The caller gave up; trying more providers would only waste spend.
+        if (request.signal?.aborted) throw err;
       }
     }
     throw lastError ?? new Error('all providers in fallback chain failed');
@@ -399,70 +391,117 @@ export class Gateway {
 
   /** Stream uncached provider output and persist the complete response on success. */
   async *stream(request: GatewayRequest, opts: { actorId: string; scopeId?: string } = { actorId: 'unscoped' }): AsyncIterable<GatewayStreamChunk> {
-    const rl = this.deps.rateLimiter.take(opts.actorId);
-    if (!rl.allowed) {
-      const err: Error & { statusCode?: number } = new Error('rate limit exceeded');
-      err.statusCode = 429;
-      throw err;
-    }
-
+    this.takeRateLimit(opts.actorId);
     const cacheRequest = { ...request, scopeId: opts.scopeId ?? opts.actorId };
     const cached = this.deps.cache.get(cacheRequest);
     if (cached) {
-      yield { text: cached.content, provider: cached.provider, model: cached.model, cacheHit: true, promptTokens: cached.promptTokens, completionTokens: cached.completionTokens, done: true, latencyMs: 0 };
+      yield { text: cached.content, provider: cached.provider, model: cached.model, cacheHit: true, promptTokens: cached.promptTokens, completionTokens: cached.completionTokens, stopReason: 'end_turn', done: true, latencyMs: 0 };
       return;
     }
 
     const started = Date.now();
-    let lastError: Error | undefined;
-    const providers = [request.provider, ...this.deps.fallback.order().filter((provider) => provider !== request.provider)];
-    for (const provider of providers) {
+    let lastError: unknown;
+    for (const provider of this.providerOrder(request)) {
       let content = '';
       let sawChunk = false;
+      let final: LlmStreamChunk | undefined;
       try {
-        const breaker = this.circuitBreakers.get(provider) ?? new CircuitBreaker(
-          `provider:${provider}`, this.deps.circuitBreaker?.failureThreshold, this.deps.circuitBreaker?.cooldownMs,
-        );
-        this.circuitBreakers.set(provider, breaker);
-        const providerRequest = {
-          prompt: request.prompt,
-          model: request.model,
-          temperature: request.temperature,
-          provider,
-          signal: request.signal,
-          ...(provider === request.provider && request.baseUrl ? { baseUrl: request.baseUrl } : {}),
-          ...(provider === request.provider && request.apiKey ? { apiKey: request.apiKey } : {}),
-        };
         // A provider is only eligible for fallback before its first emitted
         // chunk; after that point the response is already observable by the client.
-        const iterator = this.deps.router.stream(providerRequest)[Symbol.asyncIterator]();
+        const iterator = this.deps.router.stream(this.providerRequest(request, provider))[Symbol.asyncIterator]();
         while (true) {
-          const next = await breaker.execute(() => iterator.next());
-          if (next.done) break;
-          const chunk = next.value;
+          const outcome = await this.guarded(provider, () => iterator.next());
+          if (!outcome.ok) throw outcome.error;
+          if (outcome.value.done) break;
+          const chunk = outcome.value.value;
           if (chunk.text) {
             sawChunk = true;
             content += chunk.text;
           }
           yield { ...chunk, provider, model: request.model, cacheHit: false, latencyMs: Date.now() - started };
-          if (chunk.done) break;
+          if (chunk.done) {
+            final = chunk;
+            break;
+          }
         }
-        const completionTokens = LlmRouter.estimateTokens(content);
-        const promptTokens = LlmRouter.estimateTokens(request.prompt);
-        this.deps.cache.set({
-          ...request,
-          provider,
-          content,
-          promptTokens,
-          completionTokens,
-          costUsd: computeCostUsd(request.model, { inputTokens: promptTokens, outputTokens: completionTokens }) ?? 0,
-        }, cacheRequest);
+        // Only a stream that reached its final chunk and ended normally is a
+        // complete answer; anything else was already delivered but must not be replayed.
+        if (final && (final.stopReason === undefined || isNormalStop(final.stopReason))) {
+          const promptTokens = final.promptTokens ?? LlmRouter.estimateTokens(request.prompt);
+          const completionTokens = final.completionTokens ?? LlmRouter.estimateTokens(content);
+          const cacheRead = final.cacheReadTokens ?? 0;
+          const cacheWrite = final.cacheWriteTokens ?? 0;
+          this.deps.cache.set({
+            ...request,
+            provider,
+            content,
+            promptTokens,
+            completionTokens,
+            costUsd: computeCostUsd(request.model, {
+              inputTokens: Math.max(0, promptTokens - cacheRead - cacheWrite),
+              outputTokens: completionTokens,
+              cacheReadInputTokens: cacheRead,
+              cacheWriteInputTokens: cacheWrite,
+            }) ?? 0,
+          }, cacheRequest);
+        }
         return;
       } catch (err) {
-        lastError = err as Error;
-        if (sawChunk) throw lastError;
+        lastError = err;
+        if (sawChunk || request.signal?.aborted) throw err;
       }
     }
     throw lastError ?? new Error('all providers in fallback chain failed');
+  }
+
+  private takeRateLimit(actorId: string): void {
+    if (this.deps.rateLimiter.take(actorId).allowed) return;
+    const err: Error & { statusCode?: number } = new Error('rate limit exceeded');
+    err.statusCode = 429;
+    throw err;
+  }
+
+  /** The requested provider first, then the fallback chain without duplicates. */
+  private providerOrder(request: GatewayRequest): string[] {
+    return [request.provider, ...this.deps.fallback.order().filter((provider) => provider !== request.provider)];
+  }
+
+  /** Endpoint and credentials only apply to the provider the caller asked for. */
+  private providerRequest(request: GatewayRequest, provider: string): LlmCompleteRequest {
+    return {
+      prompt: request.prompt,
+      model: request.model,
+      temperature: request.temperature,
+      provider,
+      signal: request.signal,
+      ...(request.maxTokens === undefined ? {} : { maxTokens: request.maxTokens }),
+      ...(provider === request.provider && request.baseUrl ? { baseUrl: request.baseUrl } : {}),
+      ...(provider === request.provider && request.apiKey ? { apiKey: request.apiKey } : {}),
+    };
+  }
+
+  /**
+   * Runs `operation` under the provider's circuit breaker. A client error or
+   * refusal proves the provider is up, so it is returned instead of thrown
+   * and does not count toward opening the circuit.
+   */
+  private async guarded<T>(provider: string, operation: () => Promise<T>): Promise<GuardedOutcome<T>> {
+    let breaker = this.circuitBreakers.get(provider);
+    if (!breaker) {
+      breaker = new CircuitBreaker(
+        `provider:${provider}`,
+        this.deps.circuitBreaker?.failureThreshold,
+        this.deps.circuitBreaker?.cooldownMs,
+      );
+      this.circuitBreakers.set(provider, breaker);
+    }
+    return breaker.execute<GuardedOutcome<T>>(async () => {
+      try {
+        return { ok: true, value: await operation() };
+      } catch (error) {
+        if (countsAgainstCircuit(error)) throw error;
+        return { ok: false, error };
+      }
+    });
   }
 }
