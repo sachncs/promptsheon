@@ -86,6 +86,17 @@ describe('DurableExecutionService with the real executor', () => {
     expect(traceStatuses()).toEqual(['error']);
   });
 
+  it('keeps the spend of a run that failed after the model answered on its trace', async () => {
+    const guardrails = [{ id: 'g4', kind: 'output', rule: 'No ticket ids', failureMode: 'block', config: { pattern: 'TICKET-\\d+' } }];
+    const { jobs, service, worker } = setup([{ text: 'see TICKET-42', promptTokens: 30, completionTokens: 12, costUsd: 0.25 }], { guardrails });
+    const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hi' }, idempotencyKey: 'spend' });
+    worker.start();
+    await waitFor(() => jobs.get('org1', job.id).state === 'failed');
+    await worker.stop();
+
+    expect(db.prepare('SELECT total_tokens AS tokens, total_cost_usd AS cost FROM trace_runs').get()).toEqual({ tokens: 42, cost: 0.25 });
+  });
+
   it('requeues a transient provider failure and completes on the retry', async () => {
     const throttled = Object.assign(new Error('rate limited'), { status: 429 });
     const { adapter, jobs, service, worker } = setup([throttled, { text: 'recovered' }]);
