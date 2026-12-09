@@ -2,31 +2,39 @@ import { z } from 'zod';
 import { validateRegexPattern } from './regex-safety.js';
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 
+/** Zod schema validating the request body that creates a workspace. */
 export const CreateWorkspaceSchema = z.object({
   name: z.string().min(1).max(255),
   organization: z.string().max(255).optional().default(''),
 });
+/** Zod schema validating the request body that updates a workspace. */
 export const UpdateWorkspaceSchema = CreateWorkspaceSchema.partial();
 
+/** Zod schema validating the request body that creates a project. */
 export const CreateProjectSchema = z.object({
   workspaceId: z.string().uuid(),
   name: z.string().min(1).max(255),
   description: z.string().max(2000).optional().default(''),
 });
+/** Zod schema validating the request body that updates a project. */
 export const UpdateProjectSchema = CreateProjectSchema.omit({ workspaceId: true }).partial();
 
+/** Zod schema validating the request body that creates a capability. */
 export const CreateCapabilitySchema = z.object({
   projectId: z.string().uuid(),
   name: z.string().min(1).max(255),
   description: z.string().max(2000).optional().default(''),
 });
+/** Zod schema validating the request body that updates a capability. */
 export const UpdateCapabilitySchema = CreateCapabilitySchema.omit({ projectId: true }).partial();
 
+/** Zod schema validating a prompt config. */
 export const PromptConfigSchema = z.object({
   systemPrompt: z.string().min(1),
   userTemplate: z.string().default(''),
 });
 
+/** Zod schema validating a model policy. */
 export const ModelPolicySchema = z.object({
   provider: z.string().min(1),
   modelId: z.string().min(1),
@@ -36,6 +44,7 @@ export const ModelPolicySchema = z.object({
   stopSequences: z.array(z.string()).optional(),
 });
 
+/** Zod schema validating a runtime policy. */
 export const RuntimePolicySchema = z.object({
   timeoutMs: z.number().int().min(1).max(600000).default(30000),
   nodeTimeoutMs: z.number().int().min(1).max(300000).default(10000),
@@ -45,12 +54,14 @@ export const RuntimePolicySchema = z.object({
   concurrencyLimit: z.number().int().min(1).max(1000).default(10),
 });
 
+/** Zod schema validating a context contract. */
 export const ContextContractSchema = z.object({
   inputsSchema: z.record(z.string(), z.unknown()),
   outputsSchema: z.record(z.string(), z.unknown()),
   requiredContextVars: z.array(z.string()).default([]),
 });
 
+/** Zod schema validating a memory config. */
 export const MemoryConfigSchema = z.object({
   enabled: z.boolean().default(false),
   type: z.enum(['stateless', 'session', 'persistent']).default('stateless'),
@@ -90,6 +101,7 @@ export const GuardrailSpecSchema = z
     }
   });
 
+/** Zod schema validating a tool spec. */
 export const ToolSpecSchema = z.object({
   name: z.string().min(1),
   description: z.string().min(1),
@@ -97,6 +109,7 @@ export const ToolSpecSchema = z.object({
   config: z.record(z.string(), z.unknown()).default({}),
 });
 
+/** Zod schema validating a mcp server spec. */
 export const McpServerSpecSchema = z.object({
   name: z.string().min(1),
   url: z.string().url(),
@@ -104,6 +117,7 @@ export const McpServerSpecSchema = z.object({
   auth: z.record(z.string(), z.unknown()).optional(),
 });
 
+/** Zod schema validating an observability config. */
 export const ObservabilityConfigSchema = z.object({
   logInputs: z.boolean().default(true),
   logOutputs: z.boolean().default(true),
@@ -111,6 +125,7 @@ export const ObservabilityConfigSchema = z.object({
   trackCost: z.boolean().default(true),
 });
 
+/** Zod schema validating a hook config. */
 export const HookConfigSchema = z.object({
   beforeInvocation: z.boolean().default(false),
   afterInvocation: z.boolean().default(false),
@@ -120,6 +135,7 @@ export const HookConfigSchema = z.object({
   afterToolCall: z.boolean().default(false),
 });
 
+/** Zod schema validating a retry spec. */
 export const RetrySpecSchema = z.object({
   kind: z.enum(['constant', 'linear', 'exponential']).default('exponential'),
   maxAttempts: z.number().int().min(1).max(10).default(3),
@@ -127,29 +143,34 @@ export const RetrySpecSchema = z.object({
   maxDelayMs: z.number().int().min(1000).default(10000),
 });
 
+/** Zod schema validating a limits spec. */
 export const LimitsSpecSchema = z.object({
   turns: z.number().int().min(1).optional(),
   outputTokens: z.number().int().min(1).optional(),
   totalTokens: z.number().int().min(1).optional(),
 });
 
+/** Zod schema validating a state config. */
 export const StateConfigSchema = z.object({
   enabled: z.boolean().default(false),
   type: z.enum(['stateless', 'session', 'persistent']).default('stateless'),
   retentionSec: z.number().int().min(0).optional(),
 });
 
+/** Zod schema validating a storage config. */
 export const StorageConfigSchema = z.object({
   kind: z.enum(['test', 'custom']).default('test'),
   path: z.string().optional(),
 });
 
+/** Zod schema validating a conversation manager config. */
 export const ConversationManagerConfigSchema = z.object({
   kind: z.enum(['sliding-window', 'summarizing']).default('sliding-window'),
   windowSize: z.number().int().min(1).optional(),
   summaryRatio: z.number().min(0).max(1).optional(),
 });
 
+/** Zod schema validating an evaluation config. */
 export const EvaluationConfigSchema = z.object({
   datasets: z.array(z.string()),
   scorers: z.array(z.string()),
@@ -157,14 +178,17 @@ export const EvaluationConfigSchema = z.object({
   primaryScorer: z.string().optional(),
 });
 
+/** Zod schema validating a manifest edge. */
 export const ManifestEdgeSchema = z.object({
   from: z.string().min(1),
   to: z.string().min(1),
   mapping: z.record(z.string(), z.string()).default({}),
 });
 
+/** A node of a manifest graph; a node is a sub-capability manifest. */
 export type ManifestNodeInput = SubCapabilityManifest;
 
+/** Zod schema validating a sub capability manifest. */
 export const SubCapabilityManifestSchema: z.ZodType<SubCapabilityManifest> = z.lazy(() =>
   z.object({
     id: z.string().min(1),
@@ -185,6 +209,11 @@ export const SubCapabilityManifestSchema: z.ZodType<SubCapabilityManifest> = z.l
   }),
 );
 
+/**
+ * Zod schema for a capability manifest: prompt, model, runtime policy, graph nodes and edges,
+ * tools, guardrails and evaluation intent. Every manifest is validated against it before it is
+ * stored or executed.
+ */
 export const ManifestSchema: z.ZodType<Manifest> = z.object({
   id: z.string().min(1),
   version: z.number().int().min(1),
@@ -264,6 +293,7 @@ function validateDag(
   }
 }
 
+/** Zod schema validating the request body that creates a release. */
 export const CreateReleaseSchema = z.object({
   capabilityId: z.string().uuid(),
   capabilityVersion: z.number().int().positive(),
@@ -271,23 +301,27 @@ export const CreateReleaseSchema = z.object({
   canaryPercent: z.number().int().min(0).max(100).optional().default(0),
 });
 
+/** Zod schema validating the request body that creates a dataset. */
 export const CreateDatasetSchema = z.object({
   capabilityId: z.string().uuid(),
   name: z.string().min(1).max(255),
   description: z.string().max(2000).optional().default(''),
 });
+/** Zod schema validating the request body that creates a dataset case. */
 export const CreateDatasetCaseSchema = z.object({
   inputs: z.record(z.string(), z.unknown()),
   expected: z.record(z.string(), z.unknown()),
   description: z.string().max(2000).optional().default(''),
 });
 
+/** Zod schema validating the request body that creates an eval run. */
 export const CreateEvalRunSchema = z.object({
   releaseId: z.string().uuid(),
   datasetId: z.string().uuid(),
   scorer: z.string().min(1),
 });
 
+/** Zod schema validating the request body that creates an alert rule. */
 export const CreateAlertRuleSchema = z.object({
   name: z.string().min(1).max(255),
   type: z.string().min(1),
@@ -298,8 +332,10 @@ export const CreateAlertRuleSchema = z.object({
   window: z.number().int().default(0),
   config: z.record(z.string(), z.unknown()).optional(),
 });
+/** Zod schema validating the request body that updates an alert rule. */
 export const UpdateAlertRuleSchema = CreateAlertRuleSchema.partial();
 
+/** Zod schema validating the request body that creates a precondition. */
 export const CreatePreconditionSchema = z.object({
   capabilityId: z.string().uuid(),
   name: z.string().min(1).max(255),
@@ -308,6 +344,7 @@ export const CreatePreconditionSchema = z.object({
   enabled: z.boolean().default(true),
 });
 
+/** Zod schema validating the request body that creates a schedule. */
 export const CreateScheduleSchema = z.object({
   workspaceId: z.string().uuid(),
   releaseId: z.string().uuid(),
@@ -316,46 +353,55 @@ export const CreateScheduleSchema = z.object({
   enabled: z.boolean().default(true),
 });
 
+/** Zod schema validating the request body that creates an user. */
 export const CreateUserSchema = z.object({
   email: z.string().email(),
   name: z.string().min(1).max(255),
   role: z.enum(['admin', 'editor', 'reader']).default('reader'),
 });
+/** Zod schema validating the request body that updates an user. */
 export const UpdateUserSchema = CreateUserSchema.partial();
 
+/** Zod schema validating the request body that creates an api key. */
 export const CreateApiKeySchema = z.object({
   name: z.string().min(1).max(255),
   role: z.enum(['admin', 'editor', 'reader']).default('reader'),
   expiresAt: z.string().datetime().optional(),
 });
 
+/** Zod schema validating the request body that creates a provider key. */
 export const CreateProviderKeySchema = z.object({
   providerName: z.string().min(1),
   keyName: z.string().min(1),
   encryptedKey: z.string().min(1),
 });
 
+/** Zod schema validating the request body that creates a webhook. */
 export const CreateWebhookSchema = z.object({
   url: z.string().url(),
   events: z.string().min(1),
   active: z.boolean().default(true),
 });
 
+/** Zod schema validating the request body that creates a notification group. */
 export const CreateNotificationGroupSchema = z.object({
   name: z.string().min(1).max(255),
   channels: z.array(z.string()).default([]),
 });
 
+/** Zod schema validating the request body that creates a recommendation. */
 export const CreateRecommendationSchema = z.object({
   capabilityVersionId: z.string().uuid(),
   type: z.string().min(1),
   payload: z.record(z.string(), z.unknown()),
 });
+/** Zod schema validating the request body that creates a decision. */
 export const CreateDecisionSchema = z.object({
   recommendationId: z.string().uuid(),
   payload: z.record(z.string(), z.unknown()),
 });
 
+/** Zod schema validating the request body that creates a lineage edge. */
 export const CreateLineageEdgeSchema = z.object({
   capabilityId: z.string().uuid(),
   parentCapabilityId: z.string().uuid(),
@@ -367,6 +413,7 @@ export const CreateLineageEdgeSchema = z.object({
   notes: z.record(z.string(), z.unknown()).optional().default({}),
 });
 
+/** Zod schema for `page` (default 1) and `pageSize` (default 20, at most 100) query parameters. */
 export const PaginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),

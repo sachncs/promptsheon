@@ -1,5 +1,7 @@
+/** Period a cost budget covers: `weekly` or `monthly`. */
 export type BudgetPeriod = 'weekly' | 'monthly';
 
+/** A spend limit in micro-dollars for an organization over a period, with an alert threshold. */
 export interface CostBudget {
   id: string;
   organizationId: string;
@@ -15,6 +17,7 @@ export interface CostBudget {
   lastAlertedAt: string | null;
 }
 
+/** A computed forecast: spend so far, projected spend and its low and high band. */
 export interface CostForecastSnapshot {
   id: string;
   organizationId: string;
@@ -33,6 +36,7 @@ export interface CostForecastSnapshot {
   computedAt: string;
 }
 
+/** A forecast snapshot with the alerts it raised. */
 export interface CostForecast {
   snapshot: CostForecastSnapshot;
   /** Per-budget alerts that would fire right now. */

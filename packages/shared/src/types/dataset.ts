@@ -1,3 +1,4 @@
+/** A named collection of evaluation cases for a capability. */
 export interface Dataset {
   id: string;
   capabilityId: string;
@@ -7,6 +8,7 @@ export interface Dataset {
   updatedAt: string;
 }
 
+/** One evaluation case: inputs and the expected output. */
 export interface DatasetCase {
   id: string;
   datasetId: string;

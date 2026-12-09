@@ -22,6 +22,7 @@ export interface Repository {
   updatedAt: string;
 }
 
+/** Fields to create a repository. */
 export interface RepositoryCreateInput {
   workspaceId: string;
   name: string;
@@ -33,6 +34,7 @@ export interface RepositoryCreateInput {
   requireSignedReleases?: boolean;
 }
 
+/** Fields of a repository that can change. */
 export interface RepositoryUpdateInput {
   name?: string;
   description?: string | null;
@@ -42,4 +44,5 @@ export interface RepositoryUpdateInput {
   requireSignedReleases?: boolean;
 }
 
+/** Who can see a repository: `private`, `internal` or `public`. */
 export const RepositoryVisibility = ['private', 'internal', 'public'] as const;

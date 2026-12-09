@@ -1,6 +1,7 @@
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 import { ManifestSchema } from './validation.js';
 
+/** Fields a test can override when building a valid manifest. */
 export type BuildManifestOverrides = {
   id?: string;
   version?: number;
@@ -18,6 +19,10 @@ export type BuildManifestOverrides = {
   metadata?: Record<string, unknown>;
 };
 
+/**
+ * Builds a manifest that passes {@link ManifestSchema}, with optional overrides. Intended for tests
+ * and fixtures.
+ */
 export function buildValidManifest(overrides: BuildManifestOverrides = {}): Record<string, unknown> {
   const model = {
     provider: 'openai',

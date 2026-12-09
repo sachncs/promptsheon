@@ -1,3 +1,4 @@
+/** A project grouping capabilities in a workspace. */
 export interface Project {
   id: string;
   workspaceId: string;

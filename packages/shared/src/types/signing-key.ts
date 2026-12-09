@@ -16,6 +16,7 @@ export interface SigningKey {
   deactivatedAt: string | null;
 }
 
+/** Fields to register an organization signing key from its public PEM. */
 export interface SigningKeyCreateInput {
   organizationId: string;
   label: string;

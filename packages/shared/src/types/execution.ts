@@ -1,3 +1,7 @@
+/**
+ * A recorded execution of a capability version: inputs, outputs, model, tokens, cost, latency and
+ * any error.
+ */
 export interface Execution {
   id: string;
   capabilityVersionId: string | null;
@@ -19,6 +23,7 @@ export interface Execution {
   inputHash: string | null;
 }
 
+/** The comparison of a replayed execution with its original. */
 export interface ExecutionReplay {
   id: string;
   originalExecutionId: string;
@@ -32,6 +37,7 @@ export interface ExecutionReplay {
   createdAt: string;
 }
 
+/** Nodes added, removed and changed by a replay and its cost and latency deltas. */
 export interface ReplayDiffSummary {
   addedNodes: string[];
   removedNodes: string[];

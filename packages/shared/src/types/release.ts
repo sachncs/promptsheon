@@ -1,3 +1,4 @@
+/** Lifecycle state of a release. */
 export type ReleaseStatus =
   | 'draft'
   | 'review'
@@ -6,8 +7,10 @@ export type ReleaseStatus =
   | 'active'
   | 'rolled_back';
 
+/** Deployment environment a release targets: `dev`, `staging` or `prod`. */
 export type Environment = 'dev' | 'staging' | 'prod';
 
+/** The allowed next states for each release state. {@link canTransition} reads it. */
 export const RELEASE_TRANSITIONS: Record<ReleaseStatus, ReleaseStatus[]> = {
   draft: ['review'],
   review: ['draft', 'approved'],
@@ -17,6 +20,10 @@ export const RELEASE_TRANSITIONS: Record<ReleaseStatus, ReleaseStatus[]> = {
   rolled_back: ['active'],
 };
 
+/**
+ * A capability version promoted toward an environment, with its approvals, canary share and
+ * signature.
+ */
 export interface Release {
   id: string;
   capabilityId: string;
@@ -37,6 +44,7 @@ export interface Release {
   promotionProposalId?: string | null | undefined;
 }
 
+/** One recorded change of a release's state, with who made it and why. */
 export interface ReleaseTransition {
   id: string;
   releaseId: string;
@@ -47,6 +55,7 @@ export interface ReleaseTransition {
   createdAt: string;
 }
 
+/** Every release state, in lifecycle order. */
 export const RELEASE_NEW_STATES: ReleaseStatus[] = [
   'draft',
   'review',
@@ -56,6 +65,7 @@ export const RELEASE_NEW_STATES: ReleaseStatus[] = [
   'rolled_back',
 ];
 
+/** True when a release may move from one state to another. */
 export function canTransition(from: ReleaseStatus, to: ReleaseStatus): boolean {
   return RELEASE_TRANSITIONS[from].includes(to);
 }

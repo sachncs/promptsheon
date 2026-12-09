@@ -1,3 +1,7 @@
+/**
+ * A capability's promises: blast radius, success rubric, input and output schemas and service-level
+ * targets.
+ */
 export interface CapabilityContract {
   capabilityId: string;
   blastRadius: string;

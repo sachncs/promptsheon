@@ -22,6 +22,7 @@ export interface RepoCommit {
   signedAt?: string | null;
 }
 
+/** Fields to record a repository commit. */
 export interface RepoCommitInput {
   repositoryId: string;
   ref: string;
@@ -31,6 +32,7 @@ export interface RepoCommitInput {
   message: string;
 }
 
+/** The fields a commit approval signature covers. */
 export interface SignedCommitPayload {
   commitOid: string;
   ref: string;

@@ -1,5 +1,6 @@
 import type { UserRole } from './user.js';
 
+/** Stored API key. Only the hash and a display prefix are kept; the token is shown once at creation. */
 export interface ApiKey {
   id: string;
   userId: string;

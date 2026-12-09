@@ -106,6 +106,7 @@ export const AgentSpecificationSchema = z.strictObject({
   metadata: JsonObjectSchema.default({}),
 });
 
+/** A validated agent specification inferred from {@link AgentSpecificationSchema}. */
 export type AgentSpecification = z.infer<typeof AgentSpecificationSchema>;
 
 const MAX_CANONICAL_DEPTH = 64;
