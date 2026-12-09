@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildEvaluatorRegistry, listEvaluators, getEvaluator } from '../src/evaluation/evaluators.js';
+import { buildEvaluatorRegistry, getEvaluator } from '../src/evaluation/evaluators.js';
 import { LLMScorer } from '../src/agents/evaluation/scorers.js';
 import type { AppConfig } from '@promptsheon/shared';
 import { buildTestConfig } from './helpers/config.js';
@@ -14,7 +14,7 @@ describe('buildEvaluatorRegistry', () => {
 
   it('evaluators include the credential-free deterministic scorer', () => {
     const reg = buildEvaluatorRegistry(buildConfig());
-    expect(listEvaluators(reg).sort()).toEqual([
+    expect([...reg.keys()].sort()).toEqual([
       'coherence', 'correctness', 'deterministic', 'goal-success-rate', 'helpfulness', 'llm-judge',
     ]);
   });
