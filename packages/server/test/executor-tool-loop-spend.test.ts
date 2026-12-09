@@ -66,6 +66,16 @@ describe('tool-loop spend control', () => {
     expect(harness.kinds()).toContain('cost_cap_blocked');
   });
 
+  it('prices each call of a loop on its own, not the loop total at the long-prompt tier', async () => {
+    // Six 20k-token calls: 120k in total passes the 100k long-prompt threshold, no single call does.
+    const model = new ScriptedModel([...loopingTurns(5), textTurn('done', TURN_USAGE)]);
+
+    const { trace } = await runLoop(model, ledgerCap(0.5));
+
+    expect(trace.status).toBe('completed');
+    expect(trace.nodeResults['n1']?.costUsd).toBeCloseTo(6 * 0.002, 9);
+  });
+
   it('lets a loop that stays within the caps finish', async () => {
     const model = new ScriptedModel([...loopingTurns(2), textTurn('done', TURN_USAGE)]);
 

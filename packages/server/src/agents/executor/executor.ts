@@ -4,6 +4,7 @@ import { SseHub } from '../../sse/hub.js';
 import { extractText } from '../utils.js';
 import { attachModelCallEvidence } from './model-call-evidence.js';
 import { attachSpendGuard } from './spend-guard.js';
+import { attachCallCostMeter } from './call-cost-meter.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { ProviderError } from '../../llm/provider-error.js';
 import { isTransientProviderError } from './error-classification.js';
@@ -509,12 +510,12 @@ export class ManifestGraphExecutor {
             const usage = agent.metrics?.accumulatedUsage;
             return usage ? toTokenUsage(usage) : undefined;
           };
+          const costMeter = attachCallCostMeter(agent, { modelId: node.manifest.model.modelId, usage: accumulatedUsage });
           const costCap = this.deps.costCap;
           const spendGuard = costCap ? attachSpendGuard(agent, {
-            modelId: node.manifest.model.modelId,
             estimateUsd: estimatedCostUsd,
             perInvocationUsd: costCap.perInvocationUsd,
-            usage: accumulatedUsage,
+            spentUsd: costMeter.spentUsd,
             heldUsd: () => reservedUsd,
             reserve: (additionalUsd) => {
               const verdict = this.checkCostHeadroom(ledgerScope, additionalUsd, costCap);
@@ -545,10 +546,7 @@ export class ManifestGraphExecutor {
             this.liveAgents.delete(agentKey);
             // Usage accumulated over every completed turn is billed even when a later turn failed.
             const usage = agent.metrics?.accumulatedUsage;
-            settleOnce({
-              costUsd: usage ? computeCostUsd(node.manifest.model.modelId, toTokenUsage(usage)) ?? 0 : 0,
-              totalTokens: usage?.totalTokens ?? 0,
-            });
+            settleOnce({ costUsd: costMeter.spentUsd(), totalTokens: usage?.totalTokens ?? 0 });
           }
           const blockedReason = spendGuard?.blockedReason();
           if (blockedReason !== undefined) throw new NodeBlockedError(`cost-cap: ${blockedReason}`);

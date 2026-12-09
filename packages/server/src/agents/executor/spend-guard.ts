@@ -1,16 +1,13 @@
 import { BeforeModelCallEvent, type Agent } from '@strands-agents/sdk';
-import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
 
 /** Dependencies of {@link attachSpendGuard}. */
 export interface SpendGuardOptions {
-  /** Model whose price turns accumulated token usage into USD. */
-  modelId: string;
   /** Estimated cost of one more model call, as used by the pre-invocation check. */
   estimateUsd: number;
   /** Per-invocation cap: the cost of the whole tool loop, including the next call, must stay within it. */
   perInvocationUsd: number;
-  /** Token usage accumulated by the agent so far. */
-  usage(): TokenUsage | undefined;
+  /** USD the tool loop has spent so far. */
+  spentUsd(): number;
   /** USD currently held for the node (its reservation against the daily caps). */
   heldUsd(): number;
   /**
@@ -32,7 +29,7 @@ export interface SpendGuard {
  * Cancels a tool loop's follow-up model calls once they would overspend.
  *
  * The pre-invocation check only covers the first call. Before every later
- * call this hook prices the usage accumulated so far plus one more estimated
+ * call this hook takes the spend so far plus one more estimated
  * call, refuses when that exceeds the per-invocation cap, and otherwise tops
  * the node's reservation up to that amount or refuses when the daily caps
  * have no room. The SDK ends a cancelled loop as a normal turn, so the caller
@@ -48,8 +45,7 @@ export function attachSpendGuard(agent: Agent, options: SpendGuardOptions): Spen
       return;
     }
     if (modelCalls === 1) return;
-    const usage = options.usage();
-    const spentUsd = usage ? computeCostUsd(options.modelId, usage) ?? 0 : 0;
+    const spentUsd = options.spentUsd();
     const requiredUsd = spentUsd + options.estimateUsd;
     const refusal = requiredUsd > options.perInvocationUsd
       ? `per-invocation $${options.perInvocationUsd} exceeded after $${spentUsd.toFixed(6)} spent in the tool loop`

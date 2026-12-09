@@ -1,5 +1,6 @@
 import { AfterModelCallEvent, BeforeModelCallEvent, type Agent } from '@strands-agents/sdk';
 import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
+import { usageDelta } from './call-cost-meter.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 
 /** Dependencies of {@link attachModelCallEvidence}. */
@@ -32,13 +33,7 @@ export function attachModelCallEvidence(agent: Agent, options: ModelCallEvidence
   });
   agent.addHook(AfterModelCallEvent, (event) => {
     if (skipped || event.error || !event.stopData) return;
-    const after = options.usage();
-    const delta: TokenUsage = {
-      inputTokens: (after?.inputTokens ?? 0) - (usageBefore?.inputTokens ?? 0),
-      outputTokens: (after?.outputTokens ?? 0) - (usageBefore?.outputTokens ?? 0),
-      cacheReadInputTokens: (after?.cacheReadInputTokens ?? 0) - (usageBefore?.cacheReadInputTokens ?? 0),
-      cacheWriteInputTokens: (after?.cacheWriteInputTokens ?? 0) - (usageBefore?.cacheWriteInputTokens ?? 0),
-    };
+    const delta = usageDelta(options.usage(), usageBefore);
     const text = event.stopData.message.content
       .flatMap((block) => (block.type === 'textBlock' ? [block.text] : []))
       .join('');
