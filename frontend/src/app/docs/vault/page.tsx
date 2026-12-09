@@ -23,8 +23,8 @@ export default function VaultDoc() {
 
       <h2>Swapping to a real KMS</h2>
       <p>The <code>Kms</code> interface is two methods: <code>resolve(fingerprint)</code> and
-        <code>generate(label)</code>. Production deployments ship <code>AwsSecretsManagerKms</code>,
-        <code>VaultKms</code>, or <code>DopplerKms</code> by satisfying the interface — the rest of
+        <code>generate(label)</code>. No cloud adapter ships with Promptsheon: to use AWS Secrets Manager, Vault or Doppler,
+        implement the interface and pass it to the vault. The rest of
         the vault never touches the cipher directly.</p>
 
       <DocNext href="/docs/signing" label="Operator signing keys" />
