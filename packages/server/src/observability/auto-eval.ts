@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { JUDGE_PASS_THRESHOLD, parseJudgeJson } from '../evaluation/judge.js';
 import type { TraceRepo } from '../repos/trace.js';
 import type { TraceScoreRepo } from '../repos/trace-score.js';
 import type { LlmRouter, LlmCompleteRequest } from '../llm/router.js';
@@ -18,7 +20,7 @@ export interface EvalResult {
 /**
  * Built-in deterministic evaluators. These run synchronously on
  * the trace data the executor already persisted — no extra LLM
- * calls. LLM-as-judge evaluators live in `lib/evaluators/llm-judge.ts`.
+ * calls. The optional LLM judge is built per run by {@link AutoEval}.
  *
  * To register a new evaluator: implement Evaluator, then add it
  * to `BUILTIN_EVALUATORS` below.
@@ -49,9 +51,7 @@ export interface EvaluatorContext {
 class LatencyBudgetEvaluator implements Evaluator {
   readonly name = 'latency-budget';
   readonly kind = 'deterministic' as const;
-  constructor(private readonly budgetMs: number) {
-    this.budgetMs = budgetMs;
-  }
+  constructor(private readonly budgetMs: number) {}
   async run(ctx: EvaluatorContext): Promise<EvalResult> {
     const spans = ctx.spans;
     if (spans.length === 0) {
@@ -101,9 +101,7 @@ class ErrorRateEvaluator implements Evaluator {
 class OutputShapeEvaluator implements Evaluator {
   readonly name = 'output-shape';
   readonly kind = 'deterministic' as const;
-  constructor(private readonly schema: { fields: string[] }) {
-    this.schema = schema;
-  }
+  constructor(private readonly schema: { fields: string[] }) {}
   async run(ctx: EvaluatorContext): Promise<EvalResult> {
     const text = ctx.outputText ?? '';
     let parsed: Record<string, unknown> | null = null;
@@ -136,9 +134,7 @@ class OutputShapeEvaluator implements Evaluator {
 class TokenCostEvaluator implements Evaluator {
   readonly name = 'token-cost';
   readonly kind = 'deterministic' as const;
-  constructor(private readonly costBudgetUsd: number) {
-    this.costBudgetUsd = costBudgetUsd;
-  }
+  constructor(private readonly costBudgetUsd: number) {}
   async run(ctx: EvaluatorContext): Promise<EvalResult> {
     const totalCost = ctx.spans.reduce((acc, s) => acc + (s.costUsd ?? 0), 0);
     return {
@@ -151,12 +147,27 @@ class TokenCostEvaluator implements Evaluator {
   }
 }
 
-/** LLM-as-judge evaluator — async, runs through the gateway. */
+const JudgeScoreSchema = z.object({
+  score: z.number().finite().min(0).max(1),
+  rationale: z.string().optional(),
+});
+
+/** Where and with what an auto-eval judge call runs. */
+interface JudgeTarget {
+  provider: string;
+  model: string;
+}
+
+/**
+ * LLM-as-judge evaluator. It goes through the router (so spend is metered)
+ * against the configured provider and model, and records a `judge_error`
+ * row, never a score, when the reply is unusable.
+ */
 class LlmJudgeEvaluator implements Evaluator {
   readonly name = 'llm-judge';
   readonly kind = 'llm' as const;
   constructor(
-    private readonly deps: { router: Pick<LlmRouter, 'complete'>; prompt: string; judgeModel: string },
+    private readonly deps: { router: Pick<LlmRouter, 'complete'>; prompt: string; target: JudgeTarget },
   ) {}
   async run(ctx: EvaluatorContext): Promise<EvalResult> {
     const request: LlmCompleteRequest = {
@@ -169,22 +180,20 @@ class LlmJudgeEvaluator implements Evaluator {
         '',
         'Reply with JSON of the shape {"score": <0-1 number>, "rationale": "<short reason>"}. No other text.',
       ].join('\n'),
-      model: this.deps.judgeModel,
+      model: this.deps.target.model,
+      provider: this.deps.target.provider,
+      // Required by the router type; it omits it on the wire for models that reject sampling parameters.
       temperature: 0,
-      provider: 'openai',
     };
     try {
-      const r = await this.deps.router.complete(request);
-      const json = JSON.parse(r.content.match(/\{[\s\S]*\}/)?.[0] ?? '{}') as {
-        score?: number;
-        rationale?: string;
-      };
+      const reply = await this.deps.router.complete(request);
+      const judged = parseJudgeJson(reply.content, JudgeScoreSchema);
       return {
         evaluator: this.name,
         name: 'judge_score',
-        value: typeof json.score === 'number' ? json.score : null,
-        label: json.score === undefined ? 'parse_failed' : json.score >= 0.5 ? 'pass' : 'fail',
-        rationale: json.rationale ?? null,
+        value: judged.score,
+        label: judged.score >= JUDGE_PASS_THRESHOLD ? 'pass' : 'fail',
+        rationale: judged.rationale ?? null,
       };
     } catch (err) {
       return {
@@ -192,7 +201,7 @@ class LlmJudgeEvaluator implements Evaluator {
         name: 'judge_score',
         value: null,
         label: 'judge_error',
-        rationale: (err as Error).message,
+        rationale: err instanceof Error ? err.message : String(err),
       };
     }
   }
@@ -226,18 +235,32 @@ export function resetEvaluators(): void {
   REGISTRY.push(new TokenCostEvaluator(0.05));
 }
 
+/** Per-run auto-eval options. */
 export interface RunAutoEvalOptions {
+  /** Opts in to the LLM judge and names its model. Without it only deterministic evaluators run. */
   judgeModel?: string;
+  /** Overrides the configured provider for the judge. */
+  judgeProvider?: string;
   judgePrompt?: string;
 }
+
+const DEFAULT_JUDGE_PROMPT = 'Rate the answer on correctness, helpfulness, and safety.';
 
 /**
  * AutoEval — runs every registered evaluator against a single
  * trace_run and persists the results to trace_scores.
+ *
+ * The optional LLM judge runs against `judgeDefaults` (the server's
+ * configured provider) unless the caller overrides it.
  */
 export class AutoEval {
   constructor(
-    private readonly deps: { traceRepo: TraceRepo; scoreRepo: TraceScoreRepo; router?: Pick<LlmRouter, 'complete'> },
+    private readonly deps: {
+      traceRepo: TraceRepo;
+      scoreRepo: TraceScoreRepo;
+      router?: Pick<LlmRouter, 'complete'>;
+      judgeDefaults?: { provider: string };
+    },
   ) {}
 
   async run(traceRunId: string, opts: RunAutoEvalOptions = {}): Promise<number> {
@@ -262,29 +285,17 @@ export class AutoEval {
       model: run.model,
     };
     let written = 0;
-    for (const ev of REGISTRY) {
+    for (const ev of [...REGISTRY, ...this.judgeEvaluators(opts)]) {
       let result: EvalResult;
-      if (ev.kind === 'llm' && (!this.deps.router || !opts.judgeModel)) {
-        // LLM judges require explicit opt-in (judgeModel). Skip
-        // silently when not configured so a missing key doesn't
-        // break auto-eval.
-        continue;
-      }
       try {
-        result = ev.kind === 'llm' && this.deps.router
-          ? await new LlmJudgeEvaluator({
-              router: this.deps.router,
-              prompt: opts.judgePrompt ?? 'Rate the answer on correctness, helpfulness, and safety.',
-              judgeModel: opts.judgeModel ?? 'gpt-4',
-            }).run(ctx)
-          : await ev.run(ctx);
+        result = await ev.run(ctx);
       } catch (err) {
         result = {
           evaluator: ev.name,
           name: 'evaluator_error',
           value: null,
           label: 'error',
-          rationale: (err as Error).message,
+          rationale: err instanceof Error ? err.message : String(err),
         };
       }
       this.deps.scoreRepo.record({
@@ -299,5 +310,30 @@ export class AutoEval {
       written += 1;
     }
     return written;
+  }
+
+  /** The judge, when the caller opted in (`judgeModel`) and a router is available. */
+  private judgeEvaluators(opts: RunAutoEvalOptions): Evaluator[] {
+    const { router, judgeDefaults } = this.deps;
+    if (!router || !opts.judgeModel) return [];
+    const provider = opts.judgeProvider ?? judgeDefaults?.provider;
+    if (!provider) {
+      return [{
+        name: 'llm-judge',
+        kind: 'llm',
+        run: async () => ({
+          evaluator: 'llm-judge',
+          name: 'judge_score',
+          value: null,
+          label: 'judge_error',
+          rationale: 'no judge provider configured',
+        }),
+      }];
+    }
+    return [new LlmJudgeEvaluator({
+      router,
+      prompt: opts.judgePrompt ?? DEFAULT_JUDGE_PROMPT,
+      target: { provider, model: opts.judgeModel },
+    })];
   }
 }
