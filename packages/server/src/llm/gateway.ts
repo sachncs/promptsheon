@@ -2,7 +2,7 @@ import { computeCostUsd } from './pricing.js';
 import { createHash } from 'node:crypto';
 import { LlmRouter, type LlmCompleteRequest } from '../llm/router.js';
 import { isNormalStop, type LlmStopReason, type LlmStreamChunk } from './completion-types.js';
-import { countsAgainstCircuit } from './provider-error.js';
+import { countsAgainstCircuit, isRequestFault } from './provider-error.js';
 import { CircuitBreaker } from '../application/execution-resilience.js';
 
 /**
@@ -410,8 +410,8 @@ export class Gateway {
         return { ...result, provider, latencyMs: Date.now() - started, cacheHit: false };
       } catch (err) {
         lastError = err;
-        // The caller gave up; trying more providers would only waste spend.
-        if (request.signal?.aborted) throw err;
+        // The caller gave up, or the request itself was at fault: trying more providers would only waste spend.
+        if (request.signal?.aborted || isRequestFault(err)) throw err;
       }
     }
     throw lastError ?? new Error('all providers in fallback chain failed');
@@ -476,7 +476,7 @@ export class Gateway {
         return;
       } catch (err) {
         lastError = err;
-        if (sawChunk || request.signal?.aborted) throw err;
+        if (sawChunk || request.signal?.aborted || isRequestFault(err)) throw err;
       }
     }
     throw lastError ?? new Error('all providers in fallback chain failed');

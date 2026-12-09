@@ -116,6 +116,19 @@ export function countsAgainstCircuit(error: unknown): boolean {
   return !(error instanceof ProviderError) || error.retryable;
 }
 
+/** Kinds that blame the request or its content, not the provider that answered it. */
+const REQUEST_FAULT_KINDS: ReadonlySet<ProviderErrorKind> = new Set<ProviderErrorKind>(['client_error', 'refusal', 'unexpected_output']);
+
+/**
+ * True when another provider would fail the same way: the request was
+ * rejected as malformed, or the model refused or answered with something
+ * other than text. Falling back on these only repeats the spend, and for a
+ * refusal it would shop the prompt around until some model complies.
+ */
+export function isRequestFault(error: unknown): boolean {
+  return error instanceof ProviderError && REQUEST_FAULT_KINDS.has(error.kind);
+}
+
 /** Bounded retry settings. Delays are in milliseconds. */
 export interface RetryPolicy {
   /** Total attempts including the first; 1 disables retrying. */
