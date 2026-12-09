@@ -16,6 +16,7 @@ export class CliError extends Error {
   }
 }
 
+/** The API could not be reached. */
 export class NetworkError extends CliError {
   constructor(message: string, detail?: unknown) {
     super(EXIT.NETWORK_ERROR, message, detail);
@@ -23,6 +24,7 @@ export class NetworkError extends CliError {
   }
 }
 
+/** The API answered with an error status. */
 export class ApiError extends CliError {
   constructor(
     public readonly status: number,
@@ -34,6 +36,7 @@ export class ApiError extends CliError {
   }
 }
 
+/** The requested resource does not exist (HTTP 404). */
 export class NotFoundError extends CliError {
   constructor(what: string, id: string) {
     super(EXIT.NOT_FOUND, `${what} ${id} not found`);
@@ -41,6 +44,7 @@ export class NotFoundError extends CliError {
   }
 }
 
+/** Credentials are missing or rejected. */
 export class AuthError extends CliError {
   constructor(message = 'PROMPTSHEON_API_KEY missing or rejected') {
     super(EXIT.AUTH_ERROR, message);
@@ -48,6 +52,7 @@ export class AuthError extends CliError {
   }
 }
 
+/** The command line arguments are invalid. */
 export class BadArgsError extends CliError {
   constructor(message: string) {
     super(EXIT.BAD_ARGS, message);

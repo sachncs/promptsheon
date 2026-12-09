@@ -34,6 +34,7 @@ export interface LlamaindexMessageLike {
   content: string;
 }
 
+/** Completion request in LlamaIndex's shape. */
 export interface LlamaindexCompletionRequest {
   prompt?: string | undefined;
   messages?: LlamaindexMessageLike[] | undefined;
@@ -44,11 +45,13 @@ export interface LlamaindexCompletionRequest {
   stop?: string[] | undefined;
 }
 
+/** A chat message in LlamaIndex's shape. */
 export interface LlamaindexChatMessage {
   role: string;
   content: string;
 }
 
+/** Completion response in LlamaIndex's shape. */
 export interface LlamaindexCompletionResponse {
   text: string;
   message: LlamaindexChatMessage;
@@ -64,6 +67,7 @@ interface OpenAiResponse {
   choices?: OpenAiChoice[];
 }
 
+/** LlamaIndex-compatible LLM that sends completions through the Promptsheon gateway. */
 export class PromptsheonLLM {
   readonly metadata: {
     model: string;
