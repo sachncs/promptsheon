@@ -51,9 +51,8 @@ function devKeyBytes(): Buffer {
 /**
  * KMS abstraction. The default `LocalKms` returns keys from the
  * dev-materialised keyring table; production deployments swap in
- * `AwsSecretsManagerKms` / `VaultKms` / `DopplerKms` by satisfying
- * the same shape — the rest of the vault never touches the
- * cipher directly.
+ * a provider-backed implementation by satisfying the same shape —
+ * the rest of the vault never touches the cipher directly.
  */
 export interface Kms {
   /** Resolve the bytes of a key by its fingerprint, or null. */
