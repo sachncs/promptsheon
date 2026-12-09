@@ -73,7 +73,7 @@ export function renderMarkdown(report: Report): string {
     `- git sha: ${p.gitSha}`,
     `- prompt hash: ${p.promptHash}`,
     `- Strands SDK ${p.sdkVersion}, Node ${p.nodeVersion}, price table ${p.priceTableVersion}`,
-    `- trials per case: ${report.trialsPerCase}; live spend: $${report.spendUsd.toFixed(4)}`,
+    `- trials per case: ${report.trialsPerCase}; cumulative ledger spend: $${report.spendUsd.toFixed(4)}`,
     '',
     '## Pass rates',
     '',
