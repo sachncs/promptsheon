@@ -80,6 +80,11 @@ function issueE2eSessionKey(
   return apiKey;
 }
 
+/**
+ * Registers the bootstrap HTTP routes on the Fastify app. Serves `GET /api/bootstrap/status`, `GET
+ * /api/bootstrap/admin`, `POST /api/bootstrap/admin`, `POST /api/bootstrap/validate-llm` and 1
+ * more.
+ */
 export function registerBootstrapRoutes(
   app: FastifyInstance,
   deps: {

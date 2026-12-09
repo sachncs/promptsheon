@@ -11,6 +11,7 @@ function toResult(row: Record<string, unknown>): EvalResult {
   return { ...value, passed: Boolean(value['passed']) } as unknown as EvalResult;
 }
 
+/** SQLite repository for the `eval_runs` table, using prepared statements. */
 export class EvalRepo {
   constructor(private db: Database.Database) {}
 

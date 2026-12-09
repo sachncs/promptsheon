@@ -12,6 +12,10 @@ import type { EvidenceRecorder } from '../observability/evidence-sink.js';
 import type { TraceRepo } from '../repos/trace.js';
 import type { UserQuotaRepo, UserQuotaViolation } from '../repos/user-quota.js';
 
+/**
+ * Raised when submitting a job would exceed the user's daily quota. Carries HTTP status 429 plus
+ * the exceeded limit and current use.
+ */
 export class UserQuotaExceededError extends Error {
   readonly statusCode = 429;
 
@@ -24,6 +28,7 @@ export class UserQuotaExceededError extends Error {
   get used(): number { return this.violation.used; }
 }
 
+/** Raised when an agent specification is not visible from the workspace a job was submitted under. */
 export class ExecutionWorkspaceScopeError extends Error {
   constructor(jobId: string, workspaceId: string) {
     super(`execution job ${jobId} is not in workspace ${workspaceId}`);

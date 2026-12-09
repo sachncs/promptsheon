@@ -1,6 +1,10 @@
 import type { TraceOperationalSummary, TracePromptRisk, TraceRun, TraceSpan } from '../repos/trace.js';
 import type { TraceScore } from '../repos/trace-score.js';
 
+/**
+ * Filters and paging for listing traces: environment, status, name substring, actor and a time
+ * range.
+ */
 export interface TraceListOptions {
   page?: number;
   pageSize?: number;
@@ -12,11 +16,13 @@ export interface TraceListOptions {
   toTime?: string;
 }
 
+/** Look-back window in days and optional environment for trace roll-ups. */
 export interface TraceRollupOptions {
   days?: number;
   environment?: string;
 }
 
+/** Look-back window in days and optional evaluator for summarising trace scores. */
 export interface TraceScoreSummaryOptions {
   days?: number;
   evaluator?: string;
@@ -56,17 +62,20 @@ interface TraceEvaluator {
   run(traceRunId: string, options: TraceAutoEvalOptions): Promise<number>;
 }
 
+/** Repositories and the evaluator a trace service is built from. */
 export interface TraceServiceDependencies {
   traces: TraceStore;
   scores: TraceScoreStore;
   evaluator: TraceEvaluator;
 }
 
+/** A trace run with its spans. */
 export interface TraceDetail {
   run: TraceRun;
   spans: TraceSpan[];
 }
 
+/** A trace run with the scores recorded against it and their count. */
 export interface TraceScores {
   run: TraceRun;
   items: TraceScore[];
@@ -120,6 +129,7 @@ export class TraceService {
   }
 }
 
+/** Builds the trace service from its dependencies. */
 export function createTraceService(deps: TraceServiceDependencies): TraceService {
   return new TraceService(deps);
 }

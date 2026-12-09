@@ -30,6 +30,10 @@ function rowToBudget(r: BudgetRow): CostBudget {
   };
 }
 
+/**
+ * Fields that define a cost budget: organization, label, period, limit in micro-dollars, alert
+ * threshold and enabled flag.
+ */
 export interface BudgetInput {
   organizationId: string;
   label: string;

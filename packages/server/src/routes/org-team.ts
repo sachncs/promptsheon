@@ -45,6 +45,10 @@ const OrganizationMemberParamsSchema = z.object({
 const adminOnly = cedarGate({ action: 'Budget::Create', resource: 'default' });
 const adminOrApprover = cedarGate({ action: 'Registry::Sign', resource: 'default' });
 
+/**
+ * Registers the org team HTTP routes on the Fastify app. Serves `GET /api/orgs`, `POST /api/orgs`,
+ * `GET /api/orgs/:id`, `PUT /api/orgs/:id` and 5 more.
+ */
 export function registerOrgTeamRoutes(app: FastifyInstance, deps: {
   orgRepo: OrgRepo; teamRepo: TeamRepo; membershipRepo: MembershipRepo;
 }) {

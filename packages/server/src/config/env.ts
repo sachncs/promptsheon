@@ -68,6 +68,10 @@ function envFloat(key: string, fallback: number): number {
 /** Spend caps applied when no `PROMPTSHEON_COST_*` override is set. */
 export const DEFAULT_COST_CAPS = { perInvocationUsd: 5, orgDailyUsd: 100, capabilityDailyUsd: 50 } as const;
 
+/**
+ * Reads configuration from the environment (and `.env`, which never overrides real variables).
+ * Throws on a malformed value; semantic checks live in {@link validateConfig}.
+ */
 export function loadConfig(): AppConfig {
   const frontendPort = envInt('PROMPTSHEON_FRONTEND_PORT', 3000);
   return {

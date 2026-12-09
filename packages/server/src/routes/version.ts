@@ -27,6 +27,11 @@ function requireOrganization(request: FastifyRequest, reply: FastifyReply): stri
   return null;
 }
 
+/**
+ * Registers the version HTTP routes on the Fastify app. Serves `GET /api/capability-versions`, `GET
+ * /api/capability-versions/:id`, `GET /api/capability-versions/:versionId/manifest`, `POST
+ * /api/capability-versions` and 1 more.
+ */
 export function registerVersionRoutes(
   app: FastifyInstance,
   repo: VersionRepo,

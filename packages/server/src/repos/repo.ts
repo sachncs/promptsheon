@@ -37,6 +37,7 @@ function toRepository(row: RepositoryRow): Repository {
   };
 }
 
+/** SQLite repository for the `repositories` table, using prepared statements. */
 export class RepoRepo extends BaseRepo<Repository> {
   constructor(db: Database.Database) {
     super(db, 'repositories');
@@ -164,6 +165,7 @@ function slugify(input: string): string {
     .slice(0, 60);
 }
 
+/** Raised when creating a repository whose name already exists in the workspace. */
 export class RepositoryExistsError extends Error {
   constructor(workspaceId: string, slug: string) {
     super(`repository already exists: ${workspaceId}/${slug}`);

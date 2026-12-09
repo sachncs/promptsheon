@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 
+/** One search hit with the kind and id of the resource, a title and a body excerpt. */
 export interface SearchResult {
   kind: string;
   resourceId: string;

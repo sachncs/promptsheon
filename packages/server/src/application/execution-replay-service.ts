@@ -6,6 +6,7 @@ import { TraceRepo } from '../repos/trace.js';
 import type { ExecutionTrace, ExecuteOptions } from '../agents/executor/index.js';
 import { safeErrorMessage } from '../observability/error-message.js';
 
+/** Port that re-executes a manifest with the recorded inputs of an earlier execution. */
 export interface ReplayExecutor {
   execute(
     manifestHash: string,
@@ -224,6 +225,10 @@ export class ExecutionReplayService {
   }
 }
 
+/**
+ * Outcome of replaying an execution: the original and replayed executions, their diff and whether
+ * the outputs matched.
+ */
 export interface ReplayResult {
   original: Execution;
   replayed: Execution;
@@ -231,6 +236,7 @@ export interface ReplayResult {
   outcome: 'completed' | 'diverged';
 }
 
+/** Raised when the execution to replay does not exist in the organization. */
 export class ReplayNotFoundError extends Error {
   constructor(public readonly executionId: string) {
     super(`execution ${executionId} not found or has no replayable manifest link`);
@@ -238,6 +244,7 @@ export class ReplayNotFoundError extends Error {
   }
 }
 
+/** Raised when the manifest an execution ran is no longer stored, so it cannot be replayed. */
 export class ReplayManifestMissingError extends Error {
   constructor(
     public readonly executionId: string,

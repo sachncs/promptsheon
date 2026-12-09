@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 
+/** A configured outgoing webhook: target URL, subscribed events and active flag. */
 export interface OutgoingWebhookRecord {
   id: string;
   organizationId: string;

@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 
+/** Metadata of a stored secret. The plaintext is never part of this record. */
 export interface VaultSecret {
   id: string;
   organizationId: string;
@@ -11,6 +12,7 @@ export interface VaultSecret {
   rotatedAt: string | null;
 }
 
+/** A wrapped data key in the vault keyring, with its fingerprint and active flag. */
 export interface VaultKeyringEntry {
   id: number;
   label: string;
@@ -61,6 +63,10 @@ export interface Kms {
   generate(label: string): { fingerprint: string; key: Buffer };
 }
 
+/**
+ * Key-management implementation that keeps the master key in local configuration. Suitable for
+ * development and single-node installs; implement the `Kms` interface to use an external service.
+ */
 export class LocalKms implements Kms {
   constructor(private db: Database.Database) {}
 

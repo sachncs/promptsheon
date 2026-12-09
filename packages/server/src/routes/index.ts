@@ -116,6 +116,7 @@ import type { AgentSpecificationRepo } from '../repos/agent-specification.js';
 import type { DurableExecutionService } from '../application/durable-execution-service.js';
 import type { EvidenceRecorder } from '../observability/evidence-sink.js';
 
+/** Every collaborator the route modules need, assembled once by the composition root. */
 export interface AppDeps {
   nodeEnvironment: string;
   isAcceptingTraffic?: () => boolean;
@@ -208,6 +209,7 @@ export function resolveScimBearerToken(environment: string, configuredToken = pr
   return 'dev-scim-token';
 }
 
+/** Registers every route module on the app with its dependencies. */
 export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
   app.addHook('onRoute', (routeOptions) => {
     if (!routeOptions.url.startsWith('/api/') || routeOptions.url === '/api/openapi.json') return;

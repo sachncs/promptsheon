@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3';
 import { BaseRepo } from './base.js';
 import type { Paginated } from './base.js';
 
+/** SQLite repository for the `workspaces` table, using prepared statements. */
 export class WorkspaceRepo extends BaseRepo<Workspace> {
   constructor(db: Database.Database) {
     super(db, 'workspaces');

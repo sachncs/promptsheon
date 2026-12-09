@@ -35,6 +35,7 @@ function rowToFlag(r: FeatureFlagRow): FeatureFlag {
   };
 }
 
+/** SQLite repository for the `feature_flags` table, using prepared statements. */
 export class FeatureFlagRepo {
   constructor(private db: Database.Database) {}
 

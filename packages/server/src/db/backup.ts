@@ -2,17 +2,20 @@ import Database from 'better-sqlite3';
 import { chmod, copyFile, mkdir, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
+/** Result of an online backup: destination path and the pages copied and remaining. */
 export interface DatabaseBackupResult {
   destination: string;
   totalPages: number;
   remainingPages: number;
 }
 
+/** Result of a SQLite integrity check: whether it is valid and the raw result. */
 export interface DatabaseIntegrityResult {
   valid: boolean;
   result: string;
 }
 
+/** Source and destination paths of a completed restore. */
 export interface DatabaseRestoreResult {
   source: string;
   destination: string;

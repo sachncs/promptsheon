@@ -17,6 +17,10 @@ function requireOrganization(request: FastifyRequest, reply: FastifyReply): stri
   return null;
 }
 
+/**
+ * Registers the workspace HTTP routes on the Fastify app. Serves `GET /api/workspaces`, `GET
+ * /api/workspaces/:id`, `POST /api/workspaces`, `PUT /api/workspaces/:id` and 1 more.
+ */
 export function registerWorkspaceRoutes(app: FastifyInstance, service: WorkspaceService) {
   app.get('/api/workspaces', async (request, reply) => {
     const organizationId = requireOrganization(request, reply);

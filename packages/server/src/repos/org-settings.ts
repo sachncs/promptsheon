@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 
+/** Organization-level data residency and encryption settings. */
 export interface OrgSettings {
   orgId: string;
   residency: 'local' | 'us' | 'eu' | 'ap' | 'sa' | 'me' | 'af';
@@ -19,6 +20,7 @@ interface Row {
 const RESIDENCY: OrgSettings['residency'][] = ['local', 'us', 'eu', 'ap', 'sa', 'me', 'af'];
 const KMS: OrgSettings['kmsProvider'][] = ['local', 'aws-sm', 'hashicorp-vault', 'doppler'];
 
+/** SQLite repository for the `orgs` table, using prepared statements. */
 export class OrgSettingsRepo {
   constructor(private db: Database.Database) {}
 

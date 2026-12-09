@@ -39,6 +39,7 @@ interface SvidPayload {
   cls: string;
 }
 
+/** Identity, signing key, lifetime, scope and classification of an SVID to mint. */
 export interface MintSvidOptions {
   agentId: string;
   orgId: string;
@@ -52,6 +53,7 @@ export interface MintSvidOptions {
   issuedAt?: Date;
 }
 
+/** A verified SVID: its decoded payload and the digest it was signed over. */
 export interface SvidVerification {
   payload: SvidPayload;
   /** Hex of the SHA-256 of the canonical payload. */
@@ -61,6 +63,7 @@ export interface SvidVerification {
 const ISSUER = 'promptsheon';
 const SAFE_AGENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
+/** Signs a short-lived workload identity token (SVID) for an agent in an organization. */
 export function mintSVID(opts: MintSvidOptions): string {
   if (!SAFE_AGENT_ID.test(opts.agentId)) {
     throw new Error(`invalid agentId: ${opts.agentId}`);

@@ -25,6 +25,11 @@ export function computeHash(data: string, fipsMode: boolean): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
+/**
+ * Append-only audit log in which every entry commits to the hash of its predecessor, so any edit or
+ * deletion breaks verification. Supports append, verification, per-organization reads and ingestion
+ * of replicated entries.
+ */
 export class AuditChain {
   constructor(
     private db: Database.Database,

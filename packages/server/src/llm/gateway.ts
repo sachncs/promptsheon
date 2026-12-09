@@ -29,6 +29,10 @@ export interface CacheEntry {
   createdAt: string;
 }
 
+/**
+ * Fields that identify a cacheable completion. `scopeId` keeps tenants and actors apart so one
+ * cannot read another's cached response.
+ */
 export interface CacheLookup {
   prompt: string;
   model: string;
@@ -42,6 +46,10 @@ export interface CacheLookup {
   scopeId?: string;
 }
 
+/**
+ * Storage port behind {@link ResponseCache}: keyed get, set, delete, clear, size and trim, so
+ * memory and persistent stores are interchangeable.
+ */
 export interface ResponseCacheStore {
   get(hash: string): CacheEntry | null;
   set(entry: CacheEntry): void;
@@ -69,6 +77,10 @@ function cacheKey(input: CacheLookup): string {
   return createHash('sha256').update(payload).digest('hex');
 }
 
+/**
+ * Bounded least-recently-used cache of completions, keyed by {@link CacheLookup}. Reports hit and
+ * miss metrics.
+ */
 export class ResponseCache {
   private readonly store = new Map<string, CacheEntry>();
   private readonly maxEntries: number;
@@ -200,6 +212,10 @@ export interface GatewayRequest extends CacheLookup {
   apiKey?: string;
 }
 
+/**
+ * A completion returned by the gateway with its provider, model, token counts, cost, stop reason,
+ * whether it was served from cache (cost is then zero) and latency.
+ */
 export interface GatewayResponse {
   content: string;
   provider: string;
@@ -213,6 +229,7 @@ export interface GatewayResponse {
   latencyMs: number;
 }
 
+/** Provider, model, cache-hit flag and latency shared by the chunks of a streamed gateway response. */
 export interface GatewayStreamChunk extends LlmStreamChunk {
   provider: string;
   model: string;
@@ -220,6 +237,7 @@ export interface GatewayStreamChunk extends LlmStreamChunk {
   latencyMs?: number;
 }
 
+/** Remaining tokens of a rate-limit bucket and when it refills. */
 export interface RateLimitState {
   tokensRemaining: number;
   resetAt: number;
@@ -234,6 +252,10 @@ export interface RateLimiterMetrics {
   bucketEvictions: number;
 }
 
+/**
+ * Token-bucket limiter per actor. The number of buckets is capped, evicting the least recently
+ * updated, so unbounded actor ids cannot exhaust memory.
+ */
 export class RateLimiter {
   private readonly capacity: number;
   private readonly refillPerSecond: number;
@@ -318,6 +340,11 @@ export class RateLimiter {
 /** Outcome of a breaker-guarded call; failures that say nothing about provider health are returned, not thrown. */
 type GuardedOutcome<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
+/**
+ * Front door for model calls: applies the rate limit and response cache, routes to the provider
+ * through {@link LlmRouter}, and reports cost and stop reason. Supports buffered and streamed
+ * completions.
+ */
 export class Gateway {
   private readonly circuitBreakers = new Map<string, CircuitBreaker>();
 

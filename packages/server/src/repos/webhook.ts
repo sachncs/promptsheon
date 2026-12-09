@@ -2,6 +2,7 @@ import type { WebhookEndpoint } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { BaseRepo } from './base.js';
 
+/** SQLite repository for the `webhook_endpoints` table, using prepared statements. */
 export class WebhookRepo extends BaseRepo<WebhookEndpoint> {
   constructor(db: Database.Database) {
     super(db, 'webhook_endpoints');

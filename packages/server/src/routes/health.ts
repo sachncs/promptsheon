@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { HealthService } from '../application/health-service.js';
 import type { Gateway } from '../llm/gateway.js';
 
+/** Registers the health HTTP routes on the Fastify app. Serves `GET /api/health`, `GET /api/ready`. */
 export function registerHealthRoutes(app: FastifyInstance, service: HealthService, gateway?: Gateway) {
   app.get('/api/health', async (_request, reply) => {
     try {

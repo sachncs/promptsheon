@@ -7,6 +7,10 @@ export interface MutationEvaluationEvidenceStore {
   findVersionByIdInOrg(id: string, organizationId: string): EvalSuiteVersion | null;
 }
 
+/**
+ * Why an evaluation could not be attached to a mutation proposal: it does not exist, has no
+ * candidate manifest, or is no longer pending.
+ */
 export type MutationEvaluationAttachResult =
   | { kind: 'proposal-not-found' }
   | { kind: 'candidate-required' }

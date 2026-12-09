@@ -4,6 +4,10 @@ import type { AfterInvocationEvent } from '@strands-agents/sdk';
 import type { ManifestRepo } from '../repos/manifest.js';
 import type { TraceRepo } from '../repos/trace.js';
 
+/**
+ * Execution, manifest and trace identity plus repositories that the per-node metrics hooks write
+ * to.
+ */
 export interface MetricsHookContext {
   executionId: string;
   manifestHash: string;
@@ -113,6 +117,7 @@ export function createMetricsHook(ctx: MetricsHookContext): (event: AfterInvocat
   };
 }
 
+/** One node run as stored for metrics: timing, token counts, cost, status and any error. */
 export interface NodeRunRow {
   id: string;
   manifestHash: string;

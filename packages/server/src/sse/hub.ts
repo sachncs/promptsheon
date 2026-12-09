@@ -1,5 +1,9 @@
 import type { SseClient, SseEvent } from '@promptsheon/shared';
 
+/**
+ * Channel-based publish/subscribe hub for SSE clients. Runs a heartbeat timer, so call `destroy` to
+ * release it.
+ */
 export class SseHub {
   private clients = new Map<string, Set<SseClient>>();
   private heartbeatInterval: NodeJS.Timeout | null = null;

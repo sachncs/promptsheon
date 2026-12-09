@@ -24,6 +24,7 @@ const IdentityParamsSchema = z.object({
   id: z.string().trim().min(1).max(255),
 });
 
+/** Collaborators injected into the identity route registration. */
 export interface IdentityDeps {
   service: IdentityService;
 }

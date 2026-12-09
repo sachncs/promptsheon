@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { BaseRepo } from './base.js';
 
+/** A named score recorded against a trace, by an evaluator, with optional label and rationale. */
 export interface TraceScore {
   id: string;
   traceRunId: string;
@@ -14,6 +15,7 @@ export interface TraceScore {
   createdAt: string;
 }
 
+/** Fields needed to record a trace score. */
 export interface CreateTraceScoreInput {
   traceRunId: string;
   executionId?: string | null;

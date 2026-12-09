@@ -20,6 +20,10 @@ interface RouteDoc {
   responses?: Record<string, { description: string; schema?: z.ZodType<unknown> }>;
 }
 
+/**
+ * Documentation of one route (method, path, summary, tags and schemas) published in the OpenAPI
+ * document.
+ */
 export interface RouteSpec {
   method: PathMethod;
   path: string;
@@ -33,6 +37,7 @@ export interface RouteSpec {
 
 const docs = new Map<string, RouteDoc>();
 
+/** Adds a route's documentation to the OpenAPI registry. */
 export function registerRouteDoc(d: RouteSpec): void {
   const key = `${d.method.toUpperCase()} ${d.path}`;
   if (!docs.has(key)) docs.set(key, d);
@@ -113,6 +118,7 @@ function slimJsonSchema(s: ZodTypeLite): unknown {
   }
 }
 
+/** Serves the generated OpenAPI document at `GET /api/openapi.json`. */
 export function registerOpenApiRoutes(app: FastifyInstance): void {
   app.get('/api/openapi.json', async (_request, reply) => {
     const paths: Record<string, Record<string, unknown>> = {};

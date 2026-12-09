@@ -20,6 +20,7 @@ const ListCommitsQuerySchema = z.object({
 const RepositoryParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 const CommitParamsSchema = z.object({ oid: z.string().trim().min(1).max(200) });
 
+/** Collaborators injected into the commit route registration. */
 export interface CommitDeps {
   repositoryService: RepositoryService;
   branchRepo: BranchRepo;
@@ -31,6 +32,10 @@ function repositoryForRequest(repositoryService: RepositoryService, request: Fas
   return repositoryService.get(id, request.orgContext?.orgId);
 }
 
+/**
+ * Registers the commit HTTP routes on the Fastify app. Serves `POST /api/repos/:id/commits`, `GET
+ * /api/commits/:oid`, `GET /api/repos/:id/commits`.
+ */
 export function registerCommitRoutes(app: FastifyInstance, deps: CommitDeps): void {
   app.post('/api/repos/:id/commits', async (request, reply) => {
     const parsedParams = parseParams(reply, RepositoryParamsSchema, request.params);

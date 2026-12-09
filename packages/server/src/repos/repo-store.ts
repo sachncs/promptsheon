@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 
+/** A file in a repository tree: path, blob id and size. */
 export interface RepoEntry {
   path: string;
   blobOid: string;

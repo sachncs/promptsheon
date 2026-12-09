@@ -26,6 +26,7 @@ function toProject(row: unknown): Project {
   };
 }
 
+/** SQLite repository for the `projects` table, using prepared statements. */
 export class ProjectRepo extends BaseRepo<Project> {
   constructor(db: Database.Database) {
     super(db, 'projects');

@@ -23,6 +23,10 @@ function actorOf(request: FastifyRequest): string {
   return request.userId ?? 'system';
 }
 
+/**
+ * Registers the feature flag HTTP routes on the Fastify app. Serves `GET /api/feature-flags`, `PUT
+ * /api/feature-flags/:name`, `DELETE /api/feature-flags/:name`.
+ */
 export function registerFeatureFlagRoutes(
   app: FastifyInstance,
   deps: { repo: FeatureFlagRepo; auditChain: AuditChain },

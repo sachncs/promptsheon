@@ -44,11 +44,13 @@ interface CommitInputShape {
   timestamp: string;
 }
 
+/** Deterministic content id of a commit, derived from its tree, parents, author and message. */
 export function deriveCommitOid(input: CommitInputShape): string {
   const payload = commitInputPayload(input);
   return createHash('sha256').update(payload).digest('hex');
 }
 
+/** SQLite repository for the `repo_commits` table, using prepared statements. */
 export class CommitRepo {
   constructor(private db: Database.Database) {}
 

@@ -62,6 +62,7 @@ const RepositoryTagParamsSchema = z.object({
   name: z.string().min(1).max(120),
 });
 
+/** Collaborators injected into the repo route registration. */
 export interface RepoDeps {
   repositoryService: RepositoryService;
   branchRepo: BranchRepo;
@@ -76,6 +77,10 @@ function repositoryForRequest(repositoryService: RepositoryService, request: Fas
   return repositoryService.get(id, orgId(request));
 }
 
+/**
+ * Registers the repo HTTP routes on the Fastify app. Serves `GET /api/repos`, `GET /api/repos/:id`,
+ * `POST /api/repos`, `PATCH /api/repos/:id` and 6 more.
+ */
 export function registerRepoRoutes(app: FastifyInstance, deps: RepoDeps): void {
   app.get('/api/repos', async (request, reply) => {
     const parsed = parseQuery(reply, ListRepositoriesQuerySchema, request.query);

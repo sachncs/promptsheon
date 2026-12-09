@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import type { VaultRepo } from './vault.js';
 
+/** Record of an organization data export: row count, checksum and where it was written. */
 export interface OrgExport {
   id: string;
   organizationId: string;

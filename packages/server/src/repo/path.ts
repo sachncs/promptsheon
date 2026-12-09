@@ -1,3 +1,4 @@
+/** Normalises a repository path and rejects traversal, so a stored path cannot escape its root. */
 export function normalizePath(input: string): string {
   let p = input.replace(/^\/+/, '').replace(/\/+$/, '');
   if (p === '' || p === '.') return '';

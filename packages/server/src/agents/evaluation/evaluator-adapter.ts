@@ -2,6 +2,10 @@ import type { AppConfig } from '@promptsheon/shared';
 import { EvaluatorRegistry } from './registry.js';
 import { EVALUATOR_NAMES, type EvaluatorName } from './registry.js';
 
+/**
+ * Everything an evaluator needs to score one case: the actual and expected output, the case inputs,
+ * extra context and the hash of the manifest under test.
+ */
 export interface AdapterInput {
   actual: string;
   expected?: string;
@@ -11,6 +15,10 @@ export interface AdapterInput {
   manifestHash?: string;
 }
 
+/**
+ * Verdict an evaluator returns for one case: a score, whether it passed, the reasoning and the
+ * evaluator that produced it.
+ */
 export interface AdapterResult {
   score: number;
   passed: boolean;

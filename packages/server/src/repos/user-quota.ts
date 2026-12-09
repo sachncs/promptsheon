@@ -30,6 +30,7 @@ function toQuota(row: QuotaRow): UserQuota {
   };
 }
 
+/** Fields that define a user's daily quota of runs, tokens and cost (micro-dollars). */
 export interface UserQuotaInput {
   organizationId: string;
   userId: string;
@@ -40,18 +41,21 @@ export interface UserQuotaInput {
   enabled?: boolean;
 }
 
+/** Runs, tokens and cost (micro-dollars) a user has consumed. */
 export interface UserQuotaUsage {
   runs: number;
   tokens: number;
   costMicros: number;
 }
 
+/** Additional runs, tokens and cost (micro-dollars) a request would consume. */
 export interface UserQuotaDelta {
   runs?: number;
   tokens?: number;
   costMicros?: number;
 }
 
+/** The first quota dimension a projected usage would exceed, with its limit and current use. */
 export interface UserQuotaViolation {
   dimension: 'runs' | 'tokens' | 'costMicros';
   limit: number;
@@ -59,6 +63,7 @@ export interface UserQuotaViolation {
   message: string;
 }
 
+/** Raised when a quota reservation cannot be made or is invalid. */
 export class UserQuotaReservationError extends Error {
   constructor(public readonly violation: UserQuotaViolation) {
     super(violation.message);

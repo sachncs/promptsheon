@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { canonicalTelemetryJson, hashTelemetry, redactTelemetry, type RedactionSensitivity } from '../observability/redaction.js';
 
+/** Every event type that can be written to the evidence log. */
 export const EVIDENCE_EVENT_TYPES = [
   'execution.started',
   'execution.completed',
@@ -15,8 +16,10 @@ export const EVIDENCE_EVENT_TYPES = [
   'error.observed',
 ] as const;
 
+/** An event type from {@link EVIDENCE_EVENT_TYPES}. */
 export type EvidenceEventType = (typeof EVIDENCE_EVENT_TYPES)[number];
 
+/** A stored evidence event with its correlation ids, retention class and the hash of its payload. */
 export interface EvidenceRecord {
   id: string;
   eventType: EvidenceEventType;
@@ -35,6 +38,10 @@ export interface EvidenceRecord {
   createdAt: string;
 }
 
+/**
+ * Fields needed to append an evidence event; the sensitivity decides how much of the payload is
+ * redacted.
+ */
 export interface AppendEvidenceInput {
   eventType: EvidenceEventType;
   occurredAt?: string;

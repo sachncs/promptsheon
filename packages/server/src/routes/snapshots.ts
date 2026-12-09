@@ -9,6 +9,10 @@ const CreateSnapshotSchema = z.object({
 });
 const SnapshotParamsSchema = z.object({ id: z.string().uuid() });
 
+/**
+ * Registers the snapshot HTTP routes on the Fastify app. Serves `POST /api/snapshots`, `GET
+ * /api/snapshots`, `POST /api/snapshots/:id/restore`.
+ */
 export function registerSnapshotRoutes(app: FastifyInstance, deps: { store: SnapshotStore; getAgent: (id: string) => Agent | null }) {
   app.post('/api/snapshots', async (request, reply) => {
     const parsed = parseBody(reply, CreateSnapshotSchema, request.body);

@@ -9,6 +9,10 @@ const SetSettingSchema = z.object({
 });
 const SettingParamsSchema = z.object({ key: z.string().trim().min(1).max(255) });
 
+/**
+ * Registers the settings HTTP routes on the Fastify app. Serves `GET /api/settings`, `GET
+ * /api/settings/:key`, `PUT /api/settings/:key`.
+ */
 export function registerSettingsRoutes(app: FastifyInstance, resolver: SettingsResolver) {
   app.get('/api/settings', { preHandler: requireAdmin() }, async (_request, reply) => {
     return reply.send(await resolver.list());

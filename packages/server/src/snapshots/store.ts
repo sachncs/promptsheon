@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Snapshot, Agent } from '@strands-agents/sdk';
 
+/** Metadata of a stored agent snapshot: id, agent, creation time and size in bytes. */
 export interface SnapshotMeta {
   id: string;
   agentId: string;

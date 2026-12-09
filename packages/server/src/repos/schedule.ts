@@ -37,6 +37,7 @@ function toSchedule(row: unknown): Schedule {
   };
 }
 
+/** SQLite repository for the `schedules` table, using prepared statements. */
 export class ScheduleRepo extends BaseRepo<Schedule> {
   constructor(db: Database.Database) {
     super(db, 'schedules');

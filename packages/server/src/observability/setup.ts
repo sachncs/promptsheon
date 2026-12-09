@@ -20,6 +20,10 @@ export interface ObservabilityHandles {
 
 let cached: ObservabilityHandles | null = null;
 
+/**
+ * Initialises OpenTelemetry once from the configuration and returns its handles. A no-op when no
+ * endpoint is configured.
+ */
 export function setupObservability(config: AppConfig): ObservabilityHandles {
   if (cached) return cached;
 
@@ -64,6 +68,7 @@ export function setupObservability(config: AppConfig): ObservabilityHandles {
   return cached;
 }
 
+/** Returns the handles created by {@link setupObservability}. */
 export function getObservability(): ObservabilityHandles {
   if (!cached) {
     throw new Error('Observability not initialized. Call setupObservability() first.');

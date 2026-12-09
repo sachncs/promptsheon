@@ -35,6 +35,10 @@ function organizationOf(request: FastifyRequest): string | undefined {
   return request.orgContext?.orgId ?? request.agentOrgId;
 }
 
+/**
+ * Registers the audit HTTP routes on the Fastify app. Serves `GET /api/audit`, `GET
+ * /api/audit/verify`, `GET /api/audit/state`, `POST /api/audit/ingest` and 1 more.
+ */
 export function registerAuditRoutes(
   app: FastifyInstance,
   deps: { auditChain: AuditChain; replication: AuditReplicationService },

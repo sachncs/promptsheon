@@ -13,6 +13,10 @@ const EvolveSchema = z.object({
 });
 const ManifestHashParamsSchema = z.object({ hash: z.string().trim().min(1).max(255) });
 
+/**
+ * Registers the goal evolve HTTP routes on the Fastify app. Serves `POST
+ * /api/manifests/:hash/evolve`.
+ */
 export function registerGoalEvolveRoutes(
   app: FastifyInstance,
   deps: { goalEvolver: GoalBasedEvolutionAgent; manifestRepo: ManifestRepo },

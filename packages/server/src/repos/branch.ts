@@ -24,6 +24,7 @@ function toBranch(row: BranchRow): Branch {
   };
 }
 
+/** SQLite repository for the `branches` table, using prepared statements. */
 export class BranchRepo {
   constructor(private db: Database.Database) {}
 

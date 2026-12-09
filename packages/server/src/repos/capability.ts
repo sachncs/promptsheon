@@ -42,6 +42,7 @@ function toCapability(row: unknown): Capability {
   };
 }
 
+/** SQLite repository for the `capabilities` table, using prepared statements. */
 export class CapabilityRepo extends BaseRepo<Capability> {
   constructor(db: Database.Database) {
     super(db, 'capabilities');

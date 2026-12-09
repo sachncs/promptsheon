@@ -16,6 +16,7 @@ export interface CostLedger {
   todayUsed(orgId: string, capabilityId?: string): number;
 }
 
+/** Organization, capability, estimated cost and cap configuration for one {@link checkCostCap} call. */
 export interface CostCheckInput {
   orgId: string;
   capabilityId: string;
@@ -23,6 +24,7 @@ export interface CostCheckInput {
   config: CostLimitConfig;
 }
 
+/** Whether a call is allowed and, when it is not, which cap refused it. */
 export interface CostCheckResult {
   allowed: boolean;
   reason?: string;

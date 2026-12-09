@@ -4,6 +4,7 @@ import type { Principal } from './principal.js';
 
 export { CedarAuthorizer } from './authorizer.js';
 
+/** Action, resource and authorizer a Cedar route gate evaluates. */
 export interface CedarGateOptions {
   /**
    * The Cedar action the route is performing. Each route passes

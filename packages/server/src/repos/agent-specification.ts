@@ -8,6 +8,10 @@ import {
 } from '@promptsheon/shared';
 import { NotFoundError } from '@promptsheon/shared';
 
+/**
+ * A stored, immutable agent specification: content hash, workspace, schema version, lineage parent,
+ * author, status, timestamps and the specification itself.
+ */
 export interface AgentSpecificationRecord {
   hash: string;
   workspaceId: string;
@@ -21,12 +25,14 @@ export interface AgentSpecificationRecord {
   specification: AgentSpecification;
 }
 
+/** One changed path between two specifications with its value before and after. */
 export interface SpecificationDiffEntry {
   path: string;
   before: unknown;
   after: unknown;
 }
 
+/** An {@link AgentSpecificationRecord} without the specification body, for listings. */
 export type AgentSpecificationMetadata = Omit<AgentSpecificationRecord, 'specification'>;
 
 interface SpecificationRow {

@@ -43,6 +43,7 @@ const OrganizationParamsSchema = z.object({
   id: z.string().trim().min(1).max(255),
 });
 
+/** Collaborators injected into the vault route registration. */
 export interface VaultRouteDeps {
   vaultRepo: VaultRepo;
   orgExportService: OrgExportService;
@@ -82,6 +83,10 @@ function escapeFts(s: string): string {
   return s.replace(/[\u0000-\u001f]/g, ' ').split(/\s+/).filter(Boolean).map((w) => `${w}*`).join(' ');
 }
 
+/**
+ * Registers the vault HTTP routes on the Fastify app. Serves `GET /api/vault/secrets`, `POST
+ * /api/vault/secrets`, `GET /api/vault/keys`, `POST /api/vault/keys/rotate` and 5 more.
+ */
 export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps): void {
   // Vault
   app.get('/api/vault/secrets', async (request, reply) => {

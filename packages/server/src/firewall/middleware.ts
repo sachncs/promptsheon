@@ -17,6 +17,7 @@ interface FirewallPluginOptions {
   actorId?: string;
 }
 
+/** Database, audit chain and policy options the firewall middleware needs. */
 export interface FirewallDeps {
   db: Database.Database;
   chain: AuditChain;

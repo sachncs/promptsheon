@@ -1,5 +1,6 @@
 import type { Finding } from '../repos/prompt-scan.js';
 
+/** Request the firewall forwards to the upstream: URL, method, headers and body. */
 export interface ForwardRequest {
   url: string;
   method: string;
@@ -7,6 +8,7 @@ export interface ForwardRequest {
   body: string;
 }
 
+/** Upstream response relayed back through the firewall. */
 export interface ForwardResponse {
   status: number;
   headers: Record<string, string>;
@@ -48,6 +50,7 @@ export async function forwardToUpstream(req: ForwardRequest): Promise<ForwardRes
   }
 }
 
+/** Serialises scan findings into a single header value for the forwarded response. */
 export function warningsToHeader(findings: Finding[]): string {
   if (findings.length === 0) return 'none';
   const summary = findings

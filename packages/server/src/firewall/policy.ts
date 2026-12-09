@@ -3,6 +3,10 @@ import type Database from 'better-sqlite3';
 import { AuditChain } from '../audit/chain.js';
 import { normalizeForScan, scan } from '../security/prompt-scanner.js';
 
+/**
+ * What the firewall decided for a prompt: the verdict, the findings behind it, the action taken and
+ * the reason.
+ */
 export interface FirewallDecision {
   verdict: PromptVerdict;
   findings: Finding[];
@@ -15,6 +19,10 @@ export interface FirewallDecision {
   reason?: string;
 }
 
+/**
+ * Configuration of the firewall policy; `blockThreshold` is the severity at which a prompt is
+ * blocked.
+ */
 export interface FirewallPolicyOptions {
   /**
    * Findings at or above this severity are forwarded to the upstream
@@ -24,6 +32,7 @@ export interface FirewallPolicyOptions {
   blockThreshold?: 'warn' | 'block';
 }
 
+/** Scans a prompt and turns the findings into a {@link FirewallDecision}. */
 export class FirewallPolicy {
   private blockThreshold: 'warn' | 'block';
 

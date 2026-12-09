@@ -26,6 +26,10 @@ import { parseAnthropicStream, parseOpenAiStream } from './streams.js';
 
 export type { LlmStopReason, LlmStreamChunk } from './completion-types.js';
 
+/**
+ * Zod schema for a provider probe request; a key is required for every provider except Bedrock and
+ * the simulator.
+ */
 export const LlmProbeRequestSchema = z.object({
   provider: z.enum(['openai', 'anthropic', 'bedrock', 'custom', 'simulated']),
   model: z.string().min(1, 'Model name is required'),
@@ -46,8 +50,10 @@ export const LlmProbeRequestSchema = z.object({
   }
 });
 
+/** Provider, model and credentials to test with a minimal call during onboarding. */
 export type LlmProbeRequest = z.infer<typeof LlmProbeRequestSchema>;
 
+/** Outcome of a provider probe: latency and model, or that the probe was skipped and why. */
 export interface LlmProbeResult {
   latencyMs: number;
   model: string;
@@ -66,6 +72,10 @@ export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
 
 const PROBE_TIMEOUT_MS = 8_000;
 
+/**
+ * One completion request: prompt, model, provider, sampling and token limits, cancellation signal
+ * and optional per-request base URL and key.
+ */
 export interface LlmCompleteRequest {
   prompt: string;
   model: string;
@@ -79,6 +89,10 @@ export interface LlmCompleteRequest {
   apiKey?: string;
 }
 
+/**
+ * A completion with token usage (including cache reads and writes), its priced cost, the model that
+ * answered and the provider stop reason.
+ */
 export interface LlmCompleteResult {
   content: string;
   /** Total prompt tokens, including prompt-cache reads and writes. */
@@ -218,6 +232,10 @@ function bedrockError(cause: unknown, signal?: AbortSignal): ProviderError {
   return new ProviderError({ provider: 'bedrock', kind: 'network', message: `Bedrock request failed: ${message}`, cause });
 }
 
+/**
+ * Dispatches completions, streams and probes to the configured provider. Provider failures are
+ * raised as typed `ProviderError`s, and transient ones are retried within the configured limits.
+ */
 export class LlmRouter {
   private readonly timeoutMs: number;
   private readonly retry: RetryPolicy;

@@ -11,6 +11,7 @@ function toAlert(row: Record<string, unknown>): Alert {
   return camelize(row) as unknown as Alert;
 }
 
+/** SQLite repository for the `alert_rules` table, using prepared statements. */
 export class AlertRepo {
   constructor(private db: Database.Database) {}
 

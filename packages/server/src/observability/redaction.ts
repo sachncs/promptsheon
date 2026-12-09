@@ -46,6 +46,7 @@ function redactText(text: string): string {
   return result.replace(CARD_CANDIDATE, (match) => (isLuhnValid(match.replace(/\D/g, '')) ? '[REDACTED_CARD]' : match));
 }
 
+/** How sensitive a payload is: `public`, `internal` or `sensitive`. Higher sensitivity redacts more. */
 export type RedactionSensitivity = 'public' | 'internal' | 'sensitive';
 
 /** Recursively removes credentials and common PII before telemetry leaves a process. */

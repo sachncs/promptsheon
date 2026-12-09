@@ -2,8 +2,16 @@ import type { Schedule } from '@promptsheon/shared';
 import type { ScheduleRepo } from '../repos/schedule.js';
 import type { SseHub } from '../sse/hub.js';
 
+/**
+ * Work run when a schedule of a registered kind fires. A thrown error marks the fire as failed and
+ * advances the schedule to its next slot.
+ */
 export type ScheduleHandler = (schedule: Schedule) => Promise<void>;
 
+/**
+ * Polls for due schedules and runs the handler registered for each kind. A kind with no handler is
+ * disabled on its first fire. Polls do not overlap and `stop` ends the interval.
+ */
 export class Scheduler {
   private interval: ReturnType<typeof setInterval> | null = null;
   private running = false;

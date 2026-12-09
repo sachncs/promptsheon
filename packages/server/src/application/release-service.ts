@@ -94,6 +94,10 @@ export interface ReleaseEvaluationGate {
   hasPassingEvaluation(releaseId: string, organizationId: string): boolean;
 }
 
+/**
+ * Port that says whether a release carries a valid signature; consulted before activation when
+ * signing is required.
+ */
 export interface ReleaseSignatureGate {
   hasValidSignature(release: Release, organizationId: string): boolean;
 }

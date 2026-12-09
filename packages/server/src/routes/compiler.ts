@@ -29,6 +29,10 @@ function sendCompilerError(reply: FastifyReply, error: unknown): FastifyReply {
   throw error;
 }
 
+/**
+ * Registers the compiler HTTP routes on the Fastify app. Serves `POST /api/compiler/compile`, `POST
+ * /api/compiler/decompile`.
+ */
 export function registerCompilerRoutes(app: FastifyInstance, compiler: ReasoningCompiler) {
   app.post('/api/compiler/compile', async (request, reply) => {
     const parsed = parseBody(reply, CompileSchema, request.body);

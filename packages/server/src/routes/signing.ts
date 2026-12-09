@@ -35,6 +35,7 @@ const SigningKeyParamsSchema = z.object({
 });
 const CommitOidParamsSchema = z.object({ oid: z.string().trim().min(1).max(200) });
 
+/** Collaborators injected into the signing route registration. */
 export interface SigningDeps {
   repositoryService: RepositoryService;
   commitRepo: CommitRepo;
@@ -85,6 +86,11 @@ function loadPublicKey(pem: string): KeyObject {
   return createPublicKey(pem);
 }
 
+/**
+ * Registers the signing HTTP routes on the Fastify app. Serves `GET /api/orgs/:id/signing-keys`,
+ * `POST /api/orgs/:id/signing-keys`, `DELETE /api/orgs/:id/signing-keys/:keyId`, `POST
+ * /api/commits/:oid/sign` and 2 more.
+ */
 export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): void {
   app.get('/api/orgs/:id/signing-keys', async (request, reply) => {
     const parsedParams = parseParams(reply, OrganizationParamsSchema, request.params);

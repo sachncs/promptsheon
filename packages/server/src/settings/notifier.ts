@@ -1,5 +1,6 @@
 type Callback = (key: string) => void;
 
+/** Publishes setting changes to subscribers. */
 export class SettingsNotifier {
   private listeners = new Set<Callback>();
 

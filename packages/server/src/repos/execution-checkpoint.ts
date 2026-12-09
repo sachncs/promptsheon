@@ -1,6 +1,10 @@
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 
+/**
+ * Persisted state and output of one completed step, used to skip finished steps when a job is
+ * recovered.
+ */
 export interface ExecutionCheckpoint {
   executionId: string;
   stepId: string;

@@ -30,10 +30,16 @@ const VariantParamsSchema = z.object({
   variantId: z.string().trim().min(1).max(255),
 });
 
+/** Collaborators injected into the experiment route registration. */
 export interface ExperimentDeps {
   experimentRepo: ExperimentRepo;
 }
 
+/**
+ * Registers the experiment HTTP routes on the Fastify app. Serves `GET
+ * /api/releases/:id/experiments`, `GET /api/releases/:id/experiments/summary`, `POST
+ * /api/releases/:id/experiments`, `POST /api/experiments/:variantId/assignments`.
+ */
 export function registerExperimentRoutes(app: FastifyInstance, deps: ExperimentDeps): void {
   app.get('/api/releases/:id/experiments', async (request, reply) => {
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);

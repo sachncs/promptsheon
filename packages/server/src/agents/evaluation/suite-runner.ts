@@ -2,6 +2,10 @@ import type { AppConfig, Manifest } from '@promptsheon/shared';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { EvaluatorRegistry } from './registry.js';
 
+/**
+ * Input handed to one suite scorer: the output and expectation, the case inputs and context, and
+ * the tool calls and transcript the run produced.
+ */
 export interface SuiteScorerInput {
   /** Output from the manifest execution. Concatenated node outputs. */
   actual: string;
@@ -34,6 +38,7 @@ export interface SuiteRunResult {
   errored: boolean;
 }
 
+/** Scorers, case input and manifest hash for one run of an evaluation suite. */
 export interface SuiteRunOptions {
   /** Scorer names to run. Falls back to manifest.evaluation.scorers. */
   scorers?: string[];

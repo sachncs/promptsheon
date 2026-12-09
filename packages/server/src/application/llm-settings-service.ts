@@ -6,6 +6,10 @@ import type { SettingsResolver } from '../settings/resolver.js';
 
 type LlmProvider = 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
 
+/**
+ * Provider choice submitted by onboarding or settings: provider, model, API key, Bedrock options
+ * and an optional base URL.
+ */
 export interface LlmSettingsInput {
   provider: LlmProvider;
   model: string;

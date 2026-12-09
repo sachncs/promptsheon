@@ -47,6 +47,7 @@ export function generateEd25519KeyPair(): { publicKeyPem: string; privateKeyPem:
   };
 }
 
+/** SQLite repository for the `signing_keys` table, using prepared statements. */
 export class SigningKeyRepo {
   constructor(private db: Database.Database) {}
 

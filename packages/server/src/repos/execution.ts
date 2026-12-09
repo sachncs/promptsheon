@@ -51,6 +51,7 @@ function toExecution(row: unknown): Execution {
   };
 }
 
+/** SQLite repository for the `executions` table, using prepared statements. */
 export class ExecutionRepo extends BaseRepo<Execution> {
   constructor(db: Database.Database) {
     super(db, 'executions');

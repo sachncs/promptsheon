@@ -3,6 +3,11 @@ import { safeErrorMessage } from '../observability/error-message.js';
 import { ProviderError } from '../llm/provider-error.js';
 import type { CheckpointEntry, CheckpointPort, CheckpointSaveInput } from './execution-ports.js';
 
+/**
+ * Tuning for the durable execution worker: concurrency (global and per organization), poll and
+ * lease timing, the per-attempt time limit, shutdown grace, maximum backoff and an injectable
+ * random source for deterministic jitter.
+ */
 export interface ExecutionWorkerOptions {
   workerId: string;
   maxConcurrency: number;
@@ -17,6 +22,10 @@ export interface ExecutionWorkerOptions {
   random?: () => number;
 }
 
+/**
+ * Port the worker calls to run one claimed job. A thrown {@link ExecutionWorkError} decides whether
+ * the attempt is retried.
+ */
 export interface ExecutionWorkHandler {
   run(job: ExecutionJob, context: ExecutionWorkContext): Promise<unknown>;
 }
