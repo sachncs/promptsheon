@@ -79,6 +79,38 @@ describe('agent specification routes', () => {
     await app.close();
   });
 
+  it('rejects a model no run could price, when it is written rather than when it runs', async () => {
+    const create = vi.fn();
+    const build = (allowUnpricedModels?: boolean) => {
+      const app = Fastify();
+      app.addHook('preHandler', async (request) => {
+        (request as unknown as { agentOrgId: string }).agentOrgId = 'org-1';
+      });
+      registerAgentSpecificationRoutes(app, {
+        repo: { create } as never,
+        workspaceRepo: { findByIdInOrg: vi.fn(() => ({ id: workspaceId })) } as never,
+        ...(allowUnpricedModels === undefined ? {} : { allowUnpricedModels }),
+      });
+      return app;
+    };
+    // The misspelt provider the new-agent form once defaulted to.
+    const misspelt = { ...specification, modelPolicy: { provider: 'simulator', model: 'simulator' } };
+
+    const strict = build();
+    const validated = await strict.inject({ method: 'POST', url: `/api/workspaces/${workspaceId}/agent-specifications/validate`, payload: { specification: misspelt } });
+    expect(validated.json()).toMatchObject({ valid: false, issues: [{ code: 'MODEL_UNPRICED', path: ['modelPolicy'] }] });
+    const created = await strict.inject({ method: 'POST', url: `/api/workspaces/${workspaceId}/agent-specifications`, payload: { specification: misspelt, changeReason: 'typo' } });
+    expect(created.statusCode).toBe(422);
+    expect(created.json()).toMatchObject({ error: { code: 'MODEL_UNPRICED' } });
+    expect(create).not.toHaveBeenCalled();
+    await strict.close();
+
+    const permissive = build(true);
+    const allowed = await permissive.inject({ method: 'POST', url: `/api/workspaces/${workspaceId}/agent-specifications/validate`, payload: { specification: misspelt } });
+    expect(allowed.json()).toMatchObject({ valid: true });
+    await permissive.close();
+  });
+
   it('returns security findings as validation issues without persisting', async () => {
     const create = vi.fn();
     const app = Fastify();

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { AgentSpecificationSchema } from '@promptsheon/shared';
+import { AgentSpecificationSchema, type AgentSpecification } from '@promptsheon/shared';
+import { hasVerifiedPrice, unpricedModelMessage } from '../llm/pricing.js';
 import type { AgentSpecificationRepo } from '../repos/agent-specification.js';
 import type { WorkspaceRepo } from '../repos/workspace.js';
 import type { PromptScanRepo } from '../repos/prompt-scan.js';
@@ -44,11 +45,34 @@ function requireWorkspace(
   return true;
 }
 
+/**
+ * The issue raised when every run of `specification` would be refused
+ * because its model has no verified price, or null when it can run. Caught
+ * here so a typo such as an unknown provider fails when the specification
+ * is written rather than on its first execution.
+ */
+function unpricedModelIssue(specification: AgentSpecification, allowUnpricedModels: boolean): { code: string; message: string; path: string[] } | null {
+  const { provider, model } = specification.modelPolicy;
+  if (allowUnpricedModels || hasVerifiedPrice(provider, model)) return null;
+  return {
+    code: 'MODEL_UNPRICED',
+    message: `${unpricedModelMessage(model)}. Use a priced model, or the 'simulated' provider for credential-free runs.`,
+    path: ['modelPolicy'],
+  };
+}
+
 /** Public API for validating, creating, inspecting, diffing, and publishing specs. */
 export function registerAgentSpecificationRoutes(
   app: FastifyInstance,
-  deps: { repo: AgentSpecificationRepo; workspaceRepo: WorkspaceRepo; promptScanRepo?: PromptScanRepo },
+  deps: {
+    repo: AgentSpecificationRepo;
+    workspaceRepo: WorkspaceRepo;
+    promptScanRepo?: PromptScanRepo;
+    /** Mirrors `llm.allowUnpricedModels`: when false, specifications must name a priced model. */
+    allowUnpricedModels?: boolean;
+  },
 ): void {
+  const allowUnpricedModels = deps.allowUnpricedModels ?? false;
   app.post('/api/workspaces/:workspaceId/agent-specifications/validate', async (request, reply) => {
     const params = parseParams(reply, WorkspaceParams, request.params);
     if (!params.ok || !requireWorkspace(request, reply, deps.workspaceRepo, params.data.workspaceId)) return;
@@ -56,6 +80,8 @@ export function registerAgentSpecificationRoutes(
     if (!body.ok) return;
     const result = AgentSpecificationSchema.safeParse(body.data.specification);
     if (!result.success) return reply.send({ valid: false, issues: result.error.issues });
+    const unpriced = unpricedModelIssue(result.data, allowUnpricedModels);
+    if (unpriced) return reply.send({ valid: false, issues: [unpriced] });
     const security = scan({ text: authoredText(result.data) });
     if (security.verdict === 'block') {
       return reply.send({
@@ -76,6 +102,8 @@ export function registerAgentSpecificationRoutes(
     if (!body.ok) return;
     const specification = AgentSpecificationSchema.safeParse(body.data.specification);
     if (!specification.success) return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'invalid agent specification', issues: specification.error.issues } });
+    const unpriced = unpricedModelIssue(specification.data, allowUnpricedModels);
+    if (unpriced) return reply.code(422).send({ error: { code: unpriced.code, message: unpriced.message, issues: [unpriced] } });
     const security = scan({ text: authoredText(specification.data) });
     if (security.verdict === 'block') {
       return reply.code(422).send({

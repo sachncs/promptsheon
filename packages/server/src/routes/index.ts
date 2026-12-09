@@ -194,6 +194,8 @@ export interface AppDeps {
   vaultRepo: VaultRepo;
   promptScanRepo: import('../repos/prompt-scan.js').PromptScanRepo;
   agentSpecificationRepo: AgentSpecificationRepo;
+  /** Whether models without a verified price may run (`llm.allowUnpricedModels`). */
+  allowUnpricedModels: boolean;
   durableExecutionService: DurableExecutionService;
   canaryRollbackService: CanaryRollbackService;
 }
@@ -409,6 +411,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     repo: deps.agentSpecificationRepo,
     workspaceRepo: deps.workspaceRepo,
     promptScanRepo: deps.promptScanRepo,
+    allowUnpricedModels: deps.allowUnpricedModels,
   });
   registerExecutionJobRoutes(app, { service: deps.durableExecutionService, workspaceRepo: deps.workspaceRepo });
 }

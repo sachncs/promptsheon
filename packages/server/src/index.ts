@@ -473,6 +473,7 @@ async function main() {
     vaultRepo: repos.vault,
     promptScanRepo: repos.promptScan,
     agentSpecificationRepo: repos.agentSpecification!,
+    allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
     durableExecutionService: durableExecution,
     canaryRollbackService,
     gateway,

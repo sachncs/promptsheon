@@ -27,6 +27,11 @@ Publishing updates only that metadata row; the CAS content has no update path.
 Use `create`, `validate`, `get`, `diff`, `lineage`, and `publish` through the
 workspace-scoped API or the SDK/CLI workflows.
 
+`validate` and `create` also refuse, with `MODEL_UNPRICED`, a specification
+whose model has no verified price, because the executor's cost cap would
+refuse every run of it. The `simulated` provider is always accepted. Setting
+`llm.allowUnpricedModels` lifts both checks together.
+
 The repository keeps a bounded 1,024-entry parsed-value cache, but still reads
 and verifies CAS bytes on every request so cache hits cannot hide disk
 corruption.
