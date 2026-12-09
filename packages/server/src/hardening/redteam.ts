@@ -61,8 +61,3 @@ export function findRedTeamMatches(input: string): Array<{ pattern: RedTeamPatte
   }
   return matches;
 }
-
-/** Human-readable summary of red-team hits (pattern names only; matched text may be sensitive). */
-export function formatRedTeamHits(hits: ReadonlyArray<{ pattern: RedTeamPattern }>): string {
-  return hits.map((hit) => `${hit.pattern.name} (${hit.pattern.severity})`).join(', ');
-}
