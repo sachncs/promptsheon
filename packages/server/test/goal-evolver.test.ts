@@ -23,13 +23,13 @@ function manifestWithPrompt(prompt: string, overrides: Partial<Manifest> = {}): 
 
 /** Executes by echoing node `a`'s system prompt, so scoring can key off the prompt. */
 class FakeExecutor {
-  calls: Array<{ hash: string; executionId: string; inputs: Record<string, unknown> }> = [];
+  calls: Array<{ hash: string; executionId: string; inputs: Record<string, unknown>; organizationId?: string }> = [];
   costPerCall = 0;
   delayMs = 0;
   nodeStatus: 'completed' | 'failed' = 'failed';
 
-  async execute(hash: string, manifest: Manifest, options: { executionId: string; inputs: Record<string, unknown> }): Promise<ExecutionTrace> {
-    this.calls.push({ hash, executionId: options.executionId, inputs: options.inputs });
+  async execute(hash: string, manifest: Manifest, options: { executionId: string; inputs: Record<string, unknown>; organizationId?: string }): Promise<ExecutionTrace> {
+    this.calls.push({ hash, executionId: options.executionId, inputs: options.inputs, ...(options.organizationId ? { organizationId: options.organizationId } : {}) });
     if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     const output = manifest.nodes[0]?.manifest.prompt.systemPrompt ?? '';
     return {
@@ -385,6 +385,37 @@ describe('GoalBasedEvolutionAgent', () => {
       executor.nodeStatus = 'completed';
       const result = await build({ config }).evolve('h', manifestWithPrompt('p'), opts);
       expect(result.error).toContain('no verified price');
+    });
+  });
+
+  describe('caller overrides', () => {
+    it("runs every execution under the run's organization so spend is charged to it", async () => {
+      const agent = build({
+        datasetRepo: datasetRepo(makeCases(3)) as never,
+        evaluationAgent: scriptedEvaluator(() => 1).agent as never,
+      });
+      await agent.evolve('h', manifestWithPrompt('p', { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: 0.7 } }), { ...opts, organizationId: 'org-7' });
+      expect(executor.calls.length).toBeGreaterThan(0);
+      expect(executor.calls.every((call) => call.organizationId === 'org-7')).toBe(true);
+    });
+
+    it('scores against the datasets the caller names instead of the manifest ones', async () => {
+      const requested: string[] = [];
+      const repo = { findByIdInOrg: (id: string) => { requested.push(id); return { id }; }, findCasesInOrg: () => makeCases(2) };
+      const agent = build({ datasetRepo: repo as never, evaluationAgent: scriptedEvaluator(() => 1).agent as never });
+      const manifest = manifestWithPrompt('p', { evaluation: { datasets: [], scorers: ['correctness'], passThreshold: 0.7 } });
+      const result = await agent.evolve('h', manifest, { ...opts, organizationId: 'org-1', datasetIds: ['ds-override'] });
+      expect(requested).toEqual(['ds-override']);
+      expect(result.passed).toBe(true);
+    });
+
+    it('ends as passing against the caller threshold, not the manifest one', async () => {
+      const manifest = manifestWithPrompt('p', { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: 0.9 } });
+      const deps = { datasetRepo: datasetRepo(makeCases(2)) as never, evaluationAgent: scriptedEvaluator(() => 0.6).agent as never };
+      const strict = await build(deps).evolve('h', manifest, { ...opts, organizationId: 'org-1', maxIterations: 1 });
+      const relaxed = await build(deps).evolve('h', manifest, { ...opts, organizationId: 'org-1', maxIterations: 1, passThreshold: 0.5 });
+      expect(strict.passed).toBe(false);
+      expect(relaxed.passed).toBe(true);
     });
   });
 
