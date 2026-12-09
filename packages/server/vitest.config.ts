@@ -7,5 +7,7 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     // Keep concurrent SSR transforms bounded on small CI runners.
     maxWorkers: 2,
+    // Report-only: no thresholds, so coverage informs review without gating CI.
+    coverage: { provider: 'v8', include: ['src/**/*.ts'], reporter: ['text-summary', 'json-summary'] },
   },
 });
