@@ -388,6 +388,29 @@ describe('GoalBasedEvolutionAgent', () => {
     });
   });
 
+  describe('single-prompt manifests', () => {
+    it("revises the manifest's own prompt when it has no nodes and files that as the proposal", async () => {
+      const flat = buildLeafManifest({ prompt: { systemPrompt: 'weak', userTemplate: '{{input}}' }, evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: 0.9 } });
+      // A flat manifest runs as one root result whose output is its own prompt here.
+      executor.execute = async (hash, manifest, options) => ({
+        executionId: options.executionId, manifestHash: hash, status: 'completed', startedAt: '', endedAt: '',
+        nodeResults: { root: { nodeId: 'root', status: 'completed', output: manifest.prompt.systemPrompt, latencyMs: 1, costUsd: 0, totalTokens: 1, error: '' } },
+        totalCost: 0, totalLatencyMs: 1, totalTokens: 1,
+      });
+      const result = await build({
+        config: liveConfig(),
+        reviserModel: new ScriptedModel([revision('strong')]),
+        mutationProposalRepo: new MutationProposalRepo(db),
+        datasetRepo: datasetRepo(makeCases(4)) as never,
+        evaluationAgent: scriptedEvaluator((prompt) => (prompt.includes('strong') ? 0.95 : 0.2)).agent as never,
+      }).evolve('h', flat, { ...opts, organizationId: 'org-1', approvalMode: 'proposal' });
+
+      expect(result.error).toBeUndefined();
+      expect(result.proposals).toHaveLength(1);
+      expect(result.proposals?.[0]?.changes).toMatchObject({ nodeId: '$root', before: 'weak', after: 'strong' });
+    });
+  });
+
   describe('caller overrides', () => {
     it("runs every execution under the run's organization so spend is charged to it", async () => {
       const agent = build({
