@@ -71,6 +71,7 @@ function buildPlannerAgents(modelFactory: () => Model): {
     ideaDecomposer: new Agent({
       id: 'ideaDecomposer',
       model: modelFactory(),
+      printer: false,
       systemPrompt: `You are an Idea Decomposer. Your job is to take a user's free-form idea and identify the 2-7 distinct sub-ideas that, when combined, will achieve it.
 
 Rules:
@@ -86,6 +87,7 @@ Output a JSON object matching the requested schema.`,
     goalExtractor: new Agent({
       id: 'goalExtractor',
       model: modelFactory(),
+      printer: false,
       systemPrompt: `You are a Goal Extractor. Your job is to take a candidate goal and a set of sub-ideas and produce a final, measurable goal plus 1-5 explicit acceptance criteria.
 
 Rules:
@@ -100,6 +102,7 @@ Output a JSON object matching the requested schema.`,
     dagBuilder: new Agent({
       id: 'dagBuilder',
       model: modelFactory(),
+      printer: false,
       systemPrompt: `You are a DAG Builder. Given a goal + sub-ideas, produce a directed acyclic graph of sub-capabilities.
 
 Rules:
@@ -113,6 +116,7 @@ Rules:
     evalSynthesizer: new Agent({
       id: 'evalSynthesizer',
       model: modelFactory(),
+      printer: false,
       systemPrompt: `You are an Eval Synthesizer. Given a goal + sub-ideas, produce 3-10 synthetic test cases that together prove the goal is achievable.
 
 Each test case has:

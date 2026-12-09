@@ -116,7 +116,7 @@ Output just the prompt text, no JSON.`;
 
   /** One isolated model call: a fresh agent per call so no history carries over. */
   private async ask(prompt: string): Promise<string> {
-    const agent = new Agent({ model: this.modelFactory(), systemPrompt: COMPILER_SYSTEM_PROMPT });
+    const agent = new Agent({ model: this.modelFactory(), systemPrompt: COMPILER_SYSTEM_PROMPT, printer: false });
     try {
       return extractText(await agent.invoke(prompt));
     } catch (error) {

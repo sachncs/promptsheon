@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ReasoningCompiler } from '../src/agents/compiler/compiler.js';
 import { CompilerOutputError, CompilerUnavailableError } from '../src/agents/compiler/errors.js';
 import { registerCompilerRoutes } from '../src/routes/compiler.js';
@@ -56,6 +56,16 @@ describe('ReasoningCompiler with a real model', () => {
     const model = new ScriptedModel([errorTurn(new Error('upstream down'))]);
 
     await expect(compilerFor(model).compile(manifest())).rejects.toBeInstanceOf(CompilerUnavailableError);
+  });
+
+  it('does not echo prompts or replies to stdout', async () => {
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await compilerFor(new ScriptedModel([textTurn(compiledReply('quiet {{question}} {{context}}'))])).compile(manifest());
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it('does not carry conversation history between calls', async () => {
