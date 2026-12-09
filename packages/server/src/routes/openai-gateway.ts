@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Gateway } from '../llm/gateway.js';
+import type { LlmStopReason } from '../llm/completion-types.js';
 import { statusCodeOf } from './validate.js';
 
 const MessageSchema = z.object({
@@ -41,6 +42,19 @@ function scopeOf(request: { userId?: string; orgContext?: { orgId: string }; age
   return `${organizationId}:${actorOf(request)}`;
 }
 
+/** Translates a provider-neutral stop reason into the OpenAI `finish_reason` vocabulary. */
+export function finishReasonOf(stopReason: LlmStopReason | undefined): 'stop' | 'length' | 'content_filter' {
+  switch (stopReason) {
+    case 'max_tokens':
+      return 'length';
+    case 'refusal':
+    case 'content_filter':
+      return 'content_filter';
+    default:
+      return 'stop';
+  }
+}
+
 function responseBody(input: {
   model: string;
   result: Awaited<ReturnType<Gateway['complete']>>;
@@ -50,7 +64,7 @@ function responseBody(input: {
     object: 'chat.completion',
     created: Math.floor(Date.now() / 1000),
     model: input.model,
-    choices: [{ index: 0, message: { role: 'assistant', content: input.result.content }, finish_reason: 'stop' }],
+    choices: [{ index: 0, message: { role: 'assistant', content: input.result.content }, finish_reason: finishReasonOf(input.result.stopReason) }],
     usage: {
       prompt_tokens: input.result.promptTokens,
       completion_tokens: input.result.completionTokens,
@@ -67,7 +81,7 @@ function responseBody(input: {
 
 async function sendStream(
   reply: { type(value: string): unknown; raw: { setHeader(name: string, value: string): void; write(payload: string): boolean; end(): void } },
-  stream: AsyncIterable<{ text: string; done?: boolean; model: string; provider: string; cacheHit: boolean; latencyMs?: number }>,
+  stream: AsyncIterable<{ text: string; done?: boolean; stopReason?: LlmStopReason; model: string; provider: string; cacheHit: boolean; latencyMs?: number }>,
   input: { id: string; created: number; model: string },
 ): Promise<unknown> {
   reply.raw.setHeader('content-type', 'text/event-stream; charset=utf-8');
@@ -78,7 +92,7 @@ async function sendStream(
       object: 'chat.completion.chunk',
       created: input.created,
       model: input.model,
-      choices: [{ index: 0, delta: { ...(first ? { role: 'assistant' } : {}), content: chunk.text }, finish_reason: chunk.done ? 'stop' : null }],
+      choices: [{ index: 0, delta: { ...(first ? { role: 'assistant' } : {}), content: chunk.text }, finish_reason: chunk.done ? finishReasonOf(chunk.stopReason) : null }],
     };
     first = false;
     reply.raw.write(`data: ${JSON.stringify(payload)}\n\n`);

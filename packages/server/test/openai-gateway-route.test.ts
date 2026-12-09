@@ -86,3 +86,30 @@ describe('OpenAI-compatible gateway route', () => {
     expect(gw.complete).not.toHaveBeenCalled();
   });
 });
+
+describe('OpenAI-compatible gateway finish_reason', () => {
+  const stopCases = [
+    ['max_tokens', 'length'],
+    ['refusal', 'content_filter'],
+    ['content_filter', 'content_filter'],
+    ['end_turn', 'stop'],
+  ] as const;
+
+  it.each(stopCases)('maps stop reason %s to finish_reason %s', async (stopReason, finishReason) => {
+    const app = Fastify();
+    const gw = {
+      complete: vi.fn(async () => ({ content: 'x', provider: 'simulated', model: 'm', promptTokens: 1, completionTokens: 1, costUsd: 0, stopReason, cacheHit: false, latencyMs: 1 })),
+      stream: vi.fn(async function* () {
+        yield { text: 'x', provider: 'simulated', model: 'm', cacheHit: false, stopReason, done: true };
+      }),
+    } as never;
+    registerOpenAiGatewayRoutes(app, { gateway: gw });
+    const payload = { model: 'm', provider: 'simulated', messages: [{ role: 'user', content: 'hi' }] };
+
+    const plain = await app.inject({ method: 'POST', url: '/v1/chat/completions', payload });
+    expect(plain.json().choices[0].finish_reason).toBe(finishReason);
+
+    const streamed = await app.inject({ method: 'POST', url: '/v1/chat/completions', payload: { ...payload, stream: true } });
+    expect(streamed.body).toContain(`"finish_reason":"${finishReason}"`);
+  });
+});
