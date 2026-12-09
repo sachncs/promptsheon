@@ -4,6 +4,7 @@ import { ManifestGraphExecutor, type ExecuteOptions, type ExecutionTrace } from 
 import { SseHub } from '../../src/sse/hub.js';
 import { ToolRegistry, type ToolAdapter, type ToolAuthorizer } from '../../src/application/execution-ports.js';
 import { buildTestConfig } from './config.js';
+import { buildSubCapability } from './manifest.js';
 
 type Deps = ConstructorParameters<typeof ManifestGraphExecutor>[0];
 
@@ -71,3 +72,32 @@ export function withTool(node: SubCapabilityManifest, name: string): SubCapabili
 }
 
 export type { ExecuteOptions, ExecutionTrace, Manifest, Model, BaseModelConfig };
+
+/** Provider name the scripted adapter registers under; nodes must use it to reach the adapter path. */
+export const SCRIPTED_PROVIDER = 'scripted';
+
+/** DAG node routed to the scripted adapter; `overrides` replace node fields. */
+export function adapterNode(id: string, overrides: Partial<SubCapabilityManifest> = {}): SubCapabilityManifest {
+  const base = buildSubCapability(id);
+  return { ...base, manifest: { ...base.manifest, model: { ...base.manifest.model, provider: SCRIPTED_PROVIDER, modelId: 'scripted-model' } }, ...overrides };
+}
+
+/** Adapter whose invocations wait for `release()` or for the request signal to abort. */
+export class GatedAdapter {
+  readonly provider = SCRIPTED_PROVIDER;
+  readonly started: string[] = [];
+  private readonly gates: Array<() => void> = [];
+
+  async invoke(request: { input: string; signal: AbortSignal }): Promise<{ text: string; promptTokens: number; completionTokens: number; costUsd: number }> {
+    this.started.push(request.input);
+    await new Promise<void>((resolve, reject) => {
+      this.gates.push(resolve);
+      request.signal.addEventListener('abort', () => reject(new Error('gated adapter aborted')), { once: true });
+    });
+    return { text: 'released', promptTokens: 1, completionTokens: 1, costUsd: 0 };
+  }
+
+  release(): void {
+    for (const gate of this.gates.splice(0)) gate();
+  }
+}
