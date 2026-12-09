@@ -37,7 +37,6 @@ release must reference the exact specification hash that was involved.
 | 7 | Coherent product UX and developer experience | Product/frontend |
 | 8 | Executable developer and operator documentation | Developer experience |
 | 9 | Production hardening and throughput validation | SRE/security |
-| 10 | [Agentic production readiness](10-agentic-production-readiness.md): real-model correctness, trajectory testing, budgeted live evals | Agent systems |
 
 Phases are ordered by dependency, but implementation should use small vertical
 slices. Do not build autonomous learning before immutable specifications,
