@@ -19,7 +19,12 @@
     "db:backup": "node --import tsx src/db/backup-cli.ts",
     "db:restore": "node --import tsx src/db/restore-cli.ts",
     "cas:verify": "node --import tsx src/cas/verify-cli.ts",
-    "policy:eval": "node --import tsx src/policy/eval-cli.ts"
+    "policy:eval": "node --import tsx src/policy/eval-cli.ts",
+    "eval:live": "node --import tsx evals/run.ts",
+    "eval:record": "node --import tsx evals/run.ts --record --trials 1",
+    "eval:judge": "node --import tsx evals/judge.ts",
+    "eval:calibrate": "node --import tsx evals/calibrate.ts",
+    "typecheck:evals": "tsc --noEmit -p evals"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.109.1",
