@@ -130,8 +130,3 @@ export function getEvaluator(registry: Map<string, Evaluator>, name: string): Ev
   if (!e) throw new Error(`unknown evaluator: ${name}`);
   return e;
 }
-
-/** Sorted names of every evaluator in `registry`. */
-export function listEvaluators(registry: Map<string, Evaluator>): string[] {
-  return Array.from(registry.keys()).sort();
-}
