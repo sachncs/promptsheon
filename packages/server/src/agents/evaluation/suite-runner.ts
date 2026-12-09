@@ -1,6 +1,6 @@
 import type { AppConfig, Manifest } from '@promptsheon/shared';
-import { EvaluatorRegistry, type EvaluatorName } from './registry.js';
-import { EVALUATOR_NAMES } from './registry.js';
+import type { ToolCallRecord } from '../../evaluation/evaluators.js';
+import { EvaluatorRegistry } from './registry.js';
 
 export interface SuiteScorerInput {
   /** Output from the manifest execution. Concatenated node outputs. */
@@ -11,19 +11,27 @@ export interface SuiteScorerInput {
   inputs?: Record<string, unknown>;
   /** Per-scorer invocation context. */
   context?: Record<string, unknown>;
+  /** Tool calls made by the agent, for trajectory-oriented scorers. */
+  toolCalls?: ToolCallRecord[];
+  /** Conversation transcript, for trajectory-oriented scorers. */
+  transcript?: string;
 }
 
+/** Result of one scorer. `errored` means it could not run (never a pass). */
 export interface SuiteScorerResult {
   evaluatorName: string;
   score: number;
   passed: boolean;
   reasoning: string;
+  errored?: boolean;
 }
 
+/** Aggregate of every scorer; `errored` is true when any scorer could not run. */
 export interface SuiteRunResult {
   scorerResults: SuiteScorerResult[];
   aggregateScore: number;
   passed: boolean;
+  errored: boolean;
 }
 
 export interface SuiteRunOptions {
@@ -47,38 +55,54 @@ export interface SuiteRunOptions {
  * {@link EvaluatorRegistry} handles per-evaluator caching.
  */
 export class EvalSuiteRunner {
-  constructor(private readonly config: AppConfig, private readonly registry: EvaluatorRegistry = new EvaluatorRegistry(config)) {}
+  constructor(config: AppConfig, private readonly registry: EvaluatorRegistry = new EvaluatorRegistry(config)) {}
 
   /**
    * Run all scorers in `manifest.evaluation.scorers` (or `options.scorers`)
    * against `actual` output.
+   *
+   * A scorer that is unknown or throws is recorded as an errored, failed
+   * result instead of aborting the others or being silently dropped.
    */
   async run(manifest: Manifest, input: SuiteScorerInput, options: SuiteRunOptions = {}): Promise<SuiteRunResult> {
-    const declaredScorers = options.scorers ?? manifest.evaluation.scorers;
-    const scorerNames = declaredScorers.filter((s): s is EvaluatorName => EVALUATOR_NAMES.includes(s as EvaluatorName));
-
+    const scorerNames = options.scorers ?? manifest.evaluation.scorers;
     if (scorerNames.length === 0) {
-      return { scorerResults: [], aggregateScore: 0, passed: false };
+      return { scorerResults: [], aggregateScore: 0, passed: false, errored: false };
     }
 
     const scorerResults: SuiteScorerResult[] = [];
     for (const name of scorerNames) {
+      scorerResults.push(await this.runScorer(name, manifest, input, options));
+    }
+    return this.aggregate(scorerResults);
+  }
+
+  private async runScorer(
+    name: string,
+    manifest: Manifest,
+    input: SuiteScorerInput,
+    options: SuiteRunOptions,
+  ): Promise<SuiteScorerResult> {
+    try {
       const evaluator = this.registry.get(name);
       const result = await evaluator.evaluate({
         actual: input.actual,
         expected: input.expected ?? '',
         inputs: input.inputs ?? {},
         context: { ...input.context, manifestHash: options.manifestHash ?? manifest.id },
+        ...(input.toolCalls ? { toolCalls: input.toolCalls } : {}),
+        ...(input.transcript ? { transcript: input.transcript } : {}),
       });
-      scorerResults.push({
+      return {
         evaluatorName: evaluator.name,
         score: result.score,
         passed: result.passed,
         reasoning: result.reasoning,
-      });
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { evaluatorName: name, score: 0, passed: false, reasoning: `${name}: evaluator error: ${message}`, errored: true };
     }
-
-    return this.aggregate(scorerResults);
   }
 
   /**
@@ -87,10 +111,11 @@ export class EvalSuiteRunner {
    */
   aggregate(scorerResults: SuiteScorerResult[]): SuiteRunResult {
     if (scorerResults.length === 0) {
-      return { scorerResults, aggregateScore: 0, passed: false };
+      return { scorerResults, aggregateScore: 0, passed: false, errored: false };
     }
     const aggregateScore = scorerResults.reduce((s, r) => s + r.score, 0) / scorerResults.length;
-    const passed = scorerResults.every((r) => r.passed);
-    return { scorerResults, aggregateScore, passed };
+    const errored = scorerResults.some((r) => r.errored);
+    const passed = !errored && scorerResults.every((r) => r.passed);
+    return { scorerResults, aggregateScore, passed, errored };
   }
 }

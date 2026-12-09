@@ -1,13 +1,12 @@
 import type { AppConfig, EvalRun, DatasetCase, Manifest } from '@promptsheon/shared';
 import { z } from 'zod';
 import {
-  buildEvaluatorRegistry,
-  getEvaluator,
-  listEvaluators,
-  type Evaluator,
   type EvalInput,
   type EvalResult,
+  type ToolCallRecord,
 } from '../../evaluation/evaluators.js';
+import type { JudgeModelFactory } from '../../evaluation/judge.js';
+import { EvaluatorRegistry } from './registry.js';
 import { EvalSuiteRunner } from './suite-runner.js';
 
 const EvaluationInputsSchema = z.record(z.string(), z.unknown());
@@ -33,93 +32,102 @@ function parseEvaluationExpected(raw: string): unknown {
   }
 }
 
-export class EvaluationAgent {
-  private evaluators: Map<string, Evaluator>;
-  private suiteRunner: EvalSuiteRunner;
+/** Per-case verdict. `error` means the case could not be scored at all. */
+export type CaseOutcome = 'pass' | 'fail' | 'error';
 
-  constructor(config: AppConfig) {
-    this.evaluators = buildEvaluatorRegistry(config);
-    this.suiteRunner = new EvalSuiteRunner(config);
+/** What one case run reports to `onCaseResult`. */
+export interface CaseResult {
+  caseId: string;
+  seq: number;
+  passed: boolean;
+  outcome: CaseOutcome;
+  actual: string;
+  /** Scorer reasoning for pass/fail, or the failure message for `error`. */
+  error: string;
+  latencyMs: number;
+}
+
+/** Output of the system under evaluation, optionally with its trajectory. */
+export type ActualOutput = string | { output: string; toolCalls?: ToolCallRecord[]; transcript?: string };
+
+type CaseScorer = (input: EvalInput) => Promise<{ passed: boolean; reasoning: string; errored?: boolean }>;
+
+function normaliseActual(actual: ActualOutput): { output: string; toolCalls?: ToolCallRecord[]; transcript?: string } {
+  return typeof actual === 'string' ? { output: actual } : actual;
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Scores dataset cases against a system under test. */
+export class EvaluationAgent {
+  private readonly evaluators: EvaluatorRegistry;
+  private readonly suiteRunner: EvalSuiteRunner;
+
+  constructor(config: AppConfig, modelFactory?: JudgeModelFactory) {
+    this.evaluators = new EvaluatorRegistry(config, modelFactory);
+    this.suiteRunner = new EvalSuiteRunner(config, this.evaluators);
   }
 
   /** Return the evaluator names exposed by this agent. */
   listEvaluators(): string[] {
-    return listEvaluators(this.evaluators);
+    return [...this.evaluators.list()].sort();
   }
 
   /** Score one output with a named evaluator, or return null when unknown. */
   async evaluate(input: EvalInput, evaluatorName: string): Promise<EvalResult | null> {
-    const evaluator = this.evaluators.get(evaluatorName);
-    if (!evaluator) return null;
-    return evaluator.evaluate(input);
+    if (!this.evaluators.has(evaluatorName)) return null;
+    return this.evaluators.get(evaluatorName).evaluate(input);
   }
 
   /**
    * Run the eval suite: for each case, get the actual output from
-   * getActual(), score it with the configured evaluator, and aggregate.
+   * getActual(), score it, and aggregate.
    *
-   * The evalRun.scorer field selects the evaluator. Defaults to
-   * 'llm-judge' if missing.
+   * The evalRun.scorer field selects the evaluator (default 'llm-judge').
+   * When `manifest` lists multiple scorers in `manifest.evaluation.scorers`,
+   * the multi-scorer suite-runner is used instead.
    *
-   * When `manifest` is provided and lists multiple scorers in
-   * `manifest.evaluation.scorers`, the multi-scorer suite-runner is used
-   * instead of the single-scorer path.
+   * Each case is isolated: a malformed case, a failing `getActual`, or a
+   * scorer error yields an `error` outcome (counted as failed) and the run
+   * continues, so one flaky provider call cannot discard the whole run.
    */
   async runEval(
     evalRun: EvalRun,
     cases: DatasetCase[],
-    getActual: (inputs: Record<string, unknown>) => Promise<string>,
+    getActual: (inputs: Record<string, unknown>) => Promise<ActualOutput>,
     onProgress?: (completed: number, total: number) => void,
     manifest?: Manifest,
-    onCaseResult?: (result: {
-      caseId: string;
-      seq: number;
-      passed: boolean;
-      actual: string;
-      error: string;
-      latencyMs: number;
-    }) => void,
+    onCaseResult?: (result: CaseResult) => void,
   ): Promise<EvalRun> {
-    const multiScorer = manifest && manifest.evaluation.scorers.length > 1;
-    if (multiScorer) {
-      return this.runMultiScorerEval(evalRun, cases, getActual, onProgress, manifest, onCaseResult);
+    let score: CaseScorer;
+    if (manifest && manifest.evaluation.scorers.length > 1) {
+      score = async (input) => {
+        const suite = await this.suiteRunner.run(manifest, input);
+        return {
+          passed: suite.passed,
+          reasoning: suite.scorerResults.map((item) => item.reasoning).join('; '),
+          errored: suite.errored,
+        };
+      };
+    } else {
+      const evaluator = this.evaluators.get(evalRun.scorer || 'llm-judge');
+      score = async (input) => {
+        const result = await evaluator.evaluate(input);
+        return { passed: result.passed, reasoning: result.reasoning };
+      };
     }
 
-    const scorerName = evalRun.scorer || 'llm-judge';
-    const evaluator = getEvaluator(this.evaluators, scorerName);
-
     let passed = 0;
-    let failed = 0;
-
     for (let i = 0; i < cases.length; i++) {
-      const testCase = cases[i];
-      const inputs = parseEvaluationInputs(testCase.inputs);
-      const expected = parseEvaluationExpected(testCase.expected);
-
-      const startedAt = Date.now();
-      const actual = await getActual(inputs);
-      const evalInput: EvalInput = {
-        actual,
-        expected: JSON.stringify(expected),
-        inputs,
-      };
-      const result: EvalResult = await evaluator.evaluate(evalInput);
-
-      if (result.passed) passed++;
-      else failed++;
-
-      onCaseResult?.({
-        caseId: testCase.id,
-        seq: testCase.seq,
-        passed: result.passed,
-        actual,
-        error: result.reasoning,
-        latencyMs: Date.now() - startedAt,
-      });
-
+      const result = await this.runCase(cases[i]!, getActual, score);
+      if (result.outcome === 'pass') passed++;
+      onCaseResult?.(result);
       onProgress?.(i + 1, cases.length);
     }
 
+    const failed = cases.length - passed;
     return {
       ...evalRun,
       score: cases.length === 0 ? 0 : passed / cases.length,
@@ -131,60 +139,44 @@ export class EvaluationAgent {
     };
   }
 
-  private async runMultiScorerEval(
-    evalRun: EvalRun,
-    cases: DatasetCase[],
-    getActual: (inputs: Record<string, unknown>) => Promise<string>,
-    onProgress: ((completed: number, total: number) => void) | undefined,
-    manifest: Manifest,
-    onCaseResult: ((result: {
-      caseId: string;
-      seq: number;
-      passed: boolean;
-      actual: string;
-      error: string;
-      latencyMs: number;
-    }) => void) | undefined,
-  ): Promise<EvalRun> {
-    let casesPassed = 0;
-    let casesFailed = 0;
-
-    for (let i = 0; i < cases.length; i++) {
-      const testCase = cases[i];
+  private async runCase(
+    testCase: DatasetCase,
+    getActual: (inputs: Record<string, unknown>) => Promise<ActualOutput>,
+    score: CaseScorer,
+  ): Promise<CaseResult> {
+    const startedAt = Date.now();
+    let actual = '';
+    try {
       const inputs = parseEvaluationInputs(testCase.inputs);
       const expected = parseEvaluationExpected(testCase.expected);
-      const startedAt = Date.now();
-      const actual = await getActual(inputs);
-
-      const suiteResult = await this.suiteRunner.run(manifest, {
+      const produced = normaliseActual(await getActual(inputs));
+      actual = produced.output;
+      const verdict = await score({
         actual,
         expected: JSON.stringify(expected),
         inputs,
+        ...(produced.toolCalls ? { toolCalls: produced.toolCalls } : {}),
+        ...(produced.transcript ? { transcript: produced.transcript } : {}),
       });
-
-      if (suiteResult.passed) casesPassed++;
-      else casesFailed++;
-
-      onCaseResult?.({
+      return {
         caseId: testCase.id,
         seq: testCase.seq,
-        passed: suiteResult.passed,
+        passed: verdict.passed && !verdict.errored,
+        outcome: verdict.errored ? 'error' : verdict.passed ? 'pass' : 'fail',
         actual,
-        error: suiteResult.scorerResults.map((item) => item.reasoning).join('; '),
+        error: verdict.reasoning,
         latencyMs: Date.now() - startedAt,
-      });
-
-      onProgress?.(i + 1, cases.length);
+      };
+    } catch (error) {
+      return {
+        caseId: testCase.id,
+        seq: testCase.seq,
+        passed: false,
+        outcome: 'error',
+        actual,
+        error: `evaluation error: ${describeError(error)}`,
+        latencyMs: Date.now() - startedAt,
+      };
     }
-
-    return {
-      ...evalRun,
-      score: cases.length === 0 ? 0 : casesPassed / cases.length,
-      passed: casesPassed,
-      failed: casesFailed,
-      total: cases.length,
-      status: casesFailed === 0 && cases.length > 0 ? 'passed' : 'failed',
-      finishedAt: new Date().toISOString(),
-    };
   }
 }
