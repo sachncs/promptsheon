@@ -1,14 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import type { AppConfig } from '@promptsheon/shared';
 import { EvaluatorRegistry, EVALUATOR_NAMES } from '../src/agents/evaluation/registry.js';
 import { StrandsEvaluatorAdapter } from '../src/agents/evaluation/evaluator-adapter.js';
+import { buildTestConfig } from './helpers/config.js';
 
-const config: AppConfig = {
-  server: { port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '/tmp/cas', frontendPath: '/tmp/web', corsOrigin: '', logLevel: 'info' },
-  llm: { provider: 'openai', modelId: 'gpt-4', apiKeyEnv: 'OPENAI_API_KEY', maxRetries: 3, timeoutMs: 30000 },
-  auth: { enabled: false, jwtSecret: '' },
-  selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrentCycles: 3 },
-};
+const config = buildTestConfig({ defaultProvider: 'anthropic', defaultModel: 'claude-haiku-5-5' });
 
 describe('EvaluatorRegistry', () => {
   const reg = new EvaluatorRegistry(config);
@@ -38,11 +33,7 @@ describe('EvaluatorRegistry', () => {
   });
 
   it('evaluates every registered name without credentials in simulator mode', async () => {
-    const simulatedConfig = {
-      ...config,
-      llm: { ...config.llm, defaultProvider: 'simulated' },
-    };
-    const simulated = new EvaluatorRegistry(simulatedConfig);
+    const simulated = new EvaluatorRegistry(buildTestConfig());
 
     for (const name of EVALUATOR_NAMES) {
       const result = await simulated.get(name).evaluate({

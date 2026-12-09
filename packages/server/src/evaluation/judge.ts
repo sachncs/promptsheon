@@ -1,0 +1,149 @@
+import { Agent, type BaseModelConfig, type Model } from '@strands-agents/sdk';
+import { z } from 'zod';
+import { extractText } from '../agents/utils.js';
+
+/** Score at or above which a judge verdict must report `passed: true`. */
+export const JUDGE_PASS_THRESHOLD = 0.5;
+
+/** Longest slice of raw judge output kept on a {@link JudgeParseError}. */
+const RAW_OUTPUT_EXCERPT_CHARS = 500;
+
+/**
+ * Output contract appended to every judge instruction. Kept in one place so
+ * the parser and the prompt cannot drift apart.
+ */
+export const JUDGE_OUTPUT_CONTRACT =
+  'Respond with a single JSON object and no other text: ' +
+  '{"score": <number from 0 to 1>, "passed": <true exactly when score is at least 0.5>, "reasoning": "<short reason>"}.';
+
+/** A validated judge decision. */
+export interface JudgeVerdict {
+  score: number;
+  passed: boolean;
+  reasoning: string;
+}
+
+/** Builds the Strands model a judge call runs on. */
+export type JudgeModelFactory = () => Model<BaseModelConfig>;
+
+/** Raised when judge output cannot be turned into a valid, consistent result. */
+export class JudgeParseError extends Error {
+  constructor(message: string, public readonly rawOutput: string) {
+    super(message);
+    this.name = 'JudgeParseError';
+  }
+}
+
+const VerdictSchema = z.object({
+  score: z.number().finite().min(0).max(1),
+  passed: z.boolean(),
+  reasoning: z.string(),
+});
+
+/**
+ * Returns every balanced top-level `{...}` span in `text`, honouring string
+ * literals so braces inside strings do not end a span early. Fenced code
+ * blocks and leading prose need no special handling because the object is
+ * located by its braces.
+ */
+function balancedObjectSpans(text: string): string[] {
+  const spans: string[] = [];
+  let from = text.indexOf('{');
+  while (from !== -1) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+    for (let i = from; i < text.length; i += 1) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+      } else if (ch === '"') {
+        inString = true;
+      } else if (ch === '{') {
+        depth += 1;
+      } else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    if (end === -1) break;
+    spans.push(text.slice(from, end + 1));
+    from = text.indexOf('{', end + 1);
+  }
+  return spans;
+}
+
+/**
+ * Extracts the first JSON object in `text` that satisfies `schema`.
+ *
+ * Tolerates fenced code blocks and surrounding prose. Throws
+ * {@link JudgeParseError} when no object parses or none matches the schema.
+ */
+export function parseJudgeJson<T>(text: string, schema: z.ZodType<T>): T {
+  const excerpt = text.slice(0, RAW_OUTPUT_EXCERPT_CHARS);
+  let firstProblem = 'no JSON object found in judge output';
+  for (const span of balancedObjectSpans(text)) {
+    let value: unknown;
+    try {
+      value = JSON.parse(span);
+    } catch {
+      firstProblem = 'judge output contains malformed JSON';
+      continue;
+    }
+    const parsed = schema.safeParse(value);
+    if (parsed.success) return parsed.data;
+    firstProblem = `judge output failed validation: ${parsed.error.issues.map((issue) => `${issue.path.join('.') || 'value'} ${issue.message}`).join('; ')}`;
+  }
+  throw new JudgeParseError(firstProblem, excerpt);
+}
+
+/**
+ * Parses a judge reply into a {@link JudgeVerdict}.
+ *
+ * The score must lie in [0, 1] and `passed` must agree with
+ * {@link JUDGE_PASS_THRESHOLD}; a contradictory pair is rejected rather than
+ * guessed at, because either field alone could be the mistaken one.
+ */
+export function parseJudgeOutput(text: string): JudgeVerdict {
+  const verdict = parseJudgeJson(text, VerdictSchema);
+  if (verdict.passed !== verdict.score >= JUDGE_PASS_THRESHOLD) {
+    throw new JudgeParseError(
+      `judge verdict is inconsistent: score ${verdict.score} with passed=${verdict.passed}`,
+      text.slice(0, RAW_OUTPUT_EXCERPT_CHARS),
+    );
+  }
+  return verdict;
+}
+
+/**
+ * The single LLM-as-judge implementation. Every provider-backed evaluator
+ * and scorer delegates here, so prompt contract, parsing and sampling policy
+ * change in one place.
+ *
+ * No temperature is sent: newer Claude models reject it. Run-to-run
+ * stability comes from repeated trials, not from sampling parameters.
+ */
+export class LlmJudge {
+  constructor(
+    private readonly instruction: string,
+    private readonly modelFactory: JudgeModelFactory,
+  ) {}
+
+  /** Scores `payload` (serialised as JSON for the judge) and returns a validated verdict. */
+  async judge(payload: object): Promise<JudgeVerdict> {
+    // A fresh agent per call keeps judgements independent of one another.
+    const agent = new Agent({
+      model: this.modelFactory(),
+      systemPrompt: `${this.instruction}\n\n${JUDGE_OUTPUT_CONTRACT}`,
+      printer: false,
+    });
+    const result = await agent.invoke(JSON.stringify(payload));
+    return parseJudgeOutput(extractText(result));
+  }
+}
