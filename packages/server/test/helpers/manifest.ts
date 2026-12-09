@@ -51,7 +51,7 @@ export function buildSubCapability(id: string, overrides: Partial<SubCapabilityM
     postGuardrails: [],
     observability: { logInputs: true, logOutputs: true, trackLatency: true, trackCost: true },
     hooks: {},
-    retry: { kind: 'constant', maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 },
+    retry: { kind: 'constant', maxAttempts: 1, baseDelayMs: 100, maxDelayMs: 1000 },
     conversationManager: { kind: 'sliding-window' },
     state: { enabled: false, type: 'stateless' },
     limits: {},
