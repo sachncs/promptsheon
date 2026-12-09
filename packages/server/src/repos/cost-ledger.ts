@@ -5,6 +5,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Rows older than this can never affect a daily cap and are removed on write. */
 const RETENTION_MS = 7 * DAY_MS;
 
+interface SpendRow {
+  total: number;
+}
+
 /**
  * SQLite-backed {@link CostLedger}. Spend is persisted so a process restart
  * cannot reset a rolling 24-hour cap.
@@ -12,8 +16,8 @@ const RETENTION_MS = 7 * DAY_MS;
 export class SqliteCostLedger implements CostLedger {
   private readonly insert: Database.Statement<[string, string, number, number]>;
   private readonly prune: Database.Statement<[number]>;
-  private readonly sumOrg: Database.Statement<[string, number]>;
-  private readonly sumCapability: Database.Statement<[string, string, number]>;
+  private readonly sumOrg: Database.Statement<[string, number], SpendRow>;
+  private readonly sumCapability: Database.Statement<[string, string, number], SpendRow>;
 
   /** @param now Clock in epoch milliseconds; injectable for deterministic tests. */
   constructor(db: Database.Database, private readonly now: () => number = Date.now) {
@@ -37,6 +41,6 @@ export class SqliteCostLedger implements CostLedger {
     const row = capabilityId === undefined
       ? this.sumOrg.get(orgId, since)
       : this.sumCapability.get(orgId, capabilityId, since);
-    return (row as { total: number } | undefined)?.total ?? 0;
+    return row?.total ?? 0;
   }
 }

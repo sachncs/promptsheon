@@ -37,6 +37,10 @@ export interface CostCheckResult {
  */
 export function checkCostCap(input: CostCheckInput, _legacyOptions?: { allowFailover?: boolean }): CostCheckResult {
   const { orgId, capabilityId, estimatedCostUsd, config } = input;
+  // Every comparison below is false for NaN, which would silently allow the call.
+  if (!Number.isFinite(estimatedCostUsd) || estimatedCostUsd < 0) {
+    return { allowed: false, reason: 'cost estimate is not a finite non-negative number' };
+  }
   if (estimatedCostUsd > config.perInvocationUsd) {
     return { allowed: false, reason: `per-invocation $${config.perInvocationUsd} exceeded` };
   }

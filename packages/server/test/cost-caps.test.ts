@@ -20,6 +20,12 @@ describe('cost caps', () => {
     expect(check(0.01).allowed).toBe(true);
   });
 
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])('fails closed on an unusable estimate (%s)', (estimate) => {
+    const result = check(estimate);
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain('estimate');
+  });
+
   it('blocks per-invocation cap when estimate exceeds', () => {
     const result = check(0.50);
     expect(result.allowed).toBe(false);
