@@ -17,10 +17,14 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { CapabilityNode, type CapabilityNodeData } from './CapabilityNode';
+import { useTheme } from '@/components/theme/theme-provider';
 
 const nodeTypes = { capability: CapabilityNode };
 
 export type DagNode = Node<CapabilityNodeData>;
+
+/** Lowest zoom the canvas allows, so a wide plan still fits a narrow column. */
+const MIN_ZOOM = 0.15;
 
 export interface DagCanvasProps {
   nodes: DagNode[];
@@ -34,11 +38,19 @@ export interface DagCanvasProps {
 
 export function DagCanvas({ nodes, edges, onNodesChange, onEdgesChange, onConnect, onNodeClick, readOnly = false }: DagCanvasProps) {
   const flowInstance = React.useRef<ReactFlowInstance<Node, Edge> | null>(null);
+  const { theme } = useTheme();
 
+  // Refit whenever the set of nodes changes (a template or plan replaces the
+  // canvas), not merely its size. React Flow ignores nodes it has not
+  // measured yet, so the fit waits for the frame after they render.
+  const nodeSetKey = nodes.map((node) => node.id).join('\u0000');
   React.useEffect(() => {
-    if (!flowInstance.current || nodes.length === 0) return;
-    flowInstance.current.fitView({ padding: 0.2, duration: 150 });
-  }, [nodes.length]);
+    if (!flowInstance.current || nodeSetKey === '') return;
+    const frame = requestAnimationFrame(() => {
+      void flowInstance.current?.fitView({ padding: 0.2, duration: 150 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [nodeSetKey]);
 
   const handleNodesChange = React.useCallback(
     (changes: NodeChange[]) => {
@@ -68,6 +80,10 @@ export function DagCanvas({ nodes, edges, onNodesChange, onEdgesChange, onConnec
       nodeTypes,
       fitView: true,
       fitViewOptions: { padding: 0.2 },
+      // The canvas column can be narrow; the default 0.5 floor would stop a
+      // plan of a few nodes from fitting at all.
+      minZoom: MIN_ZOOM,
+      colorMode: theme,
       onInit: (instance) => {
         flowInstance.current = instance;
       },
@@ -76,7 +92,7 @@ export function DagCanvas({ nodes, edges, onNodesChange, onEdgesChange, onConnec
       nodesConnectable: !readOnly,
       elementsSelectable: true,
     }),
-    [nodes, edges, handleNodesChange, handleConnect, onNodeClick, readOnly],
+    [nodes, edges, handleNodesChange, handleConnect, onNodeClick, readOnly, theme],
   );
 
   return (
