@@ -147,7 +147,7 @@ export class MutationProposalRepo {
       && input.candidateScore >= input.passThreshold
       ? 'passed'
       : 'failed';
-    const result = this.db.prepare(
+    this.db.prepare(
       `UPDATE mutation_proposals
        SET baseline_score = ?, candidate_score = ?, evaluation_status = ?, evaluation_run_id = COALESCE(?, evaluation_run_id), updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND organization_id = ? AND status = 'proposed'`,
@@ -159,7 +159,6 @@ export class MutationProposalRepo {
       input.id,
       input.organizationId,
     );
-    if (result.changes === 0) return this.findInOrg(input.id, input.organizationId);
     return this.findInOrg(input.id, input.organizationId);
   }
 
@@ -183,22 +182,20 @@ export class MutationProposalRepo {
   }
 
   markValidated(id: string, organizationId: string): MutationProposal | null {
-    const result = this.db.prepare(
+    this.db.prepare(
       `UPDATE mutation_proposals
        SET status = 'validated', updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND organization_id = ? AND status = 'proposed' AND candidate_hash IS NOT NULL`,
     ).run(id, organizationId);
-    if (result.changes === 0) return this.findInOrg(id, organizationId);
     return this.findInOrg(id, organizationId);
   }
 
   markPromoted(id: string, organizationId: string, releaseId: string): MutationProposal | null {
-    const result = this.db.prepare(
+    this.db.prepare(
       `UPDATE mutation_proposals
        SET promoted_release_id = ?, promoted_at = CURRENT_TIMESTAMP
        WHERE id = ? AND organization_id = ? AND status = 'approved' AND promoted_release_id IS NULL`,
     ).run(releaseId, id, organizationId);
-    if (result.changes === 0) return this.findInOrg(id, organizationId);
     return this.findInOrg(id, organizationId);
   }
 }
