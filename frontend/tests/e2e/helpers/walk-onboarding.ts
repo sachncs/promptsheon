@@ -54,8 +54,12 @@ export async function walkOnboarding(page: Page): Promise<void> {
     return;
   }
 
-  // Welcome
-  await page.getByRole('button', { name: /begin setup/i }).click();
+  // Welcome. Another worker sharing the database may have created the admin
+  // already, in which case onboarding resumes at the provider step instead.
+  const beginSetup = page.getByRole('button', { name: /begin setup/i });
+  const providerStep = page.getByRole('heading', { name: /choose a model provider/i });
+  await beginSetup.or(providerStep).first().waitFor({ timeout: 15_000 });
+  if (await beginSetup.isVisible()) await beginSetup.click();
 
   // Admin + org
   // A shared E2E database may already have an admin from the route-smoke
