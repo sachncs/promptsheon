@@ -282,7 +282,7 @@ export class GoalBasedEvolutionAgent {
 
       try {
         if (i === 0) {
-          this.broadcast('evolution_iteration', { iteration: 1, manifestHash });
+          this.broadcast(options.organizationId, 'evolution_iteration', { iteration: 1, manifestHash });
           scored = await this.assess(context, manifest, manifestHash, executionId, 'baseline');
           baseline = scored;
         } else {
@@ -296,7 +296,7 @@ export class GoalBasedEvolutionAgent {
           const nextManifest = this.applyRevision(baseline.manifest, baseline.weakestNode, revision);
           const candidateHash = await this.persistManifest(nextManifest);
           candidate = { manifest: nextManifest, hash: candidateHash, nodeId: baseline.weakestNode, revision };
-          this.broadcast('evolution_iteration', { iteration: i + 1, manifestHash: candidateHash });
+          this.broadcast(options.organizationId, 'evolution_iteration', { iteration: i + 1, manifestHash: candidateHash });
           scored = await this.assess(context, nextManifest, candidateHash, executionId, 'candidate');
         }
       } catch (error) {
@@ -337,7 +337,7 @@ export class GoalBasedEvolutionAgent {
     }
 
     const best = baseline;
-    if (passed && best) this.broadcast('evolution_passed', { iteration: history.length, score: best.score });
+    if (passed && best) this.broadcast(options.organizationId, 'evolution_passed', { iteration: history.length, score: best.score });
 
     const resultHash = best?.hash ?? manifestHash;
     this.saveState(manifestHash, {
@@ -364,8 +364,9 @@ export class GoalBasedEvolutionAgent {
     };
   }
 
-  private broadcast(kind: string, data: Record<string, unknown>): void {
-    this.deps.hub.broadcast({ type: 'status', data: { kind, ...data }, timestamp: new Date().toISOString() });
+  /** Publishes progress to the run's organization; the hub drops events of a run without one. */
+  private broadcast(organizationId: string | undefined, kind: string, data: Record<string, unknown>): void {
+    this.deps.hub.broadcast({ type: 'status', data: { kind, ...data }, timestamp: new Date().toISOString() }, organizationId);
   }
 
   /**

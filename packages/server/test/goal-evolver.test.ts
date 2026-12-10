@@ -450,6 +450,19 @@ describe('GoalBasedEvolutionAgent', () => {
       expect(executor.calls.every((call) => call.organizationId === 'org-7')).toBe(true);
     });
 
+    it("publishes progress events to the run's organization only", async () => {
+      const received = { own: [] as string[], other: [] as string[] };
+      const recorder = (into: string[]) => ({ id: 'c', send: (event: { data: unknown }) => { into.push(String((event.data as { kind?: string }).kind)); }, close: () => undefined });
+      hub.subscribe('org-7', recorder(received.own));
+      hub.subscribe('org-8', recorder(received.other));
+      executor.nodeStatus = 'completed';
+
+      await build().evolve('h', manifestWithPrompt('p', { evaluation: { datasets: [], scorers: [], passThreshold: 0.5 } }), { ...opts, organizationId: 'org-7' });
+
+      expect(received.own).toEqual(['evolution_iteration', 'evolution_passed']);
+      expect(received.other).toEqual([]);
+    });
+
     it('scores against the datasets the caller names instead of the manifest ones', async () => {
       const requested: string[] = [];
       const repo = { findByIdInOrg: (id: string) => { requested.push(id); return { id }; }, findCasesInOrg: () => makeCases(2) };
