@@ -16,7 +16,10 @@ ARG PNPM_VERSION=11.23.0
 # ---------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-alpine AS builder
 ARG PNPM_VERSION
-RUN npm install --global pnpm@${PNPM_VERSION}
+# better-sqlite3 ships no prebuilt binary for this Node on musl, so it
+# compiles from source; the toolchain stays in this stage only.
+RUN apk add --no-cache python3 make g++ \
+ && npm install --global pnpm@${PNPM_VERSION}
 
 WORKDIR /app
 
