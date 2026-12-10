@@ -64,7 +64,7 @@ function buildManifest(): Manifest {
 }
 
 /**
- * Stub that records all invocations and returns scripted responses.
+ * Executor stand-in that records all invocations and returns a fixed trace; no model runs.
  */
 class StubGraphExecutor extends ManifestGraphExecutor {
   public invokeCalls: Array<{ manifestHash: string; manifest: Manifest; options: unknown }> = [];

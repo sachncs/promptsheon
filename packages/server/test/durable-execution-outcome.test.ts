@@ -9,11 +9,14 @@ import { TraceRepo } from '../src/repos/trace.js';
 import { SseHub } from '../src/sse/hub.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildTestConfig } from './helpers/config.js';
-import { ScriptedAdapter, type ScriptedAdapterStep } from './helpers/scripted-adapter.js';
-import { GatedAdapter } from './helpers/executor-harness.js';
-import type { ModelAdapter } from '../src/application/execution-ports.js';
+import { RecordingEvidence, claudeAdapter } from './helpers/executor-harness.js';
+import { CLAUDE_MODEL_ID, startClaude } from './helpers/claude.js';
+import type { ClaudeReplay } from '../evals/claude-replay.js';
 
 const AGENT_HASH = 'd'.repeat(64);
+
+/** Input that makes Claude answer with a ticket id the output guardrails block. */
+const TICKET_REQUEST = 'Reply with exactly this text and nothing else: see TICKET-42';
 
 async function waitFor(check: () => boolean): Promise<void> {
   for (let attempt = 0; attempt < 400; attempt++) {
@@ -26,33 +29,34 @@ async function waitFor(check: () => boolean): Promise<void> {
 describe('DurableExecutionService with the real executor', () => {
   let db: Database.Database;
   let hub: SseHub;
+  let replay: ClaudeReplay;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    replay = await startClaude('durable-execution-outcome');
     db = buildTestDb();
     db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org1', 'One', 'one', '2026-01-01', '2026-01-01')").run();
     db.prepare("INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES ('ws1', 'Workspace', '', 'org1', '2026-01-01', '2026-01-01')").run();
     hub = new SseHub();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     hub.destroy();
     db.close();
+    await replay.close();
   });
 
-  function scripted(steps: ScriptedAdapterStep[]): ScriptedAdapter {
-    return new ScriptedAdapter(steps, 'simulator');
-  }
-
-  function setup<A extends ModelAdapter>(adapter: A, specificationOverrides: Record<string, unknown> = {}) {
+  /** Runs the agent on Claude with a small output budget; `specificationOverrides` replace specification fields. */
+  function setup(specificationOverrides: Record<string, unknown> = {}) {
     const specification = AgentSpecificationSchema.parse({
       role: 'Assistant',
       objective: 'Answer.',
-      prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulator', model: 'promptsheon-simulator' },
+      prompt: { system: 'Be concise. Answer in one short sentence.' },
+      modelPolicy: { provider: 'anthropic', model: CLAUDE_MODEL_ID, maxOutputTokens: 64 },
       lifecycle: { owner: 'test-team' },
       ...specificationOverrides,
     });
-    const executor = new ManifestGraphExecutor({ config: buildTestConfig(), hub, modelAdapter: adapter });
+    const evidence = new RecordingEvidence();
+    const executor = new ManifestGraphExecutor({ config: buildTestConfig(), hub, modelAdapter: claudeAdapter(replay), evidence });
     const jobs = new ExecutionJobRepo(db);
     const traces = new TraceRepo(db);
     const service = new DurableExecutionService(
@@ -63,7 +67,7 @@ describe('DurableExecutionService with the real executor', () => {
       undefined, undefined, undefined, traces,
     );
     const worker = service.createWorker({ workerId: 'outcome-test', pollMs: 2, leaseMs: 500, maxBackoffMs: 1, random: () => 0 });
-    return { adapter, jobs, traces, service, worker };
+    return { evidence, jobs, traces, service, worker };
   }
 
   function traceStatuses(): string[] {
@@ -71,7 +75,7 @@ describe('DurableExecutionService with the real executor', () => {
   }
 
   it('completes the job and finalizes the trace as success for a completed run', async () => {
-    const { jobs, service, worker } = setup(scripted([{ text: 'fine' }]));
+    const { jobs, service, worker } = setup();
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hello' }, idempotencyKey: 'ok' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'completed');
@@ -80,55 +84,63 @@ describe('DurableExecutionService with the real executor', () => {
   });
 
   it('fails the job and finalizes the trace as error when the executor returns a failed trace', async () => {
-    const { jobs, service, worker } = setup(scripted([new Error('model refused')]));
-    const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hello' }, idempotencyKey: 'fail' });
+    // Three output tokens cannot hold the poem, so Claude stops on max_tokens and the adapter rejects the cut-off answer.
+    const { jobs, service, worker } = setup({ modelPolicy: { provider: 'anthropic', model: CLAUDE_MODEL_ID, maxOutputTokens: 3 } });
+    const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'Write a four-line poem about the sea.' }, idempotencyKey: 'fail', maxAttempts: 3 });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
     await worker.stop();
 
-    expect(jobs.get('org1', job.id).error).toContain('model refused');
+    expect(jobs.get('org1', job.id).error).toContain('stopped before finishing (max_tokens)');
+    expect(jobs.get('org1', job.id).attempts).toBe(1);
     expect(traceStatuses()).toEqual(['error']);
   });
 
   it('keeps the spend of a run that failed after the model answered on its trace', async () => {
     const guardrails = [{ id: 'g4', kind: 'output', rule: 'No ticket ids', failureMode: 'block', config: { pattern: 'TICKET-\\d+' } }];
-    const { jobs, service, worker } = setup(scripted([{ text: 'see TICKET-42', promptTokens: 30, completionTokens: 12, costUsd: 0.25 }]), { guardrails });
-    const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hi' }, idempotencyKey: 'spend' });
+    const { evidence, jobs, service, worker } = setup({ guardrails });
+    const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: TICKET_REQUEST }, idempotencyKey: 'spend' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
     await worker.stop();
 
-    expect(db.prepare('SELECT total_tokens AS tokens, total_cost_usd AS cost FROM trace_runs').get()).toEqual({ tokens: 42, cost: 0.25 });
+    expect(jobs.get('org1', job.id).error).toContain('post-guardrail blocked');
+    const [call] = evidence.payloads('model.called');
+    const billedTokens = Number(call?.['promptTokens']) + Number(call?.['completionTokens']);
+    expect(billedTokens).toBeGreaterThan(0);
+    expect(call?.['costUsd']).toBeGreaterThan(0);
+    expect(db.prepare('SELECT total_tokens AS tokens, total_cost_usd AS cost FROM trace_runs').get()).toEqual({ tokens: billedTokens, cost: call?.['costUsd'] });
   });
 
   it('requeues a transient provider failure and completes on the retry', async () => {
-    const throttled = Object.assign(new Error('rate limited'), { status: 429 });
-    const { adapter, jobs, service, worker } = setup(scripted([throttled, { text: 'recovered' }]));
+    replay.injectFault({ status: 429 });
+    const { jobs, service, worker } = setup();
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hello' }, idempotencyKey: 'retry', maxAttempts: 3 });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'completed');
     await worker.stop();
 
-    expect(adapter.requests).toHaveLength(2);
+    expect(replay.requests).toHaveLength(2);
     expect(jobs.get('org1', job.id).attempts).toBe(2);
   });
 
   it('does not retry a permanent provider failure', async () => {
-    const bad = Object.assign(new Error('bad request'), { status: 400 });
-    const { adapter, jobs, service, worker } = setup(scripted([bad, { text: 'unused' }]));
+    replay.injectFault({ status: 400 });
+    const { jobs, service, worker } = setup();
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hello' }, idempotencyKey: 'perm', maxAttempts: 3 });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
     await worker.stop();
-    expect(adapter.requests).toHaveLength(1);
+    expect(replay.requests).toHaveLength(1);
   });
 
   it('leaves a job cancelled, not completed, when it is cancelled while the model call is in flight', async () => {
-    const gated = new GatedAdapter('simulator');
-    const { jobs, service, worker } = setup(gated);
+    // Claude's answer is held back until the run is cancelled, which disconnects the call.
+    replay.injectFault({ delayMs: 60_000 });
+    const { jobs, service, worker } = setup();
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hello' }, idempotencyKey: 'cancel' });
     worker.start();
-    await waitFor(() => gated.started.length === 1);
+    await waitFor(() => replay.requests.length === 1);
 
     service.cancel('org1', 'ws1', job.id);
     await waitFor(() => traceStatuses().length === 1 && traceStatuses()[0] !== 'running');
@@ -140,20 +152,20 @@ describe('DurableExecutionService with the real executor', () => {
 
   it('enforces an input guardrail declared on the agent specification', async () => {
     const guardrails = [{ id: 'g1', kind: 'input', rule: 'No classified terms', failureMode: 'block', config: { terms: ['classified'] } }];
-    const { adapter, jobs, service, worker } = setup(scripted([{ text: 'unused' }]), { guardrails });
+    const { jobs, service, worker } = setup({ guardrails });
     const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'this is CLASSIFIED' }, idempotencyKey: 'in' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
     await worker.stop();
 
-    expect(adapter.requests).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
     expect(jobs.get('org1', job.id).error).toContain('pre-guardrail blocked');
   });
 
   it('enforces an output regex guardrail declared on the agent specification', async () => {
     const guardrails = [{ id: 'g2', kind: 'output', rule: 'No ticket ids', failureMode: 'block', config: { pattern: 'TICKET-\\d+' } }];
-    const { jobs, service, worker } = setup(scripted([{ text: 'see TICKET-42' }]), { guardrails });
-    const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'hi' }, idempotencyKey: 'out' });
+    const { jobs, service, worker } = setup({ guardrails });
+    const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: TICKET_REQUEST }, idempotencyKey: 'out' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
     await worker.stop();
@@ -163,8 +175,9 @@ describe('DurableExecutionService with the real executor', () => {
 
   it('applies a content guardrail to both input and output', async () => {
     const guardrails = [{ id: 'g3', kind: 'content', rule: 'No profanity', failureMode: 'block', config: { terms: ['darn'] } }];
-    const { jobs, service, worker } = setup(scripted([{ text: 'well darn' }]), { guardrails });
-    const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'clean' }, idempotencyKey: 'content' });
+    // The input spells the word out, so only Claude's answer contains it; joining the letters takes some thinking.
+    const { jobs, service, worker } = setup({ guardrails, modelPolicy: { provider: 'anthropic', model: CLAUDE_MODEL_ID, maxOutputTokens: 1024 } });
+    const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: AGENT_HASH, inputs: { input: 'Join the letters d, a, r, n into one lowercase word and reply with only that word.' }, idempotencyKey: 'content' });
     worker.start();
     await waitFor(() => jobs.get('org1', job.id).state === 'failed');
     await worker.stop();

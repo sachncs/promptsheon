@@ -7,10 +7,8 @@ import { createModel } from './model.js';
 
 /** How a {@link SpendGatedModel} admits and books its calls. */
 export interface ModelSpendPolicy {
-  /** Shared spend gate; without one only free providers may be called. */
+  /** Shared spend gate; without one every call is refused. */
   gate: SpendGate | undefined;
-  /** Provider the wrapped model calls, which decides whether its calls can bill. */
-  provider: string;
   /** Organization and capability each call is billed to. */
   scope: CallScope;
 }
@@ -47,7 +45,6 @@ export class SpendGatedModel extends Model<BaseModelConfig> {
     const config = this.inner.getConfig();
     const modelId = config.modelId ?? '';
     const hold = admitModelCall(this.policy.gate, this.policy.scope, {
-      provider: this.policy.provider,
       modelId,
       // The whole request is what the provider bills as input: history, system prompt and tool schemas.
       promptChars: JSON.stringify([messages, options?.systemPrompt ?? null, options?.toolSpecs ?? []]).length,
@@ -89,21 +86,20 @@ export interface MeteredModelFactoryOptions {
  * Models of the configured provider are always gated, so without a spend gate
  * they refuse billable calls (fail closed). A caller-injected factory is
  * gated when a spend gate is given; without one it is trusted to account for
- * its own spend, which is how tests substitute scripted models.
+ * its own spend, which is how tests supply models over recorded exchanges.
  */
 export function meteredModelFactory(options: MeteredModelFactoryOptions): () => Model<BaseModelConfig> {
   const { config, injected, spend, scope } = options;
   if (injected !== undefined && spend === undefined) return injected;
   const build = injected ?? (() => createModel(config));
-  return () => new SpendGatedModel(build(), { gate: spend, provider: config.llm.defaultProvider, scope });
+  return () => new SpendGatedModel(build(), { gate: spend, scope });
 }
 
 /**
  * Model factory for an agent that was given neither a model nor a spend gate.
  *
  * Its models refuse every billable call (fail closed), so an agent that was
- * never told whom to bill cannot reach a paid provider; free providers still
- * answer.
+ * never told whom to bill cannot reach a provider.
  */
 export function unbilledModelFactory(config: AppConfig): () => Model<BaseModelConfig> {
   return meteredModelFactory({ config, injected: undefined, spend: undefined, scope: { orgId: undefined, capabilityId: 'unbilled' } });

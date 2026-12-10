@@ -74,4 +74,22 @@ describe('playground routes', () => {
     expect(calls).toBe(0);
     await app.close();
   });
+
+  it.each([
+    ['/api/playground/complete', { prompt: 'p', model: 'promptsheon-simulator', provider: 'simulated' }],
+    ['/api/playground/sweep', { base: { prompt: 'p', model: 'promptsheon-simulator', provider: 'simulated' }, variants: [{ prompt: 'v' }] }],
+  ])('refuses the retired simulated provider on %s', async (url, payload) => {
+    let calls = 0;
+    const gateway: Pick<Gateway, 'complete'> = { complete: async () => { calls += 1; throw new Error('must not be called'); } };
+    const app = Fastify();
+    app.addHook('preHandler', async (request) => { request.orgContext = testOrgContext('org-1'); });
+    registerPlaygroundRoutes(app, { gateway: gateway as unknown as Gateway, outboundPolicy: {} });
+
+    const response = await app.inject({ method: 'POST', url, payload });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR', message: expect.any(String) } });
+    expect(calls).toBe(0);
+    await app.close();
+  });
 });

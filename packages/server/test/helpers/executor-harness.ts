@@ -1,8 +1,12 @@
-import type { Manifest, SubCapabilityManifest, SseEvent } from '@promptsheon/shared';
+import type { AppConfig, Manifest, SubCapabilityManifest, SseEvent } from '@promptsheon/shared';
 import type { Model, BaseModelConfig } from '@strands-agents/sdk';
 import { ManifestGraphExecutor, type ExecuteOptions, type ExecutionTrace } from '../../src/agents/executor/executor.js';
 import { SseHub } from '../../src/sse/hub.js';
-import { ToolRegistry, type ToolAdapter, type ToolAuthorizer } from '../../src/application/execution-ports.js';
+import { ToolRegistry, type ModelAdapter, type ToolAdapter, type ToolAuthorizer } from '../../src/application/execution-ports.js';
+import { RouterModelAdapter } from '../../src/application/provider-adapters.js';
+import { LlmRouter } from '../../src/llm/router.js';
+import type { ClaudeReplay } from '../../evals/claude-replay.js';
+import { CLAUDE_MODEL_ID, claudeModel } from './claude.js';
 import { buildTestConfig } from './config.js';
 import { buildSubCapability } from './manifest.js';
 
@@ -54,13 +58,20 @@ export function buildToolRegistry(tools: ToolAdapter[]): { registry: ToolRegistr
   return { registry, authorizer: { authorize: () => true } };
 }
 
-/** Tool adapter that records calls and returns `result(input)`. */
-export function buildTool(name: string, result: (input: Record<string, unknown>) => unknown = () => 'ok'): ToolAdapter & { calls: Array<{ input: Record<string, unknown>; organizationId: string; idempotencyKey: string | undefined }> } {
+/**
+ * Tool adapter that records calls and returns `result(input)`. `inputSchema`
+ * is what the model is shown; name the arguments a test expects the model to pass.
+ */
+export function buildTool(
+  name: string,
+  result: (input: Record<string, unknown>) => unknown = () => 'ok',
+  inputSchema: Record<string, unknown> = { type: 'object', properties: {} },
+): ToolAdapter & { calls: Array<{ input: Record<string, unknown>; organizationId: string; idempotencyKey: string | undefined }> } {
   const calls: Array<{ input: Record<string, unknown>; organizationId: string; idempotencyKey: string | undefined }> = [];
   return {
     name,
     description: `tool ${name}`,
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema,
     calls,
     invoke: async (input, context) => {
       calls.push({ input, organizationId: context.organizationId, idempotencyKey: context.idempotencyKey });
@@ -76,34 +87,59 @@ export function withTool(node: SubCapabilityManifest, name: string): SubCapabili
 
 export type { ExecuteOptions, ExecutionTrace, Manifest, Model, BaseModelConfig };
 
-/** Provider name the scripted adapter registers under; nodes must use it to reach the adapter path. */
-export const SCRIPTED_PROVIDER = 'scripted';
+/** Output budget of a {@link claudeNode} unless the test sets another. */
+export const CLAUDE_NODE_MAX_TOKENS = 1024;
 
-/** DAG node routed to the scripted adapter; `overrides` replace node fields. */
-export function adapterNode(id: string, overrides: Partial<SubCapabilityManifest> = {}): SubCapabilityManifest {
+/** API key the replay endpoint receives; it accepts any key and never forwards this one. */
+const REPLAY_API_KEY = 'replayed';
+
+/** Router retries are off so a test sees each injected transport fault exactly once. */
+const NO_RETRY = { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 } as const;
+
+/**
+ * DAG node answered by Claude (`claude-haiku-5-5` on the Anthropic provider)
+ * with `systemPrompt` as its instructions. `maxTokens` is the node's output
+ * budget; `node` replaces node fields.
+ */
+export function claudeNode(
+  id: string,
+  systemPrompt: string,
+  options: { maxTokens?: number; node?: Partial<SubCapabilityManifest> } = {},
+): SubCapabilityManifest {
   const base = buildSubCapability(id);
-  return { ...base, manifest: { ...base.manifest, model: { ...base.manifest.model, provider: SCRIPTED_PROVIDER, modelId: 'scripted-model' } }, ...overrides };
+  return {
+    ...base,
+    manifest: {
+      ...base.manifest,
+      prompt: { ...base.manifest.prompt, systemPrompt },
+      model: { provider: 'anthropic', modelId: CLAUDE_MODEL_ID, temperature: 0, maxTokens: options.maxTokens ?? CLAUDE_NODE_MAX_TOKENS },
+    },
+    ...options.node,
+  };
 }
 
-/** Adapter whose invocations wait for `release()` or for the request signal to abort. */
-export class GatedAdapter {
-  constructor(readonly provider = SCRIPTED_PROVIDER) {}
+/**
+ * The production model adapter (the {@link LlmRouter} behind a
+ * {@link RouterModelAdapter}) sending every request to `replay`, with router
+ * retries off. `provider` is the provider the adapter claims; `'*'` serves
+ * every node.
+ */
+export function claudeAdapter(replay: ClaudeReplay, provider = 'anthropic'): ModelAdapter {
+  const router = new LlmRouter({ anthropicApiKey: REPLAY_API_KEY }, undefined, undefined, { retry: NO_RETRY });
+  return new RouterModelAdapter({ complete: (request) => router.complete({ ...request, baseUrl: replay.url }) }, provider);
+}
 
-  readonly started: string[] = [];
-  private readonly gates: Array<() => void> = [];
-
-  async invoke(request: { input: string; signal: AbortSignal }): Promise<{ text: string; promptTokens: number; completionTokens: number; costUsd: number }> {
-    this.started.push(request.input);
-    await new Promise<void>((resolve, reject) => {
-      this.gates.push(resolve);
-      request.signal.addEventListener('abort', () => reject(new Error('gated adapter aborted')), { once: true });
-    });
-    return { text: 'released', promptTokens: 1, completionTokens: 1, costUsd: 0 };
-  }
-
-  release(): void {
-    for (const gate of this.gates.splice(0)) gate();
-  }
+/**
+ * Executor dependencies that run Strands (tool-loop) nodes on the production
+ * Anthropic model pointed at `replay`, with the node's output budget and SDK
+ * retries off. The config lets the executor build its up-front graph of
+ * Anthropic models without a real key.
+ */
+export function claudeDeps(replay: ClaudeReplay): { config: AppConfig; modelFactory: (node: SubCapabilityManifest) => Model<BaseModelConfig> } {
+  return {
+    config: buildTestConfig({ baseUrl: replay.url, credentials: { anthropicApiKey: REPLAY_API_KEY } }),
+    modelFactory: (node) => claudeModel(replay, node.manifest.model.maxTokens ?? CLAUDE_NODE_MAX_TOKENS),
+  };
 }
 
 /** Evidence recorder that keeps every event for assertions. */

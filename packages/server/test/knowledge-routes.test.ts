@@ -6,6 +6,8 @@ import { KnowledgeService } from '../src/application/knowledge-service.js';
 import { KnowledgeCuratorAgent } from '../src/agents/knowledge/curator.js';
 import { KnowledgeRepo } from '../src/repos/knowledge.js';
 import { registerKnowledgeRoutes } from '../src/routes/knowledge.js';
+import { SpendGate } from '../src/hardening/cost-caps.js';
+import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
 
@@ -18,8 +20,10 @@ describe('knowledge routes', () => {
 
   beforeEach(async () => {
     db = buildTestDb();
-    const knowledge = new KnowledgeService({ repo: new KnowledgeRepo(db) });
-    const curator = new KnowledgeCuratorAgent(buildTestConfig({ defaultProvider: 'simulated', defaultModel: 'sim' }), { knowledge });
+    const knowledge = new KnowledgeService({ repo: new KnowledgeRepo(db), now: () => new Date('2026-12-10T00:00:00Z') });
+    // The configured provider's model (Claude, from recorded exchanges), billed through a spend gate.
+    const spend = new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger: new SqliteCostLedger(db) });
+    const curator = new KnowledgeCuratorAgent(buildTestConfig(), { knowledge, spend });
     role = 'admin';
     app = Fastify({ logger: false });
     app.addHook('preHandler', (request, _reply, done) => {
@@ -89,19 +93,22 @@ describe('knowledge routes', () => {
   it('curates a document into drafts and round-trips the bundle', async () => {
     const curated = await app.inject({ method: 'POST', url: '/api/knowledge/curate', payload: { title: 'Plans', text: '# Zephyr\nA monthly plan.\n# Aurora\nAn annual plan.' } });
     expect(curated.statusCode).toBe(201);
-    expect(curated.json().drafts.map((draft: { id: string; status: string }) => [draft.id, draft.status])).toEqual([['plans/zephyr', 'draft'], ['plans/aurora', 'draft']]);
+    const drafts = curated.json().drafts as Array<{ id: string; status: string }>;
+    expect(drafts.length).toBeGreaterThan(0);
+    expect(drafts.every((draft) => draft.status === 'draft')).toBe(true);
 
     const exported = await app.inject({ method: 'GET', url: '/api/knowledge/bundle' });
     const files = exported.json().files as Array<{ path: string }>;
-    expect(files.map((file) => file.path)).toContain('plans/zephyr.md');
+    expect(files.map((file) => file.path)).toEqual(expect.arrayContaining(drafts.map((draft) => `${draft.id}.md`)));
 
     const bad = await app.inject({ method: 'POST', url: '/api/knowledge/bundle', payload: { files: [{ path: 'x.md', content: 'no frontmatter' }] } });
     expect(bad.statusCode).toBe(422);
     expect(bad.json().error.code).toBe('BUNDLE_NOT_CONFORMANT');
 
     const browse = await app.inject({ method: 'GET', url: '/api/knowledge/browse' });
-    expect(browse.json().directories).toEqual([{ path: 'plans', conceptCount: 2 }]);
-    const log = await app.inject({ method: 'GET', url: '/api/knowledge/log?limit=5' });
-    expect(log.json().items).toHaveLength(2);
+    const directories = browse.json().directories as Array<{ conceptCount: number }>;
+    expect(directories.reduce((sum, directory) => sum + directory.conceptCount, 0)).toBe(drafts.length);
+    const log = await app.inject({ method: 'GET', url: '/api/knowledge/log?limit=50' });
+    expect(log.json().items).toHaveLength(drafts.length);
   });
 });

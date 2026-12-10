@@ -25,7 +25,7 @@ const T0 = Date.parse('2026-06-01T00:00:00Z');
 
 const silentLogger = { info: () => undefined, error: () => undefined };
 
-/** Evolver double: records its calls and returns a scripted result, optionally held until released. */
+/** Evolver stand-in: records its calls and returns a preset result, optionally held until released. */
 class StubEvolver implements CycleEvolver {
   calls: Array<{ hash: string; manifest: Manifest; options: EvolutionOptions }> = [];
   result: EvolutionResult = evolution({ passed: true, scores: [0.9] });

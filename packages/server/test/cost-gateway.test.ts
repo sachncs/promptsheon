@@ -117,11 +117,12 @@ describe('gateway spend gate', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('serves the free simulator without a spend gate', async () => {
-    const { router } = countingRouter(0);
+  it('gives the retired simulator no free pass: without a spend gate it is refused like any provider', async () => {
+    const { router, calls } = countingRouter(0);
     const gateway = gatewayWith(router);
 
-    await expect(gateway.complete({ ...paidRequest, provider: 'simulated', model: 'promptsheon-simulator' })).resolves.toMatchObject({ content: 'answer' });
+    await expect(gateway.complete({ ...paidRequest, provider: 'simulated', model: 'promptsheon-simulator' }, billed)).rejects.toBeInstanceOf(CostCapExceededError);
+    expect(calls).toHaveLength(0);
   });
 
   it('lets parallel variants share the remaining headroom without overspending it', async () => {

@@ -8,13 +8,23 @@ import { checkCostCap } from '../src/hardening/cost-caps.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildManifest } from './helpers/manifest.js';
-import { ScriptedAdapter } from './helpers/scripted-adapter.js';
-import { HARNESS_ORG, adapterNode, buildExecutorHarness } from './helpers/executor-harness.js';
+import { HARNESS_ORG, buildExecutorHarness, claudeAdapter, claudeNode } from './helpers/executor-harness.js';
+import { CLAUDE_MODEL_ID, startClaude } from './helpers/claude.js';
+import type { ClaudeReplay } from '../evals/claude-replay.js';
+
+const ANSWER_OK = 'Reply with the single word ok.';
 
 describe('production composition', () => {
   let db: Database.Database;
-  beforeEach(() => { db = buildTestDb(); });
-  afterEach(() => { db.close(); });
+  let replay: ClaudeReplay;
+  beforeEach(async () => {
+    db = buildTestDb();
+    replay = await startClaude('composition');
+  });
+  afterEach(async () => {
+    db.close();
+    await replay.close();
+  });
 
   it('applies the documented default caps when the config sets none', () => {
     const cap = buildCostCap(buildTestConfig(), db);
@@ -37,28 +47,30 @@ describe('production composition', () => {
 
   it('blocks an over-cap node when the executor runs with the production cost cap', async () => {
     const config = { ...buildTestConfig(), costCaps: { perInvocationUsd: 0.01, orgDailyUsd: 100, capabilityDailyUsd: 100 } };
-    const adapter = new ScriptedAdapter([{ text: 'never', costUsd: 0.1 }]);
-    const base = adapterNode('a');
-    const node = { ...base, manifest: { ...base.manifest, model: { ...base.manifest.model, modelId: 'claude-haiku-5-5', maxTokens: 1_000_000 } } };
-    const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter, costCap: buildCostCap(config, db) });
+    // A million output tokens is estimated at $0.50, far over the $0.01 cap, so Claude is never asked.
+    const node = claudeNode('a', ANSWER_OK, { maxTokens: 1_000_000 });
+    const { executor, kinds } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay), costCap: buildCostCap(config, db) });
 
     const trace = await executor.execute('hash', buildManifest([node]), { executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG });
 
     expect(trace.status).toBe('failed');
     expect(kinds()).toContain('cost_cap_blocked');
+    expect(replay.requests).toHaveLength(0);
   });
 
   it("charges each run's spend to the run's organization", async () => {
     const config = { ...buildTestConfig(), costCaps: { perInvocationUsd: 1, orgDailyUsd: 100, capabilityDailyUsd: 100 } };
     const costCap = buildCostCap(config, db);
-    const adapter = new ScriptedAdapter([{ text: 'a', costUsd: 0.002 }, { text: 'b', costUsd: 0.003 }]);
-    const { executor } = buildExecutorHarness({ modelAdapter: adapter, costCap });
+    const { executor } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay), costCap });
+    const manifest = buildManifest([claudeNode('a', ANSWER_OK, { maxTokens: 16 })]);
 
-    await executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e-a', inputs: {}, organizationId: 'org-a' });
-    await executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e-b', inputs: {}, organizationId: 'org-b' });
+    const runA = await executor.execute('hash', manifest, { executionId: 'e-a', inputs: { n: 1 }, organizationId: 'org-a' });
+    const runB = await executor.execute('hash', manifest, { executionId: 'e-b', inputs: { n: 2 }, organizationId: 'org-b' });
 
-    expect(costCap.ledger.todayUsed('org-a')).toBeCloseTo(0.002, 10);
-    expect(costCap.ledger.todayUsed('org-b')).toBeCloseTo(0.003, 10);
+    expect(runA.totalCost).toBeGreaterThan(0);
+    expect(runB.totalCost).toBeGreaterThan(0);
+    expect(costCap.ledger.todayUsed('org-a')).toBeCloseTo(runA.totalCost, 12);
+    expect(costCap.ledger.todayUsed('org-b')).toBeCloseTo(runB.totalCost, 12);
     expect(costCap.ledger.todayUsed('unknown')).toBe(0);
   });
 
@@ -76,7 +88,6 @@ describe('production composition', () => {
     expect(router.timeoutMs).toBe(4_321);
     expect(router.retry.maxAttempts).toBe(3);
   });
-
   it('passes the unpriced-model opt-out through to the router', () => {
     const optOut = (llm: Partial<Parameters<typeof buildTestConfig>[0]>) =>
       (buildLlmRouter(buildTestConfig(llm)) as unknown as { allowUnpricedModels: boolean }).allowUnpricedModels;

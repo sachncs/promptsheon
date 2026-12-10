@@ -1,0 +1,24 @@
+{
+  "name": "c1f59f34d2ea35224b61ca33a1c22a05",
+  "recordedAt": "2026-12-10T21:36:54.060Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 3,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nBe concise. Answer in one short sentence.\n\n# User input\n{\"input\":\"Write a four-line poem about the sea.\"}"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtmQCRcKemAzWbvY6bZY\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQS1wQKEAgUGAI4AUIIdGhpbmtpbmcSDFBzSpGFMadFm77btRoMEZwwQTclGf7YFiUtIjDIQSwtukrX6iOwLddhiKsCHd+2+w55FA8VMiFf2NMkvQGb+updzFF+wk9RlHWuyhoq9APMRaJxUQQDetjsu4mbFmpMOxtBIU3vh1AJpdSv4xZIn6vxuS7ObgFgNdzwkkmcwA/fYkn++5/dh1GZPDq9NPsbsCzilq9zWRZgpOVHna9+NwrMsQNrdZmw9AkOnPwQ7IM3IDmpPUGGWVHyfn2CQ8GI9G2w/9RF4U+NoODC9faDG3e2M+etqLDVMocvjFNh3dSGzrzQyx0raUxDBV1Q3zXmKPonvfxNhfPPhmWpFumbuJPJvnIaP/hIG6iWtaVJ845ZxuGfy0zxfuE0P5gWMKotudxxbjh4AmbORc9ZJC0042YRvNvJIf6PQcl8miWSrTfuUhYZoi7Ep5g5Oapqmbu36Y4II8JYlsNdPM6tVHkso/7X6WW3vvRPNpBVQyvOW1h3+Kfv9oyOW+cshMnfSRPct0EvZpJQC2SaEuU1WnMk9C+sWdDz13vaZoLtEJMb2RveysU0QJOvs3XSrqThRN2JJK/3EHIIuw31P3EhpZ0zBMIwwyqYHKjM4WmQnHRU31NTomtQjJaOnA5KNep8dmgCBO9mtWOVvmk5Hd8Crz+XQ3HEoPrlzQOytG7oRSaRZ/uSnNQzXmgOMCrUTjqRjZOWset2I41N+05tCYQ28NViEnr6MmhBABVcYgxE+6lRoadNJHfrhjat9l88bdE8lPH3PMCeERgB\"}],\"container\":null,\"stop_reason\":\"max_tokens\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":48,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":3,\"output_tokens_details\":{\"thinking_tokens\":3},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

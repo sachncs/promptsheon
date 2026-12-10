@@ -12,10 +12,11 @@ import { registerErrorHandler } from '../src/routes/error-handler.js';
 import type { OrgContext } from '../src/middleware/org-context.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
-import { ScriptedModel } from './helpers/scripted-model.js';
+import type { ClaudeReplay } from '../evals/claude-replay.js';
+import { claudeModel, startClaude } from './helpers/claude.js';
 import { testOrgContext } from './helpers/org-context.js';
 
-/** Long enough that the node is still in flight while the test inspects it; the run is aborted afterwards. */
+/** Claude holds its answer this long, so the node is still in flight while the test inspects it; the run is aborted afterwards. */
 const IN_FLIGHT_MS = 30_000;
 
 describe('live agents of running executions across organizations', () => {
@@ -27,13 +28,18 @@ describe('live agents of running executions across organizations', () => {
   let app: FastifyInstance;
   let caller: OrgContext | undefined;
   let store: SnapshotStore;
+  let replay: ClaudeReplay;
 
   beforeEach(async () => {
     hub = new SseHub();
+    replay = await startClaude('tenancy-live-agents');
+    // Both runs' model calls are held until the endpoint closes, so no answer is ever needed.
+    replay.injectFault({ delayMs: IN_FLIGHT_MS });
+    replay.injectFault({ delayMs: IN_FLIGHT_MS });
     executor = new ManifestGraphExecutor({
       config: buildTestConfig(),
       hub,
-      modelFactory: () => new ScriptedModel([{ text: 'never', delayMs: IN_FLIGHT_MS }]),
+      modelFactory: () => claudeModel(replay),
     });
     controller = new AbortController();
     const manifest = buildManifest([buildSubCapability('n1')]);
@@ -58,6 +64,9 @@ describe('live agents of running executions across organizations', () => {
   afterEach(async () => {
     caller = undefined;
     controller.abort();
+    // The Strands Anthropic model does not abort its HTTP request on cancel,
+    // so the held model calls are ended by closing the endpoint.
+    await replay.close();
     await Promise.allSettled(runs);
     await app.close();
     hub.destroy();

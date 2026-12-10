@@ -23,7 +23,7 @@ import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { scanToolOutput } from '../../firewall/tool-output.js';
 import { findEgressLeak, labelUntrustedToolOutput, ToolEgressDeniedError } from './tool-boundary.js';
-import { hasVerifiedPrice, unpricedModelMessage, type TokenUsage } from '../../llm/pricing.js';
+import { isPriced, unpricedModelMessage, type TokenUsage } from '../../llm/pricing.js';
 
 /** Outcome of one DAG execution, including per-node results and aggregate spend. */
 export interface ExecutionTrace {
@@ -260,7 +260,7 @@ export class ManifestGraphExecutor {
       canaryStrings?: readonly string[];
       /** Receives a warning when a tool result is flagged as a prompt-injection attempt. */
       logger?: { warn(obj: object, msg: string): void };
-      /** Overrides provider model construction for the Strands path (used to inject scripted models). */
+      /** Overrides provider model construction for the Strands path (tests point it at recorded Claude exchanges). */
       modelFactory?: (node: Manifest['nodes'][number]) => Model<BaseModelConfig>;
     },
   ) {
@@ -464,7 +464,7 @@ export class ManifestGraphExecutor {
         // branches cannot each pass against the same headroom.
         const spendGate = this.spendGate;
         if (spendGate) {
-          if (!this.deps.config.llm.allowUnpricedModels && !hasVerifiedPrice(node.manifest.model.provider, node.manifest.model.modelId)) {
+          if (!this.deps.config.llm.allowUnpricedModels && !isPriced(node.manifest.model.modelId)) {
             const reason = unpricedModelMessage(node.manifest.model.modelId);
             publish({
               type: 'error',

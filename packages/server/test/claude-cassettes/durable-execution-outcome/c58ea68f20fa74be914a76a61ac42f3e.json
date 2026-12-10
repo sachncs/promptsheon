@@ -1,0 +1,24 @@
+{
+  "name": "c58ea68f20fa74be914a76a61ac42f3e",
+  "recordedAt": "2026-12-10T21:37:12.901Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nBe concise. Answer in one short sentence.\n\n# User input\n{\"input\":\"Join the letters d, a, r, n into one lowercase word and reply with only that word.\"}"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtmRZacYXy4z8LPrQ1ti\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQSjAYKEAgUGAI4AUIIdGhpbmtpbmcSDH369Uzz1Yg53xyNwhoMQa/l4IAJcDw9gMqBIjCAYEAtZ9oDb+2Q1K8xh59NJ0pDalkCkZ2PJdzCP6c+sHtlgb+oEnEAnLQ6iqTfO+EqqQXsEhECw6NrtiTB2FgTNUwiPO+o/dXnE/mgyWMId0H2jxGFZ7SWwqHuiodpF0c6Vl+Qw4wqgQBNmT7ewIM9BrstOZKkTXYgButZhq48z9sg3snQWHoXzGrB7jgOlM3tTKCqi7Hj4ogLh7iCkUw2q0fLeJzvQcBLmwgzgTY6+F2q0vFLiDpnEz59qJue3eI+x2sedHqL+hht9OWEXZ9mGra4Ktzjsxkct6OXIdW6vm3lUsNkeFXwBuRawVkfda+LBhNt/lQ7+0swEHNPtct8rQDpsDxYI94gosEy6LK5nkMcR3RookUXWY68tU3AHzgRYyH7gNIEkERWFuT8KgvSrudDh6xNt7x80VcCW0k1amQp03/Z0Fd2Qp7lyihJpo6OWzpagvM27oibmsHRs5EynthO+LrD2+NVyMHRVHgYsip/4CZRvgL6FRlIk9p+/ssZu8Uq8IQufYomdYcVCBcsQfsnEV3ijtT2kUcxZ4pH1ktqceW0ljywO/utLAwX/Agq38zcOhpqba7YCQLDyn1W7mp7fh94DiQkQFQleDGu30BymLqER5S++e1lmjl0pkXdLj756dMsJZ4a7pwlUDQHGjKEK0KLnwz8VFspPkBCh52t2KjBA2i7Jcostc03p0cEsS/CDlp0HAwJtlSW1wqxjZKRWIQH+bhNZXL6QX53vwJ/1C9IBFqAsEPNl7/pOwgGttZ4pCQIWbFMwWD8pcSnlCmp5o8GyfW4zIL1sOA4x0HAzlPNeGv6BGQbH1h69f2U/8vMiQssJhWDRtcYAINL5RVIA8xzc+JF/dQTh2stzDIvvCeQwO9rfBx0oalVOKX6zym2eQk8Tn6L2sEeUdVp3J3x3VbOHkjYX/7cY7yNkpcQEjTAarK+3CnUC4n70u4cS4lUmW6m4ZNvueEYAQ==\"},{\"type\":\"text\",\"text\":\"darn\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":62,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":71,\"output_tokens_details\":{\"thinking_tokens\":67},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

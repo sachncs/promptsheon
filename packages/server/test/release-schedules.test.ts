@@ -1,12 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Database from 'better-sqlite3';
 import type { Manifest, Schedule } from '@promptsheon/shared';
 import { buildTestDb } from './helpers/db.js';
 import { buildTestConfig } from './helpers/config.js';
-import { buildManifest } from './helpers/manifest.js';
-import { adapterNode, buildExecutorHarness, GatedAdapter } from './helpers/executor-harness.js';
-import { ScriptedAdapter } from './helpers/scripted-adapter.js';
-import type { ModelAdapter } from '../src/application/execution-ports.js';
+import { buildManifest, buildSubCapability } from './helpers/manifest.js';
+import { buildExecutorHarness } from './helpers/executor-harness.js';
+import { CLAUDE_MODEL_ID, startClaude } from './helpers/claude.js';
+import type { ClaudeReplay } from '../evals/claude-replay.js';
+import { RouterModelAdapter } from '../src/application/provider-adapters.js';
+import { LlmRouter } from '../src/llm/router.js';
 import { buildRepos } from '../src/repos/factory.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { EvaluationAgent } from '../src/agents/evaluation/evaluation.js';
@@ -23,9 +25,25 @@ type Repos = ReturnType<typeof buildRepos>;
 const NODE_ID = 'answer';
 const YES = '{"answer":"yes"}';
 const NO = '{"answer":"no"}';
+/** How long the replay endpoint holds an answer to keep an evaluation running. */
+const SLOW_ANSWER_MS = 300;
 
+/** A Claude node that reliably answers {@link YES}, so the deterministic scorer passes YES cases and fails NO ones. */
 function evalManifest(): Manifest {
-  return buildManifest([adapterNode(NODE_ID)], [], { evaluation: { datasets: [], scorers: ['deterministic'], passThreshold: 0.5 } });
+  const node = buildSubCapability(NODE_ID);
+  const answer = {
+    ...node,
+    manifest: {
+      ...node.manifest,
+      prompt: { systemPrompt: `Reply with exactly this JSON object and nothing else, without code fences: ${YES}`, userTemplate: '{{input}}' },
+      model: { provider: 'anthropic', modelId: CLAUDE_MODEL_ID, temperature: 0, maxTokens: 32 },
+    },
+  };
+  // A generous wall-clock budget so recording against the live API never times out.
+  return buildManifest([answer], [], {
+    runtime: { ...buildManifest([]).runtime, totalTimeoutMs: 30_000 },
+    evaluation: { datasets: [], scorers: ['deterministic'], passThreshold: 0.5 },
+  });
 }
 
 function seedOrg(db: Database.Database, suffix: string): { workspaceId: string; capabilityId: string } {
@@ -61,6 +79,10 @@ function schedule(workspaceId: string, releaseId: string, kind: string): Schedul
 describe('scheduled release evaluation and rotation', () => {
   let db: Database.Database;
   let repos: Repos;
+  let replay: ClaudeReplay;
+
+  beforeAll(async () => { replay = await startClaude('release-schedules'); });
+  afterAll(async () => { await replay.close(); });
 
   beforeEach(() => {
     db = buildTestDb();
@@ -68,8 +90,15 @@ describe('scheduled release evaluation and rotation', () => {
   });
   afterEach(() => db.close());
 
-  function buildRunner<A extends ModelAdapter>(adapter: A) {
+  /**
+   * A runner whose release executions call Claude through the production
+   * router adapter; `requests()` counts the Messages API calls it made.
+   */
+  function buildRunner() {
+    const router = new LlmRouter(undefined, undefined, undefined, { retry: { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 } });
+    const adapter = new RouterModelAdapter({ complete: (request) => router.complete({ ...request, baseUrl: replay.url, apiKey: 'replayed' }) });
     const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+    const sentBefore = replay.requests.length;
     const store = {
       findReleaseInOrg: (id: string, org: string) => repos.release.findByIdInOrg(id, org),
       findDatasetsForCapabilityInOrg: (cap: string, org: string) => repos.dataset.findByCapabilityIdInOrg(cap, org),
@@ -78,22 +107,22 @@ describe('scheduled release evaluation and rotation', () => {
       updateRun: (id: string, d: Parameters<typeof repos.eval.updateRun>[1]) => repos.eval.updateRun(id, d),
       addResult: (d: Parameters<typeof repos.eval.addResult>[0]) => repos.eval.addResult(d),
     };
-    return { runner: new ReleaseEvaluationRunner(store, new EvaluationAgent(buildTestConfig()), executor), adapter };
+    return { runner: new ReleaseEvaluationRunner(store, new EvaluationAgent(buildTestConfig()), executor), requests: () => replay.requests.length - sentBefore };
   }
 
   describe('ReleaseEvaluationRunner', () => {
     it('records one scored run per dataset, executing the release manifest once per case', async () => {
       const { workspaceId, capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
-      seedDataset(repos, capabilityId, [YES, YES]);
+      seedDataset(repos, capabilityId, [YES, NO]);
       seedDataset(repos, capabilityId, [YES]);
-      const { runner, adapter } = buildRunner(new ScriptedAdapter([{ text: YES }, { text: NO }, { text: YES }]));
+      const { runner, requests } = buildRunner();
 
       const outcome = await runner.run(release.id, 'org-a');
 
       expect(workspaceId).toBe('ws-a');
       expect(outcome.kind).toBe('completed');
-      expect(adapter.requests).toHaveLength(3);
+      expect(requests()).toBe(3);
       const runs = repos.eval.findRunsByReleaseIdInOrg(release.id, 'org-a');
       expect(runs).toHaveLength(2);
       expect(runs.map((run) => run.status).sort()).toEqual(['failed', 'passed']);
@@ -148,7 +177,8 @@ describe('scheduled release evaluation and rotation', () => {
       const { capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
       seedDataset(repos, capabilityId, [YES]);
-      const { runner } = buildRunner(new ScriptedAdapter([new Error('provider down')]));
+      const { runner } = buildRunner();
+      replay.injectFault({ status: 500 });
 
       await runner.run(release.id, 'org-a');
 
@@ -164,7 +194,7 @@ describe('scheduled release evaluation and rotation', () => {
       const { capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
       arrange(repos, capabilityId);
-      const { runner } = buildRunner(new ScriptedAdapter([]));
+      const { runner } = buildRunner();
 
       await expect(runner.run(release.id, 'org-a')).rejects.toThrow(message);
       expect(repos.eval.findRunsByReleaseIdInOrg(release.id, 'org-a')).toHaveLength(0);
@@ -177,7 +207,7 @@ describe('scheduled release evaluation and rotation', () => {
       const { capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', manifest);
       seedDataset(repos, capabilityId, [YES]);
-      const { runner } = buildRunner(new ScriptedAdapter([]));
+      const { runner } = buildRunner();
 
       await expect(runner.run(release.id, 'org-a')).rejects.toBeInstanceOf(ReleaseEvaluationMisconfiguredError);
       await expect(runner.run(release.id, 'org-a')).rejects.toThrow(message);
@@ -188,30 +218,28 @@ describe('scheduled release evaluation and rotation', () => {
       seedOrg(db, 'b');
       const release = seedRelease(repos, a.capabilityId, 'draft', JSON.stringify(evalManifest()));
       seedDataset(repos, a.capabilityId, [YES]);
-      const { runner, adapter } = buildRunner(new ScriptedAdapter([{ text: YES }]));
+      const { runner, requests } = buildRunner();
 
       await expect(runner.run(release.id, 'org-b')).rejects.toThrow('no longer exists');
-      expect(adapter.requests).toHaveLength(0);
+      expect(requests()).toBe(0);
     });
 
     it('refuses to start a second evaluation of a release while one runs', async () => {
       const { capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
       seedDataset(repos, capabilityId, [YES]);
-      const gated = new GatedAdapter();
-      const { runner } = buildRunner(gated);
+      const { runner, requests } = buildRunner();
+      // Claude's answer is held back so the first evaluation is still running.
+      replay.injectFault({ delayMs: SLOW_ANSWER_MS });
 
       const first = runner.run(release.id, 'org-a');
-      await vi.waitFor(() => expect(gated.started).toHaveLength(1));
+      await vi.waitFor(() => expect(requests()).toBe(1));
       await expect(runner.run(release.id, 'org-a')).resolves.toEqual({ kind: 'already_running' });
-      gated.release();
       await expect(first).resolves.toMatchObject({ kind: 'completed' });
-      expect(gated.started).toHaveLength(1);
+      expect(requests()).toBe(1);
 
-      const again = runner.run(release.id, 'org-a');
-      await vi.waitFor(() => expect(gated.started).toHaveLength(2));
-      gated.release();
-      await again;
+      await expect(runner.run(release.id, 'org-a')).resolves.toMatchObject({ kind: 'completed' });
+      expect(requests()).toBe(2);
     });
   });
 
@@ -220,7 +248,7 @@ describe('scheduled release evaluation and rotation', () => {
       const { workspaceId, capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
       seedDataset(repos, capabilityId, [YES]);
-      const { runner } = buildRunner(new ScriptedAdapter([{ text: YES }]));
+      const { runner } = buildRunner();
       const info = vi.fn();
       const handler = buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: runner, logger: { info } });
 

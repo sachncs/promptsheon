@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { validateRegexPattern } from './regex-safety.js';
-import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from './types/config.js';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, LLM_PROVIDERS } from './types/config.js';
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 import { RELATION_TYPES, isValidActor, isValidConceptId } from './knowledge/okf.js';
 
@@ -42,6 +42,9 @@ export const PromptConfigSchema = z.object({
   systemPrompt: z.string().min(1),
   userTemplate: z.string().default(''),
 });
+
+/** Zod schema accepting one of the {@link LLM_PROVIDERS} the server can call. */
+export const LlmProviderSchema = z.enum(LLM_PROVIDERS);
 
 /** Zod schema validating a model policy. */
 export const ModelPolicySchema = z.object({

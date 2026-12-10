@@ -59,11 +59,11 @@ describe('ResponseCache', () => {
   });
 
   it('isolates entries by provider and custom endpoint', () => {
-    const simulator = cacheKey({ prompt: 'hi', model: 'm', temperature: 0.5, provider: 'simulated' });
+    const bedrock = cacheKey({ prompt: 'hi', model: 'm', temperature: 0.5, provider: 'bedrock' });
     const openai = cacheKey({ prompt: 'hi', model: 'm', temperature: 0.5, provider: 'openai' });
     const customA = cacheKey({ prompt: 'hi', model: 'm', temperature: 0.5, provider: 'custom', baseUrl: 'https://one.example/v1' });
     const customB = cacheKey({ prompt: 'hi', model: 'm', temperature: 0.5, provider: 'custom', baseUrl: 'https://two.example/v1' });
-    expect(simulator).not.toBe(openai);
+    expect(bedrock).not.toBe(openai);
     expect(customA).not.toBe(customB);
   });
 
@@ -138,9 +138,9 @@ describe('RateLimiter', () => {
 });
 
 describe('Gateway', () => {
-  it('streams simulator chunks and caches the completed response', async () => {
+  it('streams provider chunks and caches the completed response', async () => {
     const router = {
-      async completeWithEstimateFlag(): Promise<FlaggedCompletion> { return okResult('simulated'); },
+      async completeWithEstimateFlag(): Promise<FlaggedCompletion> { return okResult('bedrock'); },
       async *stream(): AsyncIterable<LlmStreamChunk> {
         yield { text: 'hello ' };
         yield { text: 'world', done: true };
@@ -149,24 +149,24 @@ describe('Gateway', () => {
     const gw = new Gateway({
     spend: openSpend(),
       cache: new ResponseCache(),
-      fallback: new FallbackChain(['simulated']),
+      fallback: new FallbackChain(['bedrock']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router,
     });
 
     const chunks = [];
-    for await (const chunk of gw.stream({ prompt: 'hello', model: 'sim', temperature: 0, provider: 'simulated' }, BILLED)) chunks.push(chunk);
+    for await (const chunk of gw.stream({ prompt: 'hello', model: 'm', temperature: 0, provider: 'bedrock' }, BILLED)) chunks.push(chunk);
     expect(chunks.map((chunk) => chunk.text).join('')).toBe('hello world');
     expect(chunks.at(-1)?.done).toBe(true);
 
     const cached = [];
-    for await (const chunk of gw.stream({ prompt: 'hello', model: 'sim', temperature: 0, provider: 'simulated' }, BILLED)) cached.push(chunk);
+    for await (const chunk of gw.stream({ prompt: 'hello', model: 'm', temperature: 0, provider: 'bedrock' }, BILLED)) cached.push(chunk);
     expect(cached).toHaveLength(1);
     expect(cached[0]?.cacheHit).toBe(true);
     expect(cached[0]?.text).toBe('hello world');
   });
 
-  it('honours the requested simulator before configured real-provider fallbacks', async () => {
+  it('honours the requested provider before the configured fallbacks', async () => {
     const providers: string[] = [];
     const gw = new Gateway({
     spend: openSpend(),
@@ -175,16 +175,16 @@ describe('Gateway', () => {
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router: stubRouter(async (provider) => {
         providers.push(provider);
-        return okResult(provider, '[simulation] hello');
+        return okResult(provider, 'hello');
       }),
     });
 
     const result = await gw.complete({
-      prompt: 'hello', model: 'promptsheon-simulator', temperature: 0.2, provider: 'simulated',
+      prompt: 'hello', model: 'm', temperature: 0.2, provider: 'bedrock',
     }, BILLED);
 
-    expect(result.provider).toBe('simulated');
-    expect(providers).toEqual(['simulated']);
+    expect(result.provider).toBe('bedrock');
+    expect(providers).toEqual(['bedrock']);
   });
 
   it('returns a cached entry without calling the router', async () => {
@@ -235,11 +235,11 @@ describe('Gateway', () => {
     const gw = new Gateway({
     spend: openSpend(),
       cache,
-      fallback: new FallbackChain(['simulated']),
+      fallback: new FallbackChain(['bedrock']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
-      router: stubRouter(async () => { routerCalls += 1; return okResult('simulated'); }),
+      router: stubRouter(async () => { routerCalls += 1; return okResult('bedrock'); }),
     });
-    const request = { prompt: 'same', model: 'm', temperature: 0, provider: 'simulated' } as const;
+    const request = { prompt: 'same', model: 'm', temperature: 0, provider: 'bedrock' } as const;
     await gw.complete(request, { actorId: 'actor-a', organizationId: 'org-test' });
     await gw.complete(request, { actorId: 'actor-b', organizationId: 'org-test' });
     expect(routerCalls).toBe(2);

@@ -595,12 +595,12 @@ export class Gateway {
     }
   }
 
-  /** Admits one target attempt against the spend gate; free providers need no gate. */
+  /** Admits one target attempt against the spend gate. */
   private admit(request: GatewayRequest, target: FallbackTarget, opts: GatewayCallOptions): SpendHold {
     return admitModelCall(
       this.deps.spend,
       { orgId: opts.organizationId, capabilityId: opts.capabilityId ?? DEFAULT_GATEWAY_CAPABILITY },
-      { provider: target.provider, modelId: target.model, promptChars: request.prompt.length, maxOutputTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS },
+      { modelId: target.model, promptChars: request.prompt.length, maxOutputTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS },
     );
   }
 

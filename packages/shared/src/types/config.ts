@@ -1,4 +1,14 @@
-/** Provider credentials held in memory; never logged or returned by the API. */
+/** LLM providers this server can call. Every provider is a real, billed API. */
+export const LLM_PROVIDERS = ['openai', 'anthropic', 'bedrock', 'custom'] as const;
+
+/** One of {@link LLM_PROVIDERS}. */
+export type LlmProvider = (typeof LLM_PROVIDERS)[number];
+
+/** True when `value` names a provider in {@link LLM_PROVIDERS}. */
+export function isLlmProvider(value: unknown): value is LlmProvider {
+  return typeof value === 'string' && (LLM_PROVIDERS as readonly string[]).includes(value);
+}
+
 /**
  * Provider used when neither the environment nor a manifest names one.
  * Paired with {@link DEFAULT_LLM_MODEL}, which must have a verified price so
@@ -9,6 +19,7 @@ export const DEFAULT_LLM_PROVIDER = 'anthropic';
 /** Model used when neither the environment nor a manifest names one: the cheapest priced Claude model. */
 export const DEFAULT_LLM_MODEL = 'claude-haiku-5-5';
 
+/** Provider credentials held in memory; never logged or returned by the API. */
 export interface LlmCredentials {
   openaiApiKey?: string;
   anthropicApiKey?: string;

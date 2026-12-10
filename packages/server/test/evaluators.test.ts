@@ -2,7 +2,18 @@ import { describe, it, expect } from 'vitest';
 import { buildEvaluatorRegistry, getEvaluator } from '../src/evaluation/evaluators.js';
 import { LLMScorer } from '../src/agents/evaluation/scorers.js';
 import type { AppConfig } from '@promptsheon/shared';
+import { createModel, UnsupportedProviderError } from '../src/agents/model.js';
+import { CostCapExceededError } from '../src/hardening/cost-caps.js';
 import { buildTestConfig } from './helpers/config.js';
+import { CLAUDE_MODEL_ID } from './helpers/claude.js';
+
+/** Judge output budget: room for adaptive thinking plus a one-line verdict. */
+const JUDGE_MAX_TOKENS = 2048;
+
+/** The production model for the configured provider, answered from recorded exchanges. */
+function judgeModel(config: AppConfig) {
+  return () => createModel(config, { provider: 'anthropic', modelId: CLAUDE_MODEL_ID, maxTokens: JUDGE_MAX_TOKENS });
+}
 
 const buildConfig = (): AppConfig => buildTestConfig({ defaultProvider: 'anthropic', defaultModel: 'claude-haiku-5-5' });
 
@@ -12,7 +23,7 @@ describe('buildEvaluatorRegistry', () => {
     expect(reg.size).toBe(6);
   });
 
-  it('evaluators include the credential-free deterministic scorer', () => {
+  it('evaluators include the model-free deterministic scorer', () => {
     const reg = buildEvaluatorRegistry(buildConfig());
     expect([...reg.keys()].sort()).toEqual([
       'coherence', 'correctness', 'deterministic', 'goal-success-rate', 'helpfulness', 'llm-judge',
@@ -29,25 +40,34 @@ describe('buildEvaluatorRegistry', () => {
     expect(() => getEvaluator(reg, 'unknown')).toThrow(/unknown evaluator/);
   });
 
-  it('evaluates provider-backed names deterministically in simulator mode', async () => {
-    const config = buildTestConfig();
-    const reg = buildEvaluatorRegistry(config);
+  it('scores provider-backed names with Claude', async () => {
+    const config = buildConfig();
+    const reg = buildEvaluatorRegistry(config, judgeModel(config));
 
     for (const name of ['llm-judge', 'helpfulness', 'coherence', 'correctness', 'goal-success-rate']) {
-      await expect(reg.get(name)?.evaluate({ actual: 'same', expected: 'same', inputs: {} })).resolves.toMatchObject({
-        score: 1,
-        passed: true,
+      const result = await reg.get(name)?.evaluate({
+        actual: 'Water boils at 100 degrees Celsius at sea level.',
+        expected: 'Water boils at 100 degrees Celsius at sea level.',
+        inputs: { question: 'At what temperature does water boil at sea level?' },
       });
+      expect(result, name).toMatchObject({ passed: true });
+      expect(result?.score, name).toBeGreaterThanOrEqual(0.5);
     }
   });
 
-  it('keeps the legacy scorer credential-free in simulator mode', async () => {
-    const config = buildTestConfig();
-    const scorer = new LLMScorer(config);
+  it('runs the legacy scorer on Claude, and refuses billable calls without a metered model', async () => {
+    const config = buildConfig();
+    const input = { actual: '{"answer":"ok"}', expected: '{"answer":"ok"}', inputs: {} };
 
-    await expect(scorer.score({ actual: '{"answer":"ok"}', expected: '{"answer":"ok"}', inputs: {} })).resolves.toMatchObject({
-      score: 1,
-      passed: true,
-    });
+    await expect(new LLMScorer(config, judgeModel(config)).score(input)).resolves.toMatchObject({ passed: true });
+    // Strands wraps the gate's refusal in its ModelError; the cause is the refusal itself.
+    await expect(new LLMScorer(config).score(input)).rejects.toMatchObject({ cause: expect.any(CostCapExceededError) });
+  });
+
+  it('refuses the retired simulated provider', async () => {
+    const config = buildTestConfig({ defaultProvider: 'simulated', defaultModel: 'promptsheon-simulator' });
+    const reg = buildEvaluatorRegistry(config);
+
+    await expect(reg.get('helpfulness')?.evaluate({ actual: 'a', expected: 'a', inputs: {} })).rejects.toThrow(UnsupportedProviderError);
   });
 });

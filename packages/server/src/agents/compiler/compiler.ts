@@ -74,13 +74,6 @@ export class ReasoningCompiler {
     manifest: Manifest,
     options: { capabilityContext?: string; constraints?: string[] } & CompileContext = {},
   ): Promise<Manifest> {
-    // The simulator emits deterministic text, not the compiler's JSON protocol.
-    // A no-op preserves a valid manifest while keeping local and E2E workflows
-    // fully credential-free.
-    if (this.config.llm.defaultProvider === 'simulated') {
-      return manifest;
-    }
-
     const prompt = `# Raw System Prompt
 ${manifest.prompt.systemPrompt}
 

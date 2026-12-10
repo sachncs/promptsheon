@@ -1,10 +1,8 @@
-import type { AppConfig, LlmCredentials } from '@promptsheon/shared';
+import { isLlmProvider, type AppConfig, type LlmCredentials, type LlmProvider } from '@promptsheon/shared';
 import type { MembershipRepo } from '../repos/org.js';
 import type { UserRepo } from '../repos/user.js';
 import type { VaultRepo } from '../repos/vault.js';
 import type { SettingsResolver } from '../settings/resolver.js';
-
-type LlmProvider = 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
 
 /**
  * Provider choice submitted by onboarding or settings: provider, model, API key, Bedrock options
@@ -64,10 +62,29 @@ export class LlmSettingsService {
     if (this.runtimeConfig) await this.hydrateConfig(this.runtimeConfig);
   }
 
+  /**
+   * The configured provider, or undefined when none is configured. A stored
+   * value naming a provider the server cannot call (such as the retired
+   * `simulated` provider set by an older release, or a hand-edited setting)
+   * reads as unconfigured, so onboarding asks for a real provider instead of
+   * every model call failing.
+   */
+  async provider(): Promise<LlmProvider | undefined> {
+    const stored = await this.settings.get<unknown>('llm.provider');
+    return isLlmProvider(stored) ? stored : undefined;
+  }
+
+  /** The configured model, or undefined when no usable provider is configured. */
+  async model(): Promise<string | undefined> {
+    if (!(await this.provider())) return undefined;
+    const stored = await this.settings.get<unknown>('llm.model');
+    return typeof stored === 'string' && stored ? stored : undefined;
+  }
+
   async hydrateConfig(config: AppConfig): Promise<void> {
     this.runtimeConfig = config;
-    const provider = await this.settings.get<string>('llm.provider');
-    const model = await this.settings.get<string>('llm.model');
+    const provider = await this.provider();
+    const model = await this.model();
     if (provider) config.llm.defaultProvider = provider;
     if (model) config.llm.defaultModel = model;
     const baseUrl = await this.settings.get<string>('llm.baseUrl');
@@ -77,7 +94,6 @@ export class LlmSettingsService {
 
   async hasCredentials(provider: string | undefined): Promise<boolean> {
     if (!provider) return false;
-    if (provider === 'simulated') return true;
     if (provider === 'openai') return Boolean(await this.readSecret('llm.openaiApiKey'));
     if (provider === 'anthropic') return Boolean(await this.readSecret('llm.anthropicApiKey'));
     if (provider === 'custom') return Boolean(await this.readSecret('llm.customApiKey'));

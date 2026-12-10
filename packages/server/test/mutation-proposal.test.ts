@@ -32,8 +32,8 @@ describe('MutationProposalRepo', () => {
       changes: { path: 'nodes.a.prompt.systemPrompt', operation: 'replace' },
       rationale: 'The failing cases need a clearer instruction.',
       expectedOutcome: 'Improve goal success rate without changing tools.',
-      authorType: 'simulator',
-      authorId: 'local-simulator',
+      authorType: 'system',
+      authorId: 'goal-evolver',
       risk: 'low',
       confidence: 0.8,
     });
@@ -105,8 +105,8 @@ describe('MutationProposalRepo', () => {
       changes: { path: 'prompt.systemPrompt' },
       rationale: 'clarity',
       expectedOutcome: 'higher score',
-      authorType: 'simulator',
-      authorId: 'local-simulator',
+      authorType: 'system',
+      authorId: 'goal-evolver',
       risk: 'medium',
       confidence: 0.8,
     });

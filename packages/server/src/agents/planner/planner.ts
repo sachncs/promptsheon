@@ -190,9 +190,6 @@ export class IdeaPlannerAgent {
   async plan(input: IdeaInput, context: PlanContext = {}): Promise<PlannedDAG> {
     const idea = input.idea.trim();
     if (idea === '') return this.buildDegradedPlan('', 'the idea is empty');
-    if (this.config.llm.defaultProvider === 'simulated') {
-      return this.buildSimulatedPlan(idea, input.examples);
-    }
 
     const modelFactory = meteredModelFactory({
       config: this.config,
@@ -301,57 +298,6 @@ export class IdeaPlannerAgent {
       passThreshold: 0.5,
       degraded: true,
       degradedReason: reason,
-    };
-  }
-
-  private buildSimulatedPlan(idea: string, exampleInput: IdeaInput['examples']): PlannedDAG {
-    const nodes = [
-      {
-        id: 'understand',
-        name: 'Understand',
-        description: 'Clarify the request, constraints, and expected outcome.',
-        goal: `Understand the request: ${idea}`,
-        suggestedPrompt: 'Extract the request, constraints, and success criteria from the input.',
-      },
-      {
-        id: 'execute',
-        name: 'Execute',
-        description: 'Perform the central task using the structured request.',
-        goal: `Execute the work required to achieve: ${idea}`,
-        suggestedPrompt: 'Complete the requested work using the clarified requirements.',
-      },
-      {
-        id: 'review',
-        name: 'Review',
-        description: 'Check the result against the request and acceptance criteria.',
-        goal: 'Review the output for completeness, correctness, and constraint compliance.',
-        suggestedPrompt: 'Inspect the result, identify gaps, and return a corrected final answer when needed.',
-      },
-    ];
-    const examples = exampleInput?.slice(0, PLANNED_DAG_LIMITS.maxCases) ?? [];
-    const syntheticCases = examples.length >= 3
-      ? examples
-      : [
-          ...examples,
-          { input: idea, expected: 'A complete response that addresses the request.' },
-          { input: `${idea} with explicit constraints`, expected: 'A response that addresses the request and respects constraints.' },
-          { input: `Review the result for: ${idea}`, expected: 'A response with identified gaps resolved.' },
-        ].slice(0, PLANNED_DAG_LIMITS.maxCases);
-
-    return {
-      goal: idea,
-      acceptanceCriteria: [
-        'The result addresses the requested objective.',
-        'The result respects the supplied constraints.',
-        'The result is reviewed for completeness before delivery.',
-      ],
-      nodes,
-      edges: [
-        { from: 'understand', to: 'execute', mapping: { clarified_request: 'execution_request' } },
-        { from: 'execute', to: 'review', mapping: { execution_result: 'review_input' } },
-      ],
-      syntheticCases,
-      passThreshold: 0.7,
     };
   }
 }

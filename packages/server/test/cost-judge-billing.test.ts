@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
 import type { CasStore, DatasetCase, EvalRun, Release } from '@promptsheon/shared';
 import { SpendGate, type CostLimitConfig } from '../src/hardening/cost-caps.js';
@@ -9,33 +9,38 @@ import { GOAL_EVOLVER_CAPABILITY, GoalBasedEvolutionAgent } from '../src/agents/
 import type { ExecutionTrace, ManifestGraphExecutor } from '../src/agents/executor/executor.js';
 import { ReleaseEvaluationRunner, type ReleaseEvaluationStore } from '../src/application/release-evaluation-runner.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
+import { EVAL_JUDGE_CAPABILITY } from '../src/routes/eval.js';
 import { SseHub } from '../src/sse/hub.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
-import { ScriptedModel, textTurn } from './helpers/scripted-model.js';
+import type { ClaudeReplay } from '../evals/claude-replay.js';
+import { CLAUDE_MODEL_ID, claudeModel, startClaude } from './helpers/claude.js';
 
 const ORG = 'org-1';
-const MODEL = 'claude-haiku-5-5';
-const VERDICT = '{"score": 1, "passed": true, "reasoning": "ok"}';
 
-/** The model every un-injected judge is built on, so a test can see whether a call reached it. */
-const provider = vi.hoisted(() => ({ model: undefined as unknown }));
-vi.mock('../src/agents/model.js', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../src/agents/model.js')>();
-  return { ...original, createModel: () => provider.model };
+/**
+ * Every judge the production code builds for itself reaches this endpoint,
+ * so `replay.requests` shows whether a billable call was made.
+ */
+let replay: ClaudeReplay;
+beforeEach(async () => {
+  replay = await startClaude('cost-judge-billing');
 });
-
-let judge: ScriptedModel;
-beforeEach(() => {
-  judge = new ScriptedModel(Array.from({ length: 8 }, () => textTurn(VERDICT, { inputTokens: 100, outputTokens: 20 })), MODEL);
-  provider.model = judge;
+afterEach(async () => {
+  await replay.close();
 });
 
 const openDbs: Database.Database[] = [];
 afterEach(() => { for (const db of openDbs.splice(0)) db.close(); });
 
-const liveConfig = () => buildTestConfig({ defaultProvider: 'anthropic', defaultModel: MODEL });
+/** Claude through the replay endpoint; the key is a placeholder the endpoint ignores. */
+const liveConfig = () => buildTestConfig({
+  defaultProvider: 'anthropic',
+  defaultModel: CLAUDE_MODEL_ID,
+  baseUrl: replay.url,
+  credentials: { anthropicApiKey: 'replayed' },
+});
 
 function caps(orgDailyUsd: number): CostLimitConfig {
   const db = buildTestDb();
@@ -58,7 +63,7 @@ describe('judges built without a spend gate', () => {
 
     await agent.evaluate(input, 'correctness').catch(() => undefined);
 
-    expect(judge.calls).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
   });
 
   it('refuses billable judge calls from the evaluator adapter and the suite runner', async () => {
@@ -67,7 +72,7 @@ describe('judges built without a spend gate', () => {
       .run(buildManifest([buildSubCapability('a')], [], { evaluation: { datasets: [], scorers: ['correctness', 'coherence'], passThreshold: 0.5 } }), input)
       .catch(() => undefined);
 
-    expect(judge.calls).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
   });
 });
 
@@ -108,7 +113,7 @@ describe('scheduled release evaluation', () => {
 
     const outcome = await runner.run(release.id, ORG);
 
-    expect(judge.calls).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
     expect(outcome).toMatchObject({ kind: 'completed', runs: [{ passed: 0, failed: 1 }] });
   });
 });
@@ -141,16 +146,15 @@ describe('goal-evolver judges', () => {
   const evolveOptions = { maxIterations: 1, cooldownMs: 0, costBudget: 100, organizationId: ORG };
 
   it('makes no dataset judge call once the org cap is spent', async () => {
-    const injected = new ScriptedModel([textTurn(VERDICT)], MODEL);
     const datasetRepo = {
       findByIdInOrg: () => ({ id: 'ds' }),
       findCasesInOrg: () => [{ id: 'c1', seq: 1, inputs: '{}', expected: '"an answer"' }],
     };
     const manifest = buildManifest([buildSubCapability('a')], [], { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: 0.5 } });
 
-    await evolver(new SpendGate(spentCaps()), { evaluationAgent: new EvaluationAgent(liveConfig(), () => injected), datasetRepo }).evolve('h', manifest, evolveOptions);
+    await evolver(new SpendGate(spentCaps()), { evaluationAgent: new EvaluationAgent(liveConfig(), () => claudeModel(replay)), datasetRepo }).evolve('h', manifest, evolveOptions);
 
-    expect(injected.calls).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
   });
 
   it('makes no goal judge call once the org cap is spent', async () => {
@@ -158,7 +162,7 @@ describe('goal-evolver judges', () => {
 
     await evolver(new SpendGate(spentCaps())).evolve('h', manifest, evolveOptions);
 
-    expect(judge.calls).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
   });
 
   it("books goal judge spend to the run's organization", async () => {
@@ -167,7 +171,7 @@ describe('goal-evolver judges', () => {
 
     await evolver(new SpendGate(open)).evolve('h', manifest, evolveOptions);
 
-    expect(judge.calls.length).toBeGreaterThan(0);
+    expect(replay.requests.length).toBeGreaterThan(0);
     expect(open.ledger.todayUsed(ORG, GOAL_EVOLVER_CAPABILITY)).toBeGreaterThan(0);
   });
 });

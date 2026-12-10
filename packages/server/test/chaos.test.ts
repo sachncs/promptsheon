@@ -1,12 +1,13 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { OrgRole } from '@promptsheon/shared';
 import { ChaosConfig, ChaosFailureError } from '../src/hardening/chaos.js';
 import { registerChaosRoutes } from '../src/routes/chaos.js';
 import { testOrgContext } from './helpers/org-context.js';
-import { adapterNode, buildExecutorHarness } from './helpers/executor-harness.js';
-import { ScriptedAdapter } from './helpers/scripted-adapter.js';
+import { buildExecutorHarness, claudeAdapter, claudeNode } from './helpers/executor-harness.js';
 import { buildManifest } from './helpers/manifest.js';
+import { startClaude } from './helpers/claude.js';
+import type { ClaudeReplay } from '../evals/claude-replay.js';
 
 const ORG_A = 'org-a';
 const ORG_B = 'org-b';
@@ -175,11 +176,16 @@ describe('chaos admin routes', () => {
 });
 
 describe('executor fault injection', () => {
+  let replay: ClaudeReplay;
+  beforeEach(async () => { replay = await startClaude('chaos'); });
+  afterEach(async () => { await replay.close(); });
+
   async function run(organizationId: string): Promise<{ status: string; error?: string | undefined }> {
     const chaos = new ChaosConfig();
     chaos.inject(ORG_A, 'n1', { kind: 'crash', message: 'injected' });
-    const { executor } = buildExecutorHarness({ chaos, modelAdapter: new ScriptedAdapter([{ text: 'ok' }]) });
-    const trace = await executor.execute('hash', buildManifest([adapterNode('n1')]), { executionId: `e-${organizationId}`, inputs: {}, organizationId });
+    const { executor } = buildExecutorHarness({ chaos, modelAdapter: claudeAdapter(replay) });
+    const node = claudeNode('n1', 'Reply with the single word ok.', { maxTokens: 16 });
+    const trace = await executor.execute('hash', buildManifest([node]), { executionId: `e-${organizationId}`, inputs: {}, organizationId });
     return { status: trace.status, error: trace.error };
   }
 
@@ -187,9 +193,11 @@ describe('executor fault injection', () => {
     const result = await run(ORG_A);
     expect(result.status).toBe('failed');
     expect(result.error).toContain('injected');
+    expect(replay.requests).toHaveLength(0);
   });
 
   it('runs the same node normally for another organization', async () => {
     expect(await run(ORG_B)).toMatchObject({ status: 'completed' });
+    expect(replay.requests).toHaveLength(1);
   });
 });

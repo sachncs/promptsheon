@@ -11,8 +11,8 @@ export type MutationKind =
   | 'memory'
   | 'budget';
 
-/** Who proposed a mutation: a `human`, the `system` (for example self-evolve) or a `simulator`. */
-export type MutationAuthorType = 'human' | 'system' | 'simulator';
+/** Who proposed a mutation: a `human` or the `system` (for example self-evolve). */
+export type MutationAuthorType = 'human' | 'system';
 /** Assessed risk of a mutation, from `low` to `critical`. */
 export type MutationRisk = 'low' | 'medium' | 'high' | 'critical';
 /** Review state of a proposal: `proposed`, `validated`, `approved`, `rejected` or `abandoned`. */

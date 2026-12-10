@@ -18,9 +18,9 @@ describe('persistent LLM response cache', () => {
     const db = new Database(':memory:');
     applyMigrations(db, migrations);
     const store = new LlmResponseCacheRepo(db);
-    const request = { prompt: 'private user input', model: 'simulator', temperature: 0.2, provider: 'simulated' };
+    const request = { prompt: 'private user input', model: 'claude-haiku-5-5', temperature: 0.2, provider: 'anthropic' };
     const first = new ResponseCache(4, store);
-    first.set({ ...request, content: 'deterministic answer', promptTokens: 4, completionTokens: 3, costUsd: 0, model: 'simulator', provider: 'simulated' });
+    first.set({ ...request, content: 'deterministic answer', promptTokens: 4, completionTokens: 3, costUsd: 0, model: 'claude-haiku-5-5', provider: 'anthropic' });
 
     const second = new ResponseCache(4, store);
     const restored = second.get(request);
@@ -38,7 +38,7 @@ describe('persistent LLM response cache', () => {
     const store = new LlmResponseCacheRepo(db);
     const cache = new ResponseCache(2, store);
     for (const prompt of ['one', 'two', 'three']) {
-      cache.set({ prompt, model: 'simulator', temperature: 0, provider: 'simulated', content: prompt, promptTokens: 1, completionTokens: 1, costUsd: 0 });
+      cache.set({ prompt, model: 'claude-haiku-5-5', temperature: 0, provider: 'anthropic', content: prompt, promptTokens: 1, completionTokens: 1, costUsd: 0 });
     }
     expect(db.prepare('SELECT COUNT(*) AS count FROM llm_response_cache').get()).toEqual({ count: 2 });
     db.close();
@@ -49,8 +49,8 @@ describe('persistent LLM response cache', () => {
     applyMigrations(db, migrations);
     const store = new LlmResponseCacheRepo(db);
     const cache = new ResponseCache(2, store, 1);
-    const request = { prompt: 'expires', model: 'simulator', temperature: 0, provider: 'simulated' };
-    cache.set({ ...request, content: 'old', promptTokens: 1, completionTokens: 1, costUsd: 0, model: 'simulator', provider: 'simulated' });
+    const request = { prompt: 'expires', model: 'claude-haiku-5-5', temperature: 0, provider: 'anthropic' };
+    cache.set({ ...request, content: 'old', promptTokens: 1, completionTokens: 1, costUsd: 0, model: 'claude-haiku-5-5', provider: 'anthropic' });
     await new Promise((resolve) => setTimeout(resolve, 3));
     expect(cache.get(request)).toBeNull();
     expect(db.prepare('SELECT COUNT(*) AS count FROM llm_response_cache').get()).toEqual({ count: 0 });
@@ -62,8 +62,8 @@ describe('persistent LLM response cache', () => {
     applyMigrations(db, migrations);
     const store = new LlmResponseCacheRepo(db);
     const cache = new ResponseCache(2, store);
-    const request = { prompt: 'clear-me', model: 'simulator', temperature: 0, provider: 'simulated' };
-    cache.set({ ...request, content: 'answer', promptTokens: 1, completionTokens: 1, costUsd: 0, model: 'simulator', provider: 'simulated' });
+    const request = { prompt: 'clear-me', model: 'claude-haiku-5-5', temperature: 0, provider: 'anthropic' };
+    cache.set({ ...request, content: 'answer', promptTokens: 1, completionTokens: 1, costUsd: 0, model: 'claude-haiku-5-5', provider: 'anthropic' });
     cache.clear();
     expect(cache.get(request)).toBeNull();
     expect(db.prepare('SELECT COUNT(*) AS count FROM llm_response_cache').get()).toEqual({ count: 0 });
@@ -72,9 +72,9 @@ describe('persistent LLM response cache', () => {
 
   it('tracks cache misses and hits', () => {
     const cache = new ResponseCache();
-    const request = { prompt: 'metrics', model: 'simulator', temperature: 0, provider: 'simulated' };
+    const request = { prompt: 'metrics', model: 'claude-haiku-5-5', temperature: 0, provider: 'anthropic' };
     expect(cache.get(request)).toBeNull();
-    cache.set({ ...request, content: 'answer', promptTokens: 1, completionTokens: 1, costUsd: 0, model: 'simulator', provider: 'simulated' });
+    cache.set({ ...request, content: 'answer', promptTokens: 1, completionTokens: 1, costUsd: 0, model: 'claude-haiku-5-5', provider: 'anthropic' });
     expect(cache.get(request)?.content).toBe('answer');
     expect(cache.metrics()).toEqual({ hits: 1, misses: 1 });
   });

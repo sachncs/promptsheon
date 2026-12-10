@@ -152,9 +152,7 @@ export class KnowledgeCuratorAgent {
       id: 'source',
       title: document.title,
     }];
-    const proposals = this.config.llm.defaultProvider === 'simulated' && !this.deps.modelFactory
-      ? this.sectionProposals(organizationId, document.title, text)
-      : await this.modelProposals(organizationId, document.title, text, producer);
+    const proposals = await this.modelProposals(organizationId, document.title, text, producer);
     const drafts = this.deps.knowledge.proposeDrafts(organizationId, proposals, producer, sources);
     return { drafts, producer };
   }
@@ -202,53 +200,4 @@ export class KnowledgeCuratorAgent {
     if (!parsed.success) throw new CurationFailedError(`the proposal is invalid: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`);
     return parsed.data.concepts.map((concept) => KnowledgeConceptInputSchema.parse(concept));
   }
-
-  /**
-   * Deterministic curation for the credential-free simulator: one reference
-   * concept per markdown heading section, grouped under the document. IDs
-   * that already exist are left alone.
-   */
-  private sectionProposals(organizationId: string, title: string, text: string): KnowledgeConceptInput[] {
-    const existing = new Set(this.deps.knowledge.catalog(organizationId).map((entry) => entry.id));
-    const group = slug(title) || 'document';
-    const sections: Array<{ heading: string; body: string }> = [];
-    let current: { heading: string; lines: string[] } = { heading: title, lines: [] };
-    for (const line of text.split(/\r?\n/)) {
-      const heading = /^#{1,3}\s+(.+?)\s*#*$/.exec(line);
-      if (heading) {
-        if (current.lines.join('').trim()) sections.push({ heading: current.heading, body: current.lines.join('\n').trim() });
-        current = { heading: heading[1] ?? title, lines: [] };
-      } else {
-        current.lines.push(line);
-      }
-    }
-    if (current.lines.join('').trim()) sections.push({ heading: current.heading, body: current.lines.join('\n').trim() });
-
-    const proposals: KnowledgeConceptInput[] = [];
-    const used = new Set<string>();
-    for (const section of sections.slice(0, MAX_PROPOSALS_PER_DOCUMENT)) {
-      const id = `${group}/${slug(section.heading) || 'section'}`;
-      if (existing.has(id) || used.has(id)) continue;
-      used.add(id);
-      proposals.push(KnowledgeConceptInputSchema.parse({
-        id,
-        type: 'Reference',
-        title: section.heading.slice(0, 300),
-        description: firstSentence(section.body),
-        body: section.body.slice(0, 20_000),
-      }));
-    }
-    if (proposals.length === 0) throw new CurationFailedError('the document produced no new concepts');
-    return proposals;
-  }
-}
-
-function slug(text: string): string {
-  return text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
-}
-
-function firstSentence(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  const end = flat.search(/[.!?](\s|$)/);
-  return (end === -1 ? flat : flat.slice(0, end + 1)).slice(0, 500);
 }

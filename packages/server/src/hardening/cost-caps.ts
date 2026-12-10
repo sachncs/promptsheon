@@ -1,4 +1,4 @@
-import { computeCostUsd, isFreeProvider, isPriced, unpricedModelMessage } from '../llm/pricing.js';
+import { computeCostUsd, isPriced, unpricedModelMessage } from '../llm/pricing.js';
 
 /** Spend caps and the ledger that backs them. */
 export interface CostLimitConfig {
@@ -193,7 +193,6 @@ export function costCapRefusalOf(error: unknown): CostCapExceededError | undefin
 
 /** A model call about to be made, described as the spend gate prices it. */
 export interface ModelCallEstimate {
-  provider: string;
   modelId: string;
   /** Characters of prompt the call sends, system prompt included. */
   promptChars: number;
@@ -207,21 +206,17 @@ export interface CallScope {
   capabilityId: string;
 }
 
-const FREE_HOLD: SpendHold = { heldUsd: () => 0, extend: () => undefined, settle: () => undefined };
-
 /**
  * Admits one model call and returns the hold to settle with its actual cost.
  *
- * Fails closed: a call to a billing provider is refused when no gate is
- * configured, when there is no organization to bill, when its model has no
- * verified price (unless the gate allows unpriced models), or when its
- * worst-case estimate does not fit under the caps. Free providers are
- * admitted without accounting because they cannot spend.
+ * Fails closed: a call is refused when no gate is configured, when there is
+ * no organization to bill, when its model has no verified price (unless the
+ * gate allows unpriced models), or when its worst-case estimate does not fit
+ * under the caps.
  *
  * @throws CostCapExceededError when the call is refused.
  */
 export function admitModelCall(gate: SpendGate | undefined, scope: CallScope, call: ModelCallEstimate): SpendHold {
-  if (isFreeProvider(call.provider)) return FREE_HOLD;
   if (!gate) throw new CostCapExceededError('no spend gate is configured for billable model calls');
   if (scope.orgId === undefined) throw new CostCapExceededError('no organization to bill the model call to');
   if (!gate.options.allowUnpricedModels && !isPriced(call.modelId)) throw new CostCapExceededError(unpricedModelMessage(call.modelId));

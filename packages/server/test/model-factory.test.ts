@@ -4,17 +4,18 @@ import { AnthropicModel } from '@strands-agents/sdk/models/anthropic';
 import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import type { AppConfig } from '@promptsheon/shared';
 import { createModel, UnsupportedProviderError } from '../src/agents/model.js';
-import { SimulatedModel } from '../src/agents/simulated-model.js';
 import { DEFAULT_MAX_TOKENS } from '../src/llm/router.js';
 import { buildTestConfig } from './helpers/config.js';
 
+/** Config on `provider` with only the given base URL: the test default (the replay endpoint) is dropped. */
 function configFor(provider: AppConfig['llm']['defaultProvider'], baseUrl?: string): AppConfig {
-  return buildTestConfig({
+  const config = buildTestConfig({
     defaultProvider: provider,
     defaultModel: 'test-model',
-    ...(baseUrl ? { baseUrl } : {}),
     credentials: { anthropicApiKey: 'test-key', openaiApiKey: 'test-key', customApiKey: 'test-key' },
   });
+  const { baseUrl: _replayUrl, ...llm } = config.llm;
+  return { ...config, llm: baseUrl ? { ...llm, baseUrl } : llm };
 }
 
 describe('createModel', () => {
@@ -25,11 +26,15 @@ describe('createModel', () => {
     expect(createModel(configFor('openai'))).toBeInstanceOf(OpenAIModel);
     expect(createModel(configFor('custom', 'http://127.0.0.1:9'))).toBeInstanceOf(AnthropicModel);
     expect(createModel(configFor('bedrock'))).toBeInstanceOf(BedrockModel);
-    expect(createModel(configFor('simulated'))).toBeInstanceOf(SimulatedModel);
+  });
+
+  it('refuses the retired simulated provider', () => {
+    expect(() => createModel(configFor('simulated'))).toThrow(UnsupportedProviderError);
+    expect(() => createModel(configFor('anthropic'), { provider: 'simulated', modelId: 'promptsheon-simulator' })).toThrow(/unsupported LLM provider: simulated/);
   });
 
   it('honours a per-node provider override', () => {
-    const model = createModel(configFor('simulated'), { provider: 'anthropic', modelId: 'claude-haiku-5-5' });
+    const model = createModel(configFor('openai'), { provider: 'anthropic', modelId: 'claude-haiku-5-5' });
     expect(model).toBeInstanceOf(AnthropicModel);
     expect(model.getConfig().modelId).toBe('claude-haiku-5-5');
   });
@@ -41,7 +46,7 @@ describe('createModel', () => {
   });
 
   it('rejects an unknown provider instead of falling back to Bedrock', () => {
-    expect(() => createModel(configFor('simulated'), { provider: 'nope', modelId: 'x' })).toThrow(UnsupportedProviderError);
+    expect(() => createModel(configFor('anthropic'), { provider: 'nope', modelId: 'x' })).toThrow(UnsupportedProviderError);
   });
 
   it('requires a base URL for the custom provider', () => {

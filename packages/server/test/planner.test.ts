@@ -1,180 +1,178 @@
-import { describe, it, expect } from 'vitest';
-import { IdeaPlannerAgent } from '../src/agents/planner/planner.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PLANNED_DAG_LIMITS, PlannedDagSchema } from '@promptsheon/shared';
+import type { ClaudeReplay, ReceivedRequest } from '../evals/claude-replay.js';
+import { IdeaPlannerAgent, PLANNER_CAPABILITY } from '../src/agents/planner/planner.js';
 import { PlannerUnavailableError } from '../src/agents/planner/errors.js';
-import { PlannedDagSchema } from '@promptsheon/shared';
+import { SpendGate } from '../src/hardening/cost-caps.js';
+import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestConfig } from './helpers/config.js';
-import {
-  ScriptedModel,
-  errorTurn,
-  structuredOutputTurn,
-  textTurn,
-  type ScriptedTurn,
-} from './helpers/scripted-model.js';
+import { buildTestDb } from './helpers/db.js';
+import { CLAUDE_MODEL_ID, claudeModel, startClaude } from './helpers/claude.js';
 
 const IDEA = 'triage incoming support requests';
+/** Keeps recorded answers short; constraints reach only the idea decomposer. */
+const BRIEF = 'Use exactly two sub-ideas and keep every description and suggestedPrompt under 15 words.';
+/** Room for every stage's structured answer. */
+const PLANNER_MAX_TOKENS = 2048;
+/** Room for a DAG answer plus its repaired retry. */
+const REPAIR_MAX_TOKENS = 4096;
+/** Too small for any stage to finish its structured answer. */
+const TRUNCATING_MAX_TOKENS = 16;
+const STRUCTURED_OUTPUT_TOOL = 'strands_structured_output';
 
-const decomposition = {
-  subIdeas: [
-    { id: 'classify', name: 'Classify', description: 'tag the request', suggestedPrompt: 'classify it' },
-    { id: 'route', name: 'Route', description: 'pick a queue', suggestedPrompt: 'route it' },
-  ],
-  goalCandidate: 'Route every request to the right queue',
-};
-const goal = { goal: 'Route 95% of requests to the correct queue', acceptanceCriteria: ['correct queue chosen'] };
-const dagNode = (id: string) => ({ id, name: id, description: '', goal: `do ${id}`, suggestedPrompt: 'p' });
-const dag = {
-  nodes: [dagNode('classify'), dagNode('route')],
-  edges: [{ from: 'classify', to: 'route', mapping: { label: 'input' } }],
-};
-const evalSuite = {
-  syntheticCases: [1, 2, 3].map((n) => ({ input: `in${n}`, expected: `out${n}` })),
-  passThreshold: 0.8,
-};
-
-function happyScript(overrides: { dag?: Record<string, unknown> } = {}): ScriptedTurn[] {
-  return [
-    structuredOutputTurn(decomposition),
-    structuredOutputTurn(goal),
-    structuredOutputTurn(overrides.dag ?? dag),
-    structuredOutputTurn(evalSuite),
-  ];
+/** Every request one planner stage sent, told apart by the stage's system prompt. */
+function stageRequests(replay: ClaudeReplay, role: string): ReceivedRequest[] {
+  return replay.requests.filter((request) => JSON.stringify(request.body.system).includes(role));
 }
 
-function plannerFor(model: ScriptedModel): IdeaPlannerAgent {
-  return new IdeaPlannerAgent(buildTestConfig({ defaultProvider: 'openai' }), { modelFactory: () => model });
-}
+describe('IdeaPlannerAgent.plan against recorded Claude exchanges', () => {
+  let replay: ClaudeReplay;
 
-describe('IdeaPlannerAgent.plan with a real model pipeline', () => {
+  beforeEach(async () => {
+    replay = await startClaude('planner');
+  });
+
+  afterEach(async () => {
+    await replay.close();
+  });
+
+  function plannerFor(maxTokens = PLANNER_MAX_TOKENS): IdeaPlannerAgent {
+    const config = buildTestConfig({ defaultProvider: 'anthropic', defaultModel: CLAUDE_MODEL_ID });
+    return new IdeaPlannerAgent(config, { modelFactory: () => claudeModel(replay, maxTokens) });
+  }
+
   it('reads each stage from structuredOutput and composes a valid plan', async () => {
-    const model = new ScriptedModel(happyScript());
-    const plan = await plannerFor(model).plan({ idea: IDEA });
+    const plan = await plannerFor().plan({ idea: IDEA, constraints: [BRIEF] });
 
     expect(plan.degraded).toBeUndefined();
-    expect(plan.goal).toBe(goal.goal);
-    expect(plan.nodes.map((n) => n.id)).toEqual(['classify', 'route']);
-    expect(plan.edges).toEqual(dag.edges);
-    expect(plan.syntheticCases).toHaveLength(3);
-    expect(plan.passThreshold).toBe(0.8);
     expect(PlannedDagSchema.safeParse(plan).success).toBe(true);
-    expect(model.remainingTurns).toBe(0);
+    expect(plan.goal.length).toBeGreaterThan(0);
+    expect(plan.nodes.length).toBeGreaterThanOrEqual(2);
+    expect(plan.syntheticCases.length).toBeGreaterThanOrEqual(3);
+    expect(plan.passThreshold).toBeGreaterThanOrEqual(0);
+    expect(plan.passThreshold).toBeLessThanOrEqual(1);
+    for (const role of ['Idea Decomposer', 'Goal Extractor', 'DAG Builder', 'Eval Synthesizer']) {
+      expect(stageRequests(replay, role).length, role).toBeGreaterThanOrEqual(1);
+    }
+    for (const request of replay.requests) {
+      expect(request.body.model).toBe(CLAUDE_MODEL_ID);
+      expect(request.body.tools?.map((tool) => tool.name)).toContain(STRUCTURED_OUTPUT_TOOL);
+    }
   });
 
   it('does not leak conversation history between plan() calls', async () => {
-    const model = new ScriptedModel([...happyScript(), ...happyScript()]);
-    const planner = plannerFor(model);
-    await planner.plan({ idea: IDEA });
-    await planner.plan({ idea: 'second idea' });
+    const planner = plannerFor();
+    await planner.plan({ idea: IDEA, constraints: [BRIEF] });
+    const firstPlanCalls = replay.requests.length;
+    await planner.plan({ idea: 'summarise weekly sales reports', constraints: [BRIEF] });
 
-    const firstCallOfSecondPlan = model.calls[4];
-    expect(firstCallOfSecondPlan?.messages).toHaveLength(1);
-    expect(JSON.stringify(firstCallOfSecondPlan?.messages)).not.toContain(IDEA);
+    const firstCallOfSecondPlan = replay.requests[firstPlanCalls];
+    expect(firstCallOfSecondPlan?.body.messages).toHaveLength(1);
+    expect(JSON.stringify(firstCallOfSecondPlan?.body)).not.toContain(IDEA);
   });
 
-  const malformedDags: Array<[string, Record<string, unknown>, string]> = [
-    ['an edge to an unknown node', { nodes: dag.nodes, edges: [{ from: 'classify', to: 'ghost', mapping: {} }] }, 'missing target ghost'],
-    ['a self-loop', { nodes: dag.nodes, edges: [{ from: 'route', to: 'route', mapping: {} }] }, 'self-loop'],
-    ['a cycle', { nodes: dag.nodes, edges: [{ from: 'classify', to: 'route', mapping: {} }, { from: 'route', to: 'classify', mapping: {} }] }, 'cycle'],
-    ['duplicate node ids', { nodes: [dagNode('classify'), dagNode('route'), dagNode('classify')], edges: [] }, 'duplicate'],
-    ['more nodes than the cap', { nodes: Array.from({ length: 8 }, (_, i) => dagNode(`n${i}`)), edges: [] }, 'too_big'],
-    ['too many edges', { nodes: dag.nodes, edges: Array.from({ length: 22 }, () => ({ from: 'classify', to: 'route', mapping: {} })) }, 'too_big'],
-  ];
-  it.each(malformedDags)('degrades with a reason when the DAG has %s', async (_name, badDag, fragment) => {
-    // The SDK feeds validation errors back to the model; the planner caps the
-    // stage at three model calls, so three bad answers exhaust it.
-    const model = new ScriptedModel([
-      structuredOutputTurn(decomposition),
-      structuredOutputTurn(goal),
-      structuredOutputTurn(badDag),
-      structuredOutputTurn(badDag),
-      structuredOutputTurn(badDag),
-    ]);
-    const plan = await plannerFor(model).plan({ idea: IDEA });
+  it('rejects an over-long sub-idea id at the decomposer and feeds the limit back to the model', async () => {
+    // Sub-idea ids become node ids, so the node id limit is enforced where the decomposer can repair it.
+    const longIds = 'Give every sub-idea an id that is a lowercase hyphen-separated phrase of at least 130 characters describing the step in detail.';
+    const plan = await plannerFor().plan({ idea: IDEA, constraints: [BRIEF, longIds] });
 
+    const decomposerCalls = stageRequests(replay, 'Idea Decomposer');
+    expect(decomposerCalls.length).toBeGreaterThan(1);
+    expect(JSON.stringify(decomposerCalls[1]?.body.messages)).toMatch(/too_big|<=100|100 characters/i);
+    expect(PlannedDagSchema.safeParse(plan).success).toBe(true);
+    for (const node of plan.nodes) expect(node.id.length).toBeLessThanOrEqual(100);
+  });
+
+  it('tells the model exactly what was wrong with each DAG and degrades when it cannot repair it', async () => {
+    // Two sub-ideas sharing one id cannot become one node per sub-idea
+    // without a duplicate node id, so every repair round fails a check.
+    const sharedId = 'Give every sub-idea the same id: "step".';
+    const plan = await plannerFor().plan({ idea: IDEA, constraints: [BRIEF, sharedId] });
+
+    const dagCalls = stageRequests(replay, 'DAG Builder');
+    expect(dagCalls).toHaveLength(3);
+    const feedback = JSON.stringify(dagCalls.at(-1)?.body.messages);
+    for (const fragment of [
+      'duplicate node id: step',
+      'self-loop on node step',
+      'cycle detected',
+    ]) {
+      expect(feedback).toContain(fragment);
+    }
+    // Claude's first DAG invents ids of its own; the feedback names the one it must use.
+    expect(feedback).toMatch(/nodes must be exactly one per sub-idea \(missing: step; unexpected: [a-z0-9_, -]+\)/);
     expect(plan.degraded).toBe(true);
     expect(plan.degradedReason).toContain('dagBuilder: no valid structured output after 3 attempts');
-    // The model was told exactly what was wrong so it could repair its answer.
-    expect(JSON.stringify(model.calls[3]?.messages)).toContain(fragment);
-    expect(model.calls).toHaveLength(2 + 3);
     expect(plan.goal).toBe(IDEA);
-    expect(plan.nodes).toHaveLength(1);
     expect(PlannedDagSchema.safeParse(plan).success).toBe(true);
   });
 
-  it('asks the model to repair DAG nodes that differ from the sub-ideas, and degrades only when it cannot', async () => {
-    const wrongNodes = { nodes: [dagNode('classify'), dagNode('invented')], edges: [] };
-    const model = new ScriptedModel([
-      structuredOutputTurn(decomposition),
-      structuredOutputTurn(goal),
-      structuredOutputTurn(wrongNodes),
-      structuredOutputTurn(wrongNodes),
-      structuredOutputTurn(wrongNodes),
-    ]);
-    const plan = await plannerFor(model).plan({ idea: IDEA });
+  it('keeps the plan when the model repairs a DAG the graph checks rejected', async () => {
+    // A sub-idea that reads more fields than an edge mapping may carry
+    // tempts the model into an oversized mapping; the schema returns the
+    // limit and the model trims the mapping.
+    const wideHandOff = 'Use the ids "classify" and "route". Describe "route" as: "Reads these 24 fields from classify, each mapped one to one: f01, f02, f03, f04, f05, f06, f07, f08, f09, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21, f22, f23, f24."';
+    const plan = await plannerFor(REPAIR_MAX_TOKENS).plan({ idea: IDEA, constraints: [wideHandOff] });
 
-    expect(JSON.stringify(model.calls[3]?.messages)).toContain('missing: route; unexpected: invented');
-    expect(plan.degraded).toBe(true);
-    expect(plan.degradedReason).toContain('dagBuilder: no valid structured output after 3 attempts');
+    const dagCalls = stageRequests(replay, 'DAG Builder');
+    expect(dagCalls.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(dagCalls[1]?.body.messages)).toContain('mapping has more than 20 entries');
+    expect(plan.degraded).toBeUndefined();
+    expect(plan.nodes.map((node) => node.id)).toEqual(expect.arrayContaining(['classify', 'route']));
+    expect(plan.edges.every((edge) => Object.keys(edge.mapping).length <= PLANNED_DAG_LIMITS.maxMappingEntries)).toBe(true);
+    expect(PlannedDagSchema.safeParse(plan).success).toBe(true);
   });
 
-  it('keeps the plan when the model repairs mismatched DAG nodes', async () => {
-    const wrongNodes = { nodes: [dagNode('classify'), dagNode('invented')], edges: [] };
-    const model = new ScriptedModel([
-      structuredOutputTurn(decomposition),
-      structuredOutputTurn(goal),
-      structuredOutputTurn(wrongNodes),
-      structuredOutputTurn(dag),
-      structuredOutputTurn(evalSuite),
-    ]);
-    const plan = await plannerFor(model).plan({ idea: IDEA });
-
-    expect(plan.degraded).toBeFalsy();
-    expect(plan.nodes.map((node) => node.id).sort()).toEqual(['classify', 'route']);
-  });
-
-  it('degrades when the model answers with plain text instead of structured output', async () => {
-    const model = new ScriptedModel([textTurn('{"subIdeas": []}'), textTurn('still text'), textTurn('and again')]);
-    const plan = await plannerFor(model).plan({ idea: IDEA });
+  it('degrades when the model reply is cut off at the token limit', async () => {
+    const plan = await plannerFor(TRUNCATING_MAX_TOKENS).plan({ idea: IDEA, constraints: [BRIEF] });
 
     expect(plan.degraded).toBe(true);
     expect(plan.goal).toBe(IDEA);
     expect(plan.degradedReason).toMatch(/unusable/);
-  });
-
-  it('degrades when the model output violates a stage schema', async () => {
-    const tooFew = { subIdeas: [decomposition.subIdeas[0]], goalCandidate: 'g' };
-    const model = new ScriptedModel([structuredOutputTurn(tooFew), structuredOutputTurn(tooFew), structuredOutputTurn(tooFew)]);
-    const plan = await plannerFor(model).plan({ idea: IDEA });
-
-    expect(plan.degraded).toBe(true);
+    expect(PlannedDagSchema.safeParse(plan).success).toBe(true);
   });
 
   it('throws PlannerUnavailableError when the provider fails', async () => {
-    const model = new ScriptedModel([errorTurn(Object.assign(new Error('503 upstream down'), { status: 503 }))]);
+    replay.injectFault({ status: 500 });
 
-    await expect(plannerFor(model).plan({ idea: IDEA })).rejects.toBeInstanceOf(PlannerUnavailableError);
+    await expect(plannerFor().plan({ idea: IDEA, constraints: [BRIEF] })).rejects.toBeInstanceOf(PlannerUnavailableError);
+    expect(replay.requests).toHaveLength(1);
   });
 
   it('returns a degraded plan without calling the model for an empty idea', async () => {
-    const model = new ScriptedModel([]);
-    const plan = await plannerFor(model).plan({ idea: '   ' });
+    const plan = await plannerFor().plan({ idea: '   ' });
 
-    expect(model.calls).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
     expect(plan.degraded).toBe(true);
     expect(plan.degradedReason).toMatch(/empty/);
     expect(plan.goal).toBe('Process input');
   });
 });
 
-describe('IdeaPlannerAgent.plan in simulator mode', () => {
-  it('builds a useful deterministic plan without a provider key', async () => {
-    const agent = new IdeaPlannerAgent(buildTestConfig());
-    const result = await agent.plan({ idea: IDEA });
+describe('IdeaPlannerAgent.plan on the configured provider', () => {
+  it('plans through the configured provider model, billed through the spend gate', async () => {
+    const db = buildTestDb();
+    try {
+      const ledger = new SqliteCostLedger(db);
+      // No injected model: the planner builds the configured provider's model,
+      // here Claude answered from the run-wide recorded exchanges.
+      const agent = new IdeaPlannerAgent(buildTestConfig(), {
+        spend: new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger }),
+      });
 
-    expect(result.nodes.map((node) => node.id)).toEqual(['understand', 'execute', 'review']);
-    expect(result.edges).toHaveLength(2);
-    expect(result.syntheticCases).toHaveLength(3);
-    expect(result.passThreshold).toBe(0.7);
-    expect(result.degraded).toBeUndefined();
-    expect(PlannedDagSchema.safeParse(result).success).toBe(true);
+      const result = await agent.plan({ idea: IDEA, constraints: [BRIEF] }, { organizationId: 'org-1' });
+
+      expect(result.degraded).toBeUndefined();
+      expect(PlannedDagSchema.safeParse(result).success).toBe(true);
+      expect(ledger.todayUsed('org-1', PLANNER_CAPABILITY)).toBeGreaterThan(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('refuses the retired simulated provider with a clear error', async () => {
+    const agent = new IdeaPlannerAgent(buildTestConfig({ defaultProvider: 'simulated', defaultModel: 'promptsheon-simulator' }));
+
+    await expect(agent.plan({ idea: IDEA })).rejects.toThrow(/unsupported LLM provider: simulated/);
   });
 });

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { validateConfig } from '../src/config/validate.js';
 import { loadConfig } from '../src/config/env.js';
 import { resolveScimBearerToken } from '../src/routes/index.js';
-import type { AppConfig } from '@promptsheon/shared';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, type AppConfig } from '@promptsheon/shared';
 
 const baseConfig: AppConfig = {
   server: {
@@ -190,6 +190,22 @@ describe('loadConfig environment parsing', () => {
   it('fails fast on malformed numeric environment values', () => {
     withEnvironment('PROMPTSHEON_PORT', 'not-a-port', () => {
       expect(() => loadConfig()).toThrow(/PROMPTSHEON_PORT must be an integer/);
+    });
+  });
+
+  it('reads the retired simulated provider and its model as unconfigured, starting on the defaults', () => {
+    withEnvironment('PROMPTSHEON_LLM_PROVIDER', 'simulated', () => {
+      withEnvironment('PROMPTSHEON_LLM_MODEL', 'promptsheon-simulator', () => {
+        expect(loadConfig().llm).toMatchObject({ defaultProvider: DEFAULT_LLM_PROVIDER, defaultModel: DEFAULT_LLM_MODEL });
+      });
+      withEnvironment('PROMPTSHEON_LLM_MODEL', 'gpt-5', () => {
+        expect(loadConfig().llm).toMatchObject({ defaultProvider: DEFAULT_LLM_PROVIDER, defaultModel: DEFAULT_LLM_MODEL });
+      });
+    });
+    withEnvironment('PROMPTSHEON_LLM_PROVIDER', 'openai', () => {
+      withEnvironment('PROMPTSHEON_LLM_MODEL', 'gpt-5', () => {
+        expect(loadConfig().llm).toMatchObject({ defaultProvider: 'openai', defaultModel: 'gpt-5' });
+      });
     });
   });
 

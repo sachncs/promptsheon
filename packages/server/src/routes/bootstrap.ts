@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { LlmProviderSchema } from '@promptsheon/shared';
 import { allowCallerUrl, parseBody } from './validate.js';
 import type { OutboundUrlPolicy } from '../security/outbound-url.js';
-import type { SettingsResolver } from '../settings/resolver.js';
 import type { UserRepo } from '../repos/user.js';
 import type { OrgRepo, MembershipRepo } from '../repos/org.js';
 import type { LlmRouter } from '../llm/router.js';
@@ -20,7 +20,7 @@ const CreateAdminSchema = z.object({
 });
 
 const ValidateLlmSchema = z.object({
-  provider: z.enum(['openai', 'anthropic', 'bedrock', 'custom', 'simulated']),
+  provider: LlmProviderSchema,
   // For the OpenAI / Anthropic / Custom paths, apiKey is required.
   // For Bedrock, the bedrock object is required instead.
   apiKey: z.string().min(1).optional(),
@@ -35,7 +35,6 @@ const ValidateLlmSchema = z.object({
 }).refine(
   (data) => {
     if (data.provider === 'bedrock') return Boolean(data.bedrock);
-    if (data.provider === 'simulated') return true;
     if (data.provider === 'custom') return Boolean(data.baseUrl) && Boolean(data.apiKey);
     return Boolean(data.apiKey);
   },
@@ -43,7 +42,7 @@ const ValidateLlmSchema = z.object({
 );
 
 const SaveLlmSchema = z.object({
-  provider: z.enum(['openai', 'anthropic', 'bedrock', 'custom', 'simulated']),
+  provider: LlmProviderSchema,
   model: z.string().min(1, 'Model name is required'),
   apiKey: z.string().min(1).optional(),
   bedrock: z.object({
@@ -55,7 +54,6 @@ const SaveLlmSchema = z.object({
 }).refine(
   (data) => {
     if (data.provider === 'bedrock') return Boolean(data.bedrock);
-    if (data.provider === 'simulated') return true;
     if (data.provider === 'custom') return Boolean(data.baseUrl) && Boolean(data.apiKey);
     return Boolean(data.apiKey);
   },
@@ -93,7 +91,6 @@ export function registerBootstrapRoutes(
     userRepo: UserRepo;
     orgRepo: OrgRepo;
     membershipRepo: MembershipRepo;
-    settingsResolver: SettingsResolver;
     llmRouter: LlmRouter;
     /** Policy a caller-supplied custom provider `baseUrl` must pass. */
     outboundPolicy: OutboundUrlPolicy;
@@ -107,8 +104,8 @@ export function registerBootstrapRoutes(
   app.get('/api/bootstrap/status', async (_request, reply) => {
     const users = deps.userRepo.list();
     const adminExists = users.some((u) => u.role === 'admin');
-    const provider = await deps.settingsResolver.get<string>('llm.provider').catch(() => undefined);
-    const model = await deps.settingsResolver.get<string>('llm.model').catch(() => undefined);
+    const provider = await deps.llmSettings.provider().catch(() => undefined);
+    const model = await deps.llmSettings.model().catch(() => undefined);
     const hasKey = await deps.llmSettings.hasCredentials(provider).catch(() => false);
 
     return reply.send({
@@ -138,7 +135,7 @@ export function registerBootstrapRoutes(
     if (!org) {
       return reply.code(404).send({ error: { code: 'NO_ORG', message: 'Organisation not found.' } });
     }
-    const provider = await deps.settingsResolver.get<string>('llm.provider').catch(() => undefined);
+    const provider = await deps.llmSettings.provider().catch(() => undefined);
     const apiKey = issueE2eSessionKey(deps.e2eSessionEnabled ?? false, deps.apiKeyRepo, admin.id, org.id);
     if (apiKey) reply.header('Set-Cookie', serializeBrowserSessionCookie(apiKey, deps.secureCookies ?? false));
     return reply.send({
@@ -213,9 +210,7 @@ export function registerBootstrapRoutes(
     // here.
     const data = parsed.data;
     let probeInput: Parameters<typeof deps.llmRouter.probe>[0];
-    if (data.provider === 'simulated') {
-      probeInput = { provider: 'simulated', model: data.model };
-    } else if (data.provider === 'bedrock') {
+    if (data.provider === 'bedrock') {
       if (!data.bedrock) {
         return reply.code(422).send({
           error: { code: 'VALIDATION_ERROR', message: 'Bedrock credentials are required' },

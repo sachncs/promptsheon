@@ -12,7 +12,7 @@ import { LlmRouter } from '../src/llm/router.js';
 import { registerBootstrapRoutes } from '../src/routes/bootstrap.js';
 import { VaultRepo, LocalKms } from '../src/repos/vault.js';
 import { LlmSettingsService } from '../src/application/llm-settings-service.js';
-import type { AppConfig } from '@promptsheon/shared';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, type AppConfig } from '@promptsheon/shared';
 
 describe('bootstrap routes', () => {
   it('issues a one-time admin API key for the browser session', async () => {
@@ -30,7 +30,6 @@ describe('bootstrap routes', () => {
       userRepo,
       orgRepo: new OrgRepo(db),
       membershipRepo,
-      settingsResolver,
       llmRouter: new LlmRouter(),
       outboundPolicy: {},
       apiKeyRepo,
@@ -104,48 +103,82 @@ describe('bootstrap routes', () => {
     db.close();
   });
 
-  it('validates and saves the credential-free simulator without an API key', async () => {
+  it.each(['/api/bootstrap/validate-llm', '/api/bootstrap/llm'])('refuses the retired simulated provider on %s', async (url) => {
     const db = new Database(':memory:');
     db.pragma('foreign_keys = ON');
     await runMigrations(db);
     const users = new UserRepo(db);
     const orgs = new OrgRepo(db);
     const memberships = new MembershipRepo(db);
-    const org = orgs.create({ name: 'Simulator Org', slug: 'simulator-org' });
-    const admin = users.create({ email: 'simulator@example.com', name: 'Simulator Admin', role: 'admin' });
+    const org = orgs.create({ name: 'Org', slug: 'org' });
+    const admin = users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
     memberships.addOrgMember(org.id, admin.id, 'admin');
     const settingsResolver = new SettingsResolver({}, {}, new SystemConfigRepo(db));
-    const llmSettings = new LlmSettingsService(settingsResolver, new VaultRepo(db, new LocalKms(db)), users, memberships);
+    const router = new LlmRouter();
+    const probe = vi.spyOn(router, 'probe');
     const app = Fastify({ logger: false });
-
     registerBootstrapRoutes(app, {
       userRepo: users,
       orgRepo: orgs,
       membershipRepo: memberships,
-      settingsResolver,
+      llmRouter: router,
+      outboundPolicy: {},
+      llmSettings: new LlmSettingsService(settingsResolver, new VaultRepo(db, new LocalKms(db)), users, memberships),
+    });
+
+    const response = await app.inject({ method: 'POST', url, payload: { provider: 'simulated', model: 'promptsheon-simulator' } });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR', message: expect.any(String) } });
+    expect(probe).not.toHaveBeenCalled();
+    expect(await settingsResolver.get('llm.provider')).toBeUndefined();
+    await app.close();
+    db.close();
+  });
+
+  it.each([
+    ['stored by an older release', { db: true, env: {} }],
+    ['set in the environment', { db: false, env: { PROMPTSHEON_LLM_PROVIDER: 'simulated', PROMPTSHEON_LLM_MODEL: 'promptsheon-simulator' } }],
+  ])('reads a simulated provider %s as unconfigured, so onboarding asks for a real one', async (_label, source) => {
+    const db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    await runMigrations(db);
+    const users = new UserRepo(db);
+    const orgs = new OrgRepo(db);
+    const memberships = new MembershipRepo(db);
+    const org = orgs.create({ name: 'Org', slug: 'org' });
+    const admin = users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
+    memberships.addOrgMember(org.id, admin.id, 'admin');
+    const configRepo = new SystemConfigRepo(db);
+    if (source.db) {
+      // Written directly, as a release that still offered the simulator did; the API now refuses it.
+      configRepo.set('llm.provider', JSON.stringify('simulated'), admin.id);
+      configRepo.set('llm.model', JSON.stringify('promptsheon-simulator'), admin.id);
+    }
+    const settingsResolver = new SettingsResolver({}, source.env, configRepo);
+    const llmSettings = new LlmSettingsService(settingsResolver, new VaultRepo(db, new LocalKms(db)), users, memberships);
+    const app = Fastify({ logger: false });
+    registerBootstrapRoutes(app, {
+      userRepo: users,
+      orgRepo: orgs,
+      membershipRepo: memberships,
       llmRouter: new LlmRouter(),
       outboundPolicy: {},
       llmSettings,
     });
 
-    const response = await app.inject({
-      method: 'POST',
-      url: '/api/bootstrap/validate-llm',
-      payload: { provider: 'simulated', model: 'promptsheon-test' },
-    });
+    const status = await app.inject({ method: 'GET', url: '/api/bootstrap/status' });
 
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ ok: true, model: 'promptsheon-test' });
-
-    const save = await app.inject({
-      method: 'POST',
-      url: '/api/bootstrap/llm',
-      payload: { provider: 'simulated', model: 'promptsheon-test' },
-    });
-    expect(save.statusCode).toBe(200);
-    expect(await settingsResolver.get('llm.provider')).toBe('simulated');
-    expect(await llmSettings.hasCredentials('simulated')).toBe(true);
-
+    expect(status.statusCode).toBe(200);
+    expect(status.json()).toMatchObject({ needsAdmin: false, needsLlm: true, provider: null, model: null });
+    const config: AppConfig = {
+      server: { port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '.cas', frontendPath: './frontend/.next', corsOrigin: '', logLevel: 'info', nodeEnv: 'test', fipsMode: false },
+      llm: { defaultProvider: DEFAULT_LLM_PROVIDER, defaultModel: DEFAULT_LLM_MODEL, apiKeyEnvVar: 'OPENAI_API_KEY', maxRetries: 1, timeoutMs: 1000 },
+      auth: { enabled: false, jwtSecret: '' },
+      selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrent: 1 },
+    };
+    await llmSettings.hydrateConfig(config);
+    expect(config.llm).toMatchObject({ defaultProvider: DEFAULT_LLM_PROVIDER, defaultModel: DEFAULT_LLM_MODEL });
     await app.close();
     db.close();
   });
@@ -164,7 +197,6 @@ describe('bootstrap routes', () => {
       userRepo: users,
       orgRepo: new OrgRepo(db),
       membershipRepo: memberships,
-      settingsResolver,
       llmRouter: router,
       outboundPolicy: {},
       llmSettings: new LlmSettingsService(settingsResolver, new VaultRepo(db, new LocalKms(db)), users, memberships),

@@ -1,26 +1,67 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CostLimitConfig } from '../src/hardening/cost-caps.js';
+import { estimateCallCostUsd } from '../src/hardening/cost-caps.js';
 import { DEFAULT_MAX_TURNS } from '../src/agents/executor/executor.js';
+import { buildNodePrompt } from '../src/agents/executor/prompt.js';
+import { computeCostUsd } from '../src/llm/pricing.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
-import { ProviderError } from '../src/llm/provider-error.js';
 import { buildTestDb } from './helpers/db.js';
-import { ScriptedModel, textTurn, toolUseTurn, type ScriptedTurn } from './helpers/scripted-model.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
-import { ScriptedAdapter } from './helpers/scripted-adapter.js';
-import { buildTestConfig } from './helpers/config.js';
-import { HARNESS_ORG, RecordingEvidence, adapterNode, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
+import { UnsupportedProviderError } from '../src/agents/model.js';
+import {
+  HARNESS_ORG, RecordingEvidence, buildExecutorHarness, buildTool, buildToolRegistry, claudeAdapter, claudeDeps, claudeNode, withTool,
+} from './helpers/executor-harness.js';
+import { CLAUDE_MODEL_ID, startClaude } from './helpers/claude.js';
+import type { ClaudeReplay } from '../evals/claude-replay.js';
 
-/** 20k input tokens on claude-haiku-5-5 cost $0.002; a few turns stay below its long-prompt tier. */
-const TURN_USAGE = { inputTokens: 20_000, outputTokens: 0 };
+/** Instructions that keep Claude calling the tool until something stops the loop. */
+const LOOP_FOREVER = 'You have a lookup tool. Call lookup with i set to 0. Every time you receive a result, call lookup again with i increased by one. '
+  + 'Make exactly one tool call per turn. Never stop calling lookup and never reply with text.';
+const LOOKUP_TWICE_THEN_DONE = 'You have a lookup tool. Call lookup with i set to 0, then, after its result, with i set to 1. '
+  + 'Make exactly one tool call per turn. After the second result, reply with exactly: done';
+/** Output budget of the looping node: room for Claude's brief thinking and one tool call. */
+const LOOP_MAX_TOKENS = 512;
+const I_SCHEMA = { type: 'object', properties: { i: { type: 'integer' } }, required: ['i'] };
 
-function loopingTurns(count: number): ScriptedTurn[] {
-  return Array.from({ length: count }, (_, i) => ({ ...toolUseTurn('lookup', { i }, `tu-${i}`), usage: TURN_USAGE }));
+/** Prompt tokens above which claude-haiku-5-5 bills a request at its long-prompt rates. */
+const LONG_PROMPT_THRESHOLD = 100_000;
+/**
+ * About 56k tokens of reference text (Claude counts this sentence as 36
+ * tokens): one request stays below the long-prompt threshold, the two
+ * requests of a one-tool loop together pass it.
+ */
+const REFERENCE_TEXT = 'The quick brown fox jumps over the lazy dog. '.repeat(1_550);
+
+function toolNode(systemPrompt: string, maxTokens = LOOP_MAX_TOKENS) {
+  return withTool(claudeNode('n1', systemPrompt, { maxTokens }), 'lookup');
 }
 
-function toolNode(modelId: string, provider = 'simulated') {
-  const node = withTool(buildSubCapability('n1'), 'lookup');
-  return { ...node, manifest: { ...node.manifest, model: { ...node.manifest.model, provider, modelId, maxTokens: 1000 } } };
+/** What the executor reserves for one call of `node` before it runs: its prompt plus its full output budget. */
+function callEstimateUsd(node: ReturnType<typeof toolNode>): number {
+  return estimateCallCostUsd(CLAUDE_MODEL_ID, buildNodePrompt(node, '{}', []).length, node.manifest.model.maxTokens ?? 0);
 }
+
+/** A cap with room for about two estimated calls, rounded so it reads cleanly in refusal messages. */
+function twoCallCap(node: ReturnType<typeof toolNode>): number {
+  return Number((callEstimateUsd(node) * 2).toPrecision(2));
+}
+
+/** USD and tokens of each model call, as the executor recorded them in evidence. */
+function modelCalls(evidence: RecordingEvidence): Array<{ costUsd: number; promptTokens: number; completionTokens: number }> {
+  return evidence.payloads('model.called').map((call) => ({
+    costUsd: Number(call['costUsd']),
+    promptTokens: Number(call['promptTokens']),
+    completionTokens: Number(call['completionTokens']),
+  }));
+}
+
+function sum(values: number[]): number {
+  return values.reduce((total, value) => total + value, 0);
+}
+
+let replay: ClaudeReplay;
+beforeEach(async () => { replay = await startClaude('executor-tool-loop-spend'); });
+afterEach(async () => { await replay.close(); });
 
 const openDbs: Array<{ close(): void }> = [];
 afterEach(() => { for (const db of openDbs.splice(0)) db.close(); });
@@ -31,200 +72,222 @@ function ledgerCap(perInvocationUsd: number, orgDailyUsd = 100): CostLimitConfig
   return { perInvocationUsd, orgDailyUsd, capabilityDailyUsd: 100, ledger: new SqliteCostLedger(db) };
 }
 
-async function runLoop(model: ScriptedModel, costCap?: CostLimitConfig, maxCostUsd?: number) {
-  const { registry, authorizer } = buildToolRegistry([buildTool('lookup')]);
-  const harness = buildExecutorHarness({ modelFactory: () => model, ...(costCap ? { costCap, costOrgId: 'org-1' } : {}) });
-  const trace = await harness.executor.execute('hash', buildManifest([toolNode('claude-haiku-5-5')]), {
+async function runLoop(node: ReturnType<typeof toolNode>, costCap?: CostLimitConfig, maxCostUsd?: number) {
+  const { registry, authorizer } = buildToolRegistry([buildTool('lookup', () => 'ok', I_SCHEMA)]);
+  const evidence = new RecordingEvidence();
+  const harness = buildExecutorHarness({ ...claudeDeps(replay), evidence, ...(costCap ? { costCap, costOrgId: 'org-1' } : {}) });
+  const trace = await harness.executor.execute('hash', buildManifest([node]), {
     executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
     ...(maxCostUsd === undefined ? {} : { maxCostUsd }),
   });
-  return { trace, harness };
+  return { trace, harness, calls: modelCalls(evidence) };
 }
 
 describe('tool-loop spend control', () => {
   it('stops a looping tool node once the per-invocation cap would be exceeded and books the spend', async () => {
-    const costCap = ledgerCap(0.005);
-    const model = new ScriptedModel([...loopingTurns(8), textTurn('never reached')]);
+    const node = toolNode(LOOP_FOREVER);
+    const cap = twoCallCap(node);
+    const costCap = ledgerCap(cap);
 
-    const { trace, harness } = await runLoop(model, costCap);
+    const { trace, harness, calls } = await runLoop(node, costCap);
 
     expect(trace.status).toBe('failed');
-    expect(trace.nodeResults['n1']?.error).toContain('cost-cap: per-invocation $0.005 exceeded');
-    expect(model.calls).toHaveLength(3);
-    expect(trace.nodeResults['n1']?.costUsd).toBeCloseTo(0.006, 6);
-    expect(costCap.ledger.todayUsed('org-1')).toBeCloseTo(0.006, 6);
+    expect(trace.nodeResults['n1']?.error).toContain(`cost-cap: per-invocation $${cap} exceeded`);
+    expect(replay.requests.length).toBeGreaterThanOrEqual(2);
+    expect(replay.requests.length).toBeLessThan(DEFAULT_MAX_TURNS);
+    // The refused call would have passed the cap; the last call made would not have.
+    const spent = sum(calls.map((call) => call.costUsd));
+    expect(spent + callEstimateUsd(node)).toBeGreaterThan(cap);
+    expect(spent - (calls.at(-1)?.costUsd ?? 0) + callEstimateUsd(node)).toBeLessThanOrEqual(cap);
+    expect(trace.nodeResults['n1']?.costUsd).toBeCloseTo(spent, 12);
+    expect(costCap.ledger.todayUsed('org-1')).toBeCloseTo(spent, 12);
     expect(harness.kinds()).toContain('cost_cap_blocked');
   });
 
   it('refuses a later call when the daily cap has no room for the loop so far', async () => {
-    const costCap = ledgerCap(100, 0.005);
-    const model = new ScriptedModel([...loopingTurns(8), textTurn('never reached')]);
+    const node = toolNode(LOOP_FOREVER);
+    const daily = twoCallCap(node);
 
-    const { trace, harness } = await runLoop(model, costCap);
+    const { trace, harness } = await runLoop(node, ledgerCap(100, daily));
 
     expect(trace.status).toBe('failed');
-    expect(trace.nodeResults['n1']?.error).toContain('cost-cap: org-daily $0.005 exceeded');
-    expect(model.calls.length).toBeLessThan(5);
+    expect(trace.nodeResults['n1']?.error).toContain(`cost-cap: org-daily $${daily} exceeded`);
+    expect(replay.requests.length).toBeGreaterThanOrEqual(2);
+    expect(replay.requests.length).toBeLessThan(DEFAULT_MAX_TURNS);
     expect(harness.kinds()).toContain('cost_cap_blocked');
   });
 
   it('stops a tool loop at the run budget, below every cost cap', async () => {
-    const model = new ScriptedModel([...loopingTurns(8), textTurn('never reached')]);
+    const node = toolNode(LOOP_FOREVER);
+    const budget = twoCallCap(node);
 
-    const { trace, harness } = await runLoop(model, ledgerCap(100), 0.005);
+    const { trace, harness, calls } = await runLoop(node, ledgerCap(100), budget);
 
     expect(trace.status).toBe('failed');
-    expect(trace.nodeResults['n1']?.error).toContain('run budget $0.005 exceeded in the tool loop');
-    expect(model.calls).toHaveLength(3);
-    // A call is refused when the spend so far plus its estimate would pass the budget; a call that
-    // then bills more than estimated can overshoot by that difference, here under one $0.002 turn.
-    expect(trace.totalCost).toBeCloseTo(0.006, 6);
+    expect(trace.nodeResults['n1']?.error).toContain(`run budget $${budget} exceeded in the tool loop`);
+    expect(replay.requests.length).toBeGreaterThanOrEqual(2);
+    expect(replay.requests.length).toBeLessThan(DEFAULT_MAX_TURNS);
+    // Every call is refused unless the spend so far plus its estimate fits, and Claude bills less than estimated.
+    expect(trace.totalCost).toBeCloseTo(sum(calls.map((call) => call.costUsd)), 12);
+    expect(trace.totalCost).toBeLessThanOrEqual(budget);
     expect(harness.kinds()).toContain('cost_cap_blocked');
   });
 
   it('refuses a node whose estimate alone exceeds the run budget, before the model is called', async () => {
-    const model = new ScriptedModel([textTurn('never reached')]);
-
-    const { trace } = await runLoop(model, ledgerCap(100), 0.000_001);
+    const { trace } = await runLoop(toolNode(LOOP_FOREVER), ledgerCap(100), 0.000_001);
 
     expect(trace.nodeResults['n1']?.error).toContain('run budget $0.000001 exceeded before the node');
-    expect(model.calls).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
     expect(trace.totalCost).toBe(0);
   });
 
   it('prices each call of a loop on its own, not the loop total at the long-prompt tier', async () => {
-    // Six 20k-token calls: 120k in total passes the 100k long-prompt threshold, no single call does.
-    const model = new ScriptedModel([...loopingTurns(5), textTurn('done', TURN_USAGE)]);
+    const node = toolNode(
+      'You have a lookup tool. Call lookup once with i set to 0. After its result, reply with exactly: done\n\n'
+        + `Reference text, which needs no action:\n${REFERENCE_TEXT}`,
+    );
 
-    const { trace } = await runLoop(model, ledgerCap(0.5));
+    const { trace, calls } = await runLoop(node, ledgerCap(0.5));
 
     expect(trace.status).toBe('completed');
-    expect(trace.nodeResults['n1']?.costUsd).toBeCloseTo(6 * 0.002, 9);
+    expect(calls).toHaveLength(2);
+    // No single call passes the long-prompt threshold, the loop together does.
+    for (const call of calls) expect(call.promptTokens).toBeLessThan(LONG_PROMPT_THRESHOLD);
+    const loopUsage = { inputTokens: sum(calls.map((call) => call.promptTokens)), outputTokens: sum(calls.map((call) => call.completionTokens)) };
+    expect(loopUsage.inputTokens).toBeGreaterThan(LONG_PROMPT_THRESHOLD);
+    const perCallUsd = sum(calls.map((call) => computeCostUsd(CLAUDE_MODEL_ID, { inputTokens: call.promptTokens, outputTokens: call.completionTokens }) ?? Number.NaN));
+    expect(trace.nodeResults['n1']?.costUsd).toBeCloseTo(perCallUsd, 12);
+    expect(perCallUsd).toBeLessThan(computeCostUsd(CLAUDE_MODEL_ID, loopUsage) ?? 0);
   });
 
   it('lets a loop that stays within the caps finish', async () => {
-    const model = new ScriptedModel([...loopingTurns(2), textTurn('done', TURN_USAGE)]);
-
-    const { trace } = await runLoop(model, ledgerCap(0.5));
+    const { trace } = await runLoop(toolNode(LOOKUP_TWICE_THEN_DONE), ledgerCap(0.5));
 
     expect(trace.status).toBe('completed');
-    expect(trace.nodeResults['n1']?.output).toBe('done');
+    expect(trace.nodeResults['n1']?.output).toMatch(/done/i);
+    expect(replay.requests).toHaveLength(3);
   });
 
   it('fails a node whose model keeps calling tools after the default turn cap', async () => {
-    const model = new ScriptedModel([...loopingTurns(DEFAULT_MAX_TURNS + 5), textTurn('never reached')]);
-
-    const { trace } = await runLoop(model);
+    const { trace } = await runLoop(toolNode(LOOP_FOREVER));
 
     expect(trace.status).toBe('failed');
     expect(trace.nodeResults['n1']?.error).toContain(`turn limit of ${DEFAULT_MAX_TURNS}`);
-    expect(model.calls).toHaveLength(DEFAULT_MAX_TURNS);
+    expect(replay.requests).toHaveLength(DEFAULT_MAX_TURNS);
   });
 });
 
 describe('tool-loop model evidence', () => {
   it('records one model.called entry per model call with its own tokens and cost', async () => {
     const evidence = new RecordingEvidence();
-    const model = new ScriptedModel([
-      { ...toolUseTurn('lookup', { i: 0 }, 'tu-0'), usage: { inputTokens: 1000, outputTokens: 10 } },
-      { ...textTurn('final answer'), usage: { inputTokens: 3000, outputTokens: 40 } },
-    ]);
-    const { registry, authorizer } = buildToolRegistry([buildTool('lookup')]);
-    const { executor } = buildExecutorHarness({ modelFactory: () => model, evidence });
+    const { registry, authorizer } = buildToolRegistry([buildTool('lookup', () => 'ok', I_SCHEMA)]);
+    const { executor } = buildExecutorHarness({ ...claudeDeps(replay), evidence });
 
-    await executor.execute('hash', buildManifest([toolNode('claude-haiku-5-5')]), {
+    const trace = await executor.execute('hash', buildManifest([toolNode(LOOKUP_TWICE_THEN_DONE)]), {
       executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
     });
 
     const calls = evidence.payloads('model.called');
-    expect(calls.map((call) => [call['promptTokens'], call['completionTokens']])).toEqual([[1000, 10], [3000, 40]]);
-    expect(calls[0]?.['costUsd']).toBeCloseTo((1000 * 0.1 + 10 * 0.5) / 1_000_000, 9);
-    expect(calls[1]?.['costUsd']).toBeCloseTo((3000 * 0.1 + 40 * 0.5) / 1_000_000, 9);
-    expect(calls[1]).toMatchObject({ provider: 'simulated', model: 'claude-haiku-5-5', outputLength: 'final answer'.length });
-    expect(calls[1]?.['latencyMs']).toBeGreaterThanOrEqual(0);
+    expect(calls).toHaveLength(replay.requests.length);
+    // Each entry carries one call's usage: summed, they make up the node's total rather than exceeding it.
+    expect(sum(calls.map((call) => Number(call['promptTokens']) + Number(call['completionTokens'])))).toBe(trace.totalTokens);
+    for (const call of calls) {
+      expect(call['costUsd']).toBeCloseTo(
+        computeCostUsd(CLAUDE_MODEL_ID, { inputTokens: Number(call['promptTokens']), outputTokens: Number(call['completionTokens']) }) ?? Number.NaN,
+        12,
+      );
+    }
+    expect(calls.at(-1)).toMatchObject({ provider: 'anthropic', model: CLAUDE_MODEL_ID, outputLength: trace.nodeResults['n1']?.output.length });
+    expect(calls.at(-1)?.['latencyMs']).toBeGreaterThanOrEqual(0);
   });
 
   it('records nothing for a model call the spend guard cancelled', async () => {
-    const evidence = new RecordingEvidence();
-    const model = new ScriptedModel([...loopingTurns(8), textTurn('never reached')]);
-    const { registry, authorizer } = buildToolRegistry([buildTool('lookup')]);
-    const { executor } = buildExecutorHarness({ modelFactory: () => model, evidence, costCap: ledgerCap(0.005), costOrgId: 'org-1' });
+    const node = toolNode(LOOP_FOREVER);
+    const { trace, calls } = await runLoop(node, ledgerCap(twoCallCap(node)));
 
-    await executor.execute('hash', buildManifest([toolNode('claude-haiku-5-5')]), {
-      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
-    });
-
-    expect(evidence.payloads('model.called')).toHaveLength(model.calls.length);
+    expect(trace.nodeResults['n1']?.error).toContain('cost-cap');
+    expect(calls).toHaveLength(replay.requests.length);
   });
 });
 
 describe('unpriced models under cost caps', () => {
-  const adapter = (provider = 'scripted') => new ScriptedAdapter([{ text: 'answer', costUsd: 0 }], provider);
-
-  function unpricedNode() {
-    const node = adapterNode('a');
-    return { ...node, manifest: { ...node.manifest, model: { ...node.manifest.model, provider: 'openai', modelId: 'gpt-unpriced' } } };
+  function unpricedNode(withLookup: boolean) {
+    const node = claudeNode('n1', 'Reply with the single word answer. Do not call any tool.');
+    const unpriced = { ...node, manifest: { ...node.manifest, model: { ...node.manifest.model, provider: 'openai', modelId: 'gpt-unpriced' } } };
+    return withLookup ? withTool(unpriced, 'lookup') : unpriced;
   }
 
   it('blocks an adapter node before the provider is called', async () => {
-    const scripted = adapter('*');
-    const harness = buildExecutorHarness({ modelAdapter: scripted, costCap: ledgerCap(5) });
+    const harness = buildExecutorHarness({ modelAdapter: claudeAdapter(replay, '*'), costCap: ledgerCap(5) });
 
-    const trace = await harness.executor.execute('hash', buildManifest([unpricedNode()]), { executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG });
+    const trace = await harness.executor.execute('hash', buildManifest([unpricedNode(false)]), { executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG });
 
     expect(trace.status).toBe('failed');
-    expect(trace.nodeResults['a']?.error).toContain('no verified price for gpt-unpriced; cost caps cannot be enforced');
-    expect(scripted.requests).toHaveLength(0);
+    expect(trace.nodeResults['n1']?.error).toContain('no verified price for gpt-unpriced; cost caps cannot be enforced');
+    expect(replay.requests).toHaveLength(0);
     expect(harness.kinds()).toContain('cost_cap_blocked');
   });
 
   it('blocks a tool node before the model is called', async () => {
-    const model = new ScriptedModel([textTurn('never reached')]);
     const { registry, authorizer } = buildToolRegistry([buildTool('lookup')]);
     // An adapter keeps execute() from building a real OpenAI-backed graph up front.
-    const harness = buildExecutorHarness({ modelFactory: () => model, modelAdapter: adapter('unused'), costCap: ledgerCap(5), costOrgId: 'org-1' });
+    const harness = buildExecutorHarness({ ...claudeDeps(replay), modelAdapter: claudeAdapter(replay, 'unused'), costCap: ledgerCap(5), costOrgId: 'org-1' });
 
-    const trace = await harness.executor.execute('hash', buildManifest([toolNode('gpt-unpriced', 'openai')]), {
+    const trace = await harness.executor.execute('hash', buildManifest([unpricedNode(true)]), {
       executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
     });
 
     expect(trace.nodeResults['n1']?.error).toContain('no verified price for gpt-unpriced');
-    expect(model.calls).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
   });
 
   it('runs the node when unpriced models are explicitly allowed', async () => {
-    const scripted = adapter('*');
+    const { registry, authorizer } = buildToolRegistry([buildTool('lookup')]);
+    // The node names an unpriced OpenAI model; the model the executor runs it on is Claude.
+    const deps = claudeDeps(replay);
     const harness = buildExecutorHarness({
-      config: buildTestConfig({ allowUnpricedModels: true }),
-      modelAdapter: scripted,
+      ...deps,
+      config: { ...deps.config, llm: { ...deps.config.llm, allowUnpricedModels: true } },
+      modelAdapter: claudeAdapter(replay, 'unused'),
       costCap: ledgerCap(5),
       costOrgId: 'org-1',
     });
 
-    const trace = await harness.executor.execute('hash', buildManifest([unpricedNode()]), { executionId: 'e1', inputs: {} });
+    const trace = await harness.executor.execute('hash', buildManifest([unpricedNode(true)]), {
+      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
+    });
 
     expect(trace.status).toBe('completed');
-    expect(trace.nodeResults['a']?.output).toBe('answer');
+    expect(trace.nodeResults['n1']?.output).toMatch(/answer/i);
+    expect(replay.requests).toHaveLength(1);
   });
 
-  it('does not block simulated or scripted models', async () => {
-    const harness = buildExecutorHarness({ modelAdapter: adapter(), costCap: ledgerCap(5), costOrgId: 'org-1' });
+  it('refuses the retired simulated provider before any model call', async () => {
+    const harness = buildExecutorHarness({ ...claudeDeps(replay), costCap: ledgerCap(5), costOrgId: 'org-1' });
+    const base = buildSubCapability('a');
+    const simulated = { ...base, manifest: { ...base.manifest, model: { ...base.manifest.model, provider: 'simulated', modelId: 'promptsheon-simulator' } } };
 
-    const trace = await harness.executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e1', inputs: {} });
-
-    expect(trace.status).toBe('completed');
+    await expect(harness.executor.execute('hash', buildManifest([simulated]), { executionId: 'e1', inputs: {}, organizationId: 'org-1' }))
+      .rejects.toThrow(UnsupportedProviderError);
+    expect(replay.requests).toHaveLength(0);
   });
 
   it('books what a rejected answer was billed against the trace and the cost ledger', async () => {
     const costCap = ledgerCap(5);
-    const billed = new ProviderError({ provider: 'scripted', kind: 'truncated', message: 'stopped early', billed: { costUsd: 0.04, promptTokens: 300, completionTokens: 900 } });
-    const harness = buildExecutorHarness({ modelAdapter: new ScriptedAdapter([billed]), costCap, costOrgId: 'org-1' });
+    const truncatedTokens = 3;
+    // Three output tokens cannot hold a poem: Claude stops on max_tokens and bills the call.
+    const node = claudeNode('a', 'Write a four-line poem about the sea.', { maxTokens: truncatedTokens });
+    const harness = buildExecutorHarness({ modelAdapter: claudeAdapter(replay), costCap, costOrgId: 'org-1' });
 
-    const trace = await harness.executor.execute('hash', buildManifest([adapterNode('a')]), { executionId: 'e1', inputs: {} });
+    const trace = await harness.executor.execute('hash', buildManifest([node]), { executionId: 'e1', inputs: {} });
 
+    const result = trace.nodeResults['a'];
     expect(trace.status).toBe('failed');
-    expect(trace.nodeResults['a']).toMatchObject({ status: 'failed', costUsd: 0.04, totalTokens: 1200 });
-    expect(trace.totalCost).toBeCloseTo(0.04, 9);
-    expect(costCap.ledger.todayUsed('org-1')).toBeCloseTo(0.04, 9);
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('stopped before finishing (max_tokens)') });
+    const billedUsd = computeCostUsd(CLAUDE_MODEL_ID, { inputTokens: (result?.totalTokens ?? 0) - truncatedTokens, outputTokens: truncatedTokens }) ?? Number.NaN;
+    expect(result?.costUsd).toBeGreaterThan(0);
+    expect(result?.costUsd).toBeCloseTo(billedUsd, 12);
+    expect(trace.totalCost).toBeCloseTo(billedUsd, 12);
+    expect(costCap.ledger.todayUsed('org-1')).toBeCloseTo(billedUsd, 12);
   });
 });

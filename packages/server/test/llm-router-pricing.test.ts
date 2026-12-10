@@ -32,11 +32,14 @@ describe('LlmRouter unpriced models', () => {
     await expect(router.complete(UNPRICED)).resolves.toMatchObject({ content: 'ok', costUsd: 0 });
   });
 
-  it('prices a model in the price table and treats the simulator as free', async () => {
-    const router = new LlmRouter();
+  it('refuses the retired simulator: its model is unpriced and its provider unknown', async () => {
+    const simulated = { prompt: 'hi', model: 'promptsheon-simulator', temperature: 0, provider: 'simulated' };
 
-    const simulated = await router.complete({ prompt: 'hi', model: 'anything', temperature: 0, provider: 'simulated' });
-    expect(simulated.costUsd).toBe(0);
+    await expect(new LlmRouter().complete(simulated)).rejects.toThrow('no verified price for promptsheon-simulator');
+    await expect(new LlmRouter(undefined, undefined, undefined, { allowUnpricedModels: true }).complete(simulated)).rejects.toThrow('unknown provider: simulated');
+  });
+
+  it('prices a model in the price table', async () => {
 
     const send = vi.fn().mockResolvedValue({
       output: { message: { content: [{ text: 'ok' }] } },

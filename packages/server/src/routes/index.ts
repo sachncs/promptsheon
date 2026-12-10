@@ -317,7 +317,6 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     userRepo: deps.userRepo,
     orgRepo: deps.orgRepo,
     membershipRepo: deps.membershipRepo,
-    settingsResolver: deps.settingsResolver,
     llmSettings: deps.llmSettings,
     llmRouter: deps.llmRouter,
     outboundPolicy: providerUrlPolicy,

@@ -10,7 +10,7 @@ import { organizationIdOf } from '../middleware/org-context.js';
 const MutationKindSchema = z.enum(['prompt', 'guardrail', 'model', 'routing', 'context', 'tool', 'permission', 'execution', 'memory', 'budget']);
 const ProposalStatusSchema = z.enum(['proposed', 'validated', 'approved', 'rejected', 'abandoned']);
 const RiskSchema = z.enum(['low', 'medium', 'high', 'critical']);
-const AuthorTypeSchema = z.enum(['human', 'system', 'simulator']);
+const AuthorTypeSchema = z.enum(['human', 'system']);
 
 const CreateSchema = z.object({
   sourceHash: z.string().trim().min(1).max(255),

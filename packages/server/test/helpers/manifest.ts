@@ -1,21 +1,21 @@
 import type { ManifestRepo } from '../../src/repos/manifest.js';
 import type { Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 
-/** Credential-free simulator model policy used by default. */
-const SIMULATOR_MODEL: Manifest['model'] = {
-  provider: 'simulated',
-  modelId: 'promptsheon-simulator',
+/** Model policy used by default: Claude Haiku, answered from recorded exchanges in tests. */
+const CLAUDE_MODEL: Manifest['model'] = {
+  provider: 'anthropic',
+  modelId: 'claude-haiku-5-5',
   temperature: 0,
   maxTokens: 100,
 };
 
-/** Leaf manifest (no nodes) on the simulator; `overrides` replace top-level fields. */
+/** Leaf manifest (no nodes) on Claude Haiku; `overrides` replace top-level fields. */
 export function buildLeafManifest(overrides: Partial<Manifest> = {}): Manifest {
   return {
     id: 'm1',
     version: 1,
     prompt: { systemPrompt: 'x', userTemplate: '{{input}}' },
-    model: { ...SIMULATOR_MODEL },
+    model: { ...CLAUDE_MODEL },
     runtime: {
       timeoutMs: 1000,
       nodeTimeoutMs: 1000,
@@ -60,7 +60,7 @@ export function buildSubCapability(id: string, overrides: Partial<SubCapabilityM
   };
 }
 
-/** Manifest with the given DAG nodes and edges on the simulator. */
+/** Manifest with the given DAG nodes and edges on Claude Haiku. */
 export function buildManifest(nodes: SubCapabilityManifest[], edges: Manifest['edges'] = [], overrides: Partial<Manifest> = {}): Manifest {
   return buildLeafManifest({ nodes, edges, ...overrides });
 }

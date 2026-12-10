@@ -10,7 +10,7 @@ describe('agent specification routes', () => {
     role: 'Research assistant',
     objective: 'Answer questions with evidence.',
     prompt: { system: 'Be precise.' },
-    modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
+    modelPolicy: { provider: 'anthropic', model: 'claude-haiku-5-5' },
     lifecycle: { owner: 'team-research' },
   };
 
@@ -93,8 +93,8 @@ describe('agent specification routes', () => {
       });
       return app;
     };
-    // The misspelt provider the new-agent form once defaulted to.
-    const misspelt = { ...specification, modelPolicy: { provider: 'simulator', model: 'simulator' } };
+    // The retired simulator, whose model has no price.
+    const misspelt = { ...specification, modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' } };
 
     const strict = build();
     const validated = await strict.inject({ method: 'POST', url: `/api/workspaces/${workspaceId}/agent-specifications/validate`, payload: { specification: misspelt } });

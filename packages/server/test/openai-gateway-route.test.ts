@@ -1,10 +1,16 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { registerOpenAiGatewayRoutes } from '../src/routes/openai-gateway.js';
-import type { Gateway } from '../src/llm/gateway.js';
+import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/gateway.js';
+import { LlmRouter } from '../src/llm/router.js';
+import { SpendGate } from '../src/hardening/cost-caps.js';
+import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { testOrgContext } from './helpers/org-context.js';
+import { buildTestDb } from './helpers/db.js';
+import { CLAUDE_MODEL_ID } from './helpers/claude.js';
 
-function gateway(content = 'simulated response') {
+/** Gateway stand-in for route-mapping checks: it echoes the request back with fixed content and never reaches a model. */
+function gateway(content = 'gateway response') {
   return {
     complete: vi.fn<Gateway['complete']>(async (request) => ({
       content,
@@ -47,20 +53,20 @@ describe('OpenAI-compatible gateway route', () => {
       method: 'POST',
       url: '/v1/chat/completions',
       payload: {
-        model: 'promptsheon-simulator',
-        provider: 'simulated',
+        model: CLAUDE_MODEL_ID,
+        provider: 'anthropic',
         messages: [{ role: 'user', content: 'hello' }],
       },
     });
 
     expect(response.statusCode).toBe(200);
     expect(gw.complete).toHaveBeenCalledWith(
-      expect.objectContaining({ prompt: 'user: hello', model: 'promptsheon-simulator', provider: 'simulated' }),
+      expect.objectContaining({ prompt: 'user: hello', model: CLAUDE_MODEL_ID, provider: 'anthropic' }),
       expect.objectContaining({ actorId: 'unscoped', scopeId: 'org-1:unscoped', organizationId: 'org-1' }),
     );
     expect(response.json()).toMatchObject({
       object: 'chat.completion',
-      choices: [{ message: { role: 'assistant', content: 'simulated response' } }],
+      choices: [{ message: { role: 'assistant', content: 'gateway response' } }],
     });
   });
 
@@ -73,8 +79,8 @@ describe('OpenAI-compatible gateway route', () => {
       method: 'POST',
       url: '/v1/chat/completions',
       payload: {
-        model: 'promptsheon-simulator',
-        provider: 'simulated',
+        model: CLAUDE_MODEL_ID,
+        provider: 'anthropic',
         stream: true,
         messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
       },
@@ -89,6 +95,52 @@ describe('OpenAI-compatible gateway route', () => {
       expect.objectContaining({ prompt: 'user: hello', stream: true }),
       expect.objectContaining({ actorId: 'unscoped' }),
     );
+  });
+
+  it('refuses the retired simulated provider before invoking the gateway', async () => {
+    const app = orgApp();
+    const gw = gateway();
+    registerOpenAiGatewayRoutes(app, { gateway: asGateway(gw) });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: { model: 'promptsheon-simulator', provider: 'simulated', messages: [{ role: 'user', content: 'hello' }] },
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR', message: expect.any(String) } });
+    expect(gw.complete).not.toHaveBeenCalled();
+    expect(gw.stream).not.toHaveBeenCalled();
+  });
+
+  it('answers a chat completion through the real gateway and Claude, booking its cost', async () => {
+    const db = buildTestDb();
+    const ledger = new SqliteCostLedger(db);
+    // The production gateway and router; Claude answers from the run-wide recorded exchanges.
+    const real = new Gateway({
+      cache: new ResponseCache(),
+      fallback: new FallbackChain(['anthropic']),
+      rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
+      router: new LlmRouter({ anthropicApiKey: 'replayed' }),
+      spend: new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger }),
+    });
+    const app = orgApp();
+    registerOpenAiGatewayRoutes(app, { gateway: real });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: { model: CLAUDE_MODEL_ID, provider: 'anthropic', temperature: 0, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { choices: Array<{ message: { content: string }; finish_reason: string }> };
+    expect(body.choices[0]?.message.content.trim().length).toBeGreaterThan(0);
+    expect(body.choices[0]?.finish_reason).toBe('stop');
+    expect(ledger.todayUsed('org-1')).toBeGreaterThan(0);
+    await app.close();
+    db.close();
   });
 
   it('rejects malformed requests before invoking the gateway', async () => {
@@ -114,13 +166,13 @@ describe('OpenAI-compatible gateway finish_reason', () => {
   it.each(stopCases)('maps stop reason %s to finish_reason %s', async (stopReason, finishReason) => {
     const app = orgApp();
     const gw = {
-      complete: vi.fn<Gateway['complete']>(async () => ({ content: 'x', provider: 'simulated', model: 'm', promptTokens: 1, completionTokens: 1, costUsd: 0, stopReason, cacheHit: false, latencyMs: 1, usageEstimated: false })),
+      complete: vi.fn<Gateway['complete']>(async () => ({ content: 'x', provider: 'anthropic', model: 'm', promptTokens: 1, completionTokens: 1, costUsd: 0, stopReason, cacheHit: false, latencyMs: 1, usageEstimated: false })),
       stream: vi.fn<Gateway['stream']>(async function* () {
-        yield { text: 'x', provider: 'simulated', model: 'm', cacheHit: false, stopReason, done: true };
+        yield { text: 'x', provider: 'anthropic', model: 'm', cacheHit: false, stopReason, done: true };
       }),
     };
     registerOpenAiGatewayRoutes(app, { gateway: asGateway(gw) });
-    const payload = { model: 'm', provider: 'simulated', messages: [{ role: 'user', content: 'hi' }] };
+    const payload = { model: 'm', provider: 'anthropic', messages: [{ role: 'user', content: 'hi' }] };
 
     const plain = await app.inject({ method: 'POST', url: '/v1/chat/completions', payload });
     expect(plain.json().choices[0].finish_reason).toBe(finishReason);

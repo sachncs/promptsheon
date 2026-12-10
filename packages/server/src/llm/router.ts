@@ -4,8 +4,8 @@ import {
   ConverseCommand,
   type ConverseCommandOutput,
 } from '@aws-sdk/client-bedrock-runtime';
-import type { LlmCredentials } from '@promptsheon/shared';
-import { computeCostUsd, hasVerifiedPrice, unpricedModelMessage } from './pricing.js';
+import { LlmProviderSchema, type LlmCredentials } from '@promptsheon/shared';
+import { computeCostUsd, isPriced, unpricedModelMessage } from './pricing.js';
 import {
   estimateTokens,
   mapAnthropicStopReason,
@@ -29,12 +29,9 @@ import { parseAnthropicStream, parseOpenAiStream } from './streams.js';
 
 export type { LlmStopReason, LlmStreamChunk } from './completion-types.js';
 
-/**
- * Zod schema for a provider probe request; a key is required for every provider except Bedrock and
- * the simulator.
- */
+/** Zod schema for a provider probe request; a key is required for every provider except Bedrock. */
 export const LlmProbeRequestSchema = z.object({
-  provider: z.enum(['openai', 'anthropic', 'bedrock', 'custom', 'simulated']),
+  provider: LlmProviderSchema,
   model: z.string().min(1, 'Model name is required'),
   apiKey: z.string().min(1).optional(),
   bedrock: z
@@ -48,7 +45,7 @@ export const LlmProbeRequestSchema = z.object({
   // OpenAI / Anthropic endpoints. Required when provider === 'custom'.
   baseUrl: z.string().url().optional(),
 }).superRefine((value, context) => {
-  if (value.provider !== 'bedrock' && value.provider !== 'simulated' && !value.apiKey) {
+  if (value.provider !== 'bedrock' && !value.apiKey) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'API key is required for this provider', path: ['apiKey'] });
   }
 });
@@ -330,8 +327,6 @@ export class LlmRouter {
         return this.probeBedrock(req, started);
       case 'custom':
         return this.probeCustom(req, started);
-      case 'simulated':
-        return { latencyMs: Date.now() - started, model: req.model, skipped: true, skipReason: 'local deterministic simulator' };
     }
   }
 
@@ -358,10 +353,10 @@ export class LlmRouter {
 
   /**
    * {@link complete}, also reporting whether either token count was a
-   * character estimate. The simulator always estimates.
+   * character estimate.
    */
   async completeWithEstimateFlag(req: LlmCompleteRequest): Promise<FlaggedCompletion> {
-    if (!this.allowUnpricedModels && !hasVerifiedPrice(req.provider, req.model)) {
+    if (!this.allowUnpricedModels && !isPriced(req.model)) {
       throw configurationError(req.provider, unpricedModelMessage(req.model));
     }
     let result: ProviderCompletion;
@@ -373,9 +368,6 @@ export class LlmRouter {
         break;
       case 'bedrock':
         result = await this.completeBedrock(req);
-        break;
-      case 'simulated':
-        result = { content: `[simulation:${req.model}] ${req.prompt}`, stopReason: 'end_turn' };
         break;
       default:
         throw configurationError(req.provider, `unknown provider: ${req.provider}`);
@@ -414,7 +406,7 @@ export class LlmRouter {
    * model without a verified price is refused, as in {@link complete}.
    */
   async *stream(req: LlmCompleteRequest): AsyncIterable<LlmStreamChunk> {
-    if (!this.allowUnpricedModels && !hasVerifiedPrice(req.provider, req.model)) {
+    if (!this.allowUnpricedModels && !isPriced(req.model)) {
       throw configurationError(req.provider, unpricedModelMessage(req.model));
     }
     switch (req.provider) {
@@ -436,11 +428,6 @@ export class LlmRouter {
         yield* target.format === 'anthropic'
           ? parseAnthropicStream(response, req.provider)
           : parseOpenAiStream(response, req.provider);
-        return;
-      }
-      case 'simulated': {
-        const content = `[simulation:${req.model}] ${req.prompt}`;
-        yield { text: content, promptTokens: estimateTokens(req.prompt), completionTokens: estimateTokens(content), done: true, stopReason: 'end_turn', usageEstimated: true };
         return;
       }
       case 'bedrock': {

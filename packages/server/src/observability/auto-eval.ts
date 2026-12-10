@@ -178,7 +178,7 @@ class LlmJudgeEvaluator implements Evaluator {
       const hold = admitModelCall(
         deps.spend,
         { orgId: target.organizationId, capabilityId: AUTO_EVAL_CAPABILITY },
-        { provider: target.provider, modelId: target.model, promptChars: prompt.length, maxOutputTokens: DEFAULT_MAX_TOKENS },
+        { modelId: target.model, promptChars: prompt.length, maxOutputTokens: DEFAULT_MAX_TOKENS },
       );
       let spentUsd = 0;
       try {

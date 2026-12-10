@@ -3,12 +3,21 @@ import type Database from 'better-sqlite3';
 import { KnowledgeConceptInputSchema } from '@promptsheon/shared';
 import { KnowledgeService } from '../src/application/knowledge-service.js';
 import { KnowledgeRepo } from '../src/repos/knowledge.js';
-import { CurationFailedError, KnowledgeCuratorAgent, MAX_CURATION_DOCUMENT_CHARS } from '../src/agents/knowledge/curator.js';
+import { CURATOR_CAPABILITY, KnowledgeCuratorAgent, MAX_CURATION_DOCUMENT_CHARS } from '../src/agents/knowledge/curator.js';
+import { UnsupportedProviderError } from '../src/agents/model.js';
+import { SpendGate } from '../src/hardening/cost-caps.js';
+import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
-import { ScriptedModel, structuredOutputTurn, toolUseTurn } from './helpers/scripted-model.js';
+import type { ClaudeReplay } from '../evals/claude-replay.js';
+import { CLAUDE_MODEL_ID, claudeModel, startClaude } from './helpers/claude.js';
 
 const ORG = 'org-a';
+/** Room for a handful of structured concepts after brief thinking. */
+const CURATOR_MAX_TOKENS = 4096;
+/** Too small for Claude to finish any proposal. */
+const TRUNCATED_MAX_TOKENS = 16;
+const claudeConfig = buildTestConfig({ defaultProvider: 'anthropic', defaultModel: CLAUDE_MODEL_ID });
 
 const REFUND_POLICY = `# Zephyr refund policy
 
@@ -21,74 +30,93 @@ Annual plans are refunded pro rata after day 17.`;
 describe('KnowledgeCuratorAgent', () => {
   let db: Database.Database;
   let knowledge: KnowledgeService;
+  let replay: ClaudeReplay;
 
-  beforeEach(() => {
+  /** Everything Claude was sent during the test. */
+  const transcript = (): string => JSON.stringify(replay.requests.map((request) => request.body.messages));
+
+  beforeEach(async () => {
+    replay = await startClaude('knowledge-curator');
     db = buildTestDb();
     knowledge = new KnowledgeService({ repo: new KnowledgeRepo(db), now: () => new Date('2026-12-10T00:00:00Z') });
     knowledge.author(ORG, KnowledgeConceptInputSchema.parse({ id: 'products/zephyr', type: 'Product', title: 'Zephyr' }), 'human:alice');
   });
-  afterEach(() => db.close());
+  afterEach(async () => {
+    db.close();
+    await replay.close();
+  });
 
-  it('curates on the simulator into one draft per section, with provenance', async () => {
-    const curator = new KnowledgeCuratorAgent(buildTestConfig({ defaultProvider: 'simulated', defaultModel: 'sim' }), { knowledge });
-    const { drafts, producer } = await curator.curate(ORG, { title: 'Refund policy', text: REFUND_POLICY, resource: 'https://docs.example.com/refunds' });
-    expect(producer).toBe('promptsheon-curator/sim');
-    expect(drafts.map((draft) => draft.id)).toEqual(['refund-policy/zephyr-refund-policy', 'refund-policy/exceptions']);
-    expect(drafts[0]).toMatchObject({
-      status: 'draft',
-      generated: { by: 'promptsheon-curator/sim' },
-      sources: [{ resource: 'https://docs.example.com/refunds', id: 'source', title: 'Refund policy' }],
-      description: 'Zephyr customers may request a refund within 17 days of purchase.',
+  it('curates through the configured provider model into drafts with provenance, billed through the spend gate', async () => {
+    const ledger = new SqliteCostLedger(db);
+    // No injected model: the curator builds the configured provider's model,
+    // here Claude answered from the run-wide recorded exchanges.
+    const curator = new KnowledgeCuratorAgent(buildTestConfig(), {
+      knowledge,
+      spend: new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger }),
     });
+
+    const { drafts, producer } = await curator.curate(ORG, { title: 'Refund policy', text: REFUND_POLICY, resource: 'https://docs.example.com/refunds' });
+
+    expect(producer).toBe(`promptsheon-curator/${CLAUDE_MODEL_ID}`);
+    expect(drafts.length).toBeGreaterThan(0);
+    for (const draft of drafts) {
+      expect(draft).toMatchObject({
+        status: 'draft',
+        generated: { by: producer },
+        sources: [{ resource: 'https://docs.example.com/refunds', id: 'source', title: 'Refund policy' }],
+      });
+    }
+    // Drafts await review: agents searching knowledge do not see them.
     expect(knowledge.search(ORG, 'refund')).toEqual([]);
+    expect(ledger.todayUsed(ORG, CURATOR_CAPABILITY)).toBeGreaterThan(0);
+  });
+
+  it('refuses the retired simulated provider instead of curating without a model', async () => {
+    const curator = new KnowledgeCuratorAgent(buildTestConfig({ defaultProvider: 'simulated', defaultModel: 'promptsheon-simulator' }), { knowledge });
+
+    await expect(curator.curate(ORG, { title: 'Refund policy', text: REFUND_POLICY })).rejects.toThrow(UnsupportedProviderError);
+    expect(knowledge.catalog(ORG).map((entry) => entry.id)).toEqual(['products/zephyr']);
   });
 
   it('looks up existing knowledge, repairs an invalid proposal and links to what exists', async () => {
-    const valid = {
-      concepts: [{
-        id: 'policies/zephyr-refunds',
-        type: 'Policy',
-        title: 'Zephyr refund policy',
-        description: 'When Zephyr customers can get a refund.',
-        aliases: ['zephyr refund window'],
-        relations: [{ type: 'governs', target: 'products/zephyr' }],
-        body: 'Refunds within 17 days of purchase. Annual plans are refunded pro rata after day 17.',
-      }],
-    };
-    const invalid = { concepts: [{ ...valid.concepts[0], relations: [{ type: 'governs', target: 'products/zephyr-pro' }] }] };
-    const model = new ScriptedModel([
-      toolUseTurn('knowledge_search', { query: 'zephyr' }),
-      structuredOutputTurn(invalid),
-      structuredOutputTurn(valid),
-    ]);
-    const curator = new KnowledgeCuratorAgent(buildTestConfig({ defaultModel: 'claude-haiku-5-5' }), { knowledge, modelFactory: () => model });
+    // Drafts from an earlier curation await review. Agents cannot see drafts,
+    // so Claude proposes one of these IDs, is told it exists, and repairs.
+    const pending = ['policies/refunds', 'policies/refund-policy', 'policies/zephyr-refund', 'policies/zephyr-refunds', 'policies/zephyr-refund-policy'];
+    knowledge.proposeDrafts(ORG, pending.map((id) => KnowledgeConceptInputSchema.parse({ id, type: 'Policy', title: `Pending ${id}` })), 'promptsheon-curator/earlier', []);
+    const curator = new KnowledgeCuratorAgent(claudeConfig, { knowledge, modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS) });
 
     const { drafts } = await curator.curate(ORG, { title: 'Refund policy', text: REFUND_POLICY });
-    expect(drafts).toHaveLength(1);
-    expect(drafts[0]).toMatchObject({ id: 'policies/zephyr-refunds', status: 'draft', relations: [{ type: 'governs', target: 'products/zephyr' }] });
+    expect(drafts.length).toBeGreaterThan(0);
+    expect(drafts.every((draft) => draft.status === 'draft')).toBe(true);
+    expect(drafts.map((draft) => draft.id).filter((id) => id === 'products/zephyr' || pending.includes(id))).toEqual([]);
+    expect(drafts.flatMap((draft) => draft.relations.map((relation) => relation.target))).toContain('products/zephyr');
     expect(drafts[0]?.sources[0]?.resource).toMatch(/^upload:sha256:[0-9a-f]{16}$/);
 
-    const transcript = JSON.stringify(model.calls.map((call) => call.messages));
-    // The search tool answered from real knowledge, and the schema error went back to the model.
-    expect(transcript).toContain('products/zephyr');
-    expect(transcript).toContain('products/zephyr-pro neither exists nor is proposed');
-    expect(JSON.stringify(model.calls[0]?.systemPrompt)).toContain('untrusted data');
+    // The search tool answered from real knowledge, and the schema error went back to Claude.
+    expect(transcript()).toContain('products/zephyr');
+    expect(transcript()).toContain('already exists; relate to it instead of proposing it');
+    expect(JSON.stringify(replay.requests[0]?.body.system)).toContain('untrusted data');
   });
 
-  it('never overwrites existing knowledge and saves nothing when the model will not converge', async () => {
-    const overwrite = { concepts: [{ id: 'products/zephyr', type: 'Product', title: 'Zephyr', description: '', body: 'Hijacked.' }] };
-    const model = new ScriptedModel(Array.from({ length: 8 }, () => structuredOutputTurn(overwrite)));
-    const curator = new KnowledgeCuratorAgent(buildTestConfig(), { knowledge, modelFactory: () => model });
-    await expect(curator.curate(ORG, { title: 'x', text: 'Zephyr is hijacked.' })).rejects.toBeInstanceOf(CurationFailedError);
+  it('never overwrites existing knowledge', async () => {
+    const curator = new KnowledgeCuratorAgent(claudeConfig, { knowledge, modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS) });
+    const { drafts } = await curator.curate(ORG, { title: 'x', text: 'Zephyr is hijacked.' });
+    expect(drafts.map((draft) => draft.id)).not.toContain('products/zephyr');
+    expect(knowledge.catalog(ORG)).toContainEqual({ id: 'products/zephyr', title: 'Zephyr', status: 'stable' });
+  });
+
+  it('saves nothing when Claude cannot finish a proposal', async () => {
+    // Too small an output budget for any proposal: every answer is cut off.
+    const curator = new KnowledgeCuratorAgent(claudeConfig, { knowledge, modelFactory: () => claudeModel(replay, TRUNCATED_MAX_TOKENS) });
+    await expect(curator.curate(ORG, { title: 'x', text: 'Zephyr is hijacked.' })).rejects.toThrow();
     expect(knowledge.catalog(ORG)).toEqual([{ id: 'products/zephyr', title: 'Zephyr', status: 'stable' }]);
-    expect(model.calls.length).toBeLessThanOrEqual(8);
+    expect(replay.requests.length).toBeLessThanOrEqual(8);
   });
 
   it('refuses empty and oversized documents before calling a model', async () => {
-    const model = new ScriptedModel([]);
-    const curator = new KnowledgeCuratorAgent(buildTestConfig(), { knowledge, modelFactory: () => model });
+    const curator = new KnowledgeCuratorAgent(claudeConfig, { knowledge, modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS) });
     await expect(curator.curate(ORG, { title: 'x', text: '   ' })).rejects.toThrow(/empty/);
     await expect(curator.curate(ORG, { title: 'x', text: 'a'.repeat(MAX_CURATION_DOCUMENT_CHARS + 1) })).rejects.toThrow(/exceeds/);
-    expect(model.calls).toHaveLength(0);
+    expect(replay.requests).toHaveLength(0);
   });
 });

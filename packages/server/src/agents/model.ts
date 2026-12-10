@@ -2,7 +2,6 @@ import { BedrockModel, type Model, type BaseModelConfig } from '@strands-agents/
 import { AnthropicModel } from '@strands-agents/sdk/models/anthropic';
 import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import type { AppConfig } from '@promptsheon/shared';
-import { SimulatedModel } from './simulated-model.js';
 import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
 
 /** Per-node override of the configured default provider and model. */
@@ -39,8 +38,6 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
   const credentials = config.llm.credentials;
 
   switch (provider) {
-    case 'simulated':
-      return new SimulatedModel(modelId);
     case 'openai':
       return new OpenAIModel({
         modelId,

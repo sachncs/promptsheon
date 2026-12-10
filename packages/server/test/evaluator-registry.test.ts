@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { EvaluatorRegistry, EVALUATOR_NAMES } from '../src/agents/evaluation/registry.js';
 import { StrandsEvaluatorAdapter } from '../src/agents/evaluation/evaluator-adapter.js';
+import { createModel } from '../src/agents/model.js';
+import { CostCapExceededError } from '../src/hardening/cost-caps.js';
 import { buildTestConfig } from './helpers/config.js';
+import { CLAUDE_MODEL_ID } from './helpers/claude.js';
+
+/** Judge output budget: room for adaptive thinking plus a one-line verdict. */
+const JUDGE_MAX_TOKENS = 2048;
 
 const config = buildTestConfig({ defaultProvider: 'anthropic', defaultModel: 'claude-haiku-5-5' });
 
@@ -32,17 +38,34 @@ describe('EvaluatorRegistry', () => {
     expect(a).not.toBe(b);
   });
 
-  it('evaluates every registered name without credentials in simulator mode', async () => {
-    const simulated = new EvaluatorRegistry(buildTestConfig());
+  // One judge call per name: recording them from the real API takes longer than the default timeout.
+  it('scores with Claude under every registered name when given a model', { timeout: 120_000 }, async () => {
+    // The production model for the configured provider, answered from recorded exchanges.
+    const judged = new EvaluatorRegistry(config, () => createModel(config, { provider: 'anthropic', modelId: CLAUDE_MODEL_ID, maxTokens: JUDGE_MAX_TOKENS }));
 
     for (const name of EVALUATOR_NAMES) {
-      const result = await simulated.get(name).evaluate({
-        actual: 'simulated output',
-        expected: 'simulated output',
-        inputs: {},
+      const result = await judged.get(name).evaluate({
+        actual: 'The capital of France is Paris.',
+        expected: 'The capital of France is Paris.',
+        inputs: { question: 'What is the capital of France?' },
       });
-      expect(result).toMatchObject({ score: 1, passed: true });
+      expect(result.score, name).toBeGreaterThanOrEqual(0);
+      expect(result.score, name).toBeLessThanOrEqual(1);
+      expect(typeof result.passed, name).toBe('boolean');
     }
+    expect(await judged.get('correctness').evaluate({
+      actual: 'The capital of France is Paris.',
+      expected: 'The capital of France is Paris.',
+      inputs: { question: 'What is the capital of France?' },
+    })).toMatchObject({ passed: true });
+  });
+
+  it('refuses billable judging when no metered model is given (fails closed)', async () => {
+    const unbilled = new EvaluatorRegistry(config);
+
+    // Strands wraps the gate's refusal in its ModelError; the cause is the refusal itself.
+    await expect(unbilled.get('helpfulness').evaluate({ actual: 'a', expected: 'a', inputs: {} }))
+      .rejects.toMatchObject({ cause: expect.any(CostCapExceededError) });
   });
 });
 

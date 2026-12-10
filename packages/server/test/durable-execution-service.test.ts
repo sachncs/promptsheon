@@ -44,10 +44,10 @@ describe('DurableExecutionService', () => {
   it('converts a stored agent specification into an executable manifest', async () => {
     const agentHash = 'a'.repeat(64);
     const specification = AgentSpecificationSchema.parse({
-      role: 'Simulator assistant',
+      role: 'Support assistant',
       objective: 'Answer the supplied input.',
       prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
+      modelPolicy: { provider: 'anthropic', model: 'claude-haiku-5-5' },
       lifecycle: { owner: 'test-team' },
     });
     let runBudgetUsd: number | undefined;
@@ -71,10 +71,10 @@ describe('DurableExecutionService', () => {
     await worker.stop();
 
     expect(executedManifest).toMatchObject({
-      model: { provider: 'simulated', modelId: 'promptsheon-simulator' },
+      model: { provider: 'anthropic', modelId: 'claude-haiku-5-5' },
       metadata: { agentHash, workspaceId: 'ws1' },
     });
-    expect(executedManifest?.nodes[0]?.name).toBe('Simulator assistant');
+    expect(executedManifest?.nodes[0]?.name).toBe('Support assistant');
     // The specification's cost budget is enforced during the run, not only checked after it.
     expect(runBudgetUsd).toBe(specification.resourceBudget.maxCostUsd);
   });
@@ -85,7 +85,7 @@ describe('DurableExecutionService', () => {
       role: 'Tool user',
       objective: 'Use one declared tool.',
       prompt: { system: 'Use tools.' },
-      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
+      modelPolicy: { provider: 'anthropic', model: 'claude-haiku-5-5' },
       permissions: { allowedTools: ['kb_search', 'send_email'] },
       lifecycle: { owner: 'test-team' },
     });
@@ -129,7 +129,7 @@ describe('DurableExecutionService', () => {
       role: 'Sampled assistant',
       objective: 'Record sampled evaluation.',
       prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
+      modelPolicy: { provider: 'anthropic', model: 'claude-haiku-5-5' },
       lifecycle: { owner: 'test-team' },
     });
     const evaluated: string[] = [];
@@ -162,7 +162,7 @@ describe('DurableExecutionService', () => {
       role: 'Sampled assistant',
       objective: 'Record sampled evaluation.',
       prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
+      modelPolicy: { provider: 'anthropic', model: 'claude-haiku-5-5' },
       lifecycle: { owner: 'test-team' },
     });
     const evaluated: string[] = [];
@@ -200,7 +200,7 @@ describe('DurableExecutionService', () => {
       role: 'Evidence assistant',
       objective: 'Record completion evidence.',
       prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
+      modelPolicy: { provider: 'anthropic', model: 'claude-haiku-5-5' },
       lifecycle: { owner: 'test-team' },
     });
     const service = new DurableExecutionService(
@@ -234,7 +234,7 @@ describe('DurableExecutionService', () => {
     const agentHash = 'c'.repeat(64);
     const specification = AgentSpecificationSchema.parse({
       role: 'Quota assistant', objective: 'Respect usage limits.', prompt: { system: 'Be concise.' },
-      modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' }, lifecycle: { owner: 'test-team' },
+      modelPolicy: { provider: 'anthropic', model: 'claude-haiku-5-5' }, lifecycle: { owner: 'test-team' },
     });
     let executeCalls = 0;
     const service = new DurableExecutionService(

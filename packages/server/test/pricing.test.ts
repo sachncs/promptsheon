@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from '@promptsheon/shared';
-import { computeCostUsd, hasVerifiedPrice, isPriced } from '../src/llm/pricing.js';
+import { computeCostUsd, isPriced } from '../src/llm/pricing.js';
 import { loadConfig } from '../src/config/env.js';
 
 describe('default model', () => {
   it('has a verified price, so a default setup is not refused under the cost caps', () => {
-    expect(hasVerifiedPrice(DEFAULT_LLM_PROVIDER, DEFAULT_LLM_MODEL)).toBe(true);
+    expect(isPriced(DEFAULT_LLM_MODEL)).toBe(true);
   });
 
   it('is what the server uses when no model is configured', () => {
@@ -14,7 +14,8 @@ describe('default model', () => {
     delete process.env['PROMPTSHEON_LLM_MODEL'];
     try {
       const { llm } = loadConfig();
-      expect(hasVerifiedPrice(llm.defaultProvider, llm.defaultModel)).toBe(true);
+      expect(llm).toMatchObject({ defaultProvider: DEFAULT_LLM_PROVIDER, defaultModel: DEFAULT_LLM_MODEL });
+      expect(isPriced(llm.defaultModel)).toBe(true);
     } finally {
       if (saved.provider !== undefined) process.env['PROMPTSHEON_LLM_PROVIDER'] = saved.provider;
       if (saved.model !== undefined) process.env['PROMPTSHEON_LLM_MODEL'] = saved.model;
@@ -51,8 +52,8 @@ describe('computeCostUsd', () => {
       .toBe(computeCostUsd('claude-haiku-5-5', { inputTokens: 10, outputTokens: 10 }));
   });
 
-  it('prices the simulator at zero', () => {
-    expect(computeCostUsd('promptsheon-simulator', { inputTokens: 500, outputTokens: 500 })).toBe(0);
+  it('has no free price entry: the retired simulator model is unpriced', () => {
+    expect(computeCostUsd('promptsheon-simulator', { inputTokens: 500, outputTokens: 500 })).toBeUndefined();
   });
 
   it('returns undefined for unpriced models instead of guessing', () => {

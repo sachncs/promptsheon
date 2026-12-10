@@ -26,6 +26,8 @@
  *   const { text } = await generateText({ model, prompt: 'Hello' });
  */
 
+import type { LlmProvider } from '@promptsheon/shared';
+
 export interface PromptsheonVercelOptions {
   /** Base URL of the promptsheon server (e.g. https://promptsheon.example.com). */
   gatewayUrl: string;
@@ -39,14 +41,11 @@ export interface PromptsheonVercelOptions {
   headers?: Record<string, string>;
 }
 
-type GatewayProvider = 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
-
-function normalizeGatewayProvider(provider: string | undefined): GatewayProvider | undefined {
+function normalizeGatewayProvider(provider: string | undefined): LlmProvider | undefined {
   if (!provider) return undefined;
   const value = provider.toLowerCase();
   if (value.includes('anthropic')) return 'anthropic';
   if (value.includes('bedrock')) return 'bedrock';
-  if (value.includes('simulat')) return 'simulated';
   if (value.includes('custom')) return 'custom';
   if (value === 'openai' || value.startsWith('openai.')) return 'openai';
   return undefined;

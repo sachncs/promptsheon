@@ -385,7 +385,6 @@ export class GoalBasedEvolutionAgent {
       throw new Error('filing a proposal requires mutation proposal storage and organization context');
     }
     const promptOf = (manifest: Manifest) => promptAt(manifest, candidate.nodeId) ?? '';
-    const simulated = this.deps.config.llm.defaultProvider === 'simulated';
     return this.deps.mutationProposalRepo.create({
       organizationId: options.organizationId,
       sourceHash: baseline.hash,
@@ -407,8 +406,8 @@ export class GoalBasedEvolutionAgent {
       },
       rationale: candidate.revision.reasoning,
       expectedOutcome: `Improve the goal score from ${baseline.score.toFixed(2)} to ${candidateScored.score.toFixed(2)} toward ${passThresholdOf(options, baseline.manifest).toFixed(2)}.`,
-      authorType: simulated ? 'simulator' : 'system',
-      authorId: simulated ? 'local-simulator' : 'goal-evolver',
+      authorType: 'system',
+      authorId: 'goal-evolver',
       risk: 'medium',
       confidence: Math.max(0, Math.min(1, baseline.score)),
     });
@@ -636,12 +635,11 @@ export class GoalBasedEvolutionAgent {
 
   /**
    * Estimated cost of one judge or reviser call, priced from the verified
-   * price table. The simulator is free; any other unpriced model fails
-   * closed because its spend could not be bounded.
+   * price table. An unpriced model fails closed because its spend could
+   * not be bounded.
    */
   private estimateCallCostUsd(): number {
-    const { defaultProvider, defaultModel } = this.deps.config.llm;
-    if (defaultProvider === 'simulated') return 0;
+    const { defaultModel } = this.deps.config.llm;
     const cost = computeCostUsd(defaultModel, ESTIMATED_CALL_USAGE);
     if (cost === undefined) throw new Error(`cost cannot be enforced: model ${defaultModel} has no verified price`);
     return cost;
@@ -706,18 +704,7 @@ ${renderFailures(base.failures)}
 
 Produce a revised sub-manifest with an improved system prompt. Output JSON matching the schema.`;
 
-    let revision: Revision;
-    if (!this.deps.reviserModel && this.deps.config.llm.defaultProvider === 'simulated') {
-      revision = {
-        revisedSubManifest: {
-          systemPrompt: `${currentPrompt}\n\nSimulation refinement: clarify the goal and preserve deterministic behaviour.`,
-        },
-        changes: ['Added a deterministic local-simulator refinement.'],
-        reasoning: 'No provider call was made; this candidate is repeatable and credential-free for local development.',
-      };
-    } else {
-      revision = await this.callReviser(context, prompt);
-    }
+    const revision = await this.callReviser(context, prompt);
 
     const revisedPrompt = revision.revisedSubManifest.systemPrompt;
     if (revisedPrompt === currentPrompt) throw new Error('reviser returned the current prompt unchanged');

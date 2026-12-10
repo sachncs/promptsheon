@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { LlmProviderSchema } from '@promptsheon/shared';
 import type { Gateway, GatewayCallOptions, GatewayStreamChunk } from '../llm/gateway.js';
 import type { LlmStopReason } from '../llm/completion-types.js';
 import { CostCapExceededError } from '../hardening/cost-caps.js';
@@ -19,7 +20,7 @@ const ChatCompletionSchema = z.object({
   messages: z.array(MessageSchema).min(1).max(256),
   temperature: z.coerce.number().min(0).max(2).default(0.7),
   stream: z.boolean().default(false),
-  provider: z.enum(['openai', 'anthropic', 'bedrock', 'custom', 'simulated']).default('openai'),
+  provider: LlmProviderSchema.default('openai'),
 }).strict();
 
 type ChatMessage = z.infer<typeof MessageSchema>;

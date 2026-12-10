@@ -1,0 +1,31 @@
+{
+  "name": "f6549113b3c3150f92808adccc7d3f4b",
+  "recordedAt": "2026-12-10T21:39:26.482Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "# Compiled Prompt\nAnswer {{question}}.\n\n[Added by the compiler, not part of the original prompt:] Ground every answer in {{context}}.\n\n# Task\nExtract the original user-facing prompt from this compiled prompt.\nOutput just the prompt text, no JSON."
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": "You are a reasoning compiler. Your job is to take a raw prompt and:\n1. Analyze the prompt's intent and requirements\n2. Add structured reasoning steps\n3. Include error handling instructions\n4. Add output format specifications\n5. Optimize for clarity and correctness\n\nTemplate variables written as {{name}} are filled in at runtime. Copy every one of them into the compiled prompt exactly as written.\nOutput a compiled prompt that is more reliable and consistent."
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtmbPpmE8i9ZWBKNUa82\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":257,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":8,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}            }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}          }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSzwgKEAgUGAI4AUIIdGhpbmtpbmcSDNth748KwCYh9sbVmxoMMmotQwJuk1neNBx2IjDd2gjwYsVeglb/tRMTYDLuaSvvTU8aFuaRoZKCdwrCpdCRixsXB1i59X0bXHVvur4q7AfYU/TLyMJs3fHyjrSg7MFUl8rn2KMkGdgqucHTkU8qzaYfAD8slViuN4P7U2ycq54dqo3L8+7jybhonmd6VcXxzgmmXU/PBqWQ2h5w2pKuRC3FI81ohGHw/d7GntzK42CFZziAMxtfP93h5qcxMEi+4GlhEUrPgZTPoVOuweNPwkoJPXpb4+U1pGC7EVLkSn5b5yvS5056ECwl4d6YXxRVfPF9QBZ9eMouja03e0krolD+8oq+rCFhYhzEFkWs+cBUnchYo2+QzNbI3ELjvP0TIGhalLBvlGbLmMNjLPM+f2XOuC4ho2t0dkFWxJ83LJdz4tkcKqeB+MyzuvEwHqEP7zOeVmkBvwlG/ukEzJpp9jVyvH/HL3W2FEx7RhkH4pYkP4FTyFU7lTrNDGC2E6UyNvTPo+KsVHNaTO0q53IPRpteG5z6XzoOQ2SLCE4graMnMJ6U+iNdyCzkjWg06im3AJsX4WFwuI9yOExRVanHpgWhL4DwoCsO4aGEs9Yb5HW68+k1MWnYcNXCxQjP4of68jcHqHr5ZO/sJ/EEI/kk+4twoBEAALyViwm5aHatm+urDYIjipgmdEbMS4ovAN9hd+RSQ5l/ngDpqD+VTfsGW3J6E3+aeF8oW30GCxshYNZnIU99T3Onx2F8dv/KBNhoSwfPceKZ/fGqZW7psgRJ8MxJijNadrRQW2uJtUVl3crJLb12UxHvDZG4O6iVEX7bywdNkpuUgqCqrOVsvcGSCNQPvZ/WsTYoJ/gi6Qft2emIXbZxWk3NnbCKvnhOTZaMQgnVh3R97dGVAaGjx6+xRSXma03+ArtuYbnsAOf4aj2t3SzAhGI867wl09Xy4d6jPe68QqfDuDRDao0NPESGh3F4dT47vxgbVEVWxFtexnGkxv0bYH6/3neAHcmjdQuzlgoslNVLmLhO/fU4DWhiV7G3uDtTuwCJbe12RqKizyw6FGfifR2Lx1yVIr9W6J/XhMfZx9aLTQfSDNo4Pacmw0wcNEFt5STMRL0VrOQs/VQ1xNdISQ3dxMpY5bmdKtaJDvFWbPNNFVjIqnG35eJGgZ4oTsa//yjZm9gjCcLANGPMroZHyVrgSvQtvLtFaYOk4L5nf9BEEaFZo9uQjXxelS5JUDtlzILso0rzVNX/qGeynXIVskOcFN/XCF6uVAFvNYq0PUOIx/eGeBjavWGx3kTyXRVEMuKaW/Mb7Px0mRIbNW+nuptlcyzJ/BjWBc2Jgy7GGreq++ah36g0n8W3sCRTkfo3llk7iJahKfo+Prj9G6bHmwGG51mIANhM3FZDl61FwG51EoeaLYQJcJMGrNh87zmW9MNU0I6DdxgB\"}  }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0            }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Answer {{question}}.\"}     }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1    }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":257,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":175,\"output_tokens_details\":{\"thinking_tokens\":164}}   }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"  }\n\n"
+  }
+}

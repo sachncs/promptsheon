@@ -1,0 +1,24 @@
+{
+  "name": "de4d2bcb260acba5cb85a07db21b99f6",
+  "recordedAt": "2026-12-10T21:39:33.011Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 3,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nWrite a four-line poem about the sea.\n\n# User input\n{\"topic\":\"x\"}"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtmbupZTjyHdve4ESXrb\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQS2QQKEAgUGAI4AUIIdGhpbmtpbmcSDFxLJK+QQKf/NZNK7xoM81ZBvUqALJsc4wpzIjC3N/MHhXGOqc6Q2+21TQqilosk7yfsjt7qob7tmioswinHYqM5jglyTNPN/0y5tcQq9gMAvcaMSCqkQ2sazv+zdLQ8KITb8qFlHorUTRLTPnDSFnEBWyjJfCbQo7nmXziIlz5Cp67wge/Ss1qJPMBKthPHROBPpAu9ZwkzYTD/t/qqGX8Ec45QFY3d2/Ys7JEThwXmqOCvyszheHJSbnRtfwmYkd9xZ9+2kHMfKGF8X30ze/Ehn8H+8PG+M8Acr8qOH7vc/24KF5rNNV7w57g7BXqkoNnZtiNmVm4t4QvHIt9yuH79EQL0EfoyfBr69pge7Co3CCz6qLZWa89xGzPCpKMclx06HDh8K2WW+GUHZXZQEp1a/p4SBy+bfBbVnurRAmZaVKYL0MNdd2n9UDEdbRQZ3v6SZJKXSwkFwZa9iCimK810b83gPNchJ8XoJtNt7CXevwzG/AoJO486pEL4kMyem9wYyU0FSQA/sVSX/N+aWsBwgi/lEUXkzKdWhgHrQDw4JRjDDlWbrlblv9BOstmYDK/+3nnLQEMhIHOFz+hakiMOc//RzA5pkobRDid+UZtGta4SW3LK1xBRl1Zpv4OSFEsF5MTRyQ3mBCDSBB3b4uB2hJqFs1AL8uzSxxl6ECPuH24Q2y8PLvP9s1BU2eqoFWFnwhT5yoK/t7+uN3ccqXvd9GXnNnhMM3Zgvlftbifi6TPooQTcCDYcOjcwan1KQ4uUhAi5GAE=\"}],\"container\":null,\"stop_reason\":\"max_tokens\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":36,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":3,\"output_tokens_details\":{\"thinking_tokens\":3},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

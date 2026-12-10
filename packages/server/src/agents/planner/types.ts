@@ -1,12 +1,14 @@
 import { z } from 'zod';
-import type { PlannedDag } from '@promptsheon/shared';
+import { PLANNED_DAG_LIMITS, type PlannedDag } from '@promptsheon/shared';
 
 /**
  * A single sub-idea produced by the IdeaDecomposer agent.
  */
 export const SubIdeaSchema = z.object({
-  id: z.string().min(1).describe('Stable identifier for the sub-idea (e.g. "research", "draft", "review")'),
-  name: z.string().min(1).describe('Short human-readable name (1-5 words)'),
+  // Each sub-idea becomes a DAG node of the same id, so the node limits apply here,
+  // where the decomposer can still repair a violation.
+  id: z.string().min(1).max(PLANNED_DAG_LIMITS.maxIdLength).describe('Stable identifier for the sub-idea (e.g. "research", "draft", "review")'),
+  name: z.string().min(1).max(PLANNED_DAG_LIMITS.maxNameLength).describe('Short human-readable name (1-5 words)'),
   description: z.string().describe('What this sub-idea is responsible for'),
   suggestedPrompt: z.string().describe('Initial system prompt draft for the agent handling this sub-idea'),
 });

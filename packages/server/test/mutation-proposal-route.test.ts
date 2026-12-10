@@ -15,8 +15,8 @@ const proposal = {
   changes: {},
   rationale: 'Improve clarity',
   expectedOutcome: 'Higher task success',
-  authorType: 'simulator',
-  authorId: 'simulator',
+  authorType: 'system',
+  authorId: 'goal-evolver',
   risk: 'low',
   confidence: 0.8,
   baselineScore: 0.2,
@@ -61,6 +61,29 @@ describe('mutation proposal routes', () => {
   afterEach(async () => {
     await app?.close();
     app = undefined;
+  });
+
+  it("refuses the retired 'simulator' author type", async () => {
+    const context = buildApp();
+    app = context.app;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/mutation-proposals',
+      payload: {
+        sourceHash: 'source-hash',
+        mutationKind: 'prompt',
+        changes: { nodeId: 'root' },
+        rationale: 'Improve clarity',
+        expectedOutcome: 'Higher task success',
+        authorType: 'simulator',
+        risk: 'low',
+        confidence: 0.5,
+      },
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR' } });
+    expect(context.repo.create).not.toHaveBeenCalled();
   });
 
   it('validates a candidate through the application service', async () => {

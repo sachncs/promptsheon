@@ -1,9 +1,14 @@
 import type { AppConfig } from '@promptsheon/shared';
+import { RECORD_ENV } from '../../evals/claude-replay.js';
+import { CLAUDE_MODEL_ID, sharedClaudeUrl } from './claude.js';
+
+/** Replayed answers are instant; a live recording call needs real time. */
+const LLM_TIMEOUT_MS = process.env[RECORD_ENV] === '1' ? 60_000 : 1_000;
 
 /**
- * Builds a valid {@link AppConfig} for tests. Defaults to the
- * credential-free simulator so no test reaches a real provider unless it
- * opts in through `llm` overrides.
+ * Builds a valid {@link AppConfig} for tests: Claude Haiku, answered by the
+ * run-wide replay endpoint from recorded exchanges, so no test reaches the
+ * real Claude API.
  */
 export function buildTestConfig(llm: Partial<AppConfig['llm']> = {}): AppConfig {
   return {
@@ -19,11 +24,13 @@ export function buildTestConfig(llm: Partial<AppConfig['llm']> = {}): AppConfig 
       fipsMode: false,
     },
     llm: {
-      defaultProvider: 'simulated',
-      defaultModel: 'promptsheon-simulator',
+      defaultProvider: 'anthropic',
+      defaultModel: CLAUDE_MODEL_ID,
+      baseUrl: sharedClaudeUrl(),
+      credentials: { anthropicApiKey: 'replayed' },
       apiKeyEnvVar: 'PROMPTSHEON_API_KEY',
       maxRetries: 0,
-      timeoutMs: 1_000,
+      timeoutMs: LLM_TIMEOUT_MS,
       ...llm,
     },
     auth: { enabled: false, jwtSecret: '' },

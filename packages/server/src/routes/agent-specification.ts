@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AgentSpecificationSchema, type AgentSpecification } from '@promptsheon/shared';
-import { hasVerifiedPrice, unpricedModelMessage } from '../llm/pricing.js';
+import { isPriced, unpricedModelMessage } from '../llm/pricing.js';
 import type { AgentSpecificationRepo } from '../repos/agent-specification.js';
 import type { WorkspaceRepo } from '../repos/workspace.js';
 import type { PromptScanRepo } from '../repos/prompt-scan.js';
@@ -50,11 +50,11 @@ function requireWorkspace(
  * is written rather than on its first execution.
  */
 function unpricedModelIssue(specification: AgentSpecification, allowUnpricedModels: boolean): { code: string; message: string; path: string[] } | null {
-  const { provider, model } = specification.modelPolicy;
-  if (allowUnpricedModels || hasVerifiedPrice(provider, model)) return null;
+  const { model } = specification.modelPolicy;
+  if (allowUnpricedModels || isPriced(model)) return null;
   return {
     code: 'MODEL_UNPRICED',
-    message: `${unpricedModelMessage(model)}. Use a priced model, or the 'simulated' provider for credential-free runs.`,
+    message: `${unpricedModelMessage(model)}. Use a priced model.`,
     path: ['modelPolicy'],
   };
 }

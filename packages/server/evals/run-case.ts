@@ -52,7 +52,7 @@ export interface CaseOutcome {
   error?: string;
 }
 
-/** Config for a live or replayed run: a real provider name so planner and compiler leave their simulator shortcuts. */
+/** Config for a live or replayed run on Claude, with the key the run was given. */
 export function buildEvalConfig(apiKey: string): AppConfig {
   return {
     server: { port: 0, host: '127.0.0.1', dbPath: ':memory:', casPath: '', frontendPath: '', corsOrigin: '', logLevel: 'silent', nodeEnv: 'test', fipsMode: false },

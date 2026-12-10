@@ -124,7 +124,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir packages/shared build
       - run: pnpm --dir packages/server build
-      - name: boot dist/index.js with the simulator and probe /api/ready and /api/health
+      - name: boot dist/index.js against recorded Claude exchanges and probe /api/ready and /api/health
         run: pnpm smoke:dist
 
   live-evals:

@@ -65,6 +65,23 @@ function envFloat(key: string, fallback: number): number {
   return value;
 }
 
+/**
+ * Provider and model of the credential-free simulator that earlier releases
+ * offered. An environment still naming them reads as unconfigured, so the
+ * server starts on the defaults and onboarding asks for a real provider.
+ */
+const RETIRED_SIMULATOR = { provider: 'simulated', model: 'promptsheon-simulator' } as const;
+
+/** The configured LLM provider and model, with the retired simulator read as unset. */
+function llmSelectionFromEnv(): { provider: string; model: string } {
+  const provider = envString('PROMPTSHEON_LLM_PROVIDER', DEFAULT_LLM_PROVIDER);
+  const model = envString('PROMPTSHEON_LLM_MODEL', DEFAULT_LLM_MODEL);
+  return {
+    provider: provider === RETIRED_SIMULATOR.provider ? DEFAULT_LLM_PROVIDER : provider,
+    model: model === RETIRED_SIMULATOR.model || provider === RETIRED_SIMULATOR.provider ? DEFAULT_LLM_MODEL : model,
+  };
+}
+
 /** Spend caps applied when no `PROMPTSHEON_COST_*` override is set. */
 export const DEFAULT_COST_CAPS = { perInvocationUsd: 5, orgDailyUsd: 100, capabilityDailyUsd: 50 } as const;
 
@@ -74,6 +91,7 @@ export const DEFAULT_COST_CAPS = { perInvocationUsd: 5, orgDailyUsd: 100, capabi
  */
 export function loadConfig(): AppConfig {
   const frontendPort = envInt('PROMPTSHEON_FRONTEND_PORT', 3000);
+  const llmSelection = llmSelectionFromEnv();
   return {
     server: {
       port: envInt('PROMPTSHEON_PORT', 8080),
@@ -99,8 +117,8 @@ export function loadConfig(): AppConfig {
       chaosEnabled: envBool('PROMPTSHEON_CHAOS_ENABLED', false),
     },
     llm: {
-      defaultProvider: envString('PROMPTSHEON_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
-      defaultModel: envString('PROMPTSHEON_LLM_MODEL', DEFAULT_LLM_MODEL),
+      defaultProvider: llmSelection.provider,
+      defaultModel: llmSelection.model,
       apiKeyEnvVar: envString('PROMPTSHEON_LLM_API_KEY_ENV', 'OPENAI_API_KEY'),
       maxRetries: envInt('PROMPTSHEON_LLM_MAX_RETRIES', 5),
       timeoutMs: envInt('PROMPTSHEON_LLM_TIMEOUT_MS', 120000),

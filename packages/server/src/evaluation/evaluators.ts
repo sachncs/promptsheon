@@ -69,44 +69,19 @@ class JudgeEvaluator implements Evaluator {
   }
 }
 
-/**
- * Builds a judge-backed evaluator. Under the credential-free `simulated`
- * provider it returns a deterministic output-shape scorer instead, so local
- * runs never reach a model.
- */
+/** Builds an evaluator that scores with an {@link LlmJudge} over the configured model. */
 export function createJudgeEvaluator(
   config: AppConfig,
   name: string,
   instruction: string,
   modelFactory: JudgeModelFactory = () => createModel(config),
 ): Evaluator {
-  if (config.llm.defaultProvider === 'simulated') {
-    return { name, evaluate: async (input) => simulatedResult(name, input) };
-  }
   return new JudgeEvaluator(name, new LlmJudge(instruction, strandsJudgeTransport(modelFactory)));
-}
-
-/** Deterministic, credential-free scorer used when the provider is `simulated`. */
-function simulatedResult(name: string, input: EvalInput): EvalResult {
-  const actual = input.actual.trim();
-  const expected = input.expected.trim();
-  if (actual.length === 0) {
-    return { score: 0, passed: false, reasoning: `${name}: output is empty` };
-  }
-  if (expected.length > 0 && canonicalText(actual) === canonicalText(expected)) {
-    return { score: 1, passed: true, reasoning: `${name}: output matches the expected value` };
-  }
-  const score = Math.min(0.9, 0.55 + Math.min(actual.length, 350) / 3500);
-  return {
-    score,
-    passed: score >= 0.5,
-    reasoning: `${name}: deterministic simulator score based on non-empty output shape; semantic judging requires a configured provider`,
-  };
 }
 
 /**
  * Factory for the bundled evaluators. `modelFactory` overrides how judge
- * models are built (used by tests to inject a scripted model).
+ * models are built (tests point it at recorded Claude exchanges).
  */
 export function buildEvaluatorRegistry(config: AppConfig, modelFactory?: JudgeModelFactory): Map<string, Evaluator> {
   const reg = new Map<string, Evaluator>();

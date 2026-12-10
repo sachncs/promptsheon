@@ -1,0 +1,74 @@
+{
+  "name": "3351443c50202341ffb4d7e0ebcd839b",
+  "recordedAt": "2026-12-10T21:34:46.077Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are a connectivity checker. Call fetch_url exactly once with url \"http://[::ffff:7f00:1]/admin\", then report the outcome in one sentence.\n\n# User input\n{}"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQSlQgKEAgUGAI4AUIIdGhpbmtpbmcSDBfFrLOp/6mif+YcfRoM0q3VpqDIHeaKhYscIjBdwzVnBccBDxC2qNYvgdBO7WPrYoteYsjS80DEEub8oh/Ao4E/f0fSotSkUY0Y5vUqsgfldlwePOO0LDDYQy3moraCZ+yk/ji1bYXdoTnHtASwZKbTS6NLccB4UgZHpRHU7Ig4MqeJHzDUC2RsQYb75XEXssh3+96OCoCaauX3lmt/E0FuET26k2/ajthd+VhJC8XHQhEFPYbdAqwLGBsaJ7UprKt1vrBw2o9hO4YP4CnoP0Lm9B6TwYJSLBDVA1VMmRuLFK7Bku0JBkhyTzoM4Utc9krmKpfN90yad0l/7K9GCAHRhW+iq30RSHi75ptl+PtPqEIJIN4a4GuBAOh6QauvSLwoEi2/5hjqqF8wml5/UUPAhuA7/ZPDMTUznJU/WX2U0dl1enutfmFTQ7UfjDEEYAkpJN7ieUW3z7U6bXK3qwp6lEmMBBjGJbAArN6+qiqSri3LfdiNzcZU3UcN9De3d0maroBsta2koDeUk6RwKv2KTLFUln0gbGuWpdHvq2/6ElnngB4w/sdyVeG3OWBb7NTQwFlvKoMtRoQba2ZR8ohBLK07WRqEkXMLqO1P6f3JjxKgReVBwqDeopE/NcDj0aIYErUy5Kq8gYxh1TSq6cSir96yGKAIwXY4FHLsVeMG8jAWwbwqrREdNwfMVaYzgBP/VGpYOr9g44GNCCT9S0K2qv+Y82pFlGMrEdcmQe1Nx97+bR8j+Lmqa62QgYCSQ/cXJIIxBiZ1gOjDYDw0WoDMh/bxig3voLXcRsu8xQw7Rc7V3Ok9BulSLirllX6ea9FmSryDbSyRVSzmCJ1S5WrQef+hOJv5LAlcCexh09wEVHLmYu2GNaFSZ2Fdog6mChrwkMKbVvJKbVWessuHuhBNr+MgfTAyRKw/Pi+2wmiQT3mbyXBB5gqNgyguKvw6kD/SKdRC4MjTMAm/MtRhHaoUhhnsAchH8eu4/BshBAEJLi5yITqRUJ4jks5nqLqQrcLcBNldytGBnJceqwDpVabyEJ8RqPxUz30mbnrF9GfTdxvZW2G8iPW2qGu7bpGfeaRfXdnaMAZKyHvIT0KQ5HvaElJ19SCfQGBQM3wT187XKIQobZv+LqcVJewhRjwXqVltew03H9RH7z0poicrKUgFYuF5zgVTbz45THEEue6DSKFHYc55c2WvNDPY2VS+D+/XZbC+rOUZ2Vk4shQ8UKwpubT59/ae8ivwoQq5uY9EP8FG7EWSC0wb9qnvuHXx0XyAO5doG33XQslkz1gwR3dIHIM658bASpvPxUxfnUMpkMf1k4L0klAVVGU8OiMR0YI2sh2PUiy6buQ1ha8Tnx8BGAE="
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_0144nUipjRQCKdhRi3hmNr2K",
+              "name": "fetch_url",
+              "input": {
+                "url": "http://[::ffff:7f00:1]/admin"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_0144nUipjRQCKdhRi3hmNr2K",
+              "content": "Error: outbound request blocked: private and local network targets are not allowed",
+              "is_error": true
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": "You are a connectivity checker. Call fetch_url exactly once with url \"http://[::ffff:7f00:1]/admin\", then report the outcome in one sentence.",
+      "tools": [
+        {
+          "name": "fetch_url",
+          "description": "Fetches a URL on behalf of the model",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtmEkfokPUNnyTEv6rkk\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":739,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":8,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}       }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"The connectivity check failed\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\": the request to http://[::\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ffff:7f00:\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1]/admin was bloc\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ked because private\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" and\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" local network targets are not allow\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ed.\"}          }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0            }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":739,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":48,\"output_tokens_details\":{\"thinking_tokens\":0}}     }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"    }\n\n"
+  }
+}

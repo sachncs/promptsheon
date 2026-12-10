@@ -8,7 +8,12 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { SpendGate } from '../src/hardening/cost-caps.js';
+import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestConfig } from './helpers/config.js';
+import { testOrgContext } from './helpers/org-context.js';
+
+const ORG = 'org-1';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -81,14 +86,36 @@ describe('GET /api/eval/evaluators and POST /api/eval/score', () => {
     expect(response.statusCode).toBe(422);
   });
 
-  it('POST /api/eval/score uses default llm-judge when no evaluator given', async () => {
-    // Will fail at LLM call (no API key) but should reach the evaluator
+  it('POST /api/eval/score judges with the default llm-judge on the configured model when no evaluator is given', async () => {
+    // A billed app: the judge is the configured provider's model (Claude, from
+    // recorded exchanges), admitted by the spend gate and booked to the org.
+    const ledger = new SqliteCostLedger(db);
+    const billed = Fastify({ logger: false });
+    billed.addHook('preHandler', async (request) => { request.orgContext = testOrgContext(ORG); });
+    registerEvalRoutes(billed, repo, agent, undefined, undefined, new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger }));
+
+    const response = await billed.inject({
+      method: 'POST',
+      url: '/api/eval/score',
+      payload: { actual: 'Paris', expected: 'Paris', inputs: { question: 'What is the capital of France?' } },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { evaluator: string; score: number; passed: boolean };
+    expect(body).toMatchObject({ evaluator: 'llm-judge', passed: true });
+    expect(body.score).toBeGreaterThanOrEqual(0.5);
+    expect(ledger.todayUsed(ORG)).toBeGreaterThan(0);
+    await billed.close();
+  });
+
+  it('POST /api/eval/score answers 402 when no spend gate admits the judge call', async () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/eval/score',
       payload: { actual: 'a', expected: 'b' },
     });
-    // Either 200 (if it succeeds) or 500 (if LLM call fails)
-    expect([200, 500].includes(response.statusCode)).toBe(true);
+
+    expect(response.statusCode).toBe(402);
+    expect(response.json()).toMatchObject({ error: { code: 'COST_CAP_EXCEEDED' } });
   });
 });
