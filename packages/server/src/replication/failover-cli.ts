@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Failover CLI: flip a host's audit-chain reads from the primary
- * to a hot replica. The primary becomes read-only; writes are
- * blocked until the operator explicitly switches back.
+ * Failover check: verifies that cutting the audit chain over from
+ * the primary to a replica is safe. It opens both databases
+ * read-only and does not modify either; the operator performs the
+ * cut-over (stop the primary, point PROMPTSHEON_DB_PATH at the
+ * replica, restart) only after it passes.
  *
  * Why a CLI instead of an API call? A failover is the kind of
  * change you want to happen from a serial console with deliberate
@@ -13,10 +15,11 @@
  *   PROMPTSHEON_FAILOVER_TO=replica.db \
  *     pnpm --filter @promptsheon/server db:failover
  *
- * The command refuses to proceed unless the replica's chain
- * state rowid is within PROMPTSHEON_FAILOVER_MAX_LAG (default
- * 10) of the primary's. This is the safety belt: a stale
- * replica means we'd lose writes if we cut over.
+ * The check fails (exit 3) if the replica's chain-state rowid is
+ * ahead of the primary's, or behind it at all unless
+ * PROMPTSHEON_FAILOVER_FORCE=1 accepts losing the entries written
+ * since the replica's last row. PROMPTSHEON_FAILOVER_MAX_LAG
+ * (default 10) only selects which abort message is printed.
  */
 import Database from 'better-sqlite3';
 
@@ -82,15 +85,8 @@ function main(): void {
     process.exit(3);
   }
 
-  // Atomic-ish swap: rename so the next process start picks up the
-  // replica. The operator must restart the server for the swap
-  // to take effect; this script only stages the rename.
-  const swap = envString('PROMPTSHEON_FAILOVER_SWAP_PATH', primaryPath + '.next');
-  console.log(`[failover] staging swap at ${swap}`);
-  // We don't actually move the file — the operator must stop the
-  // server first. This script is the verification + gate.
-  console.log('[failover] verification passed. Stop the primary, swap the DB path, restart.');
-  console.log('[failover] (This script does NOT mutate the DB. It only asserts the cut-over is safe.)');
+  console.log('[failover] verification passed. Stop the primary, point PROMPTSHEON_DB_PATH at the replica, restart.');
+  console.log('[failover] Neither database was modified.');
 }
 
 main();

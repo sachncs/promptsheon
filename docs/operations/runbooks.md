@@ -72,3 +72,9 @@ previous hash is the replica's head and its entry hash matches its content.
 - `422 UNKNOWN_USER`: the entry's author does not exist on the replica. Create
   the user on the replica, then restart the daemon.
 - `401 UNAUTHORIZED`: the daemon's token differs from the replica's.
+
+To fail over, run `pnpm --filter @promptsheon/server db:failover` with
+`PROMPTSHEON_FAILOVER_FROM` (primary) and `PROMPTSHEON_FAILOVER_TO` (replica).
+It only checks that the replica is not behind or ahead of the primary and
+modifies neither database. If it passes, stop the primary, point
+`PROMPTSHEON_DB_PATH` at the replica and restart.
