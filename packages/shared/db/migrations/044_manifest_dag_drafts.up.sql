@@ -7,7 +7,7 @@
 
 PRAGMA foreign_keys = OFF;
 
-CREATE TABLE manifest_dag_draft AS SELECT * FROM manifest_dag WHERE 0;
+CREATE TABLE manifest_dag_draft AS SELECT * FROM manifest_dag;
 DROP TABLE manifest_dag;
 CREATE TABLE manifest_dag (
     id TEXT PRIMARY KEY,
