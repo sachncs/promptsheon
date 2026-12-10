@@ -23,7 +23,7 @@ import { registerGoalEvolveRoutes } from './goal-evolve.js';
 import { registerManifestApprovalRoutes } from './manifest-approval.js';
 import { registerGoalObservabilityRoutes } from './goals.js';
 import { registerSessionRoutes } from './sessions.js';
-import { registerSnapshotRoutes } from './snapshots.js';
+import { registerSnapshotRoutes, type LiveAgentLookup } from './snapshots.js';
 import { registerManifestHashRoutes } from './manifest-hash.js';
 import { registerOrgTeamRoutes } from './org-team.js';
 import { registerWebhookRoutes } from './webhooks-incoming.js';
@@ -151,7 +151,7 @@ export interface AppDeps {
   getActiveGoals: () => Array<{ manifestHash: string; bestScore: number; iterations: number; lastUpdated: string }>;
   sessionStore: import('../sessions/store.js').SessionStore;
   snapshotStore: import('../snapshots/store.js').SnapshotStore;
-  getAgent: (id: string) => import('@strands-agents/sdk').Agent | null;
+  getAgent: LiveAgentLookup;
   membershipRepo: import('../repos/org.js').MembershipRepo;
   webhookReceiver: WebhookReceiver;
   chaosConfig?: ChaosConfig;

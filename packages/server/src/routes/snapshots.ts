@@ -16,6 +16,24 @@ const SnapshotParamsSchema = z.object({ id: z.string().uuid() });
  */
 export type LiveAgentLookup = (agentId: string, organizationId: string) => Agent | null;
 
+/** Executor capability {@link liveAgentLookup} needs: finding an organization's in-flight agent. */
+export interface LiveAgentSource {
+  getLiveAgent(executionId: string, nodeId: string, organizationId: string): Agent | null;
+}
+
+/**
+ * Adapts an executor to a {@link LiveAgentLookup}: an agent id is
+ * `<executionId>:<nodeId>`, and an id without both parts finds nothing.
+ */
+export function liveAgentLookup(source: LiveAgentSource): LiveAgentLookup {
+  return (agentId, organizationId) => {
+    const separator = agentId.lastIndexOf(':');
+    const executionId = agentId.slice(0, Math.max(separator, 0));
+    const nodeId = agentId.slice(separator + 1);
+    return executionId && nodeId ? source.getLiveAgent(executionId, nodeId, organizationId) : null;
+  };
+}
+
 const AGENT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'Agent not found' } };
 
 /**

@@ -223,8 +223,10 @@ export class ManifestGraphExecutor {
    * `<executionId>:<nodeId>`. Populated by `execute()` and cleared
    * when the execution finishes. Allows `POST /api/snapshots` to
    * resolve a running agent for `takeSnapshot` / `loadSnapshot`.
+   * Each entry records the run's organization so a lookup from another
+   * organization never reaches it.
    */
-  private readonly liveAgents = new Map<string, Agent>();
+  private readonly liveAgents = new Map<string, { agent: Agent; organizationId: string | undefined }>();
   private readonly providerCircuitBreakers = new Map<string, CircuitBreaker>();
   private readonly providerLimiters = new Map<string, ConcurrencyLimiter>();
   private readonly toolCircuitBreakers = new Map<string, CircuitBreaker>();
@@ -577,7 +579,7 @@ export class ManifestGraphExecutor {
               }),
             } : {}),
           });
-          this.liveAgents.set(agentKey, agent);
+          this.liveAgents.set(agentKey, { agent, organizationId: options.organizationId });
           const accumulatedUsage = (): TokenUsage | undefined => {
             const usage = agent.metrics?.accumulatedUsage;
             return usage ? toTokenUsage(usage) : undefined;
@@ -947,10 +949,12 @@ export class ManifestGraphExecutor {
   }
 
   /**
-   * Resolve a live agent by `executionId:nodeId` for snapshot/restore.
-   * Returns null if the agent is not currently in flight.
+   * Resolve a live agent of `organizationId`'s run for snapshot/restore.
+   * Returns null if the agent is not in flight or its run belongs to another
+   * organization (or to none).
    */
-  getLiveAgent(executionId: string, nodeId: string): Agent | null {
-    return this.liveAgents.get(`${executionId}:${nodeId}`) ?? null;
+  getLiveAgent(executionId: string, nodeId: string, organizationId: string): Agent | null {
+    const live = this.liveAgents.get(`${executionId}:${nodeId}`);
+    return live !== undefined && live.organizationId === organizationId ? live.agent : null;
   }
 }

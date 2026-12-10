@@ -35,6 +35,7 @@ import { CasStore } from '@promptsheon/shared';
 import { setupObservability } from './observability/setup.js';
 import { SessionStore } from './sessions/store.js';
 import { SnapshotStore } from './snapshots/store.js';
+import { liveAgentLookup } from './routes/snapshots.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
 import { WebhookReceiver } from './webhooks/receiver.js';
 import {
@@ -395,10 +396,7 @@ async function main() {
     getActiveGoals: () => goalEvolver.listSummaries(),
     sessionStore,
     snapshotStore,
-    getAgent: (id: string) => {
-      const [executionId, nodeId] = id.includes(':') ? id.split(':') : ['', id];
-      return executionId && nodeId ? executor.getLiveAgent(executionId, nodeId) ?? null : null;
-    },
+    getAgent: liveAgentLookup(executor),
     membershipRepo: repos.membership,
     orgRepo: repos.org,
     webhookReceiver,
