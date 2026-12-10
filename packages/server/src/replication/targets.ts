@@ -34,6 +34,7 @@
  * care which one is wired up.
  */
 import type Database from 'better-sqlite3';
+import { AuditChain } from '../audit/chain.js';
 
 /** One audit entry shipped to a replica with its source row id and previous hash. */
 export interface AuditFrame {
@@ -66,58 +67,23 @@ export interface ReplicationTarget {
 }
 
 /**
- * File-backed target: appends frames to a sibling SQLite replica.
- * The replica has the same audit_entries + audit_chain_state
- * schema; `applyFrame` does a single transaction per frame.
+ * File-backed target: appends frames to a sibling SQLite replica that has the audit schema
+ * applied. Each frame goes through {@link AuditChain.ingest}, so the replica applies exactly the
+ * same linkage and hash checks as a replica server.
  */
 export class FileTarget implements ReplicationTarget {
-  constructor(private readonly replica: Database.Database) {}
+  private readonly chain: AuditChain;
+
+  constructor(replica: Database.Database) {
+    this.chain = new AuditChain(replica);
+  }
 
   async ship(frame: AuditFrame): Promise<void> {
-    const apply = this.replica.transaction((f: AuditFrame) => {
-      this.replica
-        .prepare(
-          `INSERT OR IGNORE INTO audit_entries
-             (id, user_id, action, resource, details, timestamp, previous_hash, entry_hash, timestamp_str, resource_kind, resource_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          f.entry.id,
-          f.entry.userId,
-          f.entry.action,
-          f.entry.resource,
-          f.entry.details,
-          f.entry.timestamp,
-          f.previousHash,
-          f.entry.entryHash,
-          f.entry.timestamp,
-          f.entry.resourceKind,
-          f.entry.resourceId,
-        );
-      // Ensure the singleton row exists before the UPDATE; the
-      // AuditChain constructor seeds it on the primary but the
-      // replica is a fresh DB with only DDL applied.
-      this.replica
-        .prepare(
-          `INSERT OR IGNORE INTO audit_chain_state (id, last_hash, last_rowid) VALUES (0, '', 0)`,
-        )
-        .run();
-      this.replica
-        .prepare(
-          `UPDATE audit_chain_state
-           SET last_hash = ?, last_rowid = ?, updated_by_app = 1
-           WHERE id = 0 AND last_rowid < ?`,
-        )
-        .run(f.entry.entryHash, f.rowid, f.rowid);
-    });
-    apply(frame);
+    this.chain.ingest(frame);
   }
 
   async lastRowid(): Promise<number> {
-    const row = this.replica
-      .prepare('SELECT last_rowid AS rowid FROM audit_chain_state WHERE id = 0')
-      .get() as { rowid: number } | undefined;
-    return row?.rowid ?? -1;
+    return this.chain.getChainState().lastRowid;
   }
 
   async close(): Promise<void> {

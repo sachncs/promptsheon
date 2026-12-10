@@ -25,6 +25,50 @@ export function computeHash(data: string, fipsMode: boolean): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
+/** The hashed fields of an audit entry: everything an entry's hash commits to. */
+interface HashedAuditFields {
+  userId: string;
+  action: string;
+  resource: string;
+  details: string;
+  previousHash: string;
+}
+
+/**
+ * Serialize the fields an entry's hash commits to. The single definition shared by append, verify
+ * and ingest, so the three can never disagree on what a valid entry is.
+ */
+function hashInputOf(fields: HashedAuditFields): string {
+  return JSON.stringify({
+    userId: fields.userId,
+    action: fields.action,
+    resource: fields.resource,
+    details: fields.details,
+    previousHash: fields.previousHash,
+  });
+}
+
+/**
+ * Why a replicated audit frame was refused:
+ * - `CHAIN_MISMATCH`: the frame does not extend the replica's head (wrong previous hash, or a row
+ *   id that does not advance), so a frame is missing or the primary forked.
+ * - `HASH_MISMATCH`: the frame's entry hash does not match its content.
+ * - `CONFLICT`: a stored entry already has this id with a different hash.
+ * - `UNKNOWN_USER`: the entry's author does not exist on the replica.
+ */
+export type AuditIngestErrorCode = 'CHAIN_MISMATCH' | 'HASH_MISMATCH' | 'CONFLICT' | 'UNKNOWN_USER';
+
+/** Thrown by {@link AuditChain.ingest} when a replicated frame would corrupt the replica's chain. */
+export class AuditIngestError extends Error {
+  constructor(
+    readonly code: AuditIngestErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'AuditIngestError';
+  }
+}
+
 /**
  * Append-only audit log in which every entry commits to the hash of its predecessor, so any edit or
  * deletion breaks verification. Supports append, verification, per-organization reads and ingestion
@@ -68,14 +112,7 @@ export class AuditChain {
     const previousHash = chainState?.last_hash ?? '';
 
     const userId = this.resolveUserId(entry.userId);
-    const hashInput = JSON.stringify({
-      userId,
-      action: entry.action,
-      resource: entry.resource,
-      details: entry.details,
-      previousHash,
-    });
-    const entryHash = computeHash(hashInput, this.fipsMode);
+    const entryHash = computeHash(hashInputOf({ ...entry, userId, previousHash }), this.fipsMode);
 
     const id = randomUUID();
     const now = new Date().toISOString();
@@ -131,16 +168,9 @@ export class AuditChain {
       if (entry.previousHash !== expectedPrevious) {
         return { valid: false, brokenAt: entry.id };
       }
-      const hashInput = JSON.stringify({
-        userId: entry.userId,
-        action: entry.action,
-        resource: entry.resource,
-        details: entry.details,
-        previousHash: entry.previousHash,
-      });
       // Same hash function as append() so FIPS mode is enforced
       // consistently on write and verify.
-      const computedHash = computeHash(hashInput, this.fipsMode);
+      const computedHash = computeHash(hashInputOf(entry), this.fipsMode);
       if (computedHash !== entry.entryHash) {
         return { valid: false, brokenAt: entry.id };
       }
@@ -179,35 +209,68 @@ export class AuditChain {
     ).get() as { lastHash: string; lastRowid: number };
   }
 
-  /** Persist one replicated frame without duplicating an existing entry. */
+  /**
+   * Persist one frame replicated from a primary, in a single transaction. The frame is accepted
+   * only if it extends this chain's head (its previous hash is the head's hash and its row id
+   * advances), its author exists here and its entry hash matches its content, so a replica never
+   * stores an entry its own {@link verify} would reject. Replaying a stored frame is a no-op
+   * reported as `duplicate`, which keeps the replicator's retries idempotent.
+   *
+   * @throws {AuditIngestError} when the frame would break or fork the chain.
+   */
   ingest(frame: AuditReplicationFrame): { duplicate: boolean } {
-    const insert = this.db.prepare(
-      `INSERT OR IGNORE INTO audit_entries
-         (id, user_id, action, resource, details, timestamp, previous_hash, entry_hash, timestamp_str, resource_kind, resource_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    const result = insert.run(
-      frame.entry.id,
-      frame.entry.userId,
-      frame.entry.action,
-      frame.entry.resource,
-      frame.entry.details,
-      frame.entry.timestamp,
-      frame.previousHash,
-      frame.entry.entryHash,
-      frame.entry.timestamp,
-      frame.entry.resourceKind,
-      frame.entry.resourceId,
-    );
-    if (result.changes > 0) {
+    return this.db.transaction((f: AuditReplicationFrame) => {
+      const { entry } = f;
+      const stored = this.db
+        .prepare('SELECT entry_hash AS entryHash FROM audit_entries WHERE id = ?')
+        .get(entry.id) as { entryHash: string } | undefined;
+      if (stored) {
+        if (stored.entryHash === entry.entryHash) return { duplicate: true };
+        throw new AuditIngestError('CONFLICT', `audit entry ${entry.id} is already stored with a different hash`);
+      }
+
+      const head = this.getChainState();
+      if (f.previousHash !== head.lastHash || f.rowid <= head.lastRowid) {
+        throw new AuditIngestError(
+          'CHAIN_MISMATCH',
+          `frame at rowid ${f.rowid} does not extend the replica head at rowid ${head.lastRowid}`,
+        );
+      }
+      if (!this.db.prepare('SELECT 1 FROM users WHERE id = ?').get(entry.userId)) {
+        throw new AuditIngestError('UNKNOWN_USER', `audit entry ${entry.id} names a user this replica does not know`);
+      }
+      const computedHash = computeHash(hashInputOf({ ...entry, previousHash: f.previousHash }), this.fipsMode);
+      if (computedHash !== entry.entryHash) {
+        throw new AuditIngestError('HASH_MISMATCH', `audit entry ${entry.id} does not match its entry hash`);
+      }
+
+      this.db
+        .prepare(
+          `INSERT INTO audit_entries
+             (id, user_id, action, resource, details, timestamp, previous_hash, entry_hash, timestamp_str, resource_kind, resource_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          entry.id,
+          entry.userId,
+          entry.action,
+          entry.resource,
+          entry.details,
+          entry.timestamp,
+          f.previousHash,
+          entry.entryHash,
+          entry.timestamp,
+          entry.resourceKind,
+          entry.resourceId,
+        );
       this.db
         .prepare(
           `UPDATE audit_chain_state
-           SET last_hash = ?, last_rowid = ?
-           WHERE id = 0 AND last_rowid < ?`,
+           SET last_hash = ?, last_rowid = ?, updated_by_app = 1
+           WHERE id = 0`,
         )
-        .run(frame.entry.entryHash, frame.rowid, frame.rowid);
-    }
-    return { duplicate: result.changes === 0 };
+        .run(entry.entryHash, f.rowid);
+      return { duplicate: false };
+    })(frame);
   }
 }

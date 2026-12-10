@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AuditChain } from '../audit/chain.js';
+import { AuditIngestError, type AuditChain, type AuditIngestErrorCode } from '../audit/chain.js';
 import type { AuditReplicationService } from '../application/audit-replication-service.js';
 import { parseQuery } from './validate.js';
 
@@ -27,10 +27,14 @@ const AuditReplicationFrameSchema = z.object({
   }),
 });
 
-/**
- * Register audit-trail HTTP routes. Returns the immutable chain
- * (oldest first) and exposes verify() for tamper checks.
- */
+/** HTTP status for each reason a replicated frame is refused. */
+const INGEST_ERROR_STATUS: Record<AuditIngestErrorCode, number> = {
+  CHAIN_MISMATCH: 409,
+  CONFLICT: 409,
+  HASH_MISMATCH: 422,
+  UNKNOWN_USER: 422,
+};
+
 function organizationOf(request: FastifyRequest): string | undefined {
   return request.orgContext?.orgId ?? request.agentOrgId;
 }
@@ -72,11 +76,12 @@ export function registerAuditRoutes(
   });
 
   /**
-   * Ingest an audit frame from the replicator daemon.
-   * Idempotent on `id` so retries from the primary never duplicate
-   * rows on the replica. The replica treats this as the source
-   * of truth for the audit log — anything the primary ships here
-   * becomes the canonical entry on this server.
+   * Ingest an audit frame from the replicator daemon. Idempotent on
+   * `id` so retries from the primary never duplicate rows. A frame
+   * that does not extend this chain's head answers 409 (the daemon
+   * resumes from `/api/audit/replication-state`); one whose hash
+   * does not match its content, or whose author is unknown here,
+   * answers 422.
    *
    * Wired only on hosts running as a replica; the primary does
    * not need this route.
@@ -88,7 +93,12 @@ export function registerAuditRoutes(
         error: { code: 'INVALID_FRAME', message: 'malformed audit frame' },
       });
     }
-    return reply.send({ ok: true, ...deps.replication.ingest(parsed.data) });
+    try {
+      return reply.send({ ok: true, ...deps.replication.ingest(parsed.data) });
+    } catch (err) {
+      if (!(err instanceof AuditIngestError)) throw err;
+      return reply.code(INGEST_ERROR_STATUS[err.code]).send({ error: { code: err.code, message: err.message } });
+    }
   });
 
   /**
