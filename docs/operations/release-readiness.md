@@ -7,18 +7,19 @@ production-capacity claim.
 ## Verified on 2026-12-10
 
 The following evidence was produced from the repository and hosted CI run
-`48434022696` for commit `50eb1b3`:
+`48437936207` for commit `a76dd84`:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Workspace type-check (including server tests and the eval harness), frontend lint, knip | Pass | CI `48434022696` |
-| Public site build, docs, claims, and inventory checks | Pass | CI `48434022696` |
+| Workspace type-check (including server tests and the eval harness), frontend lint, knip | Pass | CI `48437936207` |
+| Public site build, docs, claims, and inventory checks | Pass | CI `48437936207` |
 | Software bill of materials validation | Pass | SPDX document with 1,170 packages |
-| Server and shared package tests (1,479 server tests, recorded eval replays) | Pass | CI `48434022696` |
-| Production application build and built-server smoke test | Pass | CI `48434022696` |
-| Credential-free browser journeys (every Playwright spec) | Pass | CI `48434022696` |
-| Container build and readiness smoke check | Pass | CI `48434022696` |
-| Credential-free reliability baselines | Pass | CI `48434022696` |
+| Server and shared package tests (1,637 server tests, recorded eval replays, recorded Anthropic HTTP cassettes) | Pass | CI `48437936207` |
+| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass, 90.07% (gate 85%) | CI `48437936207` |
+| Production application build and built-server smoke test | Pass | CI `48437936207` |
+| Credential-free browser journeys (every Playwright spec) | Pass | CI `48437936207` |
+| Container build and readiness smoke check | Pass | CI `48437936207` |
+| Credential-free reliability baselines | Pass | CI `48437936207` |
 | Backup and restore drill | Pass, small data set | Local drill on a copy of a browser-test database: integrity `ok`, all 111 tables, 75 migrations and the audit chain identical after restore; 113 rows, so it shows the procedure works, not its behaviour at production scale |
 | LLM provider credential usage | Not used | All browser and execution checks use the deterministic simulator; live evals are a separate, manual job |
 
