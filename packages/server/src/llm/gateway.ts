@@ -427,7 +427,7 @@ export class Gateway {
    * attempt is admitted by the spend gate first and booked with what the
    * provider charged; the router's internal retries report one cost.
    *
-   * @throws CostCapExceededError when the spend gate refuses the call.
+   * @throws CostCapExceededError when the spend gate refuses the requested target.
    */
   async complete(request: GatewayRequest, opts: GatewayCallOptions = { actorId: 'unscoped' }): Promise<GatewayResponse> {
     this.takeRateLimit(opts.actorId);
@@ -454,7 +454,7 @@ export class Gateway {
     for (const [attempt, target] of this.targetOrder(request).entries()) {
       const { provider } = target;
       // A refusal ends the chain: the caps would refuse any other provider alike.
-      const hold = this.admit(request, target, opts);
+      const hold = this.admitAttempt(request, target, opts, lastError);
       try {
         const outcome = await this.guarded(provider, () => this.deps.router.completeWithEstimateFlag(this.providerRequest(request, target)));
         if (!outcome.ok) throw outcome.error;
@@ -489,7 +489,7 @@ export class Gateway {
    * success. Spend is admitted before the first chunk and booked from the
    * final chunk's usage, or from what a failed provider billed.
    *
-   * @throws CostCapExceededError when the spend gate refuses the call.
+   * @throws CostCapExceededError when the spend gate refuses the requested target.
    */
   async *stream(request: GatewayRequest, opts: GatewayCallOptions = { actorId: 'unscoped' }): AsyncIterable<GatewayStreamChunk> {
     this.takeRateLimit(opts.actorId);
@@ -508,7 +508,7 @@ export class Gateway {
       let sawChunk = false;
       let final: LlmStreamChunk | undefined;
       let spentUsd = 0;
-      const hold = this.admit(request, target, opts);
+      const hold = this.admitAttempt(request, target, opts, lastError);
       try {
         // A provider is only eligible for fallback before its first emitted
         // chunk; after that point the response is already observable by the client.
@@ -565,6 +565,19 @@ export class Gateway {
     const err: Error & { statusCode?: number } = new Error('rate limit exceeded');
     err.statusCode = 429;
     throw err;
+  }
+
+  /**
+   * Admits one target attempt. When the caps refuse a fallback after an
+   * earlier provider failed, that failure stays the outcome: it is why the
+   * call did not succeed, and the caller should retry rather than raise a cap.
+   */
+  private admitAttempt(request: GatewayRequest, target: FallbackTarget, opts: GatewayCallOptions, lastError: unknown): SpendHold {
+    try {
+      return this.admit(request, target, opts);
+    } catch (refusal) {
+      throw lastError ?? refusal;
+    }
   }
 
   /** Admits one target attempt against the spend gate; free providers need no gate. */
