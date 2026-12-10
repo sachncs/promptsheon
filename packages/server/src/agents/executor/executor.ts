@@ -496,7 +496,7 @@ export class ManifestGraphExecutor {
 
         if (!preCheck.allowed) throw new NodeBlockedError('pre-guardrail blocked');
 
-        const chaosFailure = this.deps.chaos?.shouldFail(node.id);
+        const chaosFailure = this.deps.chaos?.shouldFail(node.id, options.organizationId);
         if (chaosFailure) {
           if (chaosFailure.kind === 'timeout' && chaosFailure.delayMs) {
             await new Promise((resolve) => setTimeout(resolve, chaosFailure.delayMs));
