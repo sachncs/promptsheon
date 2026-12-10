@@ -4,6 +4,7 @@ import type { RateLimitPluginOptions } from '@fastify/rate-limit';
 import type { AppConfig } from '@promptsheon/shared';
 import { DEFAULT_COST_CAPS } from './config/env.js';
 import type { CostLimitConfig } from './hardening/cost-caps.js';
+import { ChaosConfig } from './hardening/chaos.js';
 import { SqliteCostLedger } from './repos/cost-ledger.js';
 import { LlmRouter } from './llm/router.js';
 import { DEFAULT_RETRY_POLICY } from './llm/provider-error.js';
@@ -20,6 +21,15 @@ import { verifyReleaseSignature } from './application/release-signing.js';
 export function buildCostCap(config: AppConfig, db: Database.Database): CostLimitConfig {
   const caps = { ...DEFAULT_COST_CAPS, ...config.costCaps };
   return { ...caps, ledger: new SqliteCostLedger(db) };
+}
+
+/**
+ * Builds the failure-injection registry, or `undefined` unless chaos testing is
+ * enabled (`server.chaosEnabled`; production refuses it). Without a registry
+ * the executor injects nothing and the chaos admin routes are not registered.
+ */
+export function buildChaosConfig(config: AppConfig): ChaosConfig | undefined {
+  return config.server.chaosEnabled ? new ChaosConfig() : undefined;
 }
 
 /** Builds the provider router so `llm.timeoutMs` and `llm.maxRetries` take effect. */

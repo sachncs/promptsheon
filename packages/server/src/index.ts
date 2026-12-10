@@ -37,8 +37,8 @@ import { SessionStore } from './sessions/store.js';
 import { SnapshotStore } from './snapshots/store.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
 import { WebhookReceiver } from './webhooks/receiver.js';
-import { ChaosConfig } from './hardening/chaos.js';
 import {
+  buildChaosConfig,
   buildCostCap,
   buildLlmRouter,
   buildRateLimitOptions,
@@ -221,8 +221,8 @@ async function main() {
   for (const tool of [...createBuiltinToolAdapters(), ...createKnowledgeToolAdapters(knowledgeService)]) toolRegistry.register(tool);
   const evidenceSink = new AsyncEvidenceSink(repos.evidence);
   app.addHook('onClose', async () => { await evidenceSink.flush(); });
-  const chaosConfig = new ChaosConfig();
-  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, costCap: buildCostCap(config, db), chaos: chaosConfig, logger: app.log });
+  const chaosConfig = buildChaosConfig(config);
+  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, costCap: buildCostCap(config, db), ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider } });
   const durableExecution = new DurableExecutionService(
     repos.executionJob,
@@ -396,7 +396,7 @@ async function main() {
     membershipRepo: repos.membership,
     orgRepo: repos.org,
     webhookReceiver,
-    chaosConfig,
+    ...(chaosConfig ? { chaosConfig } : {}),
     auditChain,
     apiKeyRepo: repos.apiKey,
     outgoingWebhookRepo: repos.outgoingWebhook,
