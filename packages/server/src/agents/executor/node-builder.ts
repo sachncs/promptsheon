@@ -84,6 +84,8 @@ export function buildNodeAgent(
     model: options.model ?? createModel(config, node.manifest.model),
     systemPrompt: node.manifest.prompt.systemPrompt,
     tools: buildNodeTools(node, options),
+    // Node output belongs in traces and evidence, never on the server's stdout.
+    printer: false,
     ...(conv ? { conversationManager: conv } : {}),
     ...(retry ? { retryStrategy: retry } : {}),
   });
@@ -108,6 +110,8 @@ export async function buildHarnessNodeAgent(
     model: options.model ?? createModel(config, node.manifest.model),
     systemPrompt: node.manifest.prompt.systemPrompt,
     tools: buildNodeTools(node, options),
+    // Node output belongs in traces and evidence, never on the server's stdout.
+    printer: false,
     builtinTools: [],
     builtinPlugins: [],
     session: false,
