@@ -19,8 +19,6 @@ const SignCommitSchema = z.object({
   signature: z.string().min(1),
 });
 
-const DeactivateKeySchema = z.object({});
-
 const SignHelperSchema = z.object({
   commitOid: z.string().min(1).max(200),
   ref: z.string().min(1).max(200),
@@ -287,6 +285,4 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
       algorithm: 'ed25519',
     });
   });
-
-  void SignCommitSchema; void DeactivateKeySchema;
 }
