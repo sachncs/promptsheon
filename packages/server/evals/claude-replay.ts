@@ -24,7 +24,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
@@ -34,6 +34,13 @@ import { SpendLedger } from './ledger.js';
 
 /** Environment variable that switches a local run into record mode. */
 export const RECORD_ENV = 'PROMPTSHEON_CLAUDE_RECORD';
+
+/**
+ * Environment variable naming a file that receives the path of every
+ * cassette served, one per line; `prune-cassettes.ts` reads it to find
+ * cassettes no test uses any more.
+ */
+export const USAGE_LOG_ENV = 'PROMPTSHEON_CLAUDE_USAGE_LOG';
 
 /** The only model recorded, to keep fixture spend minimal. */
 export const RECORDED_MODEL_ID = 'claude-haiku-5-5';
@@ -144,6 +151,8 @@ export async function startClaudeReplay(cassetteDir: string, port = 0): Promise<
       sendError(response, 501, `no recorded Claude exchange ${key} (model ${String(body['model'])}) in ${library}; record it locally with ${RECORD_ENV}=1`);
       return;
     }
+    const usageLog = process.env[USAGE_LOG_ENV];
+    if (usageLog) appendFileSync(usageLog, `${file}\n`);
     response.writeHead(cassette.response.status, { 'content-type': cassette.response.contentType, 'request-id': `req_replay_${key}` });
     response.end(cassette.response.body);
   };
