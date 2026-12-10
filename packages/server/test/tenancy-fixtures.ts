@@ -1,4 +1,9 @@
+import BetterSqlite3 from 'better-sqlite3';
 import type Database from 'better-sqlite3';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { applyMigrations } from '@promptsheon/shared';
 
 const SEEDED_AT = '2026-01-01T00:00:00Z';
 
@@ -37,4 +42,26 @@ export function seedTenant(db: Database.Database, name: string): SeededTenant {
   db.prepare("INSERT INTO capabilities (id, project_id, name, description, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)")
     .run(tenant.capabilityId, tenant.projectId, name, SEEDED_AT, SEEDED_AT);
   return tenant;
+}
+
+const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shared', 'db', 'migrations');
+
+/** Opens an in-memory database with the migrations up to and including `version` applied. */
+export function buildDbAtVersion(version: number): Database.Database {
+  const db = new BetterSqlite3(':memory:');
+  applyMigrations(db, migrationsThrough(version));
+  return db;
+}
+
+/** Applies every remaining migration to a database built by {@link buildDbAtVersion}. */
+export function migrateToLatest(db: Database.Database): void {
+  applyMigrations(db, migrationsThrough(Number.MAX_SAFE_INTEGER));
+}
+
+function migrationsThrough(version: number) {
+  return readdirSync(MIGRATIONS_DIR)
+    .filter((file) => file.endsWith('.up.sql'))
+    .map((file) => ({ version: Number.parseInt(file.split('_')[0] ?? '', 10), name: file, up: readFileSync(join(MIGRATIONS_DIR, file), 'utf-8') }))
+    .filter((migration) => migration.version > 0 && migration.version <= version)
+    .sort((a, b) => a.version - b.version);
 }
