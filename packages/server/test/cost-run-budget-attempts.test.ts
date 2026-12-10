@@ -6,6 +6,7 @@ import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildManifest } from './helpers/manifest.js';
 import { ScriptedAdapter } from './helpers/scripted-adapter.js';
+import type { ModelAdapter, ModelResponse } from '../src/application/execution-ports.js';
 import { MemoryCheckpoints, adapterNode, buildExecutorHarness } from './helpers/executor-harness.js';
 
 const openDbs: Database.Database[] = [];
@@ -60,5 +61,27 @@ describe('run budget across attempts', () => {
     expect(retry.status).toBe('completed');
     expect(retry.totalCost).toBeCloseTo(0.0003, 9);
     expect(checkpoints.list('run-2').find((step) => step.stepId === 'n1')?.metadata['costUsd']).toBeCloseTo(0.0003, 9);
+  });
+
+  it('keeps the spend of a node cancelled mid-call for the resumed attempt', async () => {
+    const checkpoints = new MemoryCheckpoints();
+    const manifest = buildManifest([pricedNode()]);
+    const controller = new AbortController();
+    // A worker shutdown aborts the run while the provider answer, already billed, is being rejected.
+    const cancelledMidCall: ModelAdapter = {
+      provider: 'scripted',
+      invoke: async (): Promise<ModelResponse> => {
+        controller.abort();
+        throw new ProviderError({ provider: 'scripted', kind: 'server_error', message: '503', billed: { costUsd: 0.0002, promptTokens: 1, completionTokens: 1 } });
+      },
+    };
+    const options = { executionId: 'run-3', inputs: {}, organizationId: 'org-1', checkpoints };
+    const cancelled = await buildExecutorHarness({ modelAdapter: cancelledMidCall, costCap: caps() }).executor.execute('hash', manifest, { ...options, signal: controller.signal });
+    expect(cancelled).toMatchObject({ status: 'cancelled', totalCost: 0.0002 });
+
+    const resumed = await buildExecutorHarness({ modelAdapter: new ScriptedAdapter([{ text: 'ok', costUsd: 0.0001 }]), costCap: caps() }).executor.execute('hash', manifest, options);
+
+    expect(resumed.status).toBe('completed');
+    expect(resumed.totalCost).toBeCloseTo(0.0003, 9);
   });
 });

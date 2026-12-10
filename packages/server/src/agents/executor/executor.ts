@@ -33,8 +33,15 @@ export interface ExecutionTrace {
   startedAt: string;
   endedAt: string;
   nodeResults: Record<string, NodeRunResult>;
+  /**
+   * Spend of the whole execution so far, in USD: this attempt's plus what
+   * earlier attempts of the same `executionId` journaled (completed nodes
+   * replayed on resume, failed or cancelled nodes re-run). Cumulative per
+   * execution, not per attempt, so summing it over attempts double-counts.
+   */
   totalCost: number;
   totalLatencyMs: number;
+  /** Tokens of the whole execution so far, cumulative like {@link ExecutionTrace.totalCost}. */
   totalTokens: number;
   error?: string;
   /** True when the wall-clock budget, not a node or the caller, ended the run. */
@@ -685,6 +692,8 @@ export class ManifestGraphExecutor {
           if (e instanceof ProviderError && e.retryAfterMs !== undefined) retryAfterMs = Math.max(retryAfterMs ?? 0, e.retryAfterMs);
         }
         const failure = trace.nodeResults[node.id]!;
+        // A cancelled run is resumed after a worker shutdown, so its node's spend is journaled like a failure's.
+        await this.saveFailedCheckpoint(options, node.id, failure);
         if (failure.status === 'cancelled') {
           publish({
             type: 'status',
@@ -698,7 +707,6 @@ export class ManifestGraphExecutor {
           data: { kind: 'node_failed', executionId: options.executionId, nodeId: node.id, error: failure.error },
           timestamp: new Date().toISOString(),
         });
-        await this.saveFailedCheckpoint(options, node.id, failure);
       } finally {
         // A node that failed before spending gives its reserved headroom back.
         if (!spendSettled) settleOnce({ costUsd: 0, totalTokens: 0 });
@@ -858,7 +866,7 @@ export class ManifestGraphExecutor {
   }
 
   /**
-   * Persists a failed step so operators can see why a resume re-runs it, with
+   * Persists a failed or cancelled step so operators can see why a resume re-runs it, with
    * what the node has spent over every attempt so a retry keeps counting it
    * against the run budget. Never masks the original failure.
    */
