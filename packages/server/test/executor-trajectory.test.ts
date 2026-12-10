@@ -251,10 +251,9 @@ describe('ManifestGraphExecutor lifecycle', () => {
   it('on timeout stops in-flight siblings, returns a timed-out trace and still emits the complete event', async () => {
     const tool = buildTool('lookup', () => 'ok', Q_SCHEMA);
     const { registry, authorizer } = buildToolRegistry([tool]);
-    // Both nodes' calls are held back past the 40 ms run budget. The Strands Anthropic model does not
-    // abort its HTTP request on cancellation, so the slow node's answer still arrives, after the budget.
-    replay.injectFault({ delayMs: 200 });
-    replay.injectFault({ delayMs: 200 });
+    // Both nodes' calls are held back far past the 40 ms run budget; the run must abandon them, not wait.
+    replay.injectFault({ delayMs: 60_000 });
+    replay.injectFault({ delayMs: 60_000 });
     const { executor, kinds } = buildExecutorHarness({ ...claudeDeps(replay), modelAdapter: claudeAdapter(replay) });
     const manifest = buildManifest(
       [claudeNode('fast', SAY_OK), lookupNode('slow', LOOKUP_ONCE)],
@@ -262,8 +261,10 @@ describe('ManifestGraphExecutor lifecycle', () => {
       { runtime: { ...buildLeafManifest().runtime, concurrencyLimit: 2, totalTimeoutMs: 40 } },
     );
 
+    const started = performance.now();
     const trace = await executor.execute('hash', manifest, { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer });
-    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    expect(performance.now() - started).toBeLessThan(5_000);
 
     expect(trace.status).toBe('failed');
     expect(trace.timedOut).toBe(true);

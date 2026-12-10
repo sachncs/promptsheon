@@ -1,5 +1,6 @@
 import { BedrockModel, type Model, type BaseModelConfig } from '@strands-agents/sdk';
-import { AnthropicModel } from '@strands-agents/sdk/models/anthropic';
+import type { Message, ModelStreamEvent, StreamOptions } from '@strands-agents/sdk';
+import { AnthropicModel, type AnthropicModelOptions } from '@strands-agents/sdk/models/anthropic';
 import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import type { AppConfig } from '@promptsheon/shared';
 import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
@@ -17,6 +18,38 @@ export class UnsupportedProviderError extends Error {
   constructor(public readonly provider: string) {
     super(`unsupported LLM provider: ${provider}`);
     this.name = 'UnsupportedProviderError';
+  }
+}
+
+/**
+ * Strands' Anthropic model whose HTTP requests stop when the call is
+ * cancelled. Strands 1.28 passes a stream's `cancelSignal` to the agent loop
+ * but not to the Anthropic client, so a cancelled or timed-out call kept its
+ * request open (and its caller waiting) until Claude finished answering. The
+ * client's `fetch` here carries the signal of the call in flight.
+ *
+ * One instance serves one agent, whose model calls never overlap.
+ */
+export class CancellableAnthropicModel extends AnthropicModel {
+  private readonly inFlight: { signal: AbortSignal | undefined };
+
+  constructor(options: AnthropicModelOptions) {
+    const inFlight: { signal: AbortSignal | undefined } = { signal: undefined };
+    const cancellableFetch: typeof fetch = (input, init) => {
+      const signals = [init?.signal, inFlight.signal].filter((signal): signal is AbortSignal => signal instanceof AbortSignal);
+      return fetch(input, signals.length > 0 ? { ...init, signal: AbortSignal.any(signals) } : init);
+    };
+    super({ ...options, clientConfig: { ...options.clientConfig, fetch: cancellableFetch } });
+    this.inFlight = inFlight;
+  }
+
+  override async *stream(messages: Message[], options?: StreamOptions): AsyncGenerator<ModelStreamEvent> {
+    this.inFlight.signal = options?.cancelSignal;
+    try {
+      yield* super.stream(messages, options);
+    } finally {
+      this.inFlight.signal = undefined;
+    }
   }
 }
 
@@ -46,7 +79,7 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
         ...(baseUrl ? { clientConfig: { baseURL: baseUrl } } : {}),
       });
     case 'anthropic':
-      return new AnthropicModel({
+      return new CancellableAnthropicModel({
         modelId,
         maxTokens,
         ...(credentials?.anthropicApiKey ? { apiKey: credentials.anthropicApiKey } : {}),
@@ -56,7 +89,7 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
       // Most provider-agnostic gateways (LiteLLM, MiniMax) expose an
       // Anthropic-compatible surface, so custom endpoints speak that protocol.
       if (!baseUrl) throw new Error("provider 'custom' requires llm.baseUrl");
-      return new AnthropicModel({
+      return new CancellableAnthropicModel({
         modelId,
         maxTokens,
         ...(credentials?.customApiKey ? { apiKey: credentials.customApiKey } : {}),
