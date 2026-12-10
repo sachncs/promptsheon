@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { cedarGate } from '../policy/gate.js';
 import type { IdentityService } from '../application/identity-service.js';
 import { parseParams } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const MintKeySchema = z.object({
   agentId: z.string().min(1).max(128),
@@ -27,18 +28,6 @@ const IdentityParamsSchema = z.object({
 /** Collaborators injected into the identity route registration. */
 export interface IdentityDeps {
   service: IdentityService;
-}
-
-function requireOrganization(
-  request: { orgContext?: { orgId?: string }; agentOrgId?: string },
-  reply: { code: (status: number) => { send: (body: unknown) => unknown } },
-): string | null {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
-  if (!organizationId) {
-    void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'organization context is required' } });
-    return null;
-  }
-  return organizationId;
 }
 
 /**
@@ -76,7 +65,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityDeps)
           },
         });
       }
-      const organizationId = requireOrganization(request, reply);
+      const organizationId = requireOrganizationId(request, reply);
       if (!organizationId) return;
       if (parsed.data.organizationId !== organizationId) {
         return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
@@ -114,7 +103,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityDeps)
           },
         });
       }
-      const organizationId = requireOrganization(request, reply);
+      const organizationId = requireOrganizationId(request, reply);
       if (!organizationId) return;
       if (parsed.data.organizationId !== organizationId) {
         return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
@@ -144,7 +133,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityDeps)
       const parsedParams = parseParams(reply, IdentityParamsSchema, request.params);
       if (!parsedParams.ok) return;
       const { id } = parsedParams.data;
-      const organizationId = requireOrganization(request, reply);
+      const organizationId = requireOrganizationId(request, reply);
       if (!organizationId) return;
       if (!deps.service.revoke(id, organizationId)) {
         return reply.code(404).send({

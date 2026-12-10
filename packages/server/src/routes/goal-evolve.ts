@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { EvolutionCapacityError, EvolutionInProgressError, type GoalBasedEvolutionAgent } from '../agents/evolution/goal-evolver.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import { parseBody, parseParams } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 import { NotFoundError } from '@promptsheon/shared';
 
 const EvolveSchema = z.object({
@@ -27,10 +28,8 @@ export function registerGoalEvolveRoutes(
     const { hash } = parsedParams.data;
     const parsed = parseBody(reply, EvolveSchema, request.body);
     if (!parsed.ok) return;
-    const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
-    if (!organizationId) {
-      return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-    }
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     // Org-scoped lookup: a foreign hash must be indistinguishable from a missing one.
     const manifest = deps.manifestRepo.findByHashInOrg(hash, organizationId);
     if (!manifest) {

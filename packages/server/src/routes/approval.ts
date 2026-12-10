@@ -1,9 +1,10 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import type { ReleaseRepo } from '../repos/release.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import { NotFoundError } from '@promptsheon/shared';
+import { requireOrganizationId, requireOrgMember } from '../middleware/org-context.js';
 
 const ReleaseVoteSchema = z.object({
   decision: z.enum(['approve', 'reject']),
@@ -14,10 +15,6 @@ const ApprovalQuerySchema = z.object({
   releaseId: z.string().min(1).max(200),
 });
 const ReleaseApprovalParamsSchema = z.object({ releaseId: z.string().trim().min(1).max(255) });
-
-function orgOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
 
 /**
  * Register approval-related HTTP routes.
@@ -36,8 +33,8 @@ export function registerApprovalRoutes(
   deps: { releaseRepo: ReleaseRepo; manifestRepo: ManifestRepo },
 ) {
   app.get('/api/approvals/pending', async (request, reply) => {
-    const organizationId = orgOf(request);
-    if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     const releases = deps.releaseRepo.findManyInOrg(organizationId, { page: 1, pageSize: 100, status: 'review' }).items;
     const approvals = releases.map((release) => {
       const manifestHash = deps.releaseRepo.computeManifestHash(release.manifest);
@@ -55,8 +52,8 @@ export function registerApprovalRoutes(
     const parsed = parseQuery(reply, ApprovalQuerySchema, request.query);
     if (!parsed.ok) return;
     const { releaseId } = parsed.data;
-    const organizationId = orgOf(request);
-    if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     if (!deps.releaseRepo.findByIdInOrg(releaseId, organizationId)) {
       return reply.send({ releaseId, votes: '', distinctApprovers: 0, approvals: [] });
     }
@@ -77,8 +74,8 @@ export function registerApprovalRoutes(
     const { releaseId } = parsedParams.data;
     // A maker-checker vote is cast by an authenticated member, never by an
     // agent credential or an anonymous fallback identity.
-    const voter = request.orgContext;
-    if (!voter) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'an authenticated organization member is required' } });
+    const voter = requireOrgMember(request, reply);
+    if (!voter) return;
     const organizationId = voter.orgId;
     const parsed = parseBody(reply, ReleaseVoteSchema, request.body);
     if (!parsed.ok) return;

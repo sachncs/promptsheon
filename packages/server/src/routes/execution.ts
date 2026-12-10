@@ -12,6 +12,7 @@ import { parseBody, parseParams, parseQuery } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
 import type { SseHub } from '../sse/hub.js';
 import { ExecutionSseStreamer } from '../sse/streamer.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 import type { EvidenceRecorder } from '../observability/evidence-sink.js';
 
 const ListExecutionsQuerySchema = z.object({
@@ -31,20 +32,6 @@ const ExecuteManifestSchema = z.object({
 const ExecutionParamsSchema = z.object({
   id: z.string().min(1).max(200),
 });
-
-function organizationIdOf(request: { orgContext?: { orgId?: string }; agentOrgId?: string }): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
-
-function requireOrganization(
-  request: { orgContext?: { orgId?: string }; agentOrgId?: string },
-  reply: { code: (status: number) => { send: (body: unknown) => unknown } },
-): string | null {
-  const organizationId = organizationIdOf(request);
-  if (organizationId) return organizationId;
-  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-  return null;
-}
 
 /**
  * Returns a signal that aborts when the client goes away before the response
@@ -78,7 +65,7 @@ export function registerExecutionRoutes(
   },
 ) {
   app.get('/api/executions', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseQuery(reply, ListExecutionsQuerySchema, request.query);
     if (!parsed.ok) return;
@@ -91,7 +78,7 @@ export function registerExecutionRoutes(
     const parsed = parseParams(reply, ExecutionParamsSchema, request.params);
     if (!parsed.ok) return;
     const { id } = parsed.data;
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const item = deps.executionRepo.findByIdInOrg(id, organizationId);
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
@@ -102,7 +89,7 @@ export function registerExecutionRoutes(
     const parsed = parseBody(reply, ExecuteManifestSchema, request.body);
     if (!parsed.ok) return;
     const { manifestHash, inputs, environment, traceId, preview } = parsed.data;
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
 
     const executionId = crypto.randomUUID();
@@ -182,7 +169,7 @@ export function registerExecutionRoutes(
     const parsed = parseParams(reply, ExecutionParamsSchema, request.params);
     if (!parsed.ok) return;
     const { id } = parsed.data;
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     if (!deps.executionRepo.findByIdInOrg(id, organizationId)) {
       return reply.code(404).send({ error: { code: 'EXECUTION_NOT_FOUND', message: `execution ${id} not found` } });
@@ -232,7 +219,7 @@ export function registerExecutionRoutes(
     const parsed = parseParams(reply, ExecutionParamsSchema, request.params);
     if (!parsed.ok) return;
     const { id } = parsed.data;
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     if (!deps.executionRepo.findByIdInOrg(id, organizationId)) {
       return reply.code(404).send({

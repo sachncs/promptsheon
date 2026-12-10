@@ -3,6 +3,7 @@ import type { SseHub } from '../sse/hub.js';
 import { SseServerClient } from '../sse/client.js';
 import { z } from 'zod';
 import { parseParams } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 /** Prefix of the only channel family: `org:<organizationId>`. */
 const ORGANIZATION_CHANNEL_PREFIX = 'org:';
@@ -23,10 +24,8 @@ export function registerSseRoutes(app: FastifyInstance, sseHub: SseHub) {
   app.get('/api/events/:channel', async (request, reply) => {
     const parsedParams = parseParams(reply, SseChannelParamsSchema, request.params);
     if (!parsedParams.ok) return;
-    const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
-    if (!organizationId) {
-      return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-    }
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     if (parsedParams.data.channel !== `${ORGANIZATION_CHANNEL_PREFIX}${organizationId}`) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'channel not found' } });
     }

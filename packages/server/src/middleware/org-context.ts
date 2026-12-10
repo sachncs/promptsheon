@@ -110,3 +110,27 @@ export function assertOrgScope(
   }
   return true;
 }
+
+/**
+ * Returns the organization the request is authenticated for — a member's
+ * organization or an agent credential's — or replies 401 `NO_ORG_CONTEXT`
+ * and returns null when there is none.
+ */
+export function requireOrganizationId(request: FastifyRequest, reply: FastifyReply): string | null {
+  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
+  if (organizationId) return organizationId;
+  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+  return null;
+}
+
+/**
+ * Returns the authenticated organization member, or replies 401
+ * `NO_ORG_CONTEXT` and returns null. Use it where the actor must be a person
+ * (votes, reviews, acknowledgements) rather than an agent credential.
+ */
+export function requireOrgMember(request: FastifyRequest, reply: FastifyReply): OrgContext | null {
+  const context = request.orgContext;
+  if (context) return context;
+  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'an authenticated organization member is required' } });
+  return null;
+}
