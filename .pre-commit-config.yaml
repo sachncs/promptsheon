@@ -4,7 +4,7 @@
 #
 # Operators install with `pip install pre-commit && pre-commit install`.
 # Every hook is `language: system` so the operator's locally-installed
-# pnpm + eslint + tsc drive the checks — there is no extra Python-side
+# pnpm + oxlint + tsc drive the checks — there is no extra Python-side
 # dependency for a Node project.
 
 repos:
@@ -26,12 +26,12 @@ repos:
         files: ^packages/server/src/.*\.ts$
         pass_filenames: false
 
-      - id: frontend-eslint
-        name: frontend eslint
-        description: Lint the frontend with eslint-config-next + AGENTS.md rules.
+      - id: frontend-oxlint
+        name: frontend oxlint
+        description: Lint the whole frontend with oxlint (Next.js parity rules + AGENTS.md rules).
         language: system
-        entry: bash -c 'cd frontend && pnpm exec eslint --fix $(git diff --cached --name-only --diff-filter=ACM | grep -E "\.(ts|tsx)$" | sed "s|^|frontend/|" || true)'
-        files: ^frontend/.*\.(ts|tsx)$
+        entry: bash -c 'cd frontend && pnpm exec oxlint --fix'
+        files: ^frontend/.*\.(ts|tsx|mjs)$
         pass_filenames: false
 
       - id: prettier-shared-server

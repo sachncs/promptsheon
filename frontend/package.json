@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "sh -c 'next dev -p \"${PROMPTSHEON_FRONTEND_PORT:-3000}\"'",
     "build": "next build",
-    "lint": "eslint .",
+    "lint": "oxlint",
+    "test:lint": "node --test oxlint-plugins/",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test"
@@ -43,10 +44,8 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@typescript-eslint/eslint-plugin": "^8.67.0",
-    "@typescript-eslint/parser": "^8.67.0",
-    "eslint": "^9.39.5",
-    "eslint-config-next": "^16.3.5",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.8.0"
   },

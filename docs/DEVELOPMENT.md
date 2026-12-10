@@ -91,6 +91,8 @@ pnpm typecheck
 pnpm test
 pnpm --dir packages/server test
 pnpm --dir frontend typecheck
+pnpm --dir frontend lint       # oxlint, configured in frontend/.oxlintrc.json
+pnpm --dir frontend test:lint  # tests for the local oxlint rules
 pnpm --dir frontend test:e2e
 pnpm --dir frontend build
 ```
@@ -193,7 +195,7 @@ Follow Google TypeScript Style Guide conventions and the repository rules in
 | Pure unit | deterministic domain, parser, scorer, and policy behavior | `packages/*/test`, `pnpm --dir packages/shared test` |
 | Repository integration | SQL mapping, migrations, constraints, tenant isolation | `packages/server/test/*repo*.test.ts` |
 | Route integration | validation, authorization, status/error contracts | `packages/server/test/routes`, `pnpm --dir packages/server test` |
-| Frontend type/build | component and API contract correctness | `pnpm --dir frontend typecheck`, `pnpm --dir frontend build` |
+| Frontend type/lint/build | component and API contract correctness | `pnpm --dir frontend typecheck`, `pnpm --dir frontend lint`, `pnpm --dir frontend build` |
 | End-to-end | browser navigation and critical authenticated workflows | `frontend/tests`, `pnpm --dir frontend test:e2e` |
 
 Every security or organization-boundary fix must include a regression test
