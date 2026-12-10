@@ -52,23 +52,30 @@ pnpm benchmark:execution
 ```
 
 The execution benchmark must report `exactlyOnce: true` and
-`remainingQueue: 0`. Preserve its JSON output with the host/runtime and queue
+`remainingQueue: 0`, and fails when a claim with a full queue is more than 5
+times slower than with a nearly empty one (`claimCostByQueueDepth`), so a
+claim that scans or sorts the queue cannot return unnoticed. CI runs it at
+20,000 jobs. Preserve its JSON output with the host/runtime and queue
 configuration in the deployment review. The benchmark exercises the real
 SQLite queue repository, not a mock.
 
 ### Latest credential-free measurement
 
-Recorded 2026-09-30 from commit `5a773e8` on Node `v26.8.1`, pnpm `11.23.0`,
-arm64. These are local engineering measurements, not a production capacity
-claim:
+Recorded 2026-12-10 on Node `v26.11.0`, pnpm `11.23.0`, arm64. These are
+local engineering measurements, not a production capacity claim:
 
 | Benchmark | Result |
 | --- | ---: |
-| HTTP baseline, p95 / p99 | 2.61 ms / 4.15 ms at 2,000 requests and concurrency 16 |
-| SQLite writes | 13,260 writes/sec across 1,000 writes and 4 workers |
-| Queue admission | 15,013 jobs/sec at 10,000 jobs and 16 organizations |
-| Queue claim + complete | 2,385 jobs/sec; p95 0.677 ms; p99 0.735 ms |
+| HTTP baseline, p95 / p99 | 2.09 ms / 4.02 ms at 2,000 requests and concurrency 16 |
+| SQLite writes | 15,254 writes/sec across 1,000 writes and 4 workers |
+| Queue admission | 12,696 jobs/sec at 100,000 jobs and 64 organizations |
+| Queue claim + complete | 11,321 jobs/sec; p95 0.053 ms; p99 0.169 ms at 100,000 jobs |
 | Queue integrity | `exactlyOnce: true`, `remainingQueue: 0` |
+
+At 100,000 queued jobs the claim used to sort every available job on each
+call: 303 jobs/sec with p95 6.2 ms, against 2,385 jobs/sec at 10,000 jobs.
+Claims now read the oldest job from an index, so their cost no longer grows
+with queue depth.
 
 Provider latency, filesystem class, database size, and multi-process contention
 remain unmeasured by this run and must be included before accepting a hosted

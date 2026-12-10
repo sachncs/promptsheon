@@ -167,14 +167,24 @@ export class ExecutionJobRepo {
       const exclusion = excludedOrganizations.length > 0
         ? ` AND organization_id NOT IN (${excludedOrganizations.map(() => '?').join(', ')})`
         : '';
-      const row = this.db.prepare(`
-        SELECT * FROM execution_jobs
-        WHERE ((state = 'queued' AND available_at <= ?)
-           OR (state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?))
-          ${exclusion}
+      // Two index-ordered lookups instead of one OR: SQLite serves an OR by
+      // collecting every matching row and sorting, which made each claim cost
+      // grow with queue depth. Each branch reads its oldest row from
+      // idx_execution_jobs_state_created; the older of the two is claimed.
+      // Left to itself the planner prefers the (state, available_at) index and sorts every available job.
+      const queued = this.db.prepare(`
+        SELECT * FROM execution_jobs INDEXED BY idx_execution_jobs_state_created
+        WHERE state = 'queued' AND available_at <= ?${exclusion}
         ORDER BY created_at ASC
         LIMIT 1
-      `).get(nowIso, nowIso, ...excludedOrganizations) as JobRow | undefined;
+      `).get(nowIso, ...excludedOrganizations) as JobRow | undefined;
+      const expired = this.db.prepare(`
+        SELECT * FROM execution_jobs
+        WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?${exclusion}
+        ORDER BY created_at ASC
+        LIMIT 1
+      `).get(nowIso, ...excludedOrganizations) as JobRow | undefined;
+      const row = queued && expired ? (expired.created_at < queued.created_at ? expired : queued) : queued ?? expired;
       if (!row) return null;
       const result = this.db.prepare(`
         UPDATE execution_jobs

@@ -172,7 +172,7 @@ jobs:
       - name: HTTP and SQLite throughput baseline
         run: pnpm benchmark:baseline
       - name: Execution queue exactly-once baseline
-        run: PROMPTSHEON_BENCHMARK_JOBS=5000 pnpm benchmark:execution
+        run: PROMPTSHEON_BENCHMARK_JOBS=20000 pnpm benchmark:execution
       - name: Prompt security benchmark
         run: pnpm --dir packages/server bench:security
 

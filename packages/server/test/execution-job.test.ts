@@ -61,6 +61,35 @@ describe('ExecutionJobRepo', () => {
     expect(repo.get('org1', exhausted.id).state).toBe('failed');
   });
 
+  it('claims the oldest claimable job, whether queued or holding an expired lease, and skips jobs not yet available', () => {
+    const job = (key: string) => repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: key.padEnd(64, '0'), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: key });
+    const stale = job('stale');
+    const delayed = job('delayed');
+    const fresh = job('fresh');
+    const at = (id: string, createdAt: string) => db.prepare('UPDATE execution_jobs SET created_at = ? WHERE id = ?').run(createdAt, id);
+    at(stale.id, '2026-01-01T00:00:00.000Z');
+    at(delayed.id, '2026-01-02T00:00:00.000Z');
+    at(fresh.id, '2026-01-03T00:00:00.000Z');
+    db.prepare("UPDATE execution_jobs SET state = 'running', lease_expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(stale.id);
+    db.prepare("UPDATE execution_jobs SET available_at = '2999-01-01T00:00:00.000Z' WHERE id = ?").run(delayed.id);
+
+    expect(repo.claimNext('worker-1', 60_000)?.id).toBe(stale.id);
+    expect(repo.claimNext('worker-1', 60_000)?.id).toBe(fresh.id);
+    expect(repo.claimNext('worker-1', 60_000)).toBeNull();
+  });
+
+  it('honours excluded organizations on both claim paths', () => {
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org2', 'Two', 'two', '2026-01-01', '2026-01-01')").run();
+    db.prepare("INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES ('ws2', 'Workspace', '', 'org2', '2026-01-01', '2026-01-01')").run();
+    const expired = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: 'x1' });
+    repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'b'.repeat(64), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: 'x2' });
+    const other = repo.enqueue({ organizationId: 'org2', workspaceId: 'ws2', agentHash: 'c'.repeat(64), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: 'x3' });
+    db.prepare("UPDATE execution_jobs SET state = 'running', lease_expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(expired.id);
+
+    expect(repo.claimNext('worker-1', 60_000, ['org1'])?.id).toBe(other.id);
+    expect(repo.claimNext('worker-1', 60_000, ['org1'])).toBeNull();
+  });
+
   it('reports queue depth and age by organization', () => {
     repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: 'metrics' });
     expect(repo.metrics('org1')).toMatchObject({ queued: 1, running: 0, completed: 0, oldestQueuedAt: expect.any(String) });

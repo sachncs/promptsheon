@@ -96,6 +96,14 @@ if (claimed.size !== jobs.length || repo.claimNext('benchmark-worker-final', 60_
   throw new Error(`queue integrity check failed: enqueued=${jobs.length}, claimed=${claimed.size}`);
 }
 
+// A claim must cost the same with a full queue as with a nearly empty one. Comparing the
+// first and last claims makes this a ratio, independent of how fast the machine is.
+const DEPTH_SAMPLE = Math.max(1, Math.min(1_000, Math.floor(jobCount / 10)));
+const fullQueueClaimMs = percentile(claimDurations.slice(0, DEPTH_SAMPLE), 0.5);
+const emptyQueueClaimMs = percentile(claimDurations.slice(-DEPTH_SAMPLE), 0.5);
+const depthRatio = fullQueueClaimMs / Math.max(emptyQueueClaimMs, 0.001);
+const maxDepthRatio = Number(process.env['PROMPTSHEON_BENCHMARK_MAX_DEPTH_RATIO'] ?? 5);
+
 const result = {
   jobs: jobCount,
   organizations: organizationCount,
@@ -117,6 +125,12 @@ const result = {
       p99: Number(percentile(claimDurations, 0.99).toFixed(3)),
     },
   },
+  claimCostByQueueDepth: {
+    fullQueueMedianMs: Number(fullQueueClaimMs.toFixed(3)),
+    emptyQueueMedianMs: Number(emptyQueueClaimMs.toFixed(3)),
+    ratio: Number(depthRatio.toFixed(2)),
+    maxRatio: maxDepthRatio,
+  },
   exactlyOnce: claimed.size === jobs.length,
   remainingQueue: Array.from({ length: organizationCount }, (_, index) => repo.metrics(`org-${index}`).queued)
     .reduce((total, queued) => total + queued, 0),
@@ -124,3 +138,6 @@ const result = {
 
 db.close();
 console.log(JSON.stringify(result, null, 2));
+if (depthRatio > maxDepthRatio) {
+  throw new Error(`claim cost grows with queue depth: ${depthRatio.toFixed(2)}x slower with a full queue (limit ${maxDepthRatio}x)`);
+}

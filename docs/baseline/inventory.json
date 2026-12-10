@@ -1583,7 +1583,8 @@
     "packages/shared/db/migrations/073_cost_ledger.up.sql",
     "packages/shared/db/migrations/074_self_evolve_cycles.up.sql",
     "packages/shared/db/migrations/075_iso_utc_timestamps.up.sql",
-    "packages/shared/db/migrations/076_knowledge.up.sql"
+    "packages/shared/db/migrations/076_knowledge.up.sql",
+    "packages/shared/db/migrations/077_execution_job_claim_order.up.sql"
   ],
   "frontendRoutes": [
     {
