@@ -35,7 +35,7 @@ jobs:
       - name: frontend lint rule tests
         run: pnpm --dir frontend test:lint
       - name: public site check
-        run: pnpm --dir site check
+        run: pnpm --dir site run check
       - name: public site build
         run: pnpm --dir site build
       - name: unused files, exports and dependencies
