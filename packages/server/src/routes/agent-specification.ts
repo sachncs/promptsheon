@@ -9,6 +9,7 @@ import { scan } from '../security/prompt-scanner.js';
 import { authoredText } from '../security/authored-text.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { unenforceableGuardrails } from '../application/specification-guardrails.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const WorkspaceParams = z.strictObject({ workspaceId: z.string().uuid() });
 const HashParams = WorkspaceParams.extend({ hash: z.string().regex(/^[0-9a-f]{64}$/) });
@@ -27,10 +28,6 @@ const ListQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   status: z.enum(['draft', 'candidate', 'published', 'retired']).optional(),
 });
-
-function organizationIdOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
 
 function requireWorkspace(
   request: FastifyRequest,

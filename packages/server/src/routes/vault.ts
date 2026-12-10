@@ -5,6 +5,7 @@ import type { VaultKeyringEntry, VaultRepo, Kms } from '../repos/vault.js';
 import type { OrgExportService } from '../repos/vault-extras.js';
 import type { CostRollupRepo } from '../repos/vault-extras.js';
 import type { SearchRepo } from '../repos/search.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const VaultSetSchema = z.object({
   organizationId: z.string(),
@@ -53,16 +54,12 @@ export interface VaultRouteDeps {
   adminOnly: (request: FastifyRequest) => boolean;
 }
 
-function activeOrg(request: FastifyRequest): string | undefined {
-  return request.orgContext?.orgId ?? request.agentOrgId;
-}
-
 function assertOrgScope(
   request: FastifyRequest,
   requestedOrgId: string,
   reply: FastifyReply,
 ): boolean {
-  const current = activeOrg(request);
+  const current = organizationIdOf(request);
   if (current && current !== requestedOrgId) {
     void reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
     return false;
@@ -167,7 +164,7 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
 
   // Cost / analytics
   app.post('/api/analytics/rollups', async (request, reply) => {
-    const organizationId = activeOrg(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) {
       return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     }

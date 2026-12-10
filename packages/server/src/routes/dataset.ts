@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   CreateDatasetSchema,
@@ -6,6 +6,7 @@ import {
 } from '@promptsheon/shared';
 import type { DatasetRepo } from '../repos/dataset.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const ListQuerySchema = PaginationSchema.extend({
   capabilityId: z.string().uuid().optional(),
@@ -23,20 +24,13 @@ const DatasetCaseParamsSchema = z.object({
   caseId: z.string().trim().min(1).max(255),
 });
 
-function requireOrganization(request: FastifyRequest, reply: FastifyReply): string | null {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
-  if (organizationId) return organizationId;
-  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-  return null;
-}
-
 /**
  * Registers the dataset HTTP routes on the Fastify app. Serves `GET /api/datasets`, `GET
  * /api/datasets/:id`, `POST /api/datasets`, `DELETE /api/datasets/:id` and 3 more.
  */
 export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
   app.get('/api/datasets', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
@@ -46,7 +40,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
   });
 
   app.get('/api/datasets/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, DatasetParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -57,7 +51,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
   });
 
   app.post('/api/datasets', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseBody(reply, CreateDatasetSchema, request.body);
     if (!parsed.ok) return;
@@ -67,7 +61,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
   });
 
   app.delete('/api/datasets/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, DatasetParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -77,7 +71,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
   });
 
   app.get('/api/datasets/:id/cases', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, DatasetParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -88,7 +82,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
   });
 
   app.post('/api/datasets/:id/cases', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, DatasetParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -101,7 +95,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
   });
 
   app.delete('/api/datasets/:datasetId/cases/:caseId', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, DatasetCaseParamsSchema, request.params);
     if (!parsedParams.ok) return;

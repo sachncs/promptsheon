@@ -14,8 +14,8 @@ function serviceFor(graderConfig: GraderSpec[]): EvalSuiteService {
     notes: null, createdBy: 'u', createdAt: suite.createdAt,
   };
   const store = {
-    findById: () => suite, findByIdInOrg: () => suite, findVersion: () => version, findVersionInOrg: () => version,
-    findVersionById: () => version, findVersionByIdInOrg: () => version, list: () => [suite], listForRepositoryInOrg: () => [suite],
+    findByIdInOrg: () => suite, findVersionInOrg: () => version, findVersionByIdInOrg: () => version,
+    listForRepositoryInOrg: () => [suite],
   } satisfies EvalSuiteStore;
   return new EvalSuiteService(store, { create: (specs) => new GraderRunner(specs) }, { enqueue: vi.fn() });
 }
@@ -23,7 +23,7 @@ function serviceFor(graderConfig: GraderSpec[]): EvalSuiteService {
 describe('EvalSuiteService with the real grader runner', () => {
   it('a rubric-only suite cannot pass without a judge', () => {
     const rubric: GraderSpec = { name: 'rubric', kind: 'llm_rubric', weight: 1, config: { kind: 'llm_rubric', rubric: 'polite?', model: 'm', anchors: [] } };
-    const result = serviceFor([rubric]).run('s1', undefined, { trials: [{ caseId: 't1', output: 'hello' }] });
+    const result = serviceFor([rubric]).run('s1', 'org-1', { trials: [{ caseId: 't1', output: 'hello' }] });
     expect(result).toMatchObject({ kind: 'success', value: { passed: false, rawScore: 0 } });
   });
 
@@ -32,9 +32,9 @@ describe('EvalSuiteService with the real grader runner', () => {
       { name: 'ok', kind: 'regex_match', weight: 9, config: { kind: 'regex_match', pattern: 'ok', field: 'output' } },
       { name: 'calls', kind: 'tool_call_assertion', weight: 1, config: { kind: 'tool_call_assertion', calls: [{ tool: 'refund', argsMatcher: {} }] } },
     ];
-    const missing = serviceFor(specs).run('s1', undefined, { trials: [{ caseId: 't1', output: 'ok', toolCalls: [] }] });
+    const missing = serviceFor(specs).run('s1', 'org-1', { trials: [{ caseId: 't1', output: 'ok', toolCalls: [] }] });
     expect(missing).toMatchObject({ kind: 'success', value: { passed: false } });
-    const present = serviceFor(specs).run('s1', undefined, { trials: [{ caseId: 't1', output: 'ok', toolCalls: [{ tool: 'refund', args: {} }] }] });
+    const present = serviceFor(specs).run('s1', 'org-1', { trials: [{ caseId: 't1', output: 'ok', toolCalls: [{ tool: 'refund', args: {} }] }] });
     expect(present).toMatchObject({ kind: 'success', value: { passed: true } });
   });
 
@@ -47,11 +47,11 @@ describe('EvalSuiteService with the real grader runner', () => {
     // 19 passing trials and 1 vetoed one: mean 0.95, above the 0.5 threshold.
     const trials = [...Array.from({ length: 19 }, (_, i) => ({ caseId: `t${i}`, ...good })), { caseId: 'missing', output: 'ok', toolCalls: [] }];
     const service = serviceFor(specs);
-    const run = service.run('s1', undefined, { trials });
+    const run = service.run('s1', 'org-1', { trials });
     expect(run).toMatchObject({ kind: 'success', value: { passed: false } });
     if (run.kind === 'success') expect(run.value.rawScore).toBeGreaterThan(0.9);
-    expect(service.gate('r1', undefined, trials)).toMatchObject({ ok: false });
-    expect(service.gate('r1', undefined, trials.slice(0, 19))).toMatchObject({ ok: true });
+    expect(service.gate('r1', 'org-1', trials)).toMatchObject({ ok: false });
+    expect(service.gate('r1', 'org-1', trials.slice(0, 19))).toMatchObject({ ok: true });
   });
 
   it('does not let a heavily weighted static grader carry an unscored rubric to a pass', () => {
@@ -60,7 +60,7 @@ describe('EvalSuiteService with the real grader runner', () => {
       { name: 'rubric', kind: 'llm_rubric', weight: 1, config: { kind: 'llm_rubric', rubric: 'polite?', model: 'm', anchors: [] } },
     ];
     const service = serviceFor(specs);
-    expect(service.run('s1', undefined, { trials: [{ caseId: 't1', output: 'ok' }] })).toMatchObject({ kind: 'success', value: { passed: false } });
-    expect(service.gate('r1', undefined, [{ caseId: 't1', output: 'ok' }])).toMatchObject({ ok: false });
+    expect(service.run('s1', 'org-1', { trials: [{ caseId: 't1', output: 'ok' }] })).toMatchObject({ kind: 'success', value: { passed: false } });
+    expect(service.gate('r1', 'org-1', [{ caseId: 't1', output: 'ok' }])).toMatchObject({ ok: false });
   });
 });

@@ -12,6 +12,7 @@ import { CurationFailedError, MAX_CURATION_DOCUMENT_CHARS, type KnowledgeCurator
 import { KnowledgeRevisionConflictError, MAX_CONCEPTS_PER_ORG } from '../repos/knowledge.js';
 import { registerRouteDoc } from '../openapi.js';
 import { parseBody, parseQuery } from './validate.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 /** Largest request body accepted for a bundle import. */
 const BUNDLE_BODY_LIMIT_BYTES = 16 * 1024 * 1024;
@@ -43,10 +44,6 @@ export interface KnowledgeDeps {
   knowledge: KnowledgeService;
   curator: KnowledgeCuratorAgent;
   adminOnly: (request: FastifyRequest) => boolean;
-}
-
-function organizationIdOf(request: FastifyRequest): string | undefined {
-  return request.orgContext?.orgId ?? request.agentOrgId;
 }
 
 /** The OKF actor for the authenticated caller. */

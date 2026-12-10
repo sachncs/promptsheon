@@ -3,16 +3,13 @@ import { z } from 'zod';
 import type { PromptScanRepo } from '../repos/prompt-scan.js';
 import { scan } from '../security/prompt-scanner.js';
 import { parseBody, parseQuery } from './validate.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const ScanTextSchema = z.object({
   text: z.string().min(1).max(64_000),
   resourceKind: z.string().min(1).max(60).optional(),
   resourceId: z.string().min(1).max(120).optional(),
 });
-
-function orgOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
 
 function actorOf(request: FastifyRequest): string | null {
   return request.userId ?? null;
@@ -53,7 +50,7 @@ export function registerSecurityRoutes(
   app.post('/api/security/scan-and-save', async (request, reply) => {
     const parsed = parseBody(reply, ScanTextSchema, request.body);
     if (!parsed.ok) return;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply.code(401).send({
         error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' },
@@ -74,7 +71,7 @@ export function registerSecurityRoutes(
   });
 
   app.get('/api/security/scans', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply.code(401).send({
         error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' },
@@ -88,7 +85,7 @@ export function registerSecurityRoutes(
   });
 
   app.get('/api/security/scans/summary', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply.code(401).send({
         error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' },

@@ -1,10 +1,11 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { UserRepo } from '../repos/user.js';
 import { parseBody, parseParams } from './validate.js';
 import { AuditChain } from '../audit/chain.js';
 import { requireAdmin } from '../middleware/admin.js';
 import type { MembershipRepo } from '../repos/org.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const CreateUserSchema = z.object({
   email: z.string().email().max(255),
@@ -20,13 +21,6 @@ const UserParamsSchema = z.object({
   id: z.string().trim().min(1).max(255),
 });
 
-function requireOrganization(request: FastifyRequest, reply: FastifyReply): string | null {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
-  if (organizationId) return organizationId;
-  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-  return null;
-}
-
 function actorOf(request: FastifyRequest): string {
   return request.userId ?? 'system';
 }
@@ -40,14 +34,14 @@ export function registerUserRoutes(
   deps: { userRepo: UserRepo; auditChain: AuditChain; membershipRepo?: MembershipRepo },
 ) {
   app.get('/api/users', { preHandler: requireAdmin() }, async (request, reply) => {
-    const orgId = requireOrganization(request, reply);
+    const orgId = requireOrganizationId(request, reply);
     if (!orgId) return;
     const users = deps.userRepo.listForOrg(orgId);
     return reply.send({ users });
   });
 
   app.get('/api/users/me', async (request, reply) => {
-    const orgId = requireOrganization(request, reply);
+    const orgId = requireOrganizationId(request, reply);
     if (!orgId) return;
     const userId = actorOf(request);
     const user = deps.userRepo.findByIdInOrg(userId, orgId);
@@ -58,7 +52,7 @@ export function registerUserRoutes(
   });
 
   app.get('/api/users/:id', async (request, reply) => {
-    const orgId = requireOrganization(request, reply);
+    const orgId = requireOrganizationId(request, reply);
     if (!orgId) return;
     const parsedParams = parseParams(reply, UserParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -71,7 +65,7 @@ export function registerUserRoutes(
   });
 
   app.post('/api/users', { preHandler: requireAdmin() }, async (request, reply) => {
-    const orgId = requireOrganization(request, reply);
+    const orgId = requireOrganizationId(request, reply);
     if (!orgId) return;
     const parsed = parseBody(reply, CreateUserSchema, request.body);
     if (!parsed.ok) return;
@@ -96,7 +90,7 @@ export function registerUserRoutes(
   });
 
   app.put('/api/users/:id/role', { preHandler: requireAdmin() }, async (request, reply) => {
-    const orgId = requireOrganization(request, reply);
+    const orgId = requireOrganizationId(request, reply);
     const parsedParams = parseParams(reply, UserParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;

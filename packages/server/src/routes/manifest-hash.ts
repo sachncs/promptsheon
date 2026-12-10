@@ -7,12 +7,9 @@ import { NotFoundError } from '@promptsheon/shared';
 import type { PromptScanRepo } from '../repos/prompt-scan.js';
 import { scan } from '../security/prompt-scanner.js';
 import { authoredText } from '../security/authored-text.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const ManifestHashParamsSchema = z.object({ hash: z.string().trim().min(1).max(255) });
-
-function organizationIdOf(request: { orgContext?: { orgId?: string }; agentOrgId?: string }): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
 
 /**
  * Registers the manifest hash HTTP routes on the Fastify app. Serves `POST /api/manifests`, `GET

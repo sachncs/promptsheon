@@ -65,13 +65,13 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
   });
 
   it('GET /api/admin/budgets returns [] when none exist', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/admin/budgets?organizationId=org-1' });
+    const res = await app.inject({ headers: { 'x-test-org': 'org-1' }, method: 'GET', url: '/api/admin/budgets?organizationId=org-1' });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ items: [] });
   });
 
   it('GET /api/admin/budgets without organizationId returns a validation error', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/admin/budgets' });
+    const res = await app.inject({ headers: { 'x-test-org': 'org-1' }, method: 'GET', url: '/api/admin/budgets' });
     expect(res.statusCode).toBe(422);
   });
 
@@ -85,7 +85,7 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
   });
 
   it('POST /api/admin/budgets creates a budget', async () => {
-    const res = await app.inject({
+    const res = await app.inject({ headers: { 'x-test-org': 'org-1' },
       method: 'POST',
       url: '/api/admin/budgets',
       payload: { organizationId: 'org-1', label: 'monthly', limitMicros: 1_000_000 },
@@ -97,12 +97,12 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
   });
 
   it('POST with a duplicate label returns 409', async () => {
-    await app.inject({
+    await app.inject({ headers: { 'x-test-org': 'org-1' },
       method: 'POST',
       url: '/api/admin/budgets',
       payload: { organizationId: 'org-1', label: 'dup', limitMicros: 1000 },
     });
-    const res = await app.inject({
+    const res = await app.inject({ headers: { 'x-test-org': 'org-1' },
       method: 'POST',
       url: '/api/admin/budgets',
       payload: { organizationId: 'org-1', label: 'dup', limitMicros: 1000 },
@@ -111,13 +111,13 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
   });
 
   it('PATCH updates the limit', async () => {
-    const created = await app.inject({
+    const created = await app.inject({ headers: { 'x-test-org': 'org-1' },
       method: 'POST',
       url: '/api/admin/budgets',
       payload: { organizationId: 'org-1', label: 'l', limitMicros: 1000 },
     });
     const id = (created.json() as { id: string }).id;
-    const res = await app.inject({
+    const res = await app.inject({ headers: { 'x-test-org': 'org-1' },
       method: 'PATCH',
       url: `/api/admin/budgets/${id}`,
       payload: { limitMicros: 2000 },
@@ -127,7 +127,7 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
   });
 
   it('PATCH on unknown id returns 404', async () => {
-    const res = await app.inject({
+    const res = await app.inject({ headers: { 'x-test-org': 'org-1' },
       method: 'PATCH',
       url: '/api/admin/budgets/missing',
       payload: { limitMicros: 1 },
@@ -136,19 +136,40 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
   });
 
   it('DELETE removes the budget', async () => {
-    const created = await app.inject({
+    const created = await app.inject({ headers: { 'x-test-org': 'org-1' },
       method: 'POST',
       url: '/api/admin/budgets',
       payload: { organizationId: 'org-1', label: 'gone', limitMicros: 1000 },
     });
     const id = (created.json() as { id: string }).id;
-    const res = await app.inject({ method: 'DELETE', url: `/api/admin/budgets/${id}` });
+    const res = await app.inject({ headers: { 'x-test-org': 'org-1' }, method: 'DELETE', url: `/api/admin/budgets/${id}` });
     expect(res.statusCode).toBe(204);
   });
 
   it('GET /api/admin/cost-forecast returns snapshot: null when no data', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/admin/cost-forecast?organizationId=org-1' });
+    const res = await app.inject({ headers: { 'x-test-org': 'org-1' }, method: 'GET', url: '/api/admin/cost-forecast?organizationId=org-1' });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ snapshot: null, alerts: [] });
+  });
+
+  it('refuses a request that carries no organization', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/admin/budgets?organizationId=org-1' });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("refuses to change or delete another organization's budget", async () => {
+    const created = await app.inject({
+      headers: { 'x-test-org': 'org-1' },
+      method: 'POST',
+      url: '/api/admin/budgets',
+      payload: { organizationId: 'org-1', label: 'kept', limitMicros: 1000 },
+    });
+    const id = (created.json() as { id: string }).id;
+    const other = { 'x-test-org': 'org-2' };
+    const patched = await app.inject({ headers: other, method: 'PATCH', url: `/api/admin/budgets/${id}`, payload: { limitMicros: 1 } });
+    const deleted = await app.inject({ headers: other, method: 'DELETE', url: `/api/admin/budgets/${id}` });
+    expect(patched.statusCode).toBe(404);
+    expect(deleted.statusCode).toBe(404);
+    expect(budgetRepo.findById(id)).toMatchObject({ limitMicros: 1000 });
   });
 });

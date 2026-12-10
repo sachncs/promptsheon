@@ -1,8 +1,9 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AuditChain } from '../audit/chain.js';
 import { parseQuery } from './validate.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const ReportQuerySchema = z.object({
   fromTime: z.string().min(1).max(80).optional(),
@@ -12,10 +13,6 @@ const ReportQuerySchema = z.object({
   action: z.string().min(1).max(80).optional(),
   limit: z.coerce.number().int().min(1).max(10000).default(1000),
 });
-
-function orgOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
 
 interface AuditReportEntry {
   id: string;
@@ -68,7 +65,7 @@ export function registerAuditReportRoutes(
   deps: { auditChain: AuditChain },
 ) {
   app.get('/api/audit/report', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply.code(401).send({
         error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' },

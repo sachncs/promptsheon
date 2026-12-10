@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { UserQuotaRepo } from '../repos/user-quota.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
+import { assertOrgScope } from '../middleware/org-context.js';
 
 const OrganizationQuerySchema = z.object({ organizationId: z.string().trim().min(1).max(200) });
 const CreateQuotaSchema = z.object({
@@ -16,19 +17,6 @@ const CreateQuotaSchema = z.object({
 });
 const UpdateQuotaSchema = CreateQuotaSchema.omit({ organizationId: true, userId: true }).partial();
 const QuotaParamsSchema = z.object({ id: z.string().uuid() });
-
-function activeOrg(request: { orgContext?: { orgId?: string }; agentOrgId?: string }): string | undefined {
-  return request.orgContext?.orgId ?? request.agentOrgId;
-}
-
-function assertOrgScope(request: { orgContext?: { orgId?: string }; agentOrgId?: string }, organizationId: string, reply: { code: (status: number) => { send: (body: unknown) => unknown } }): boolean {
-  const current = activeOrg(request);
-  if (current && current !== organizationId) {
-    void reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
-    return false;
-  }
-  return true;
-}
 
 /** Admin CRUD for durable per-user execution quota policies. */
 export function registerUserQuotaRoutes(app: FastifyInstance, deps: { quotaRepo: UserQuotaRepo }): void {
@@ -65,7 +53,8 @@ export function registerUserQuotaRoutes(app: FastifyInstance, deps: { quotaRepo:
     if (!existing) throw new NotFoundError('user quota', params.data.id);
     if (!assertOrgScope(request, existing.organizationId, reply)) return;
     const updated = deps.quotaRepo.update(params.data.id, body.data);
-    return reply.send(updated ? { ...updated, usage: deps.quotaRepo.usage(updated.organizationId, updated.userId) } : updated);
+    if (!updated) throw new NotFoundError('user quota', params.data.id);
+    return reply.send({ ...updated, usage: deps.quotaRepo.usage(updated.organizationId, updated.userId) });
   });
 
   app.delete('/api/admin/user-quotas/:id', async (request, reply) => {

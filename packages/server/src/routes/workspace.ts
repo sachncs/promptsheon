@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   CreateWorkspaceSchema,
@@ -7,15 +7,9 @@ import {
 } from '@promptsheon/shared';
 import type { WorkspaceService } from '../application/workspace-service.js';
 import { parseBody, parseParams, parseQuery, sendNotFound } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const IdParamsSchema = z.object({ id: z.string().uuid() });
-
-function requireOrganization(request: FastifyRequest, reply: FastifyReply): string | null {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
-  if (organizationId) return organizationId;
-  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-  return null;
-}
 
 /**
  * Registers the workspace HTTP routes on the Fastify app. Serves `GET /api/workspaces`, `GET
@@ -23,7 +17,7 @@ function requireOrganization(request: FastifyRequest, reply: FastifyReply): stri
  */
 export function registerWorkspaceRoutes(app: FastifyInstance, service: WorkspaceService) {
   app.get('/api/workspaces', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseQuery(reply, PaginationSchema, request.query);
     if (!parsed.ok) return;
@@ -31,7 +25,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, service: Workspace
   });
 
   app.get('/api/workspaces/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseParams(reply, IdParamsSchema, request.params);
     if (!parsed.ok) return;
@@ -41,7 +35,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, service: Workspace
   });
 
   app.post('/api/workspaces', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseBody(reply, CreateWorkspaceSchema, request.body);
     if (!parsed.ok) return;
@@ -51,7 +45,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, service: Workspace
   });
 
   app.put('/api/workspaces/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, IdParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -63,7 +57,7 @@ export function registerWorkspaceRoutes(app: FastifyInstance, service: Workspace
   });
 
   app.delete('/api/workspaces/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseParams(reply, IdParamsSchema, request.params);
     if (!parsed.ok) return;

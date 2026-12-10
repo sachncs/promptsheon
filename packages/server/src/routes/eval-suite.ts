@@ -13,13 +13,10 @@ import {
 import type { EvalSuiteRunStore, EvalSuiteService } from '../application/eval-suite-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 function actorOf(request: FastifyRequest): string {
   return request.userId ?? 'system';
-}
-
-function organizationIdOf(request: FastifyRequest): string | undefined {
-  return request.orgContext?.orgId ?? request.agentOrgId;
 }
 
 /** Body of `POST /api/eval-suites`; exported for its input tests. */
@@ -197,8 +194,9 @@ export function registerEvalSuiteRoutes(
     const parsed = parseQuery(reply, ListSuiteQuerySchema, request.query);
     if (!parsed.ok) return;
     const { capabilityId } = parsed.data;
-    const organizationId = organizationIdOf(request);
-    return reply.send(organizationId ? deps.suiteRepo.listInOrg(organizationId, capabilityId) : deps.suiteRepo.list(capabilityId));
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    return reply.send(deps.suiteRepo.listInOrg(organizationId, capabilityId));
   });
   registerRouteDoc({
     method: 'get',
@@ -227,8 +225,9 @@ export function registerEvalSuiteRoutes(
       initialGraders: initial,
       notes: parsed.data.notes ?? null,
     };
-    const organizationId = organizationIdOf(request);
-    const out = organizationId ? deps.suiteRepo.createInOrg(input, organizationId) : deps.suiteRepo.create(input);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const out = deps.suiteRepo.createInOrg(input, organizationId);
     if (!out) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'capability not found' } });
     return reply.code(201).send(out);
   });
@@ -243,26 +242,22 @@ export function registerEvalSuiteRoutes(
   app.get('/api/eval-suites/:id/runs', async (request, reply) => {
     const parsed = parseParams(reply, SuiteIdParamsSchema, request.params);
     if (!parsed.ok) return;
-    const organizationId = organizationIdOf(request);
-    const suite = organizationId
-      ? deps.suiteRepo.findByIdInOrg(parsed.data.id, organizationId)
-      : deps.suiteRepo.findById(parsed.data.id);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const suite = deps.suiteRepo.findByIdInOrg(parsed.data.id, organizationId);
     if (!suite) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
-    return reply.send({ items: organizationId ? deps.suiteRepo.listRunsInOrg(suite.id, organizationId) : deps.suiteRepo.listRuns(suite.id) });
+    return reply.send({ items: deps.suiteRepo.listRunsInOrg(suite.id, organizationId) });
   });
   registerRouteDoc({ method: 'get', path: '/api/eval-suites/:id/runs', summary: 'List durable runs for an evaluation suite', tags: ['evals'] });
 
   app.get('/api/eval-suites/:id/runs/:runId', async (request, reply) => {
     const parsed = parseParams(reply, z.object({ id: z.string().min(1).max(200), runId: z.string().uuid() }), request.params);
     if (!parsed.ok) return;
-    const organizationId = organizationIdOf(request);
-    const suite = organizationId
-      ? deps.suiteRepo.findByIdInOrg(parsed.data.id, organizationId)
-      : deps.suiteRepo.findById(parsed.data.id);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const suite = deps.suiteRepo.findByIdInOrg(parsed.data.id, organizationId);
     if (!suite) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
-    const run = organizationId
-      ? deps.suiteRepo.findRunInOrg(parsed.data.runId, organizationId)
-      : deps.suiteRepo.findRun(parsed.data.runId);
+    const run = deps.suiteRepo.findRunInOrg(parsed.data.runId, organizationId);
     if (!run || run.suiteId !== suite.id) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite run not found' } });
     return reply.send({ run, results: deps.suiteRepo.listTrialResults(run.id) });
   });
@@ -272,8 +267,9 @@ export function registerEvalSuiteRoutes(
     const parsed = parseParams(reply, SuiteIdParamsSchema, request.params);
     if (!parsed.ok) return;
     const { id } = parsed.data;
-    const organizationId = organizationIdOf(request);
-    const suite = organizationId ? deps.suiteRepo.findByIdInOrg(id, organizationId) : deps.suiteRepo.findById(id);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const suite = deps.suiteRepo.findByIdInOrg(id, organizationId);
     if (!suite) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
     return reply.send({ suite, versions: deps.suiteRepo.listVersions(id) });
   });
@@ -290,7 +286,8 @@ export function registerEvalSuiteRoutes(
     const { id } = parsedParams.data;
     const parsed = parseBody(reply, RunSuiteSchema, request.body ?? {});
     if (!parsed.ok) return;
-    const organizationId = organizationIdOf(request);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     const result = deps.suiteExecution?.run(id, organizationId, parsed.data);
     if (!result || result.kind === 'suite-not-found') {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
@@ -311,7 +308,8 @@ export function registerEvalSuiteRoutes(
     const { id } = parsedParams.data;
     const parsed = parseBody(reply, GateSchema, request.body);
     if (!parsed.ok) return;
-    const organizationId = organizationIdOf(request);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     const result = deps.suiteExecution?.gate(id, organizationId, parsed.data.trials);
     if (!result || result.suites.length === 0) {
       return reply.send({
@@ -326,8 +324,9 @@ export function registerEvalSuiteRoutes(
   });
 
   app.get('/api/human-review', async (request, reply) => {
-    const organizationId = organizationIdOf(request);
-    return reply.send(organizationId ? deps.humanReviewRepo.listOpenInOrg(organizationId) : deps.humanReviewRepo.listOpen());
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    return reply.send(deps.humanReviewRepo.listOpenInOrg(organizationId));
   });
 
   app.post('/api/human-review/:id/decide', async (request, reply) => {
@@ -336,10 +335,9 @@ export function registerEvalSuiteRoutes(
     const { id } = parsedParams.data;
     const parsed = parseBody(reply, ReviewDecisionSchema, request.body);
     if (!parsed.ok) return;
-    const organizationId = organizationIdOf(request);
-    const review = organizationId
-      ? deps.humanReviewRepo.decideInOrg(id, organizationId, actorOf(request), parsed.data.decision, parsed.data.notes ?? null)
-      : deps.humanReviewRepo.decide(id, actorOf(request), parsed.data.decision, parsed.data.notes ?? null);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const review = deps.humanReviewRepo.decideInOrg(id, organizationId, actorOf(request), parsed.data.decision, parsed.data.notes ?? null);
     if (!review) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'review not found' } });
     return reply.send(review);
   });

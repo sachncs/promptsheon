@@ -4,6 +4,7 @@ import { AuditIngestError, type AuditChain, type AuditIngestErrorCode } from '..
 import type { AuditReplicationService } from '../application/audit-replication-service.js';
 import { constantTimeEqual, sha256Hex } from '../identity/apikey.js';
 import { parseQuery } from './validate.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const ListQuerySchema = z.object({
   resource: z.string().max(120).optional(),
@@ -38,10 +39,6 @@ const INGEST_ERROR_STATUS: Record<AuditIngestErrorCode, number> = {
 
 const BEARER_PREFIX = 'Bearer ';
 
-function organizationOf(request: FastifyRequest): string | undefined {
-  return request.orgContext?.orgId ?? request.agentOrgId;
-}
-
 /**
  * Builds a preHandler that admits only requests bearing the replica ingest token. Digests are
  * compared so the comparison is constant-time whatever the presented token's length.
@@ -71,7 +68,7 @@ export function registerAuditRoutes(
   deps: { auditChain: AuditChain; replication: AuditReplicationService; replicaIngestToken?: string },
 ) {
   app.get('/api/audit', async (request, reply) => {
-    const organizationId = organizationOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) {
       return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     }

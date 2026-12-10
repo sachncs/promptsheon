@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   CreateCapabilitySchema,
@@ -7,6 +7,7 @@ import {
 } from '@promptsheon/shared';
 import type { CapabilityService } from '../application/capability-service.js';
 import { parseBody, parseParams, parseQuery, sendNotFound } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const IdParamsSchema = z.object({ id: z.string().uuid() });
 
@@ -14,20 +15,13 @@ const ListQuerySchema = PaginationSchema.extend({
   projectId: z.string().uuid().optional(),
 });
 
-function requireOrganization(request: FastifyRequest, reply: FastifyReply): string | null {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
-  if (organizationId) return organizationId;
-  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-  return null;
-}
-
 /**
  * Registers the capability HTTP routes on the Fastify app. Serves `GET /api/capabilities`, `GET
  * /api/capabilities/:id`, `POST /api/capabilities`, `PUT /api/capabilities/:id` and 1 more.
  */
 export function registerCapabilityRoutes(app: FastifyInstance, service: CapabilityService) {
   app.get('/api/capabilities', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
@@ -37,7 +31,7 @@ export function registerCapabilityRoutes(app: FastifyInstance, service: Capabili
   });
 
   app.get('/api/capabilities/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, IdParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -47,7 +41,7 @@ export function registerCapabilityRoutes(app: FastifyInstance, service: Capabili
   });
 
   app.post('/api/capabilities', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseBody(reply, CreateCapabilitySchema, request.body);
     if (!parsed.ok) return;
@@ -57,7 +51,7 @@ export function registerCapabilityRoutes(app: FastifyInstance, service: Capabili
   });
 
   app.put('/api/capabilities/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, IdParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -69,7 +63,7 @@ export function registerCapabilityRoutes(app: FastifyInstance, service: Capabili
   });
 
   app.delete('/api/capabilities/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseParams(reply, IdParamsSchema, request.params);
     if (!parsed.ok) return;

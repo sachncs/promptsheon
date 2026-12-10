@@ -32,15 +32,11 @@ const version: EvalSuiteVersion = {
 
 function dependencies() {
   const store: EvalSuiteStore = {
-    findById: vi.fn(() => suite),
     findByIdInOrg: vi.fn((id, organizationId) => (id === suite.id && organizationId === 'org-a' ? suite : null)),
-    findVersion: vi.fn(() => version),
     findVersionInOrg: vi.fn((id, currentVersion, organizationId) =>
       id === suite.id && currentVersion === version.version && organizationId === 'org-a' ? version : null,
     ),
-    findVersionById: vi.fn(() => version),
     findVersionByIdInOrg: vi.fn((id, organizationId) => id === version.id && organizationId === 'org-a' ? version : null),
-    list: vi.fn(() => [suite]),
     listForRepositoryInOrg: vi.fn((repositoryId, organizationId) =>
       repositoryId === suite.repositoryId && organizationId === 'org-a' ? [suite] : [],
     ),

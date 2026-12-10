@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   CreateReleaseSchema,
@@ -21,6 +21,7 @@ import type { CanaryRollbackService } from '../application/canary-rollback-servi
 import type { SigningKeyRepo } from '../repos/signing-key.js';
 import { releaseManifestHash, signedReleaseMessage } from '../application/release-signing.js';
 import { registerFallbackRouteDoc } from '../openapi.js';
+import { organizationIdOf, requireOrganizationId } from '../middleware/org-context.js';
 
 export { approvalGate } from '../application/release-service.js';
 
@@ -76,17 +77,6 @@ function actorOf(request: FastifyRequest): string {
   return request.userId === 'development' ? 'api' : request.userId ?? 'api';
 }
 
-function organizationOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
-
-function requireOrganization(request: FastifyRequest, reply: FastifyReply): string | null {
-  const organizationId = organizationOf(request);
-  if (organizationId) return organizationId;
-  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-  return null;
-}
-
 /**
  * Select a release for an invocation using per-request random canary split.
  * Each active release in the (capability, env) pool gets weight = canaryPercent.
@@ -101,7 +91,7 @@ export function registerReleaseRoutes(
   registerFallbackRouteDoc('post', '/api/releases/:id/auto-rollback');
 
   app.get('/api/releases', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
@@ -111,7 +101,7 @@ export function registerReleaseRoutes(
   });
 
   app.get('/api/releases/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -122,7 +112,7 @@ export function registerReleaseRoutes(
   });
 
   app.get('/api/releases/:id/transitions', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -134,7 +124,7 @@ export function registerReleaseRoutes(
   });
 
   app.get('/api/releases/:id/notes', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -166,7 +156,7 @@ export function registerReleaseRoutes(
   });
 
   app.post('/api/releases', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseBody(reply, CreateBodySchema, request.body);
     if (!parsed.ok) return;
@@ -214,7 +204,7 @@ export function registerReleaseRoutes(
   });
 
   app.post('/api/releases/:id/transition', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -250,7 +240,7 @@ export function registerReleaseRoutes(
   });
 
   app.post('/api/releases/:id/sign', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -280,7 +270,7 @@ export function registerReleaseRoutes(
   });
 
   app.put('/api/releases/:id/overlay', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -298,7 +288,7 @@ export function registerReleaseRoutes(
   });
 
   app.get('/api/releases/:id/overlay', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -313,7 +303,7 @@ export function registerReleaseRoutes(
   });
 
   app.put('/api/releases/:id/canary-rule', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -342,7 +332,7 @@ export function registerReleaseRoutes(
   });
 
   app.put('/api/releases/:id/canary', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -369,7 +359,7 @@ export function registerReleaseRoutes(
   });
 
   app.post('/api/releases/:id/rollback', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -413,7 +403,7 @@ export function registerReleaseRoutes(
   });
 
   app.post('/api/releases/:id/auto-rollback', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;

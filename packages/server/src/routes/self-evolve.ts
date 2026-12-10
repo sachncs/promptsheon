@@ -1,20 +1,14 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { SelfEvolveRefusal, SelfEvolveService } from '../application/self-evolve-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const RunCycleSchema = z.object({
   capabilityId: z.string().trim().min(1).max(255),
 });
 const CapabilityParamsSchema = z.object({ capabilityId: z.string().trim().min(1).max(255) });
 const HistoryQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).optional().default(20) });
-
-function requireOrganization(request: FastifyRequest, reply: FastifyReply): string | null {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
-  if (organizationId) return organizationId;
-  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-  return null;
-}
 
 function notFound(reply: FastifyReply): FastifyReply {
   return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Capability not found' } });
@@ -65,13 +59,13 @@ export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvol
   app.post('/api/self-evolve/run', async (request, reply) => {
     const parsed = parseBody(reply, RunCycleSchema, request.body);
     if (!parsed.ok) return;
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     return run(parsed.data.capabilityId, organizationId, reply);
   });
 
   app.get('/api/self-evolve/:capabilityId/state', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const params = parseParams(reply, CapabilityParamsSchema, request.params);
     if (!params.ok) return;
@@ -79,7 +73,7 @@ export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvol
   });
 
   app.get('/api/capabilities/:capabilityId/self-evolve', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const params = parseParams(reply, CapabilityParamsSchema, request.params);
     if (!params.ok) return;
@@ -87,7 +81,7 @@ export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvol
   });
 
   app.get('/api/capabilities/:capabilityId/self-evolve/cycles', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const params = parseParams(reply, CapabilityParamsSchema, request.params);
     if (!params.ok) return;
@@ -98,7 +92,7 @@ export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvol
   });
 
   app.post('/api/capabilities/:capabilityId/self-evolve/run', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const params = parseParams(reply, CapabilityParamsSchema, request.params);
     if (!params.ok) return;

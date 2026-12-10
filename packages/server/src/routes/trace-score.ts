@@ -1,7 +1,8 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { TraceService } from '../application/trace-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const RunAutoEvalSchema = z.object({
   judgeModel: z.string().min(1).max(120).optional(),
@@ -20,10 +21,6 @@ const SummaryQuerySchema = z.object({
 });
 
 const TraceParamsSchema = z.object({ id: z.string().uuid() });
-
-function orgOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
 
 /**
  * GET  /api/traces/:id/scores — list eval results for a trace_run.
@@ -44,7 +41,7 @@ export function registerTraceScoreRoutes(
     const parsedParams = parseParams(reply, TraceParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     }
@@ -59,7 +56,7 @@ export function registerTraceScoreRoutes(
     const parsedParams = parseParams(reply, TraceParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     }
@@ -80,7 +77,7 @@ export function registerTraceScoreRoutes(
   });
 
   app.get('/api/scores/summary', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply
         .code(401)

@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   CreateEvalRunSchema,
@@ -11,6 +11,7 @@ import type { EvalInput } from '../evaluation/evaluators.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { fetchOutbound, validateResolvedOutboundUrl } from '../security/outbound-url.js';
 import { costCapRefusalOf, type SpendGate } from '../hardening/cost-caps.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 /** Ledger capability eval-route judge spend is booked under. */
 export const EVAL_JUDGE_CAPABILITY = 'eval-judge';
@@ -33,10 +34,6 @@ const ScoreInputSchema = z.object({
 });
 
 const EvalRunParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
-
-function orgOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
 
 /** Network policy for eval runs: hosts they may call and whether private addresses are allowed. */
 export interface EvalRouteConfig {
@@ -64,7 +61,7 @@ export function registerEvalRoutes(
     evalAgent.billedTo(spend, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY });
 
   app.get('/api/eval-runs', async (request, reply) => {
-    const organizationId = orgOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
@@ -77,7 +74,7 @@ export function registerEvalRoutes(
     const parsedParams = parseParams(reply, EvalRunParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    const organizationId = orgOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const item = repo.findRunByIdInOrg(id, organizationId);
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
@@ -85,7 +82,7 @@ export function registerEvalRoutes(
   });
 
   app.post('/api/eval-runs', async (request, reply) => {
-    const organizationId = orgOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsed = parseBody(reply, CreateEvalRunSchema, request.body);
     if (!parsed.ok) return;
@@ -98,7 +95,7 @@ export function registerEvalRoutes(
     const parsedParams = parseParams(reply, EvalRunParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    const organizationId = orgOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     if (!repo.findRunByIdInOrg(id, organizationId)) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Eval run not found' } });
     return reply.send(repo.findResultsByRunId(id));
@@ -108,7 +105,7 @@ export function registerEvalRoutes(
     const parsed = parseBody(reply, RunEvalSchema, request.body);
     if (!parsed.ok) return;
     const { evalRunId, getActualUrl } = parsed.data;
-    const organizationId = orgOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const outboundPolicy = { allowedHosts: config.allowedHosts, allowPrivateNetworks: config.allowPrivateNetworks };
     const outbound = await validateResolvedOutboundUrl(getActualUrl, outboundPolicy);
@@ -185,7 +182,7 @@ export function registerEvalRoutes(
     const evaluatorName = parsed.data.evaluator || 'llm-judge';
     let result;
     try {
-      result = await billedAgent(orgOf(request) ?? undefined).evaluate({
+      result = await billedAgent(organizationIdOf(request) ?? undefined).evaluate({
         actual: parsed.data.actual,
         expected: parsed.data.expected,
         inputs: parsed.data.inputs,

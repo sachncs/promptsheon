@@ -5,6 +5,7 @@ import { parseBody, parseParams } from './validate.js';
 import type { AuditChain } from '../audit/chain.js';
 import { requireAdmin } from '../middleware/admin.js';
 import { OutgoingWebhookRepo, type OutgoingWebhookRecord } from '../repos/outgoing-webhook.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 /**
  * Outgoing-webhook subscription store. The frontend `/app/webhooks` page
@@ -88,10 +89,6 @@ function actorOf(request: FastifyRequest): string {
   return request.userId ?? 'system';
 }
 
-function orgOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
-
 /**
  * Registers the webhook crud HTTP routes on the Fastify app. Serves `GET /api/webhooks`, `POST
  * /api/webhooks`, `PUT /api/webhooks/:id`, `DELETE /api/webhooks/:id`.
@@ -103,7 +100,7 @@ export function registerWebhookCrudRoutes(
   const store: WebhookStore = deps.repo ?? deps.store ?? new WebhookCrudStore();
 
   app.get('/api/webhooks', { preHandler: requireAdmin() }, async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply
         .code(401)
@@ -115,7 +112,7 @@ export function registerWebhookCrudRoutes(
   app.post('/api/webhooks', { preHandler: requireAdmin() }, async (request, reply) => {
     const parsed = parseBody(reply, CreateWebhookSchema, request.body);
     if (!parsed.ok) return;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     }
@@ -135,7 +132,7 @@ export function registerWebhookCrudRoutes(
   });
 
   app.put('/api/webhooks/:id', { preHandler: requireAdmin() }, async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsedParams = parseParams(reply, WebhookParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -158,7 +155,7 @@ export function registerWebhookCrudRoutes(
   });
 
   app.delete('/api/webhooks/:id', { preHandler: requireAdmin() }, async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsedParams = parseParams(reply, WebhookParamsSchema, request.params);
     if (!parsedParams.ok) return;

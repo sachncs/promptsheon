@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { TraceService } from '../application/trace-service.js';
 import { parseParams, parseQuery } from './validate.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const ListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -26,10 +27,6 @@ const PromptRiskQuerySchema = z.object({
 
 const TraceParamsSchema = z.object({ id: z.string().uuid() });
 
-function orgOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
-
 /**
  * GET /api/traces — list trace runs for the active org, newest first.
  * GET /api/traces/:id — fetch one run with its full span tree.
@@ -48,7 +45,7 @@ export function registerTraceRoutes(
     '/api/traces/rollup',
     { preHandler: deps.requireAdmin() },
     async (request, reply) => {
-      const orgId = orgOf(request);
+      const orgId = organizationIdOf(request);
       if (!orgId) {
         return reply
           .code(401)
@@ -66,7 +63,7 @@ export function registerTraceRoutes(
     '/api/traces/summary',
     { preHandler: deps.requireAdmin() },
     async (request, reply) => {
-      const orgId = orgOf(request);
+      const orgId = organizationIdOf(request);
       if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
       const parsed = parseQuery(reply, RollupQuerySchema, request.query);
       if (!parsed.ok) return;
@@ -78,7 +75,7 @@ export function registerTraceRoutes(
     '/api/traces/prompt-risk',
     { preHandler: deps.requireAdmin() },
     async (request, reply) => {
-      const orgId = orgOf(request);
+      const orgId = organizationIdOf(request);
       if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
       const parsed = parseQuery(reply, PromptRiskQuerySchema, request.query);
       if (!parsed.ok) return;
@@ -90,7 +87,7 @@ export function registerTraceRoutes(
     '/api/traces',
     { preHandler: deps.requireAdmin() },
     async (request, reply) => {
-      const orgId = orgOf(request);
+      const orgId = organizationIdOf(request);
       if (!orgId) {
         return reply
           .code(401)
@@ -110,7 +107,7 @@ export function registerTraceRoutes(
       const parsedParams = parseParams(reply, TraceParamsSchema, request.params);
       if (!parsedParams.ok) return;
       const { id } = parsedParams.data;
-      const orgId = orgOf(request);
+      const orgId = organizationIdOf(request);
       if (!orgId) {
         return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
       }

@@ -1,9 +1,10 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ManifestSchema, PaginationSchema, mergeDraftManifest } from '@promptsheon/shared';
 import type { VersionRepo } from '../repos/version.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const ListQuerySchema = PaginationSchema.extend({
   capabilityId: z.string().uuid().optional(),
@@ -20,13 +21,6 @@ const CreateVersionSchema = z.object({
 const VersionParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 const VersionManifestParamsSchema = z.object({ versionId: z.string().trim().min(1).max(255) });
 
-function requireOrganization(request: FastifyRequest, reply: FastifyReply): string | null {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
-  if (organizationId) return organizationId;
-  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-  return null;
-}
-
 /**
  * Registers the version HTTP routes on the Fastify app. Serves `GET /api/capability-versions`, `GET
  * /api/capability-versions/:id`, `GET /api/capability-versions/:versionId/manifest`, `POST
@@ -38,7 +32,7 @@ export function registerVersionRoutes(
   manifestRepo: ManifestRepo,
 ) {
   app.get('/api/capability-versions', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
@@ -48,7 +42,7 @@ export function registerVersionRoutes(
   });
 
   app.get('/api/capability-versions/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, VersionParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -59,7 +53,7 @@ export function registerVersionRoutes(
   });
 
   app.get('/api/capability-versions/:versionId/manifest', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, VersionManifestParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -86,7 +80,7 @@ export function registerVersionRoutes(
   });
 
   app.post('/api/capability-versions', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseBody(reply, CreateVersionSchema, request.body);
     if (!parsed.ok) return;
@@ -124,7 +118,7 @@ export function registerVersionRoutes(
   });
 
   app.delete('/api/capability-versions/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsedParams = parseParams(reply, VersionParamsSchema, request.params);
     if (!parsedParams.ok) return;

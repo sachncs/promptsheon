@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { EVIDENCE_EVENT_TYPES, type EvidenceRepo } from '../repos/evidence.js';
 import { parseParams, parseQuery } from './validate.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const EvidenceQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(500).default(100),
@@ -14,17 +15,13 @@ const EvidenceQuerySchema = z.strictObject({
 const TraceParamsSchema = z.strictObject({ id: z.string().min(1).max(255) });
 const TraceEvidenceQuerySchema = z.strictObject({ workspaceId: z.string().min(1).max(255).optional() });
 
-function organizationOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
-
 /** Tenant-scoped evidence timeline and export adapter. */
 export function registerEvidenceRoutes(
   app: FastifyInstance,
   deps: { repo: EvidenceRepo; requireAdmin: () => (request: FastifyRequest, reply: FastifyReply) => Promise<void> },
 ): void {
   app.get('/api/evidence', { preHandler: deps.requireAdmin() }, async (request, reply) => {
-    const organizationId = organizationOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsed = parseQuery(reply, EvidenceQuerySchema, request.query);
     if (!parsed.ok) return;
@@ -44,7 +41,7 @@ export function registerEvidenceRoutes(
   });
 
   app.get('/api/evidence/export', { preHandler: deps.requireAdmin() }, async (request, reply) => {
-    const organizationId = organizationOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsed = parseQuery(reply, EvidenceQuerySchema, request.query);
     if (!parsed.ok) return;
@@ -58,7 +55,7 @@ export function registerEvidenceRoutes(
   app.get('/api/traces/:id/evidence', { preHandler: deps.requireAdmin() }, async (request, reply) => {
     const parsed = parseParams(reply, TraceParamsSchema, request.params);
     if (!parsed.ok) return;
-    const organizationId = organizationOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const query = parseQuery(reply, TraceEvidenceQuerySchema, request.query);
     if (!query.ok) return;

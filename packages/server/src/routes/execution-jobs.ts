@@ -1,9 +1,10 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { DurableExecutionService, ExecutionWorkspaceScopeError, UserQuotaExceededError } from '../application/durable-execution-service.js';
 import type { WorkspaceRepo } from '../repos/workspace.js';
 import { ExecutionQueueCapacityError, IdempotencyConflictError } from '../repos/execution-job.js';
 import { parseBody, parseParams } from './validate.js';
+import { organizationIdOf, requireOrganizationId } from '../middleware/org-context.js';
 
 const CreateJobSchema = z.strictObject({
   agentHash: z.string().regex(/^[0-9a-f]{64}$/),
@@ -15,21 +16,10 @@ const JobParamsSchema = z.strictObject({ id: z.string().uuid() });
 const WorkspaceParamsSchema = z.strictObject({ workspaceId: z.string().uuid() });
 const WorkspaceJobParamsSchema = WorkspaceParamsSchema.extend(JobParamsSchema.shape);
 
-function organizationIdOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
-
-function requireOrganization(request: FastifyRequest, reply: FastifyReply): string | null {
-  const organizationId = organizationIdOf(request);
-  if (organizationId) return organizationId;
-  void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-  return null;
-}
-
 /** HTTP adapter for durable, asynchronous execution jobs. */
 export function registerExecutionJobRoutes(app: FastifyInstance, deps: { service: DurableExecutionService; workspaceRepo: WorkspaceRepo }): void {
   app.post('/api/workspaces/:workspaceId/execution-jobs', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const params = parseParams(reply, WorkspaceParamsSchema, request.params);
     if (!params.ok || !deps.workspaceRepo.findByIdInOrg(params.data.workspaceId, organizationId)) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'workspace not found' } });
@@ -48,13 +38,13 @@ export function registerExecutionJobRoutes(app: FastifyInstance, deps: { service
   });
 
   app.get('/api/execution-jobs/metrics', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     return reply.send(deps.service.metrics(organizationId));
   });
 
   app.get('/api/workspaces/:workspaceId/execution-jobs/:id', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseParams(reply, WorkspaceJobParamsSchema, request.params);
     if (!parsed.ok) return;
@@ -67,7 +57,7 @@ export function registerExecutionJobRoutes(app: FastifyInstance, deps: { service
   });
 
   app.post('/api/workspaces/:workspaceId/execution-jobs/:id/cancel', async (request, reply) => {
-    const organizationId = requireOrganization(request, reply);
+    const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseParams(reply, WorkspaceJobParamsSchema, request.params);
     if (!parsed.ok) return;

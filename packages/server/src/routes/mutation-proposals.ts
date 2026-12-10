@@ -5,6 +5,7 @@ import type { MutationProposalRepo } from '../repos/mutation-proposal.js';
 import type { MutationPromotionService } from '../application/mutation-promotion-service.js';
 import type { MutationEvaluationService } from '../application/mutation-evaluation-service.js';
 import { registerFallbackRouteDoc } from '../openapi.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const MutationKindSchema = z.enum(['prompt', 'guardrail', 'model', 'routing', 'context', 'tool', 'permission', 'execution', 'memory', 'budget']);
 const ProposalStatusSchema = z.enum(['proposed', 'validated', 'approved', 'rejected', 'abandoned']);
@@ -42,10 +43,6 @@ const EvaluationSchema = z.object({
 interface OrgRequest {
   orgContext?: { orgId?: string };
   agentOrgId?: string;
-}
-
-function organizationIdOf(request: OrgRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
 }
 
 /** Collaborators injected into the mutation proposal route registration. */

@@ -4,6 +4,7 @@ import type { CostBudgetRepo } from '../repos/budget.js';
 import type { CostForecastService } from '../analysis/forecast.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
+import { assertOrgScope } from '../middleware/org-context.js';
 
 const CreateBudgetSchema = z.object({
   organizationId: z.string().min(1),
@@ -36,23 +37,6 @@ const BudgetParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 export interface BudgetDeps {
   budgetRepo: CostBudgetRepo;
   forecastService: CostForecastService;
-}
-
-function activeOrg(request: { orgContext?: { orgId?: string }; agentOrgId?: string }): string | undefined {
-  return request.orgContext?.orgId ?? request.agentOrgId;
-}
-
-function assertOrgScope(
-  request: { orgContext?: { orgId?: string }; agentOrgId?: string },
-  requestedOrgId: string,
-  reply: { code: (status: number) => { send: (body: unknown) => unknown } },
-): boolean {
-  const current = activeOrg(request);
-  if (current && current !== requestedOrgId) {
-    void reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
-    return false;
-  }
-  return true;
 }
 
 /**

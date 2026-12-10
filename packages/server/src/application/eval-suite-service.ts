@@ -50,13 +50,9 @@ export interface GraderFactory {
 
 /** Persistence port for tenant-aware suite and version lookup. */
 export interface EvalSuiteStore {
-  findById(id: string): EvalSuite | null;
   findByIdInOrg(id: string, organizationId: string): EvalSuite | null;
-  findVersion(id: string, version: number): EvalSuiteVersion | null;
   findVersionInOrg(id: string, version: number, organizationId: string): EvalSuiteVersion | null;
-  findVersionById(id: string): EvalSuiteVersion | null;
   findVersionByIdInOrg(id: string, organizationId: string): EvalSuiteVersion | null;
-  list(): EvalSuite[];
   listForRepositoryInOrg(repositoryId: string, organizationId: string): EvalSuite[];
 }
 
@@ -145,21 +141,15 @@ export class EvalSuiteService {
 
   run(
     suiteId: string,
-    organizationId: string | undefined,
+    organizationId: string,
     input: EvalSuiteRunInput,
   ): EvalSuiteRunResult {
-    const suite = organizationId
-      ? this.store.findByIdInOrg(suiteId, organizationId)
-      : this.store.findById(suiteId);
+    const suite = this.store.findByIdInOrg(suiteId, organizationId);
     if (!suite) return { kind: 'suite-not-found' };
 
     const version = input.suiteVersionId
-      ? organizationId
-        ? this.store.findVersionByIdInOrg(input.suiteVersionId, organizationId)
-        : this.store.findVersionById(input.suiteVersionId)
-      : organizationId
-        ? this.store.findVersionInOrg(suiteId, suite.currentVersion, organizationId)
-        : this.store.findVersion(suiteId, suite.currentVersion);
+      ? this.store.findVersionByIdInOrg(input.suiteVersionId, organizationId)
+      : this.store.findVersionInOrg(suiteId, suite.currentVersion, organizationId);
     if (!version) return { kind: 'version-not-found' };
 
     const trials = input.trials;
@@ -236,14 +226,10 @@ export class EvalSuiteService {
    * only when every suite passes; a suite whose current version cannot be
    * found counts as a regression with score 0.
    */
-  gate(repositoryId: string, organizationId: string | undefined, trials: EvalTrial[]): EvalGateSummary {
-    const suites = organizationId
-      ? this.store.listForRepositoryInOrg(repositoryId, organizationId)
-      : this.store.list();
+  gate(repositoryId: string, organizationId: string, trials: EvalTrial[]): EvalGateSummary {
+    const suites = this.store.listForRepositoryInOrg(repositoryId, organizationId);
     const summaries = suites.flatMap((suite) => {
-      const version = organizationId
-        ? this.store.findVersionInOrg(suite.id, suite.currentVersion, organizationId)
-        : this.store.findVersion(suite.id, suite.currentVersion);
+      const version = this.store.findVersionInOrg(suite.id, suite.currentVersion, organizationId);
       // A suite that cannot be graded must block the gate, not drop out of it.
       if (!version) return [{ suiteId: suite.id, suiteName: suite.name, ok: false, rawScore: 0, threshold: suite.passThreshold }];
       const runner = this.graders.create(version.graderConfig);

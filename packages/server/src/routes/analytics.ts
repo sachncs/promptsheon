@@ -1,7 +1,8 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { UserAnalyticsRepo } from '../repos/user-analytics.js';
 import { parseQuery } from './validate.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const UserAnalyticsDaysQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(365).default(30),
@@ -16,10 +17,6 @@ const UserAnalyticsPathSchema = z.object({
   userId: z.string().min(1).max(120),
 });
 
-function orgOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
-
 /**
  * GET  /api/analytics/users/:userId?days= — per-user daily usage.
  * GET  /api/analytics/leaderboard?days=&limit= — top consumers
@@ -32,7 +29,7 @@ export function registerAnalyticsRoutes(
   deps: { repo: UserAnalyticsRepo },
 ) {
   app.get('/api/analytics/users/:userId', async (request, reply) => {
-    const organizationId = orgOf(request);
+    const organizationId = organizationIdOf(request);
     if (!organizationId) {
       return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     }
@@ -49,7 +46,7 @@ export function registerAnalyticsRoutes(
   });
 
   app.get('/api/analytics/leaderboard', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply
         .code(401)
@@ -62,7 +59,7 @@ export function registerAnalyticsRoutes(
   });
 
   app.get('/api/analytics/org-totals', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) {
       return reply
         .code(401)

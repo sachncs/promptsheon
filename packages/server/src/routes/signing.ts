@@ -7,6 +7,7 @@ import type { RepositoryService } from '../application/repository-service.js';
 import { commitInputPayload } from '@promptsheon/shared';
 import { parseBody, parseParams } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const UploadKeySchema = z.object({
   organizationId: z.string(),
@@ -43,10 +44,6 @@ export interface SigningDeps {
   signingKeyRepo: SigningKeyRepo;
   /** True when the caller may register or deactivate the organization's keys. */
   adminOnly: (request: FastifyRequest) => boolean;
-}
-
-function organizationIdOf(request: { orgContext?: { orgId?: string }; agentOrgId?: string }): string | undefined {
-  return request.orgContext?.orgId ?? request.agentOrgId;
 }
 
 /** Canonical payload the operator signs for a commit. */

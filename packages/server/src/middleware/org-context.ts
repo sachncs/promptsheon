@@ -103,7 +103,7 @@ export function assertOrgScope(
   requestedOrgId: string,
   reply: FastifyReply,
 ): boolean {
-  const activeOrgId = request.orgContext?.orgId ?? request.agentOrgId;
+  const activeOrgId = organizationIdOf(request);
   if (!activeOrgId || activeOrgId !== requestedOrgId) {
     void reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
     return false;
@@ -112,12 +112,21 @@ export function assertOrgScope(
 }
 
 /**
+ * The organization the request is authenticated for — a member's
+ * organization or an agent credential's — or null when there is none. Use
+ * {@link requireOrganizationId} to also answer 401 in that case.
+ */
+export function organizationIdOf(request: FastifyRequest): string | null {
+  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
+}
+
+/**
  * Returns the organization the request is authenticated for — a member's
  * organization or an agent credential's — or replies 401 `NO_ORG_CONTEXT`
  * and returns null when there is none.
  */
 export function requireOrganizationId(request: FastifyRequest, reply: FastifyReply): string | null {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
+  const organizationId = organizationIdOf(request);
   if (organizationId) return organizationId;
   void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
   return null;

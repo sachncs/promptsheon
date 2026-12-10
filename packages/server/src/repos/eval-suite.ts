@@ -143,19 +143,6 @@ export class EvalSuiteRepo {
       WHERE w.org_id = ?`;
   }
 
-  list(capabilityId?: string): EvalSuite[] {
-    if (capabilityId) {
-      const rows = this.db
-        .prepare('SELECT * FROM eval_suites WHERE capability_id = ? ORDER BY created_at DESC')
-        .all(capabilityId) as SuiteRow[];
-      return rows.map(toSuite);
-    }
-    const rows = this.db
-      .prepare('SELECT * FROM eval_suites ORDER BY created_at DESC')
-      .all() as SuiteRow[];
-    return rows.map(toSuite);
-  }
-
   listInOrg(organizationId: string, capabilityId?: string): EvalSuite[] {
     const capabilityFilter = capabilityId ? ' AND s.capability_id = ?' : '';
     const params = capabilityId ? [organizationId, capabilityId] : [organizationId];
@@ -180,7 +167,7 @@ export class EvalSuiteRepo {
     return rows.map(toSuite);
   }
 
-  findById(id: string): EvalSuite | null {
+  private findById(id: string): EvalSuite | null {
     const row = this.db
       .prepare('SELECT * FROM eval_suites WHERE id = ?')
       .get(id) as SuiteRow | undefined;
@@ -233,10 +220,10 @@ export class EvalSuiteRepo {
   }, organizationId: string): { suite: EvalSuite; version: EvalSuiteVersion } | null {
     if (!this.capabilityBelongsToOrg(input.capabilityId, organizationId)) return null;
     if (input.repositoryId && !this.repositoryBelongsToOrg(input.repositoryId, organizationId)) return null;
-    return this.create(input);
+    return this.insert(input);
   }
 
-  create(input: {
+  private insert(input: {
     capabilityId: string;
     repositoryId: string | null;
     name: string;
@@ -303,7 +290,7 @@ export class EvalSuiteRepo {
     return rows.map(toVersion);
   }
 
-  findVersionById(id: string): EvalSuiteVersion | null {
+  private findVersionById(id: string): EvalSuiteVersion | null {
     const row = this.db
       .prepare('SELECT * FROM eval_suite_versions WHERE id = ?')
       .get(id) as VersionRow | undefined;
@@ -318,13 +305,6 @@ export class EvalSuiteRepo {
          ${this.capabilityScope()} AND v.id = ?`,
       )
       .get(organizationId, id) as VersionRow | undefined;
-    return row ? toVersion(row) : null;
-  }
-
-  findVersion(suiteId: string, version: number): EvalSuiteVersion | null {
-    const row = this.db
-      .prepare('SELECT * FROM eval_suite_versions WHERE suite_id = ? AND version = ?')
-      .get(suiteId, version) as VersionRow | undefined;
     return row ? toVersion(row) : null;
   }
 
@@ -388,12 +368,6 @@ export class EvalSuiteRepo {
     `).run(finishedAt, error.slice(0, 2000), id);
   }
 
-  listRuns(suiteId: string): EvalSuiteRun[] {
-    return (this.db.prepare(
-      'SELECT * FROM eval_suite_runs WHERE suite_id = ? ORDER BY started_at DESC',
-    ).all(suiteId) as SuiteRunRow[]).map(toRun);
-  }
-
   listRunsInOrg(suiteId: string, organizationId: string): EvalSuiteRun[] {
     return (this.db.prepare(`
       SELECT r.* FROM eval_suite_runs r
@@ -404,11 +378,6 @@ export class EvalSuiteRepo {
       WHERE r.suite_id = ? AND w.org_id = ?
       ORDER BY r.started_at DESC
     `).all(suiteId, organizationId) as SuiteRunRow[]).map(toRun);
-  }
-
-  findRun(id: string): EvalSuiteRun | null {
-    const row = this.db.prepare('SELECT * FROM eval_suite_runs WHERE id = ?').get(id) as SuiteRunRow | undefined;
-    return row ? toRun(row) : null;
   }
 
   findRunInOrg(id: string, organizationId: string): EvalSuiteRun | null {
@@ -446,14 +415,6 @@ interface ReviewRow {
 export class HumanReviewRepo {
   constructor(private db: Database.Database) {}
 
-  listOpen(): ReviewRow[] {
-    return this.db
-      .prepare(
-        'SELECT * FROM human_review_queue WHERE decided_at IS NULL ORDER BY submitted_at ASC',
-      )
-      .all() as ReviewRow[];
-  }
-
   listOpenInOrg(organizationId: string): ReviewRow[] {
     return this.db
       .prepare(
@@ -487,17 +448,6 @@ export class HumanReviewRepo {
       decision: null,
       notes: null,
     };
-  }
-
-  decide(id: string, reviewerId: string, decision: 'approve' | 'reject', notes: string | null): ReviewRow | null {
-    this.db
-      .prepare(
-        `UPDATE human_review_queue
-         SET reviewer_id = ?, decided_at = ?, decision = ?, notes = ?
-         WHERE id = ?`,
-      )
-      .run(reviewerId, new Date().toISOString(), decision, notes, id);
-    return this.findById(id);
   }
 
   decideInOrg(id: string, organizationId: string, reviewerId: string, decision: 'approve' | 'reject', notes: string | null): ReviewRow | null {

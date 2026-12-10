@@ -7,10 +7,7 @@ import type { UserRepo } from '../repos/user.js';
 import type { MembershipRepo } from '../repos/org.js';
 import type { VaultRepo } from '../repos/vault.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
-
-function orgOf(request: FastifyRequest): string | null {
-  return request.orgContext?.orgId ?? request.agentOrgId ?? null;
-}
+import { organizationIdOf } from '../middleware/org-context.js';
 
 function actorRole(request: FastifyRequest): string {
   return request.orgContext?.role ?? 'reader';
@@ -91,14 +88,14 @@ export function registerTeamRoutes(
 ) {
   // ===== Teams =====
   app.get('/api/teams', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     const items = deps.teamRepo.listByOrg(orgId);
     return reply.send({ items });
   });
 
   app.post('/api/teams', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     if (actorRole(request) !== 'admin') return reply.code(403).send({ error: { code: 'INSUFFICIENT_ROLE' } });
     const parsed = parseBody(reply, CreateTeamSchema, request.body);
@@ -119,7 +116,7 @@ export function registerTeamRoutes(
     const parsedParams = parseParams(reply, TeamParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     const parsed = parseBody(reply, AddMemberSchema, request.body);
     if (!parsed.ok) return;
@@ -141,7 +138,7 @@ export function registerTeamRoutes(
     const parsedParams = parseParams(reply, TeamMemberParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { teamId, userId } = parsedParams.data;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     if (actorRole(request) !== 'admin') return reply.code(403).send({ error: { code: 'INSUFFICIENT_ROLE' } });
     const ok = deps.teamRepo.removeMemberInOrg(teamId, orgId, userId);
@@ -159,7 +156,7 @@ export function registerTeamRoutes(
 
   // ===== SSO config =====
   app.post('/api/auth/oidc/config', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     if (actorRole(request) !== 'admin') return reply.code(403).send({ error: { code: 'INSUFFICIENT_ROLE' } });
     const schema = z.object({
@@ -210,7 +207,7 @@ export function registerTeamRoutes(
   });
 
   app.get('/api/auth/oidc/config', async (request, reply) => {
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     if (actorRole(request) !== 'admin') return reply.code(403).send({ error: { code: 'INSUFFICIENT_ROLE' } });
     const config = deps.ssoConfigRepo.get(orgId);
@@ -251,7 +248,7 @@ export function registerTeamRoutes(
 
   app.get('/api/scim/v2/Users', async (request, reply) => {
     if (!(await scimAuth(request, reply))) return;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     if (!deps.userRepo || !deps.membershipRepo) {
       return reply.code(503).send({ error: { code: 'SCIM_NOT_CONFIGURED', message: 'SCIM persistence is not configured' } });
@@ -271,7 +268,7 @@ export function registerTeamRoutes(
 
   app.post('/api/scim/v2/Users', async (request, reply) => {
     if (!(await scimAuth(request, reply))) return;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     const parsed = parseBody(reply, ScimUserSchema, request.body);
     if (!parsed.ok) return;
@@ -299,7 +296,7 @@ export function registerTeamRoutes(
 
   app.patch('/api/scim/v2/Users/:id', async (request, reply) => {
     if (!(await scimAuth(request, reply))) return;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     if (!deps.userRepo || !deps.membershipRepo) {
       return reply.code(503).send({ error: { code: 'SCIM_NOT_CONFIGURED', message: 'SCIM persistence is not configured' } });
@@ -322,7 +319,7 @@ export function registerTeamRoutes(
 
   app.delete('/api/scim/v2/Users/:id', async (request, reply) => {
     if (!(await scimAuth(request, reply))) return;
-    const orgId = orgOf(request);
+    const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     if (!deps.membershipRepo) {
       return reply.code(503).send({ error: { code: 'SCIM_NOT_CONFIGURED', message: 'SCIM persistence is not configured' } });
