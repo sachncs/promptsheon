@@ -216,6 +216,9 @@ export class AuditChain {
    * stores an entry its own {@link verify} would reject. Replaying a stored frame is a no-op
    * reported as `duplicate`, which keeps the replicator's retries idempotent.
    *
+   * A replica must not also {@link append} entries of its own: a local entry moves the head to a
+   * row the primary never produced, so every later frame fails with `CHAIN_MISMATCH`.
+   *
    * @throws {AuditIngestError} when the frame would break or fork the chain.
    */
   ingest(frame: AuditReplicationFrame): { duplicate: boolean } {

@@ -58,13 +58,25 @@ and they accept nothing but `Authorization: Bearer <token>`: organization API
 keys are refused. A production replica without a token refuses to start; a
 primary must not set the token.
 
+Known limitation: this release does not yet serve those two routes even on a
+configured replica, so an HTTP replica target answers 404 and the daemon exits
+on its first resume query. Replicate to a `file:` target until it does.
+
+A replica must take no writes of its own that append audit entries (users,
+API keys, workflow runs and so on). A local entry moves the replica's head to
+its own row, after which every replicated frame is refused with
+`409 CHAIN_MISMATCH` and replication stops for good. Use the replica only for
+reads and `GET /api/audit/verify` until it is promoted.
+
 The replica accepts a frame only if it extends its own chain: the frame's
 previous hash is the replica's head and its entry hash matches its content.
 
-- `409 CHAIN_MISMATCH`: a frame is missing or the primary's chain forked.
-  Restart the daemon; it resumes from the replica's `replication-state`. If it
-  persists, compare `GET /api/audit/state` on both hosts and run
-  `GET /api/audit/verify` on the primary.
+- `409 CHAIN_MISMATCH`: a frame is missing, the primary's chain forked, or
+  the replica appended an entry of its own. Restart the daemon; it resumes
+  from the replica's `replication-state`. If it persists, compare
+  `GET /api/audit/state` on both hosts and run `GET /api/audit/verify` on the
+  primary. A replica that appended its own entries must be rebuilt from a copy
+  of the primary.
 - `409 CONFLICT`: the replica holds a different entry under the same id.
   Treat it as tampering on one side; do not delete rows to clear it.
 - `422 HASH_MISMATCH`: the frame does not match its hash. Treat it as
