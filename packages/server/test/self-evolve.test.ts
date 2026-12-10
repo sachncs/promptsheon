@@ -135,7 +135,7 @@ describe('self-evolve', () => {
     it("evolves the release manifest under the capability's threshold, budget and organization, never activating anything", async () => {
       await runToEnd();
       const call = evolver.calls[0]!;
-      expect(call.options).toMatchObject({ approvalMode: 'proposal', organizationId: ORG, passThreshold: 0.8, costBudget: 0.5, maxIterations: 3 });
+      expect(call.options).toMatchObject({ organizationId: ORG, passThreshold: 0.8, costBudget: 0.5, maxIterations: 3 });
       expect(call.options.datasetIds).toBeUndefined();
       expect(call.manifest.metadata['capabilityId']).toBe(CAP);
     });

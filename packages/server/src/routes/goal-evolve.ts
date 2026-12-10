@@ -41,7 +41,6 @@ export function registerGoalEvolveRoutes(
         maxIterations: parsed.data.maxIterations,
         cooldownMs: parsed.data.cooldownMs,
         costBudget: parsed.data.costBudget,
-        approvalMode: 'proposal',
         organizationId,
       });
       return reply.send(result);

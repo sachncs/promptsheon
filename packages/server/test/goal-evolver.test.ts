@@ -186,7 +186,7 @@ describe('GoalBasedEvolutionAgent', () => {
     });
   });
 
-  describe('direct mode', () => {
+  describe('scoring and history', () => {
     function datasetAgent(score: (prompt: string, caseId: string) => number, extra: Partial<ConstructorParameters<typeof GoalBasedEvolutionAgent>[0]> = {}) {
       const evaluator = scriptedEvaluator(score);
       const agent = build({
@@ -197,7 +197,7 @@ describe('GoalBasedEvolutionAgent', () => {
       return { agent, evaluator };
     }
     const datasetManifest = (threshold = 0.95) => manifestWithPrompt('v1', { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: threshold } });
-    const direct = { ...opts, organizationId: 'org-1' };
+    const scoped = { ...opts, organizationId: 'org-1' };
 
     it('revises with the local simulator and no provider key', async () => {
       const result = await build().evolve('h', manifestWithPrompt('x', { evaluation: { datasets: [], scorers: [], passThreshold: 0.99 } }), { ...opts, maxIterations: 2 });
@@ -205,16 +205,20 @@ describe('GoalBasedEvolutionAgent', () => {
       expect(result.history.map((entry) => entry.revised)).toEqual([false, true]);
     });
 
-    it('adopts a candidate that improves on held-out cases and passes', async () => {
+    it('files an improving candidate as a proposal and keeps returning the baseline', async () => {
       const { agent } = datasetAgent((prompt) => (prompt === 'v2' ? 1 : 0.3), {
         reviserModel: new ScriptedModel([revision('v2')]),
         config: liveConfig(),
+        mutationProposalRepo: new MutationProposalRepo(db),
       });
-      const result = await agent.evolve('h', datasetManifest(), direct);
+      const result = await agent.evolve('h', datasetManifest(), scoped);
 
-      expect(result.passed).toBe(true);
-      expect(result.bestScore).toBe(1);
-      expect(result.manifestHash).toBe('cas-hash-1');
+      expect(result.error).toBeUndefined();
+      expect(result.passed).toBe(false);
+      expect(result.manifestHash).toBe('h');
+      expect(result.bestScore).toBeCloseTo(0.3);
+      expect(result.pendingApproval).toBe(true);
+      expect(result.proposals).toHaveLength(1);
       expect(result.iterations).toBe(2);
     });
 
@@ -223,7 +227,7 @@ describe('GoalBasedEvolutionAgent', () => {
         reviserModel: new ScriptedModel([revision('v2'), revision('v3')]),
         config: liveConfig(),
       });
-      const result = await agent.evolve('h', datasetManifest(), direct);
+      const result = await agent.evolve('h', datasetManifest(), scoped);
 
       expect(result.passed).toBe(false);
       expect(result.manifestHash).toBe('h');
@@ -234,7 +238,7 @@ describe('GoalBasedEvolutionAgent', () => {
 
     it('does not revise on the final iteration, so every returned manifest was scored', async () => {
       const { agent } = datasetAgent(() => 0.5, { reviserModel: new ScriptedModel([revision('v2')]), config: liveConfig() });
-      const result = await agent.evolve('h', datasetManifest(), { ...direct, maxIterations: 2 });
+      const result = await agent.evolve('h', datasetManifest(), { ...scoped, maxIterations: 2 });
 
       expect(result.history).toHaveLength(2);
       expect(new Set(result.history.map((entry) => entry.manifestHash))).toContain(result.manifestHash);
@@ -247,11 +251,12 @@ describe('GoalBasedEvolutionAgent', () => {
         config: liveConfig(),
         goalEvolutionRepo: repo,
       });
-      await agent.evolve('h', datasetManifest(0.99), direct);
+      await agent.evolve('h', datasetManifest(0.99), scoped);
 
+      // v2 beats v1 by more than the margin, so the run files it as a proposal and ends.
       const saved = repo.findByManifestHash('h')?.state;
-      expect(saved?.history.map((entry) => entry.manifestHash)).toEqual(['h', 'cas-hash-1', 'cas-hash-2']);
-      expect(saved?.bestHash).toBe('cas-hash-2');
+      expect(saved?.history.map((entry) => entry.manifestHash)).toEqual(['h', 'cas-hash-1']);
+      expect(saved?.bestHash).toBe('h');
     });
 
     it('surfaces a reviser failure as the run error and keeps the baseline', async () => {
@@ -259,7 +264,7 @@ describe('GoalBasedEvolutionAgent', () => {
         reviserModel: new ScriptedModel([errorTurn(new Error('LLM rate limit'))]),
         config: liveConfig(),
       });
-      const result = await agent.evolve('h', datasetManifest(), direct);
+      const result = await agent.evolve('h', datasetManifest(), scoped);
 
       expect(result.error).toContain('LLM rate limit');
       expect(result.manifestHash).toBe('h');
@@ -269,7 +274,7 @@ describe('GoalBasedEvolutionAgent', () => {
       const reviser = new ScriptedModel(Array.from({ length: 6 }, () => structuredOutputTurn({ unexpected: true })));
       const { agent } = datasetAgent(() => 0.3, { reviserModel: reviser, config: liveConfig() });
 
-      const result = await agent.evolve('h', datasetManifest(), direct);
+      const result = await agent.evolve('h', datasetManifest(), scoped);
 
       expect(result.error).toContain('revision failed: no valid structured output after 3 attempts');
       expect(reviser.calls).toHaveLength(3);
@@ -278,7 +283,7 @@ describe('GoalBasedEvolutionAgent', () => {
 
     it('rejects a revision that returns the current prompt unchanged', async () => {
       const { agent } = datasetAgent(() => 0.3, { reviserModel: new ScriptedModel([revision('v1')]), config: liveConfig() });
-      const result = await agent.evolve('h', datasetManifest(), direct);
+      const result = await agent.evolve('h', datasetManifest(), scoped);
       expect(result.error).toContain('unchanged');
     });
   });
@@ -288,7 +293,7 @@ describe('GoalBasedEvolutionAgent', () => {
     const { holdout, train } = splitCases(cases, 0.3);
     const heldOutIds = new Set(holdout.map((testCase) => testCase.id));
     const manifest = manifestWithPrompt('v1', { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: 0.95 } });
-    const proposalOptions = { ...opts, organizationId: 'org-1', approvalMode: 'proposal' as const };
+    const proposalOptions = { ...opts, organizationId: 'org-1' };
 
     it('never shows held-out cases to the reviser', async () => {
       const reviser = new ScriptedModel([revision('v2')]);
@@ -426,7 +431,7 @@ describe('GoalBasedEvolutionAgent', () => {
         mutationProposalRepo: new MutationProposalRepo(db),
         datasetRepo: datasetRepo(makeCases(4)) as never,
         evaluationAgent: scriptedEvaluator((prompt) => (prompt.includes('strong') ? 0.95 : 0.2)).agent as never,
-      }).evolve('h', flat, { ...opts, organizationId: 'org-1', approvalMode: 'proposal' });
+      }).evolve('h', flat, { ...opts, organizationId: 'org-1' });
 
       expect(result.error).toBeUndefined();
       expect(result.proposals).toHaveLength(1);

@@ -61,8 +61,6 @@ export interface EvolutionOptions {
   cooldownMs: number;
   /** Hard cap in USD across executions, judge calls and reviser calls. */
   costBudget: number;
-  /** Production requests use proposal mode so a candidate cannot activate silently. */
-  approvalMode?: 'direct' | 'proposal';
   organizationId?: string;
   /** Share of dataset cases the reviser never sees (default 0.3). */
   holdoutFraction?: number;
@@ -108,8 +106,8 @@ export interface EvolutionResult {
   totalCost: number;
   history: IterationRecord[];
   error?: string;
-  pendingApproval?: boolean;
-  proposals?: MutationProposal[];
+  pendingApproval: boolean;
+  proposals: MutationProposal[];
 }
 
 const RevisionSchema = z.object({
@@ -191,9 +189,10 @@ interface RunContext {
  * 3. Otherwise asks the reviser for a new prompt for the weakest node,
  *    scores the candidate, and accepts it only if it beats the baseline on
  *    held-out dataset cases the reviser never saw, by a margin.
- * 4. In `proposal` mode an accepted candidate becomes a mutation proposal
- *    whose evaluation stays pending: only an independent eval-suite run can
- *    make it approvable. In `direct` mode it becomes the new baseline.
+ * 4. An accepted candidate becomes a mutation proposal whose evaluation
+ *    stays pending: only an independent eval-suite run can make it
+ *    approvable. A run never adopts a candidate itself, so it returns the
+ *    baseline, and with it the run ends.
  *
  * Hard caps: maxIterations, cooldownMs, a USD cost budget checked before
  * every spend, one run per manifest, and a global concurrency limit.
@@ -239,6 +238,8 @@ export class GoalBasedEvolutionAgent {
         totalCost: 0,
         history: [],
         error: `invalid DAG: ${validation.errors.join('; ')}`,
+        pendingApproval: false,
+        proposals: [],
       };
     }
 
@@ -260,11 +261,12 @@ export class GoalBasedEvolutionAgent {
     const history: IterationRecord[] = [];
     const proposals: MutationProposal[] = [];
     const snapshots: EvolutionSnapshot[] = [];
+    // The baseline is the only manifest a run can return: an improving
+    // candidate becomes a proposal that an independent eval-suite run must
+    // approve, so one noisy judged win can never replace a live agent.
     let baseline: ScoredManifest | null = null;
-    let best: ScoredManifest | null = null;
     let lastError: string | undefined;
     let passed = false;
-    const proposalMode = options.approvalMode === 'proposal';
 
     for (let i = 0; i < options.maxIterations; i++) {
       const spentBefore = context.meter.spentUsd;
@@ -278,17 +280,16 @@ export class GoalBasedEvolutionAgent {
           scored = await this.assess(context, manifest, manifestHash, executionId, 'baseline');
           baseline = scored;
         } else {
-          if (!baseline || !best) break;
+          if (!baseline) break;
           if (options.cooldownMs > 0) await new Promise((resolve) => setTimeout(resolve, options.cooldownMs));
-          const base = proposalMode ? baseline : best;
-          if (!base.weakestNode) {
+          if (!baseline.weakestNode) {
             lastError = 'no weakest node identified';
             break;
           }
-          const revision = await this.reviseNode(context, base, base.weakestNode);
-          const nextManifest = this.applyRevision(base.manifest, base.weakestNode, revision);
+          const revision = await this.reviseNode(context, baseline, baseline.weakestNode);
+          const nextManifest = this.applyRevision(baseline.manifest, baseline.weakestNode, revision);
           const candidateHash = await this.persistManifest(nextManifest);
-          candidate = { manifest: nextManifest, hash: candidateHash, nodeId: base.weakestNode, revision };
+          candidate = { manifest: nextManifest, hash: candidateHash, nodeId: baseline.weakestNode, revision };
           this.broadcast('evolution_iteration', { iteration: i + 1, manifestHash: candidateHash });
           scored = await this.assess(context, nextManifest, candidateHash, executionId, 'candidate');
         }
@@ -311,7 +312,6 @@ export class GoalBasedEvolutionAgent {
 
       const threshold = passThresholdOf(options, manifest);
       if (!candidate) {
-        best = scored;
         if (scored.score >= threshold) {
           passed = true;
           break;
@@ -319,26 +319,18 @@ export class GoalBasedEvolutionAgent {
         continue;
       }
 
-      const reference = proposalMode ? baseline : best;
-      if (!reference || !isImprovement(scored, reference, options.minImprovement ?? DEFAULT_MIN_IMPROVEMENT)) continue;
-
-      if (proposalMode) {
-        try {
-          const proposal = this.fileProposal(options, reference, scored, candidate, executionId);
-          proposals.push(proposal);
-          record.proposalId = proposal.id;
-        } catch (error) {
-          lastError = `revision failed: ${errorMessage(error)}`;
-        }
-        break;
+      if (!baseline || !isImprovement(scored, baseline, options.minImprovement ?? DEFAULT_MIN_IMPROVEMENT)) continue;
+      try {
+        const proposal = this.fileProposal(options, baseline, scored, candidate, executionId);
+        proposals.push(proposal);
+        record.proposalId = proposal.id;
+      } catch (error) {
+        lastError = `revision failed: ${errorMessage(error)}`;
       }
-      best = scored;
-      if (scored.score >= threshold) {
-        passed = true;
-        break;
-      }
+      break;
     }
 
+    const best = baseline;
     if (passed && best) this.broadcast('evolution_passed', { iteration: history.length, score: best.score });
 
     const resultHash = best?.hash ?? manifestHash;
@@ -361,7 +353,8 @@ export class GoalBasedEvolutionAgent {
       totalCost: context.meter.spentUsd,
       history,
       ...(lastError ? { error: lastError } : {}),
-      ...(proposalMode ? { pendingApproval: proposals.length > 0, proposals } : {}),
+      pendingApproval: proposals.length > 0,
+      proposals,
     };
   }
 
@@ -382,7 +375,7 @@ export class GoalBasedEvolutionAgent {
     executionId: string,
   ): MutationProposal {
     if (!this.deps.mutationProposalRepo || !options.organizationId) {
-      throw new Error('proposal mode requires mutation proposal storage and organization context');
+      throw new Error('filing a proposal requires mutation proposal storage and organization context');
     }
     const promptOf = (manifest: Manifest) => promptAt(manifest, candidate.nodeId) ?? '';
     const simulated = this.deps.config.llm.defaultProvider === 'simulated';

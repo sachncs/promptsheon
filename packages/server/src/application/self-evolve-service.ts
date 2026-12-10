@@ -148,7 +148,6 @@ export class SelfEvolveService {
       maxIterations: CYCLE_MAX_ITERATIONS,
       cooldownMs: 0,
       costBudget: this.deps.config.selfEvolve.cycleBudgetUsd ?? DEFAULT_CYCLE_BUDGET_USD,
-      approvalMode: 'proposal',
       organizationId,
       passThreshold: capability.selfEvolveMinScore,
       ...(datasetId ? { datasetIds: [datasetId] } : {}),
