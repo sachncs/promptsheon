@@ -38,7 +38,13 @@ import { SnapshotStore } from './snapshots/store.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
 import { WebhookReceiver } from './webhooks/receiver.js';
 import { ChaosConfig } from './hardening/chaos.js';
-import { buildCostCap, buildLlmRouter, buildRateLimitOptions, buildReleaseService } from './composition.js';
+import {
+  buildCostCap,
+  buildLlmRouter,
+  buildRateLimitOptions,
+  buildReleaseService,
+  createPrincipalRateLimitHook,
+} from './composition.js';
 import { Gateway, ResponseCache, FallbackChain, RateLimiter } from './llm/gateway.js';
 import { LlmSettingsService } from './application/llm-settings-service.js';
 import { IdentityService } from './application/identity-service.js';
@@ -177,7 +183,8 @@ async function main() {
     }, 'http.request.completed');
   });
 
-  await app.register(rateLimit, buildRateLimitOptions(config.server.rateLimitMax ?? DEFAULT_RATE_LIMIT_PER_MINUTE));
+  const rateLimitPerMinute = config.server.rateLimitMax ?? DEFAULT_RATE_LIMIT_PER_MINUTE;
+  await app.register(rateLimit, buildRateLimitOptions(rateLimitPerMinute));
 
   const sseHub = new SseHub();
   const settingsResolver = new SettingsResolver(
@@ -320,6 +327,7 @@ async function main() {
     membershipRepo: repos.membership,
     systemOrganizationId: () => repos.org.findLatest()?.id,
   }));
+  app.addHook('preHandler', createPrincipalRateLimitHook(app, rateLimitPerMinute));
 
   registerErrorHandler(app);
 

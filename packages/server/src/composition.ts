@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import type { RateLimitPluginOptions } from '@fastify/rate-limit';
 import type { AppConfig } from '@promptsheon/shared';
 import { DEFAULT_COST_CAPS } from './config/env.js';
@@ -50,24 +50,68 @@ export function buildReleaseService(
   });
 }
 
+const RATE_LIMIT_WINDOW = '1 minute';
+const TOO_MANY_REQUESTS = 429;
+
+/**
+ * How many times the per-caller budget one client address may spend in total.
+ * The address limit runs before authentication so it also bounds requests the
+ * auth hook rejects (credential guessing, body floods); it is a multiple of the
+ * per-caller budget so several users behind one NAT or proxy are not throttled
+ * by each other's traffic.
+ */
+export const ADDRESS_RATE_LIMIT_MULTIPLIER = 10;
+
 /**
  * Rate-limit key for a request: the authenticated principal (scoped to its
- * organization) when there is one, otherwise the client address.
+ * organization) when there is one, otherwise the client address. System
+ * principals are shared (every caller when auth is disabled, every bootstrap
+ * or replication peer), so their key also carries the client address.
  */
 function rateLimitKey(request: FastifyRequest): string {
   const principal = request.principal;
   if (!principal) return `ip:${request.ip}`;
   return principal.type === 'System'
-    ? `${principal.type}:${principal.id}`
+    ? `${principal.type}:${principal.id}:${request.ip}`
     : `${principal.type}:${principal.orgId}:${principal.id}`;
 }
 
 /**
- * Options for `@fastify/rate-limit`: `max` requests per minute per caller.
- * The limiter runs in `preHandler`, after the authentication hook has
- * identified the caller, so users sharing an address (a NAT, a proxy) keep
- * separate budgets; requests without a principal are limited by address.
+ * Options for `@fastify/rate-limit`: a per-address limit of
+ * `max * ADDRESS_RATE_LIMIT_MULTIPLIER` requests per minute, applied at
+ * `onRequest` so every request counts, including those authentication later
+ * rejects. The per-caller limit is {@link createPrincipalRateLimitHook}.
  */
 export function buildRateLimitOptions(max: number): RateLimitPluginOptions {
-  return { max, timeWindow: '1 minute', hook: 'preHandler', keyGenerator: rateLimitKey };
+  return { max: max * ADDRESS_RATE_LIMIT_MULTIPLIER, timeWindow: RATE_LIMIT_WINDOW, hook: 'onRequest' };
+}
+
+/** Raised when a caller exceeds its budget; the error handler maps it to a 429 envelope. */
+class RateLimitExceededError extends Error {
+  readonly statusCode = TOO_MANY_REQUESTS;
+
+  constructor(retryAfterSeconds: number) {
+    super(`Rate limit exceeded, retry in ${retryAfterSeconds} seconds`);
+    this.name = 'RateLimitExceededError';
+  }
+}
+
+/**
+ * Builds the per-caller limiter: `max` requests per minute for each
+ * authenticated principal (see the key above), or per address when the
+ * request has none. Add it as a `preHandler` after the authentication hook so
+ * the principal is known; requires `@fastify/rate-limit` to be registered.
+ */
+export function createPrincipalRateLimitHook(app: FastifyInstance, max: number): preHandlerAsyncHookHandler {
+  const limit = app.createRateLimit({ max, timeWindow: RATE_LIMIT_WINDOW, keyGenerator: rateLimitKey });
+  return async (request, reply) => {
+    const result = await limit(request);
+    if (result.isAllowed) return;
+    reply.header('x-ratelimit-limit', result.max);
+    reply.header('x-ratelimit-remaining', result.remaining);
+    reply.header('x-ratelimit-reset', result.ttlInSeconds);
+    if (!result.isExceeded) return;
+    reply.header('retry-after', result.ttlInSeconds);
+    throw new RateLimitExceededError(result.ttlInSeconds);
+  };
 }
