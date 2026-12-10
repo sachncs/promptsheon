@@ -176,6 +176,15 @@ export interface ExecuteOptions {
    * `tool:<nodeId>:<name>:<inputHash>:<ordinal>` so a replayed model turn does not repeat it.
    */
   checkpoints?: CheckpointPort;
+  /**
+   * Cost budget of the whole run, in USD. Before every model call (each
+   * node's first, and each follow-up in a tool loop) the run's settled spend,
+   * its in-flight reservations and the call's estimate must fit within it, or
+   * the call is refused. A call that bills more than its estimate can carry
+   * the run past the budget by that difference; no further call starts.
+   * Enforced alongside the cost caps, so only when a cost cap is configured.
+   */
+  maxCostUsd?: number;
 }
 
 /**
@@ -322,6 +331,13 @@ export class ManifestGraphExecutor {
       timestamp: startedAt,
     });
 
+    // Estimates held by this run's nodes that are still running; with the settled
+    // trace.totalCost it is what the run has committed against its cost budget.
+    let runReservedUsd = 0;
+    const runHeadroomUsd = (): number => (options.maxCostUsd ?? Number.POSITIVE_INFINITY) - trace.totalCost - runReservedUsd;
+    const runBudgetReason = (where: string): string =>
+      `run budget $${options.maxCostUsd} exceeded ${where}: $${trace.totalCost.toFixed(6)} spent, $${runReservedUsd.toFixed(6)} in flight`;
+
     /** Adds a node's spend to the trace and settles it against the cost-cap ledger exactly once. */
     const settleSpend = (node: Manifest['nodes'][number], spend: { costUsd: number; totalTokens: number }, reservedUsd: number): void => {
       const result = trace.nodeResults[node.id]!;
@@ -330,6 +346,7 @@ export class ManifestGraphExecutor {
       trace.totalCost += spend.costUsd;
       trace.totalTokens += spend.totalTokens;
       this.releaseReservation(ledgerScope.orgId, reservedUsd);
+      runReservedUsd -= reservedUsd;
       if (this.deps.costCap && spend.costUsd > 0) recordCost(ledgerScope.orgId, ledgerScope.capabilityId, spend.costUsd, this.deps.costCap);
     };
 
@@ -434,7 +451,9 @@ export class ManifestGraphExecutor {
             inputTokens: prompt.length / CHARS_PER_TOKEN,
             outputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
           }) ?? 0;
-          const capResult = this.checkCostHeadroom(ledgerScope, estimatedCostUsd, this.deps.costCap);
+          const capResult = estimatedCostUsd > runHeadroomUsd()
+            ? { allowed: false, reason: runBudgetReason('before the node') }
+            : this.checkCostHeadroom(ledgerScope, estimatedCostUsd, this.deps.costCap);
           if (!capResult.allowed) {
             this.deps.hub.broadcast({
               type: 'error',
@@ -444,6 +463,7 @@ export class ManifestGraphExecutor {
             throw new NodeBlockedError(`cost-cap: ${capResult.reason}`);
           }
           reservedUsd = estimatedCostUsd;
+          runReservedUsd += reservedUsd;
           this.reservedCostUsd.set(ledgerScope.orgId, (this.reservedCostUsd.get(ledgerScope.orgId) ?? 0) + reservedUsd);
         }
 
@@ -545,9 +565,11 @@ export class ManifestGraphExecutor {
             spentUsd: costMeter.spentUsd,
             heldUsd: () => reservedUsd,
             reserve: (additionalUsd) => {
+              if (additionalUsd > runHeadroomUsd()) return runBudgetReason('in the tool loop');
               const verdict = this.checkCostHeadroom(ledgerScope, additionalUsd, costCap);
               if (!verdict.allowed) return verdict.reason;
               reservedUsd += additionalUsd;
+              runReservedUsd += additionalUsd;
               this.reservedCostUsd.set(ledgerScope.orgId, (this.reservedCostUsd.get(ledgerScope.orgId) ?? 0) + additionalUsd);
               return undefined;
             },

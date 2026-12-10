@@ -31,11 +31,12 @@ function ledgerCap(perInvocationUsd: number, orgDailyUsd = 100): CostLimitConfig
   return { perInvocationUsd, orgDailyUsd, capabilityDailyUsd: 100, ledger: new SqliteCostLedger(db) };
 }
 
-async function runLoop(model: ScriptedModel, costCap?: CostLimitConfig) {
+async function runLoop(model: ScriptedModel, costCap?: CostLimitConfig, maxCostUsd?: number) {
   const { registry, authorizer } = buildToolRegistry([buildTool('lookup')]);
   const harness = buildExecutorHarness({ modelFactory: () => model, ...(costCap ? { costCap, costOrgId: 'org-1' } : {}) });
   const trace = await harness.executor.execute('hash', buildManifest([toolNode('claude-haiku-5-5')]), {
     executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
+    ...(maxCostUsd === undefined ? {} : { maxCostUsd }),
   });
   return { trace, harness };
 }
@@ -65,6 +66,30 @@ describe('tool-loop spend control', () => {
     expect(trace.nodeResults['n1']?.error).toContain('cost-cap: org-daily $0.005 exceeded');
     expect(model.calls.length).toBeLessThan(5);
     expect(harness.kinds()).toContain('cost_cap_blocked');
+  });
+
+  it('stops a tool loop at the run budget, below every cost cap', async () => {
+    const model = new ScriptedModel([...loopingTurns(8), textTurn('never reached')]);
+
+    const { trace, harness } = await runLoop(model, ledgerCap(100), 0.005);
+
+    expect(trace.status).toBe('failed');
+    expect(trace.nodeResults['n1']?.error).toContain('run budget $0.005 exceeded in the tool loop');
+    expect(model.calls).toHaveLength(3);
+    // A call is refused when the spend so far plus its estimate would pass the budget; a call that
+    // then bills more than estimated can overshoot by that difference, here under one $0.002 turn.
+    expect(trace.totalCost).toBeCloseTo(0.006, 6);
+    expect(harness.kinds()).toContain('cost_cap_blocked');
+  });
+
+  it('refuses a node whose estimate alone exceeds the run budget, before the model is called', async () => {
+    const model = new ScriptedModel([textTurn('never reached')]);
+
+    const { trace } = await runLoop(model, ledgerCap(100), 0.000_001);
+
+    expect(trace.nodeResults['n1']?.error).toContain('run budget $0.000001 exceeded before the node');
+    expect(model.calls).toHaveLength(0);
+    expect(trace.totalCost).toBe(0);
   });
 
   it('prices each call of a loop on its own, not the loop total at the long-prompt tier', async () => {

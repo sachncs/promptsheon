@@ -30,6 +30,18 @@ a node is its prompt (about four characters per token) plus the node's
 organization reserve their estimate while in flight, so parallel calls cannot
 all pass against the same headroom.
 
+### Run budget
+
+A durable execution is also held to its agent specification's
+`resourceBudget.maxCostUsd`. Before every model call, including each
+follow-up call in a tool loop, the run's settled spend plus the estimates of
+its in-flight calls plus the new call's estimate must fit within the budget,
+or the call is refused with a `run budget $X exceeded` reason and the run
+fails. A call that bills more than its estimate can carry the run past the
+budget by that difference, and no further call starts. The run budget is
+checked together with the caps above, so it applies when a cost cap is
+configured, which it always is in production.
+
 ## Ledger
 
 Spend is written to the `cost_ledger` table (migration 073) after each call and

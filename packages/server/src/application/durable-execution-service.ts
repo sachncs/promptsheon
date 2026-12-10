@@ -52,6 +52,7 @@ interface ManifestRunner {
     traceRunId?: string;
     signal?: AbortSignal;
     checkpoints?: CheckpointPort;
+    maxCostUsd?: number;
   }): Promise<unknown>;
 }
 
@@ -196,6 +197,8 @@ export class DurableExecutionService {
             ...(this.tools ? { toolAuthorizer } : {}),
             signal: context.signal,
             checkpoints: context.checkpoint,
+            // Enforced before every model call, so a run stops at its budget instead of failing after it.
+            maxCostUsd: record.specification.resourceBudget.maxCostUsd,
           });
           const totals = executionTotals(result);
           // Spend of a run that then fails is still spend: it must reach the trace (and so the user quota).

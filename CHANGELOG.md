@@ -83,6 +83,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A durable run's `resourceBudget.maxCostUsd` was checked only after the run
+  finished, so a run could spend past it before failing. It is now enforced
+  before every model call, tool-loop follow-ups included.
 - The eval gate failed open for a suite whose current version could not be
   found: the suite was dropped from the result. It is now reported as a
   regression with score 0, so the gate fails.

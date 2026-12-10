@@ -50,13 +50,15 @@ describe('DurableExecutionService', () => {
       modelPolicy: { provider: 'simulated', model: 'promptsheon-simulator' },
       lifecycle: { owner: 'test-team' },
     });
+    let runBudgetUsd: number | undefined;
     let executedManifest: { nodes: Array<{ name: string }>; model: { provider: string; modelId: string }; metadata: Record<string, unknown> } | undefined;
     const service = new DurableExecutionService(
       new ExecutionJobRepo(db),
       { get: async () => ({ hash: agentHash, workspaceId: 'ws1', schemaVersion: '1.0', parentHash: null, author: 'test', changeReason: 'test', status: 'published' as const, createdAt: '2026-01-01', publishedAt: '2026-01-01', specification }) },
       {
-        execute: async (_hash, manifest) => {
+        execute: async (_hash, manifest, options) => {
           executedManifest = manifest;
+          runBudgetUsd = options.maxCostUsd;
           return { totalTokens: 2, totalCost: 0, totalLatencyMs: 1 };
         },
       },
@@ -73,6 +75,8 @@ describe('DurableExecutionService', () => {
       metadata: { agentHash, workspaceId: 'ws1' },
     });
     expect(executedManifest?.nodes[0]?.name).toBe('Simulator assistant');
+    // The specification's cost budget is enforced during the run, not only checked after it.
+    expect(runBudgetUsd).toBe(specification.resourceBudget.maxCostUsd);
   });
 
   it('authorizes only the tools the specification allows, for its own job, narrowed by an organization authorizer', async () => {
