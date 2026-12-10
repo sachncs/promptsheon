@@ -40,6 +40,10 @@ const PUBLIC_PATHS = new Set([
  *    + the SVID subject + org + classification so the Cedar
  *    gate can authorize the action.
  *
+ * An SVID that `isSvidRevoked` reports as revoked (DELETE
+ * /api/identity/:id) is rejected with 401 even while its signature
+ * and lifetime are still valid.
+ *
  * When auth is enabled (the production default), any request
  * without a Bearer / SVID header is rejected with 401. When auth is
  * disabled, requests receive an explicit development system principal;
@@ -55,7 +59,12 @@ const PUBLIC_PATHS = new Set([
 export function authMiddleware(
   config: AppConfig,
   apiKeyRepo: ApiKeyRepo,
-  opts: { svidPublicKeyPem?: string; systemUserId?: () => string | undefined } = {},
+  opts: {
+    svidPublicKeyPem?: string;
+    systemUserId?: () => string | undefined;
+    /** Reports whether an SVID token has been revoked; consulted after the signature check. */
+    isSvidRevoked?: (token: string) => boolean;
+  } = {},
 ) {
   const svidPublicKeyPem = opts.svidPublicKeyPem;
   return async (request: FastifyRequest, reply: FastifyReply) => {
@@ -102,6 +111,11 @@ export function authMiddleware(
       if (v === null) {
         return reply.code(401).send({
           error: { code: 'INVALID_SVID', message: 'SVID failed signature or freshness check' },
+        });
+      }
+      if (opts.isSvidRevoked?.(token)) {
+        return reply.code(401).send({
+          error: { code: 'SVID_REVOKED', message: 'SVID has been revoked' },
         });
       }
       request.userId = v.payload.sub;

@@ -93,7 +93,10 @@ export function getOrgContext(request: FastifyRequest): OrgContext {
 
 /**
  * Bind a route's organization identifier to the authenticated context.
- * Requests without an authenticated organization remain out of scope.
+ *
+ * Fails closed: a request without an authenticated organization, or one
+ * naming a different organization, receives 404 (indistinguishable from a
+ * missing organization) and the function returns `false`.
  */
 export function assertOrgScope(
   request: FastifyRequest,
@@ -101,7 +104,7 @@ export function assertOrgScope(
   reply: FastifyReply,
 ): boolean {
   const activeOrgId = request.orgContext?.orgId ?? request.agentOrgId;
-  if (activeOrgId && activeOrgId !== requestedOrgId) {
+  if (!activeOrgId || activeOrgId !== requestedOrgId) {
     void reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
     return false;
   }

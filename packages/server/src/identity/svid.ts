@@ -1,4 +1,5 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, KeyObject } from 'node:crypto';
+import { z } from 'zod';
 
 /**
  * Short-lived workload identity (SPIFFE-style) for an Agent.
@@ -28,16 +29,25 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, K
  * itself is constant-time for the underlying ed25519 primitive.
  */
 
-interface SvidPayload {
-  iss: string;
-  sub: string;
-  org: string;
-  iat: number;
-  exp: number;
-  nbf: number;
-  scope: string[];
-  cls: string;
-}
+const ISSUER = 'promptsheon';
+
+/**
+ * Claims every SVID must carry. The organization claim is mandatory and
+ * non-empty: an SVID authenticates an agent *within* one organization, and a
+ * token without one would reach org-scoped routes with no tenant at all.
+ */
+const SvidPayloadSchema = z.object({
+  iss: z.literal(ISSUER),
+  sub: z.string().min(1),
+  org: z.string().min(1),
+  iat: z.number().int(),
+  exp: z.number().int(),
+  nbf: z.number().int(),
+  scope: z.array(z.string()),
+  cls: z.string().min(1),
+});
+
+type SvidPayload = z.infer<typeof SvidPayloadSchema>;
 
 /** Identity, signing key, lifetime, scope and classification of an SVID to mint. */
 export interface MintSvidOptions {
@@ -60,13 +70,19 @@ export interface SvidVerification {
   payloadDigest: string;
 }
 
-const ISSUER = 'promptsheon';
 const SAFE_AGENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
-/** Signs a short-lived workload identity token (SVID) for an agent in an organization. */
+/**
+ * Signs a short-lived workload identity token (SVID) for an agent in an organization.
+ *
+ * @throws Error when the agent id is unsafe or the organization id is empty.
+ */
 export function mintSVID(opts: MintSvidOptions): string {
   if (!SAFE_AGENT_ID.test(opts.agentId)) {
     throw new Error(`invalid agentId: ${opts.agentId}`);
+  }
+  if (opts.orgId.length === 0) {
+    throw new Error('an SVID must be scoped to an organization');
   }
   const now = opts.issuedAt ?? new Date();
   const ttl = opts.ttlSeconds ?? 15 * 60;
@@ -119,8 +135,10 @@ function parseSvid(token: string): { payload: Buffer; signature: Buffer } | null
 /**
  * Verify an SVID token against a public key. Returns the
  * verification (payload + digest) on success, or null on any
- * failure. Timing-safe: uses `crypto.verify` for the signature
- * check and a wall-clock comparison for the time window.
+ * failure, including a payload whose claims are malformed or
+ * lack an organization. Timing-safe: uses `crypto.verify` for
+ * the signature check and a wall-clock comparison for the time
+ * window.
  */
 export function verifySVID(
   token: string,
@@ -129,18 +147,15 @@ export function verifySVID(
 ): SvidVerification | null {
   const parsed = parseSvid(token);
   if (parsed === null) return null;
-  let payload: SvidPayload;
+  let decoded: unknown;
   try {
-    payload = JSON.parse(parsed.payload.toString('utf8')) as SvidPayload;
+    decoded = JSON.parse(parsed.payload.toString('utf8'));
   } catch {
     return null;
   }
-  if (payload.iss !== ISSUER) return null;
-  if (typeof payload.sub !== 'string' || payload.sub.length === 0) return null;
-  if (!Array.isArray(payload.scope)) return null;
-  if (typeof payload.iat !== 'number' || typeof payload.exp !== 'number' || typeof payload.nbf !== 'number') {
-    return null;
-  }
+  const claims = SvidPayloadSchema.safeParse(decoded);
+  if (!claims.success) return null;
+  const payload = claims.data;
 
   const keyObj =
     typeof publicKey === 'string' ? createPublicKey(publicKey) : publicKey;
