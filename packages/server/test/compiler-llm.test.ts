@@ -3,7 +3,7 @@ import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadCassette } from '../evals/cassette.js';
 import type { ClaudeReplay } from '../evals/claude-replay.js';
-import { ReasoningCompiler } from '../src/agents/compiler/compiler.js';
+import { MAX_COMPILED_PROMPT_LENGTH, ReasoningCompiler, parseCompiledPrompt } from '../src/agents/compiler/compiler.js';
 import { CompilerOutputError, CompilerUnavailableError } from '../src/agents/compiler/errors.js';
 import { registerCompilerRoutes } from '../src/routes/compiler.js';
 import { CLAUDE_CASSETTES } from './helpers/claude-cassettes.js';
@@ -180,5 +180,24 @@ describe('compiler against recorded Claude exchanges', () => {
       expect(compiled.prompt.systemPrompt).toContain('{{question}}');
       expect(compiled.prompt.userTemplate).toBe('{{input}}');
     });
+  });
+});
+
+describe('parseCompiledPrompt', () => {
+  it('reads the prompt from a bare or fenced JSON reply', () => {
+    expect(parseCompiledPrompt('{"systemPrompt":"Be precise."}')).toEqual({ systemPrompt: 'Be precise.' });
+    expect(parseCompiledPrompt('```json\n{"systemPrompt":"Be precise."}\n```')).toEqual({ systemPrompt: 'Be precise.' });
+  });
+
+  it.each([
+    ['prose', 'Here is your improved prompt: Be precise.', /not valid JSON/],
+    ['an empty object', '{}', /does not match/],
+    ['a blank prompt', '{"systemPrompt":"   "}', /does not match/],
+    ['a non-string prompt', '{"systemPrompt":42}', /does not match/],
+    ['extra keys', '{"systemPrompt":"Be precise.","notes":"x"}', /does not match/],
+    ['an oversized prompt', JSON.stringify({ systemPrompt: 'x'.repeat(MAX_COMPILED_PROMPT_LENGTH + 1) }), /does not match/],
+  ])('refuses %s', (_label, reply, message) => {
+    expect(() => parseCompiledPrompt(reply)).toThrow(CompilerOutputError);
+    expect(() => parseCompiledPrompt(reply)).toThrow(message);
   });
 });

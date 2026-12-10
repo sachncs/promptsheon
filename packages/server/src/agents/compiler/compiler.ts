@@ -6,7 +6,8 @@ import { meteredModelFactory } from '../spend-gated-model.js';
 import { extractText } from '../utils.js';
 import { CompilerOutputError, CompilerUnavailableError } from './errors.js';
 
-const MAX_COMPILED_PROMPT_LENGTH = 50_000;
+/** Longest system prompt the compiler accepts from the model. */
+export const MAX_COMPILED_PROMPT_LENGTH = 50_000;
 
 /** Strict on purpose: `{}` or extra keys mean the model ignored the protocol. */
 const CompiledPromptSchema = z.strictObject({
@@ -145,7 +146,14 @@ Output just the prompt text, no JSON.`;
   }
 }
 
-function parseCompiledPrompt(text: string): z.infer<typeof CompiledPromptSchema> {
+/**
+ * Reads the compiler model's reply: one JSON object `{"systemPrompt": string}`,
+ * optionally inside a ```json fence. Anything else is model output the
+ * compiler must not use.
+ *
+ * @throws CompilerOutputError when the reply is not that object.
+ */
+export function parseCompiledPrompt(text: string): z.infer<typeof CompiledPromptSchema> {
   const fenced = CODE_FENCE_PATTERN.exec(text);
   const payload = (fenced?.[1] ?? text).trim();
   let json: unknown;
