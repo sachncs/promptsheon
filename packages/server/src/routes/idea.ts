@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { PLANNED_DAG_LIMITS } from '@promptsheon/shared';
 import type { IdeaPlannerAgent } from '../agents/planner/index.js';
+import { CostCapExceededError } from '../hardening/cost-caps.js';
 import { parseBody } from './validate.js';
 
 const MAX_CONSTRAINTS = 20;
@@ -21,19 +22,26 @@ const PlanIdeaSchema = z.object({
 
 /**
  * Register `POST /api/ideas/plan`. A degraded plan is returned with 200 and
- * its `degraded` flag set; a planner that cannot reach its model yields 503.
+ * its `degraded` flag set; a planner that cannot reach its model yields 503,
+ * and one whose model call the cost caps refuse yields 402. Model spend is
+ * billed to the caller's organization.
  */
 export function registerIdeaRoutes(app: FastifyInstance, deps: { planner: IdeaPlannerAgent }) {
   app.post('/api/ideas/plan', async (request, reply) => {
     const parsed = parseBody(reply, PlanIdeaSchema, request.body);
     if (!parsed.ok) return;
     try {
-      const result = await deps.planner.plan(parsed.data);
+      const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
+      const result = await deps.planner.plan(parsed.data, organizationId === undefined ? {} : { organizationId });
       if (result.degraded) {
         request.log.warn({ reason: result.degradedReason }, 'planner returned a degraded plan');
       }
       return reply.send(result);
     } catch (e) {
+      if (e instanceof CostCapExceededError) {
+        request.log.warn({ reason: e.reason }, 'planner call refused by the cost caps');
+        return reply.code(e.statusCode).send({ error: { code: e.code, message: e.message } });
+      }
       request.log.error({ err: e }, 'planner.plan failed');
       return reply.code(503).send({ error: { code: 'PLANNER_UNAVAILABLE', message: 'Planner failed to decompose idea' } });
     }

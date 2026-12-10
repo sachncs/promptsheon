@@ -1,0 +1,99 @@
+import type { AppConfig } from '@promptsheon/shared';
+import { Model, type BaseModelConfig, type Message, type ModelInfo, type ModelStreamEvent, type StreamOptions } from '@strands-agents/sdk';
+import { admitModelCall, type CallScope, type SpendGate } from '../hardening/cost-caps.js';
+import { computeCostUsd } from '../llm/pricing.js';
+import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
+import { createModel } from './model.js';
+
+/** How a {@link SpendGatedModel} admits and books its calls. */
+export interface ModelSpendPolicy {
+  /** Shared spend gate; without one only free providers may be called. */
+  gate: SpendGate | undefined;
+  /** Provider the wrapped model calls, which decides whether its calls can bill. */
+  provider: string;
+  /** Organization and capability each call is billed to. */
+  scope: CallScope;
+}
+
+/**
+ * A Strands model whose every call is admitted by the spend gate before it
+ * reaches the provider and booked with the cost of the usage it reports.
+ *
+ * Wrapping the model rather than an agent covers every agent built from it,
+ * including agents created where hooks cannot be attached (the LLM judge).
+ * A refused call throws `CostCapExceededError` out of the agent invocation.
+ * A call that fails before reporting usage is booked as free, as the
+ * executor books it.
+ */
+export class SpendGatedModel extends Model<BaseModelConfig> {
+  constructor(private readonly inner: Model<BaseModelConfig>, private readonly policy: ModelSpendPolicy) {
+    super();
+  }
+
+  updateConfig(modelConfig: BaseModelConfig): void {
+    this.inner.updateConfig(modelConfig);
+  }
+
+  getConfig(): BaseModelConfig {
+    return this.inner.getConfig();
+  }
+
+  /** The wrapped provider's own model facts, which may override the shared ones. */
+  override get modelInfo(): ModelInfo {
+    return this.inner.modelInfo;
+  }
+
+  async *stream(messages: Message[], options?: StreamOptions): AsyncIterable<ModelStreamEvent> {
+    const config = this.inner.getConfig();
+    const modelId = config.modelId ?? '';
+    const hold = admitModelCall(this.policy.gate, this.policy.scope, {
+      provider: this.policy.provider,
+      modelId,
+      // The whole request is what the provider bills as input: history, system prompt and tool schemas.
+      promptChars: JSON.stringify([messages, options?.systemPrompt ?? null, options?.toolSpecs ?? []]).length,
+      maxOutputTokens: config.maxTokens ?? DEFAULT_MAX_TOKENS,
+    });
+    let spentUsd = 0;
+    try {
+      for await (const event of this.inner.stream(messages, options)) {
+        if (event.type === 'modelMetadataEvent' && event.usage) {
+          spentUsd = computeCostUsd(modelId, {
+            inputTokens: event.usage.inputTokens,
+            outputTokens: event.usage.outputTokens,
+            cacheReadInputTokens: event.usage.cacheReadInputTokens ?? 0,
+            cacheWriteInputTokens: event.usage.cacheWriteInputTokens ?? 0,
+          }) ?? 0;
+        }
+        yield event;
+      }
+    } finally {
+      hold.settle(spentUsd);
+    }
+  }
+}
+
+/** Inputs of {@link meteredModelFactory}. */
+export interface MeteredModelFactoryOptions {
+  config: AppConfig;
+  /** Model factory injected by the caller; the configured provider's model is built when absent. */
+  injected: (() => Model<BaseModelConfig>) | undefined;
+  /** Shared spend gate. */
+  spend: SpendGate | undefined;
+  /** Organization and capability the models' calls are billed to. */
+  scope: CallScope;
+}
+
+/**
+ * Builds the model factory an agent should use for one billed operation.
+ *
+ * Models of the configured provider are always gated, so without a spend gate
+ * they refuse billable calls (fail closed). A caller-injected factory is
+ * gated when a spend gate is given; without one it is trusted to account for
+ * its own spend, which is how tests substitute scripted models.
+ */
+export function meteredModelFactory(options: MeteredModelFactoryOptions): () => Model<BaseModelConfig> {
+  const { config, injected, spend, scope } = options;
+  if (injected !== undefined && spend === undefined) return injected;
+  const build = injected ?? (() => createModel(config));
+  return () => new SpendGatedModel(build(), { gate: spend, provider: config.llm.defaultProvider, scope });
+}

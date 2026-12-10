@@ -1,7 +1,8 @@
 import type { AppConfig, Manifest } from '@promptsheon/shared';
 import { Agent, MaxTokensError, type Model } from '@strands-agents/sdk';
 import { z } from 'zod';
-import { createModel } from '../model.js';
+import { costCapRefusalOf, type SpendGate } from '../../hardening/cost-caps.js';
+import { meteredModelFactory } from '../spend-gated-model.js';
 import { extractText } from '../utils.js';
 import { CompilerOutputError, CompilerUnavailableError } from './errors.js';
 
@@ -32,21 +33,32 @@ const CODE_FENCE_PATTERN = /^\s*```[a-zA-Z]*\s*\n([\s\S]*?)\n?\s*```\s*$/;
 export interface CompilerDeps {
   /** Builds the compiler model for each call; defaults to the configured provider. */
   modelFactory?: () => Model;
+  /** Caps and books the compiler's model spend; share the process-wide gate. */
+  spend?: SpendGate;
 }
+
+/** Who a compilation runs for; its model spend is billed to `organizationId`. */
+export interface CompileContext {
+  organizationId?: string;
+}
+
+/** Ledger capability compiler spend is booked under. */
+export const COMPILER_CAPABILITY = 'compiler';
 
 /**
  * Rewrites a manifest's system prompt with an LLM and checks the result.
  *
  * Failures are typed: {@link CompilerOutputError} when the model's answer is
- * unusable, {@link CompilerUnavailableError} when the model cannot be called.
+ * unusable, {@link CompilerUnavailableError} when the model cannot be called,
+ * and `CostCapExceededError` when the cost caps refuse the call.
  */
 export class ReasoningCompiler {
   private readonly config: AppConfig;
-  private readonly modelFactory: () => Model;
+  private readonly deps: CompilerDeps;
 
   constructor(config: AppConfig, deps: CompilerDeps = {}) {
     this.config = config;
-    this.modelFactory = deps.modelFactory ?? (() => createModel(config));
+    this.deps = deps;
   }
 
   /**
@@ -56,10 +68,11 @@ export class ReasoningCompiler {
    * @throws CompilerOutputError when the model reply is invalid JSON, has the
    *   wrong shape, or drops a template variable.
    * @throws CompilerUnavailableError when the model call fails.
+   * @throws CostCapExceededError when the cost caps refuse the model call.
    */
   async compile(
     manifest: Manifest,
-    options: { capabilityContext?: string; constraints?: string[] } = {},
+    options: { capabilityContext?: string; constraints?: string[] } & CompileContext = {},
   ): Promise<Manifest> {
     // The simulator emits deterministic text, not the compiler's JSON protocol.
     // A no-op preserves a valid manifest while keeping local and E2E workflows
@@ -81,7 +94,7 @@ ${options.constraints?.join('\n') ?? 'None'}
 Compile this prompt following the reasoning compiler SOP.
 Reply with only a JSON object of the form {"systemPrompt": "<the compiled prompt>"} and nothing else.`;
 
-    const text = await this.ask(prompt);
+    const text = await this.ask(prompt, options);
     const compiled = parseCompiledPrompt(text);
     assertPlaceholdersPreserved(manifest.prompt.systemPrompt, compiled.systemPrompt);
 
@@ -99,8 +112,9 @@ Reply with only a JSON object of the form {"systemPrompt": "<the compiled prompt
    *
    * @throws CompilerOutputError when the reply is empty or drops a template variable.
    * @throws CompilerUnavailableError when the model call fails.
+   * @throws CostCapExceededError when the cost caps refuse the model call.
    */
-  async decompile(compiledManifest: Manifest): Promise<string> {
+  async decompile(compiledManifest: Manifest, context: CompileContext = {}): Promise<string> {
     const prompt = `# Compiled Prompt
 ${compiledManifest.prompt.systemPrompt}
 
@@ -108,18 +122,26 @@ ${compiledManifest.prompt.systemPrompt}
 Extract the original user-facing prompt from this compiled prompt.
 Output just the prompt text, no JSON.`;
 
-    const original = (await this.ask(prompt)).trim();
+    const original = (await this.ask(prompt, context)).trim();
     if (original === '') throw new CompilerOutputError('compiler returned an empty prompt');
     assertPlaceholdersPreserved(compiledManifest.prompt.systemPrompt, original);
     return original;
   }
 
   /** One isolated model call: a fresh agent per call so no history carries over. */
-  private async ask(prompt: string): Promise<string> {
-    const agent = new Agent({ model: this.modelFactory(), systemPrompt: COMPILER_SYSTEM_PROMPT, printer: false });
+  private async ask(prompt: string, context: CompileContext): Promise<string> {
+    const model = meteredModelFactory({
+      config: this.config,
+      injected: this.deps.modelFactory,
+      spend: this.deps.spend,
+      scope: { orgId: context.organizationId, capabilityId: COMPILER_CAPABILITY },
+    })();
+    const agent = new Agent({ model, systemPrompt: COMPILER_SYSTEM_PROMPT, printer: false });
     try {
       return extractText(await agent.invoke(prompt));
     } catch (error) {
+      const refusal = costCapRefusalOf(error);
+      if (refusal) throw refusal;
       // A reply cut off at max_tokens (e.g. adaptive thinking used the budget)
       // is a bad answer from a reachable model, not an outage.
       if (error instanceof MaxTokensError) {

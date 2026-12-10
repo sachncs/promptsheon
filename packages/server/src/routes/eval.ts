@@ -10,6 +10,10 @@ import type { EvaluationAgent } from '../agents/evaluation/evaluation.js';
 import type { EvalInput } from '../evaluation/evaluators.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { fetchOutbound, validateResolvedOutboundUrl } from '../security/outbound-url.js';
+import { costCapRefusalOf, type SpendGate } from '../hardening/cost-caps.js';
+
+/** Ledger capability eval-route judge spend is booked under. */
+export const EVAL_JUDGE_CAPABILITY = 'eval-judge';
 
 const ListQuerySchema = PaginationSchema.extend({
   releaseId: z.string().uuid().optional(),
@@ -43,6 +47,10 @@ export interface EvalRouteConfig {
 /**
  * Registers the eval HTTP routes on the Fastify app. Serves `GET /api/eval-runs`, `GET
  * /api/eval-runs/:id`, `POST /api/eval-runs`, `GET /api/eval-runs/:id/results` and 3 more.
+ *
+ * Judge model calls are admitted by `spend` and billed to the caller's organization. A refused
+ * `POST /api/eval/score` answers 402; in `POST /api/eval/run` each refused case is recorded as
+ * an errored case and the run continues without spending.
  */
 export function registerEvalRoutes(
   app: FastifyInstance,
@@ -50,7 +58,11 @@ export function registerEvalRoutes(
   evalAgent: EvaluationAgent,
   config: EvalRouteConfig = { allowedHosts: [], allowPrivateNetworks: true },
   datasetRepo?: DatasetRepo,
+  spend?: SpendGate,
 ) {
+  const billedAgent = (organizationId: string | undefined): EvaluationAgent =>
+    evalAgent.billedTo(spend, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY });
+
   app.get('/api/eval-runs', async (request, reply) => {
     const organizationId = orgOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
@@ -137,7 +149,7 @@ export function registerEvalRoutes(
 
     let result;
     try {
-      result = await evalAgent.runEval(
+      result = await billedAgent(organizationId).runEval(
         evalRun,
         cases,
         getActual,
@@ -171,12 +183,20 @@ export function registerEvalRoutes(
     const parsed = parseBody(reply, ScoreInputSchema, request.body);
     if (!parsed.ok) return;
     const evaluatorName = parsed.data.evaluator || 'llm-judge';
-    const result = await evalAgent.evaluate({
-      actual: parsed.data.actual,
-      expected: parsed.data.expected,
-      inputs: parsed.data.inputs,
-      context: parsed.data.context,
-    } satisfies EvalInput, evaluatorName);
+    let result;
+    try {
+      result = await billedAgent(orgOf(request) ?? undefined).evaluate({
+        actual: parsed.data.actual,
+        expected: parsed.data.expected,
+        inputs: parsed.data.inputs,
+        context: parsed.data.context,
+      } satisfies EvalInput, evaluatorName);
+    } catch (error) {
+      const refusal = costCapRefusalOf(error);
+      if (!refusal) throw error;
+      request.log.warn({ reason: refusal.reason }, 'eval judge call refused by the cost caps');
+      return reply.code(refusal.statusCode).send({ error: { code: refusal.code, message: refusal.message } });
+    }
     if (!result) {
       return reply.code(404).send({ error: { code: 'UNKNOWN_EVALUATOR', message: evaluatorName } });
     }

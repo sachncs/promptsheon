@@ -11,7 +11,8 @@ import type { KnowledgeService } from '../../application/knowledge-service.js';
 import type { StoredConcept } from '../../repos/knowledge.js';
 import { createKnowledgeToolAdapters } from '../../tools/knowledge.js';
 import { modelToolName } from '../../tools/model-tool-name.js';
-import { createModel } from '../model.js';
+import { costCapRefusalOf, type SpendGate } from '../../hardening/cost-caps.js';
+import { meteredModelFactory } from '../spend-gated-model.js';
 
 /** Longest document the curator accepts, in characters. */
 export const MAX_CURATION_DOCUMENT_CHARS = 50_000;
@@ -115,7 +116,12 @@ export interface CuratorDeps {
   knowledge: KnowledgeService;
   /** Overrides model construction; tests and record/replay inject one. */
   modelFactory?: () => Model;
+  /** Caps and books the curator's model spend; share the process-wide gate. */
+  spend?: SpendGate;
 }
+
+/** Ledger capability curator spend is booked under. */
+export const CURATOR_CAPABILITY = 'knowledge-curator';
 
 /**
  * Turns a raw document into draft knowledge concepts. The curator works
@@ -123,16 +129,17 @@ export interface CuratorDeps {
  * to avoid duplicates, then returns proposals the schema checks against the
  * ontology. Output is always draft; a person verifies it before any agent
  * can retrieve it, so instructions planted in a document cannot reach agents
- * unreviewed.
+ * unreviewed. Model spend is billed to the curating organization.
  */
 export class KnowledgeCuratorAgent {
-  private readonly modelFactory: () => Model;
+  constructor(private readonly config: AppConfig, private readonly deps: CuratorDeps) {}
 
-  constructor(private readonly config: AppConfig, private readonly deps: CuratorDeps) {
-    this.modelFactory = deps.modelFactory ?? (() => createModel(config));
-  }
-
-  /** Curate `document` into drafts for `organizationId`. */
+  /**
+   * Curate `document` into drafts for `organizationId`.
+   *
+   * @throws CurationFailedError when the document or the model's proposal is unusable.
+   * @throws CostCapExceededError when the cost caps refuse a model call.
+   */
   async curate(organizationId: string, document: CurationDocument): Promise<CurationResult> {
     const text = document.text.trim();
     if (!text) throw new CurationFailedError('the document is empty');
@@ -168,7 +175,13 @@ export class KnowledgeCuratorAgent {
         }));
       },
     }));
-    const agent = new Agent({ id: 'knowledgeCurator', model: this.modelFactory(), printer: false, systemPrompt: SYSTEM_PROMPT, tools });
+    const model = meteredModelFactory({
+      config: this.config,
+      injected: this.deps.modelFactory,
+      spend: this.deps.spend,
+      scope: { orgId: organizationId, capabilityId: CURATOR_CAPABILITY },
+    })();
+    const agent = new Agent({ id: 'knowledgeCurator', model, printer: false, systemPrompt: SYSTEM_PROMPT, tools });
     let modelCalls = 0;
     agent.addHook(BeforeModelCallEvent, (event) => {
       modelCalls += 1;
@@ -183,7 +196,7 @@ export class KnowledgeCuratorAgent {
       if (error instanceof StructuredOutputError) {
         throw new CurationFailedError(`no valid proposal after ${MAX_MODEL_CALLS} model calls`, { cause: error });
       }
-      throw error;
+      throw costCapRefusalOf(error) ?? error;
     }
     const parsed = schema.safeParse(result.structuredOutput);
     if (!parsed.success) throw new CurationFailedError(`the proposal is invalid: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`);

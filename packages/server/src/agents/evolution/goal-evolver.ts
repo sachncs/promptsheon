@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { AppConfig, CasStore, Manifest, MutationProposal } from '@promptsheon/shared';
 import { Agent, BeforeModelCallEvent, DefaultModelRetryStrategy, ExponentialBackoff, StructuredOutputError, type Model } from '@strands-agents/sdk';
-import { createModel } from '../model.js';
+import { costCapRefusalOf, type SpendGate } from '../../hardening/cost-caps.js';
+import { meteredModelFactory } from '../spend-gated-model.js';
 import { ManifestGraphExecutor, validateDag } from '../executor/index.js';
 import type { ExecutionTrace } from '../executor/index.js';
 import { SseHub } from '../../sse/hub.js';
@@ -29,6 +30,9 @@ const MAX_DATASET_CASES = 100;
  * attempt plus two repair rounds.
  */
 const MAX_REVISER_MODEL_CALLS = 3;
+
+/** Ledger capability the reviser's model spend is booked under. */
+export const GOAL_EVOLVER_CAPABILITY = 'goal-evolver';
 /** Held-out improvement a candidate must show over its baseline to be accepted. */
 const DEFAULT_MIN_IMPROVEMENT = 0.05;
 /** Tolerance that keeps `0.7 + 0.05` style margins from failing on float error. */
@@ -213,6 +217,8 @@ export class GoalBasedEvolutionAgent {
       datasetRepo?: DatasetRepo;
       evaluationAgent?: EvaluationAgent;
       goalEvolutionRepo?: GoalEvolutionRepo;
+      /** Caps and books the reviser's model spend; share the process-wide gate. */
+      spend?: SpendGate;
       /** Model used by the reviser; defaults to the configured provider's model. */
       reviserModel?: Model;
     },
@@ -720,9 +726,16 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     const estimate = this.estimateCallCostUsd();
     context.meter.ensureCanSpend(estimate);
     // A fresh agent per call: a shared agent would carry one run's conversation into the next.
+    const { reviserModel } = this.deps;
+    const model = meteredModelFactory({
+      config: this.deps.config,
+      injected: reviserModel ? () => reviserModel : undefined,
+      spend: this.deps.spend,
+      scope: { orgId: context.options.organizationId, capabilityId: GOAL_EVOLVER_CAPABILITY },
+    })();
     const agent = new Agent({
       id: 'goalRevisioner',
-      model: this.deps.reviserModel ?? createModel(this.deps.config),
+      model,
       systemPrompt: REVISER_SYSTEM_PROMPT,
       structuredOutputSchema: RevisionSchema,
       printer: false,
@@ -747,7 +760,7 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
         context.meter.record(measuredCost(agent.metrics?.accumulatedUsage) ?? estimate);
         throw new Error(`revision failed: no valid structured output after ${MAX_REVISER_MODEL_CALLS} attempts`, { cause: e });
       }
-      throw e;
+      throw costCapRefusalOf(e) ?? e;
     }
     context.meter.record(measuredCost(result.metrics?.accumulatedUsage) ?? estimate);
     const parsed = RevisionSchema.safeParse(result.structuredOutput);

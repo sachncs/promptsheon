@@ -177,6 +177,20 @@ export class CostCapExceededError extends Error {
   }
 }
 
+/**
+ * The cost-cap refusal behind `error`, found by walking its `cause` chain:
+ * agent frameworks wrap errors thrown by a model, and callers must still
+ * tell a refusal (pay first) from a provider failure (try later).
+ */
+export function costCapRefusalOf(error: unknown): CostCapExceededError | undefined {
+  const seen = new Set<unknown>();
+  for (let current = error; current instanceof Error && !seen.has(current); current = current.cause) {
+    if (current instanceof CostCapExceededError) return current;
+    seen.add(current);
+  }
+  return undefined;
+}
+
 /** A model call about to be made, described as the spend gate prices it. */
 export interface ModelCallEstimate {
   provider: string;

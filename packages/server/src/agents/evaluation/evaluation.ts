@@ -7,6 +7,8 @@ import {
 } from '../../evaluation/evaluators.js';
 import type { JudgeModelFactory } from '../../evaluation/judge.js';
 import { EvaluatorRegistry } from './registry.js';
+import type { CallScope, SpendGate } from '../../hardening/cost-caps.js';
+import { meteredModelFactory } from '../spend-gated-model.js';
 import { EvalSuiteRunner } from './suite-runner.js';
 
 const EvaluationInputsSchema = z.record(z.string(), z.unknown());
@@ -83,9 +85,18 @@ export class EvaluationAgent {
   private readonly evaluators: EvaluatorRegistry;
   private readonly suiteRunner: EvalSuiteRunner;
 
-  constructor(config: AppConfig, modelFactory?: JudgeModelFactory) {
+  constructor(private readonly config: AppConfig, private readonly modelFactory?: JudgeModelFactory) {
     this.evaluators = new EvaluatorRegistry(config, modelFactory);
     this.suiteRunner = new EvalSuiteRunner(config, this.evaluators);
+  }
+
+  /**
+   * A copy of this agent whose judge model calls are admitted by `spend` and
+   * billed to `scope`. Without a gate, judges of the configured provider
+   * refuse billable calls (see `meteredModelFactory`).
+   */
+  billedTo(spend: SpendGate | undefined, scope: CallScope): EvaluationAgent {
+    return new EvaluationAgent(this.config, meteredModelFactory({ config: this.config, injected: this.modelFactory, spend, scope }));
   }
 
   /** Return the evaluator names exposed by this agent. */

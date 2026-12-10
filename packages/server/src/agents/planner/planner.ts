@@ -8,7 +8,8 @@ import {
   findGraphErrors,
   type AppConfig,
 } from '@promptsheon/shared';
-import { createModel } from '../model.js';
+import { costCapRefusalOf, type SpendGate } from '../../hardening/cost-caps.js';
+import { meteredModelFactory } from '../spend-gated-model.js';
 import { PlanValidationError, PlannerUnavailableError } from './errors.js';
 import {
   IdeaDecompositionSchema,
@@ -144,7 +145,17 @@ Output JSON matching the schema.`,
 export interface PlannerDeps {
   /** Builds a fresh model for each planner agent; defaults to the configured provider. */
   modelFactory?: () => Model;
+  /** Caps and books the planner's model spend; share the process-wide gate. */
+  spend?: SpendGate;
 }
+
+/** Who a plan is made for; its model spend is billed to `organizationId`. */
+export interface PlanContext {
+  organizationId?: string;
+}
+
+/** Ledger capability planner spend is booked under. */
+export const PLANNER_CAPABILITY = 'planner';
 
 /**
  * IdeaPlannerAgent orchestrates 4 specialised agents to decompose a
@@ -157,15 +168,16 @@ export interface PlannerDeps {
  *
  * Failure contract of plan(): unusable model output yields a single-node
  * plan marked `degraded` with the reason; an unreachable model throws
- * {@link PlannerUnavailableError}.
+ * {@link PlannerUnavailableError}; a model call refused by the cost caps
+ * throws `CostCapExceededError`.
  */
 export class IdeaPlannerAgent {
   private readonly config: AppConfig;
-  private readonly modelFactory: () => Model;
+  private readonly deps: PlannerDeps;
 
   constructor(config: AppConfig, deps: PlannerDeps = {}) {
     this.config = config;
-    this.modelFactory = deps.modelFactory ?? (() => createModel(config));
+    this.deps = deps;
   }
 
   /**
@@ -173,17 +185,26 @@ export class IdeaPlannerAgent {
    * describing the goal, nodes, edges, and synthetic eval suite.
    *
    * @throws PlannerUnavailableError when the model cannot be reached.
+   * @throws CostCapExceededError when the cost caps refuse a model call.
    */
-  async plan(input: IdeaInput): Promise<PlannedDAG> {
+  async plan(input: IdeaInput, context: PlanContext = {}): Promise<PlannedDAG> {
     const idea = input.idea.trim();
     if (idea === '') return this.buildDegradedPlan('', 'the idea is empty');
     if (this.config.llm.defaultProvider === 'simulated') {
       return this.buildSimulatedPlan(idea, input.examples);
     }
 
+    const modelFactory = meteredModelFactory({
+      config: this.config,
+      injected: this.deps.modelFactory,
+      spend: this.deps.spend,
+      scope: { orgId: context.organizationId, capabilityId: PLANNER_CAPABILITY },
+    });
     try {
-      return await this.runPipeline(idea, input.constraints);
+      return await this.runPipeline(idea, input.constraints, modelFactory);
     } catch (e) {
+      const refusal = costCapRefusalOf(e);
+      if (refusal) throw refusal;
       if (isUnusableOutput(e)) {
         return this.buildDegradedPlan(idea, `the model output was unusable: ${truncate(describe(e))}`);
       }
@@ -191,8 +212,8 @@ export class IdeaPlannerAgent {
     }
   }
 
-  private async runPipeline(idea: string, constraints: string[] | undefined): Promise<PlannedDAG> {
-    const agents = buildPlannerAgents(this.modelFactory);
+  private async runPipeline(idea: string, constraints: string[] | undefined, modelFactory: () => Model): Promise<PlannedDAG> {
+    const agents = buildPlannerAgents(modelFactory);
 
     const decomposition = await runStage(
       agents.ideaDecomposer, 'ideaDecomposer', IdeaDecompositionSchema,
