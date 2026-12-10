@@ -83,6 +83,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Injected node failures never fired, because the executor looked them up
+  without the run's organization.
+- Budget and per-user quota routes let a request with no organization read
+  and change any organization's records. They now refuse it.
 - A durable run's `resourceBudget.maxCostUsd` was checked only after the run
   finished, so a run could spend past it before failing. It is now enforced
   before every model call, tool-loop follow-ups included.
