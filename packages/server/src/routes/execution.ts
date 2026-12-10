@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { ExecutionRepo } from '../repos/execution.js';
 import {
@@ -44,6 +44,23 @@ function requireOrganization(
   if (organizationId) return organizationId;
   void reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
   return null;
+}
+
+/**
+ * Returns a signal that aborts when the client goes away before the response
+ * has been fully written. The request stream's `close` event cannot be used:
+ * Node emits it as soon as the request body has been consumed, long before the
+ * client disconnects, so it would either cancel every run or (once already
+ * emitted) never cancel at all.
+ */
+function abortOnClientDisconnect(reply: FastifyReply): AbortSignal {
+  const controller = new AbortController();
+  const abortIfUnfinished = (): void => {
+    if (!reply.raw.writableFinished && !controller.signal.aborted) controller.abort();
+  };
+  reply.raw.once('close', abortIfUnfinished);
+  if (reply.raw.destroyed) abortIfUnfinished();
+  return controller.signal;
 }
 
 /**
@@ -102,13 +119,10 @@ export function registerExecutionRoutes(
       streamer.open();
       // Client disconnect — close the streamer so the hub listener
       // is released and the response is ended.
-      request.raw.on('close', () => streamer.close());
+      reply.raw.once('close', () => streamer.close());
     }
 
-    const controller = new AbortController();
-    request.raw.on('close', () => {
-      if (!controller.signal.aborted) controller.abort();
-    });
+    const signal = abortOnClientDisconnect(reply);
     let trace;
     try {
       const result = await deps.executionService.run(manifestHash, organizationId, {
@@ -117,7 +131,7 @@ export function registerExecutionRoutes(
         environment,
         traceId,
         preview,
-        signal: controller.signal,
+        signal,
       });
       await deps.evidence?.flush();
       if (result.kind === 'manifest-not-found') throw new NotFoundError('manifest', manifestHash);
