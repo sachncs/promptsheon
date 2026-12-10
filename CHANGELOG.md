@@ -82,6 +82,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+
+- The eval gate failed open for a suite whose current version could not be
+  found: the suite was dropped from the result. It is now reported as a
+  regression with score 0, so the gate fails.
 - A durable job resumed after a crash repeated tool calls it had already made:
   the journal and idempotency key now identify a call by tool, input and
   order, not by the provider's tool-use id.

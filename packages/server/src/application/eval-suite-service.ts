@@ -231,6 +231,11 @@ export class EvalSuiteService {
     };
   }
 
+  /**
+   * Grades the trials against every suite of the repository. The gate passes
+   * only when every suite passes; a suite whose current version cannot be
+   * found counts as a regression with score 0.
+   */
   gate(repositoryId: string, organizationId: string | undefined, trials: EvalTrial[]): EvalGateSummary {
     const suites = organizationId
       ? this.store.listForRepositoryInOrg(repositoryId, organizationId)
@@ -239,7 +244,8 @@ export class EvalSuiteService {
       const version = organizationId
         ? this.store.findVersionInOrg(suite.id, suite.currentVersion, organizationId)
         : this.store.findVersion(suite.id, suite.currentVersion);
-      if (!version) return [];
+      // A suite that cannot be graded must block the gate, not drop out of it.
+      if (!version) return [{ suiteId: suite.id, suiteName: suite.name, ok: false, rawScore: 0, threshold: suite.passThreshold }];
       const runner = this.graders.create(version.graderConfig);
       const graded = trials.map((trial) => runner.run(trial));
       const rawScore = graded.reduce((total, result) => total + result.weightedScore, 0) / Math.max(1, graded.length);
