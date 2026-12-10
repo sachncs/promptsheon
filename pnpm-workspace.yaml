@@ -2,6 +2,7 @@ packages:
   - 'packages/*'
   - 'frontend'
   - 'site'
+  - 'site/check'
 allowBuilds:
   better-sqlite3: true
   esbuild: true
@@ -9,6 +10,11 @@ allowBuilds:
   unrs-resolver: true
 minimumReleaseAgeExclude:
   - knip@6.55.0
+  - '@astrojs/internal-helpers@0.14.0'
+  - '@astrojs/markdown-satteri@0.5.0'
+  - '@astrojs/runtime@0.1.4'
+  - '@astrojs/vite-plugin-astro@0.1.5'
+  - astro@7.5.0
 overrides:
   '@opentelemetry/exporter-metrics-otlp-http': ^0.222.0
   '@opentelemetry/exporter-trace-otlp-http': ^0.222.0

@@ -95,6 +95,8 @@ pnpm --dir frontend lint       # oxlint, configured in frontend/.oxlintrc.json
 pnpm --dir frontend test:lint  # tests for the local oxlint rules
 pnpm --dir frontend test:e2e
 pnpm --dir frontend build
+pnpm --dir site check          # astro check through the TypeScript 6 checker package
+pnpm --dir site build
 ```
 
 Use focused commands while iterating, then run the complete matrix before

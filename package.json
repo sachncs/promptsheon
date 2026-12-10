@@ -10,7 +10,7 @@
     "dev:site": "pnpm --dir site dev",
     "build": "pnpm --dir packages build",
     "build:site": "pnpm --dir site build",
-    "typecheck": "pnpm --dir packages typecheck",
+    "typecheck": "pnpm --dir packages/shared build && pnpm --dir packages/server typecheck && pnpm --dir frontend typecheck && pnpm --dir packages/cli typecheck && pnpm --dir packages/sdk typecheck && pnpm --dir site check",
     "test": "pnpm --dir packages test",
     "check:docs": "node scripts/check-doc-links.mjs",
     "check:claims": "node scripts/check-supported-claims.mjs",

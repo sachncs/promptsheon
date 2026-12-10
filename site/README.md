@@ -4,14 +4,18 @@ The premium product landing page for Promptsheon, deployed to GitHub Pages.
 
 ## Stack
 
-- **[Astro 5](https://astro.build)** — Static-site generator. Ships zero JS by
+- **[Astro 7](https://astro.build)** — Static-site generator. Ships zero JS by
   default and renders the entire page in well under 300 ms. We use it as a
   HTML-first templating engine with the option of adding scoped interactivity
   where needed.
 - **Tailwind CSS 3** — Utility-first CSS. All design tokens (colour ramp,
   typography scale, shadows, animation curves) live in
   [`tailwind.config.mjs`](./tailwind.config.mjs).
-- **TypeScript** — Strict mode. `astro check` is wired into CI.
+- **TypeScript 7** — Strict mode. `pnpm --dir site check` runs `astro sync`
+  and then `@astrojs/check` from the [`check/`](./check) workspace package,
+  which pins the TypeScript 6 API that `@astrojs/check` still needs. CI runs
+  it. Once TypeScript 7.1 is the `latest` release, replace `check/` with
+  `@astrojs/ts-content-mapper` and plain `tsc`.
 
 The output is a single static folder that GitHub Pages can serve directly.
 
@@ -22,6 +26,7 @@ site/
 ├── astro.config.mjs        Astro configuration (base path, integrations, vite)
 ├── tailwind.config.mjs     Design tokens and Tailwind theme
 ├── tsconfig.json           TypeScript config (strict)
+├── check/                  TypeScript 6 checker package for `astro-check`
 ├── public/                 Files served verbatim at the site root
 │   ├── favicon.svg
 │   ├── logo.svg

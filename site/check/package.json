@@ -1,0 +1,14 @@
+{
+  "name": "@promptsheon/site-check",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Type-checks the Astro site with the TypeScript 6 API that @astrojs/check needs while the site itself uses TypeScript 7.",
+  "scripts": {
+    "check": "astro-check --root .."
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  }
+}
