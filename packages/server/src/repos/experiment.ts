@@ -68,9 +68,39 @@ function toAssignment(r: AssignmentRow): ExperimentAssignment {
   };
 }
 
-/** SQLite repository for the `experiment_variants` table, using prepared statements. */
+/** Joins a release (aliased `r`) to the organization that owns its capability. */
+const RELEASE_OWNER = `
+  JOIN capabilities c ON c.id = r.capability_id
+  JOIN projects p ON p.id = c.project_id
+  JOIN workspaces w ON w.id = p.workspace_id`;
+
+/**
+ * SQLite repository for the `experiment_variants` table, using prepared statements.
+ * Experiments are owned through their release; callers serving a tenant check
+ * ownership with {@link ExperimentRepo.isReleaseInOrg} or
+ * {@link ExperimentRepo.findVariantInOrg} before using the release-keyed methods.
+ */
 export class ExperimentRepo {
   constructor(private db: Database.Database) {}
+
+  /** Whether release `releaseId` belongs to the organization. */
+  isReleaseInOrg(releaseId: string, organizationId: string): boolean {
+    return this.db
+      .prepare(`SELECT 1 FROM releases r ${RELEASE_OWNER} WHERE r.id = ? AND w.org_id = ?`)
+      .get(releaseId, organizationId) !== undefined;
+  }
+
+  /** The variant `id` when its release belongs to the organization, otherwise null. */
+  findVariantInOrg(id: string, organizationId: string): ExperimentVariant | null {
+    const row = this.db
+      .prepare(
+        `SELECT v.* FROM experiment_variants v
+         JOIN releases r ON r.id = v.release_id ${RELEASE_OWNER}
+         WHERE v.id = ? AND w.org_id = ?`,
+      )
+      .get(id, organizationId) as VariantRow | undefined;
+    return row ? toVariant(row) : null;
+  }
 
   listVariants(releaseId: string): ExperimentVariant[] {
     const rows = this.db

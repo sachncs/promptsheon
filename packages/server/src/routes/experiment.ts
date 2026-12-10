@@ -1,8 +1,9 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { DEFAULT_ALPHA, DEFAULT_BAYES_SAMPLES, DEFAULT_MIN_CASES } from '../analysis/significance.js';
 import type { ExperimentRepo } from '../repos/experiment.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const VariantSchema = z.object({
   label: z.string().min(1).max(120),
@@ -35,16 +36,34 @@ export interface ExperimentDeps {
   experimentRepo: ExperimentRepo;
 }
 
+const RELEASE_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'release not found' } };
+
 /**
  * Registers the experiment HTTP routes on the Fastify app. Serves `GET
  * /api/releases/:id/experiments`, `GET /api/releases/:id/experiments/summary`, `POST
  * /api/releases/:id/experiments`, `POST /api/experiments/:variantId/assignments`.
+ *
+ * Every route works within the caller's organization: another organization's release or
+ * variant answers 404 exactly like a missing one.
  */
 export function registerExperimentRoutes(app: FastifyInstance, deps: ExperimentDeps): void {
-  app.get('/api/releases/:id/experiments', async (request, reply) => {
+  /** Resolves the owned release id from the params, or replies and returns null. */
+  function ownedReleaseId(request: FastifyRequest, reply: FastifyReply): string | null {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return null;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
-    if (!parsedParams.ok) return;
+    if (!parsedParams.ok) return null;
     const { id } = parsedParams.data;
+    if (!deps.experimentRepo.isReleaseInOrg(id, organizationId)) {
+      void reply.code(404).send(RELEASE_NOT_FOUND);
+      return null;
+    }
+    return id;
+  }
+
+  app.get('/api/releases/:id/experiments', async (request, reply) => {
+    const id = ownedReleaseId(request, reply);
+    if (!id) return;
     return reply.send({
       variants: deps.experimentRepo.listVariants(id),
       assignments: deps.experimentRepo.listVariants(id).flatMap((v) =>
@@ -63,9 +82,8 @@ export function registerExperimentRoutes(app: FastifyInstance, deps: ExperimentD
    * "no data yet" is a normal experiment state.
    */
   app.get('/api/releases/:id/experiments/summary', async (request, reply) => {
-    const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
-    if (!parsedParams.ok) return;
-    const { id } = parsedParams.data;
+    const id = ownedReleaseId(request, reply);
+    if (!id) return;
     const parsed = parseQuery(reply, ExperimentSummaryQuerySchema, request.query);
     if (!parsed.ok) return;
     const { alpha, bayesSamples, minCases } = parsed.data;
@@ -74,9 +92,8 @@ export function registerExperimentRoutes(app: FastifyInstance, deps: ExperimentD
   });
 
   app.post('/api/releases/:id/experiments', async (request, reply) => {
-    const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
-    if (!parsedParams.ok) return;
-    const { id } = parsedParams.data;
+    const id = ownedReleaseId(request, reply);
+    if (!id) return;
     const parsed = parseBody(reply, VariantSchema, request.body);
     if (!parsed.ok) return;
     const variant = deps.experimentRepo.createVariant({
@@ -89,11 +106,16 @@ export function registerExperimentRoutes(app: FastifyInstance, deps: ExperimentD
   });
 
   app.post('/api/experiments/:variantId/assignments', async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     const parsedParams = parseParams(reply, VariantParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { variantId } = parsedParams.data;
     const parsed = parseBody(reply, AssignmentSchema, request.body);
     if (!parsed.ok) return;
+    if (!deps.experimentRepo.findVariantInOrg(variantId, organizationId)) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'variant not found' } });
+    }
     const a = deps.experimentRepo.recordAssignment({
       experimentId: variantId,
       caseId: parsed.data.caseId,
