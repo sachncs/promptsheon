@@ -169,7 +169,8 @@ export interface ExecuteOptions {
   traceRunId?: string;
   /**
    * Durable journal. Completed node outputs (and the cost they incurred) are
-   * replayed on resume, and each finished tool call is journaled under
+   * replayed on resume, a failed node's spend is kept so a retry counts it,
+   * and each finished tool call is journaled under
    * `tool:<nodeId>:<name>:<inputHash>:<ordinal>` so a replayed model turn does not repeat it.
    */
   checkpoints?: CheckpointPort;
@@ -179,6 +180,9 @@ export interface ExecuteOptions {
    * its in-flight reservations and the call's estimate must fit within it, or
    * the call is refused. A call that bills more than its estimate can carry
    * the run past the budget by that difference; no further call starts.
+   * Spend journaled by earlier attempts of the same execution counts too, so
+   * a retried run does not get a fresh budget; spend of a node that was still
+   * in flight when its attempt crashed is not journaled and is not counted.
    * Enforced alongside the cost caps, so only when a cost cap is configured.
    */
   maxCostUsd?: number;
@@ -297,8 +301,16 @@ export class ManifestGraphExecutor {
       totalLatencyMs: 0,
       totalTokens: 0,
     };
-    const completedSteps = (await options.checkpoints?.list(options.executionId) ?? [])
-      .filter((checkpoint) => checkpoint.state === 'completed');
+    const journal = await options.checkpoints?.list(options.executionId) ?? [];
+    const completedSteps = journal.filter((checkpoint) => checkpoint.state === 'completed');
+    // What earlier attempts spent on nodes that then failed. A retry continues
+    // the run's cost budget; it must not be granted a fresh one.
+    const failedAttemptSpend = new Map(journal
+      .filter((checkpoint) => checkpoint.state === 'failed' && !checkpoint.stepId.startsWith(TOOL_JOURNAL_PREFIX))
+      .map((checkpoint) => [checkpoint.stepId, {
+        costUsd: numberOrZero(checkpoint.metadata?.['costUsd']),
+        totalTokens: numberOrZero(checkpoint.metadata?.['totalTokens']),
+      }]));
     const recovered = new Map(completedSteps.filter((step) => !step.stepId.startsWith(TOOL_JOURNAL_PREFIX)).map((step) => [step.stepId, step]));
     const toolJournal = new Map(completedSteps.filter((step) => step.stepId.startsWith(TOOL_JOURNAL_PREFIX)).map((step) => [step.stepId, step.output]));
     const ledgerScope = {
@@ -374,13 +386,15 @@ export class ManifestGraphExecutor {
     const runNode = async (node: Manifest['nodes'][number]): Promise<void> => {
       const nodeStartedAt = Date.now();
       const trajectory: ToolCallRecord[] = [];
+      // The node's spend accumulates across attempts; earlier attempts are already on the trace.
+      const earlier = failedAttemptSpend.get(node.id);
       trace.nodeResults[node.id] = {
         nodeId: node.id,
         status: 'running',
         output: '',
         latencyMs: 0,
-        costUsd: 0,
-        totalTokens: 0,
+        costUsd: earlier?.costUsd ?? 0,
+        totalTokens: earlier?.totalTokens ?? 0,
         error: '',
         toolCalls: trajectory,
       };
@@ -681,7 +695,7 @@ export class ManifestGraphExecutor {
           data: { kind: 'node_failed', executionId: options.executionId, nodeId: node.id, error: failure.error },
           timestamp: new Date().toISOString(),
         });
-        await this.saveFailedCheckpoint(options, node.id, failure.error);
+        await this.saveFailedCheckpoint(options, node.id, failure);
       } finally {
         // A node that failed before spending gives its reserved headroom back.
         if (!spendSettled) settleOnce({ costUsd: 0, totalTokens: 0 });
@@ -690,6 +704,10 @@ export class ManifestGraphExecutor {
 
     const pending = new Map(manifest.nodes.map((node) => [node.id, node]));
     const completed = new Set<string>();
+    for (const spend of failedAttemptSpend.values()) {
+      trace.totalCost += spend.costUsd;
+      trace.totalTokens += spend.totalTokens;
+    }
     for (const node of manifest.nodes) {
       const step = recovered.get(node.id);
       if (step === undefined) continue;
@@ -836,10 +854,20 @@ export class ManifestGraphExecutor {
     }
   }
 
-  /** Persists a failed step so operators can see why a resume re-runs it; never masks the original failure. */
-  private async saveFailedCheckpoint(options: ExecuteOptions, nodeId: string, error: string): Promise<void> {
+  /**
+   * Persists a failed step so operators can see why a resume re-runs it, with
+   * what the node has spent over every attempt so a retry keeps counting it
+   * against the run budget. Never masks the original failure.
+   */
+  private async saveFailedCheckpoint(options: ExecuteOptions, nodeId: string, failure: NodeRunResult): Promise<void> {
     try {
-      await options.checkpoints?.save({ executionId: options.executionId, stepId: nodeId, state: 'failed', output: '', metadata: { error } });
+      await options.checkpoints?.save({
+        executionId: options.executionId,
+        stepId: nodeId,
+        state: 'failed',
+        output: '',
+        metadata: { error: failure.error, costUsd: failure.costUsd, totalTokens: failure.totalTokens },
+      });
     } catch {
       // The node failure is already recorded on the trace; a failed-checkpoint write must not replace it.
     }
