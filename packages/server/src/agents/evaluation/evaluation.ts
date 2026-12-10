@@ -80,7 +80,13 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Scores dataset cases against a system under test. */
+/**
+ * Scores dataset cases against a system under test.
+ *
+ * Judges run on the injected model factory. Without one they refuse billable
+ * calls; {@link EvaluationAgent.billedTo} gives a copy whose judges are admitted
+ * by a spend gate and billed to an organization.
+ */
 export class EvaluationAgent {
   private readonly evaluators: EvaluatorRegistry;
   private readonly suiteRunner: EvalSuiteRunner;

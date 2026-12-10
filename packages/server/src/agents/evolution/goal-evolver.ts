@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import type { AppConfig, CasStore, Manifest, MutationProposal } from '@promptsheon/shared';
 import { Agent, BeforeModelCallEvent, DefaultModelRetryStrategy, ExponentialBackoff, StructuredOutputError, type Model } from '@strands-agents/sdk';
-import { costCapRefusalOf, type SpendGate } from '../../hardening/cost-caps.js';
+import { costCapRefusalOf, type CallScope, type SpendGate } from '../../hardening/cost-caps.js';
 import { meteredModelFactory } from '../spend-gated-model.js';
 import { ManifestGraphExecutor, validateDag } from '../executor/index.js';
 import type { ExecutionTrace } from '../executor/index.js';
 import { SseHub } from '../../sse/hub.js';
 import { StrandsEvaluatorAdapter } from '../evaluation/evaluator-adapter.js';
 import { EvalSuiteRunner } from '../evaluation/suite-runner.js';
-import { EVALUATOR_NAMES } from '../evaluation/registry.js';
+import { EVALUATOR_NAMES, EvaluatorRegistry } from '../evaluation/registry.js';
 import type { EvaluatorName } from '../evaluation/registry.js';
 import type { TraceRepo } from '../../repos/trace.js';
 import type { MutationProposalRepo } from '../../repos/mutation-proposal.js';
@@ -31,7 +31,7 @@ const MAX_DATASET_CASES = 100;
  */
 const MAX_REVISER_MODEL_CALLS = 3;
 
-/** Ledger capability the reviser's model spend is booked under. */
+/** Ledger capability the reviser's and the judges' model spend is booked under. */
 export const GOAL_EVOLVER_CAPABILITY = 'goal-evolver';
 /** Held-out improvement a candidate must show over its baseline to be accepted. */
 const DEFAULT_MIN_IMPROVEMENT = 0.05;
@@ -494,7 +494,7 @@ export class GoalBasedEvolutionAgent {
       if (declaredScorers.length > 1) {
         const judgeCalls = declaredScorers.filter((name) => !NON_LLM_SCORERS.has(name)).length;
         this.chargeJudge(context, judgeCalls);
-        const runner = new EvalSuiteRunner(this.deps.config);
+        const runner = new EvalSuiteRunner(this.deps.config, new EvaluatorRegistry(this.deps.config, this.judgeModels(context)));
         const suiteResult = await runner.run(manifest, {
           actual,
           expected: goal,
@@ -513,7 +513,7 @@ export class GoalBasedEvolutionAgent {
       // Single-scorer path: use the resolved primary scorer.
       const scorerName = this.resolveScorerName(manifest);
       this.chargeJudge(context, NON_LLM_SCORERS.has(scorerName) ? 0 : 1);
-      const adapter = new StrandsEvaluatorAdapter(this.deps.config, scorerName);
+      const adapter = new StrandsEvaluatorAdapter(this.deps.config, scorerName, this.judgeModels(context));
       const result = await adapter.score({
         actual,
         expected: goal,
@@ -543,8 +543,10 @@ export class GoalBasedEvolutionAgent {
   ): Promise<{ score: number; holdoutScore: number | null; failures: FailingCase[] } | null> {
     const plan = this.resolveDatasetPlan(context, manifest);
     if (!plan) return null;
-    const evaluation = this.deps.evaluationAgent;
-    if (!evaluation) return null;
+    const unbilled = this.deps.evaluationAgent;
+    if (!unbilled) return null;
+    // Without a gate `billedTo` would refuse exactly what the unbilled agent already refuses.
+    const evaluation = this.deps.spend ? unbilled.billedTo(this.deps.spend, this.billingScope(context)) : unbilled;
 
     const outcomes: Array<{ testCase: LoadedCase; actual: string; score: number; heldOut: boolean }> = [];
     for (const [heldOut, group] of [[false, plan.train], [true, plan.holdout]] as const) {
@@ -722,6 +724,16 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     return revision;
   }
 
+  /** Who a run's model calls are billed to: its organization, under the goal-evolver capability. */
+  private billingScope(context: RunContext): CallScope {
+    return { orgId: context.options.organizationId, capabilityId: GOAL_EVOLVER_CAPABILITY };
+  }
+
+  /** Judge models for a goal-scored run, admitted by the spend gate and billed to the run. */
+  private judgeModels(context: RunContext): () => Model {
+    return meteredModelFactory({ config: this.deps.config, injected: undefined, spend: this.deps.spend, scope: this.billingScope(context) });
+  }
+
   private async callReviser(context: RunContext, prompt: string): Promise<Revision> {
     const estimate = this.estimateCallCostUsd();
     context.meter.ensureCanSpend(estimate);
@@ -731,7 +743,7 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
       config: this.deps.config,
       injected: reviserModel ? () => reviserModel : undefined,
       spend: this.deps.spend,
-      scope: { orgId: context.options.organizationId, capabilityId: GOAL_EVOLVER_CAPABILITY },
+      scope: this.billingScope(context),
     })();
     const agent = new Agent({
       id: 'goalRevisioner',

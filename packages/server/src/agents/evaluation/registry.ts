@@ -2,6 +2,7 @@ import type { AppConfig } from '@promptsheon/shared';
 import type { Evaluator } from '../../evaluation/evaluators.js';
 import { buildEvaluatorRegistry, createJudgeEvaluator, getEvaluator } from '../../evaluation/evaluators.js';
 import type { JudgeModelFactory } from '../../evaluation/judge.js';
+import { unbilledModelFactory } from '../spend-gated-model.js';
 
 /**
  * Names of every evaluator reachable through {@link EvaluatorRegistry}.
@@ -50,13 +51,19 @@ export type EvaluatorName = typeof EVALUATOR_NAMES[number];
  * The cache is intentionally unbounded — the registry is process-local
  * and typically holds <50 instances. Production v2 would add LRU eviction
  * per `plan/phase-11-risks`.
+ *
+ * Judges run on `modelFactory`. Without one they run on the configured
+ * provider's model with no spend gate, so they refuse billable calls: a
+ * caller that pays for judging passes a metered factory.
  */
 export class EvaluatorRegistry {
   private cache = new Map<string, Evaluator>();
   private baseRegistry: Map<string, Evaluator>;
+  private readonly modelFactory: JudgeModelFactory;
 
-  constructor(private readonly config: AppConfig, private readonly modelFactory?: JudgeModelFactory) {
-    this.baseRegistry = buildEvaluatorRegistry(config, modelFactory);
+  constructor(private readonly config: AppConfig, modelFactory?: JudgeModelFactory) {
+    this.modelFactory = modelFactory ?? unbilledModelFactory(config);
+    this.baseRegistry = buildEvaluatorRegistry(config, this.modelFactory);
   }
 
   /**

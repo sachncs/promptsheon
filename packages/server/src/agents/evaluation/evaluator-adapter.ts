@@ -1,5 +1,6 @@
 import type { AppConfig } from '@promptsheon/shared';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
+import type { JudgeModelFactory } from '../../evaluation/judge.js';
 import { EvaluatorRegistry } from './registry.js';
 import { EVALUATOR_NAMES, type EvaluatorName } from './registry.js';
 
@@ -42,11 +43,15 @@ export interface AdapterResult {
 export class StrandsEvaluatorAdapter {
   private readonly registry: EvaluatorRegistry;
 
-  constructor(private readonly config: AppConfig, private readonly evaluatorName: EvaluatorName | string) {
+  /**
+   * @param modelFactory Builds the judge models; without it judges refuse
+   *   billable calls (see {@link EvaluatorRegistry}).
+   */
+  constructor(config: AppConfig, private readonly evaluatorName: EvaluatorName | string, modelFactory?: JudgeModelFactory) {
     if (!EVALUATOR_NAMES.includes(evaluatorName as EvaluatorName)) {
       throw new Error(`unknown evaluator name: ${evaluatorName}`);
     }
-    this.registry = new EvaluatorRegistry(config);
+    this.registry = new EvaluatorRegistry(config, modelFactory);
   }
 
   async score(input: AdapterInput): Promise<AdapterResult> {

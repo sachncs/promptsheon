@@ -97,3 +97,14 @@ export function meteredModelFactory(options: MeteredModelFactoryOptions): () => 
   const build = injected ?? (() => createModel(config));
   return () => new SpendGatedModel(build(), { gate: spend, provider: config.llm.defaultProvider, scope });
 }
+
+/**
+ * Model factory for an agent that was given neither a model nor a spend gate.
+ *
+ * Its models refuse every billable call (fail closed), so an agent that was
+ * never told whom to bill cannot reach a paid provider; free providers still
+ * answer.
+ */
+export function unbilledModelFactory(config: AppConfig): () => Model<BaseModelConfig> {
+  return meteredModelFactory({ config, injected: undefined, spend: undefined, scope: { orgId: undefined, capabilityId: 'unbilled' } });
+}
