@@ -1,16 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { HealthService } from '../application/health-service.js';
-import type { Gateway } from '../llm/gateway.js';
 
 /**
  * Registers the health HTTP routes on the Fastify app. Serves `GET /api/health`, `GET /api/ready`.
  *
  * Both paths are public, so they report only whether the server can serve: never gateway, cache
  * or rate-limiter internals.
- *
- * @param _gateway ignored; accepted until callers stop passing it
  */
-export function registerHealthRoutes(app: FastifyInstance, service: HealthService, _gateway?: Gateway) {
+export function registerHealthRoutes(app: FastifyInstance, service: HealthService) {
   app.get('/api/health', async (_request, reply) => {
     try {
       const healthy = service.isHealthy();

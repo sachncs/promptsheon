@@ -5,7 +5,6 @@ import { runMigrations } from '../src/db/index.js';
 import { HealthService } from '../src/application/health-service.js';
 import { SqliteHealthProbe } from '../src/infrastructure/sqlite-health-probe.js';
 import { registerHealthRoutes } from '../src/routes/health.js';
-import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/gateway.js';
 
 describe('database health probe', () => {
   let db: Database.Database;
@@ -58,13 +57,7 @@ describe('GET /api/health', () => {
     db = new Database(':memory:');
     await runMigrations(db);
     app = Fastify({ logger: false });
-    const gateway = new Gateway({
-      cache: new ResponseCache(),
-      fallback: new FallbackChain(['simulated']),
-      rateLimiter: new RateLimiter({ capacity: 10, refillPerSecond: 1 }),
-      router: {} as never,
-    });
-    registerHealthRoutes(app, new HealthService(new SqliteHealthProbe(db)), gateway);
+    registerHealthRoutes(app, new HealthService(new SqliteHealthProbe(db)));
     await app.ready();
   });
 
