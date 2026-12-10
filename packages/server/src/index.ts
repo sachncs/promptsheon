@@ -1,4 +1,4 @@
-import Fastify, { type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyBaseLogger, type FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -128,7 +128,9 @@ async function main() {
   const releaseService = buildReleaseService(repos, auditChain);
   const canaryRollbackService = new CanaryRollbackService(repos.release, repos.eval, auditChain);
   const mutationEvaluationService = new MutationEvaluationService(repos.mutationProposal, repos.evalSuite);
-  const app = Fastify({ logger: true, bodyLimit: 2_097_152 });
+  // Widened to Fastify's logger type so the app keeps the default instance type the route modules accept.
+  const loggerInstance: FastifyBaseLogger = setupObservability(config).logger;
+  const app = Fastify({ loggerInstance, bodyLimit: 2_097_152 });
   let acceptingTraffic = true;
   const canaryRollbackMonitor = new CanaryRollbackMonitor(repos.release, canaryRollbackService, app.log);
 
@@ -192,7 +194,6 @@ async function main() {
   await casStore.init();
   repos.agentSpecification = new AgentSpecificationRepo(db, casStore);
 
-  setupObservability(config);
   await setupPolicy(config.server.policyFile);
 
   const cutoverReport = repos.manifest.ensureCutover({ createdBy: 'system-cutover' });

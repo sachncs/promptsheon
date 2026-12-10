@@ -1,32 +1,37 @@
-import { setupTracer, setupMeter, getTracer, getMeter } from '@strands-agents/sdk/telemetry';
+import { setupTracer, setupMeter } from '@strands-agents/sdk/telemetry';
 import { configureLogging } from '@strands-agents/sdk';
 import type { AppConfig } from '@promptsheon/shared';
 import pino from 'pino';
 
-/**
- * Initialize Strands observability stack:
- * - OTel tracing via setupTracer (if endpoint configured)
- * - OTel metrics via setupMeter
- * - Structured logging via configureLogging + pino
- *
- * Returns the OTel tracer + meter for use in custom instrumentation.
- * The setup is idempotent: re-running does not error.
- */
+/** Handles produced by {@link setupObservability}. */
 export interface ObservabilityHandles {
-  tracer: ReturnType<typeof getTracer>;
-  meter: ReturnType<typeof getMeter>;
+  /** Redacting structured logger shared by Fastify, the application and Strands. */
   logger: pino.Logger;
 }
 
-let cached: ObservabilityHandles | null = null;
+/**
+ * Credential-bearing fields removed from every log line. Request headers,
+ * provider error configs (`err.config.headers`) and request bodies are the
+ * places a caller's or provider's key ends up when a call fails.
+ */
+const REDACTED_LOG_PATHS = [
+  '*.apiKey', '*.api_key', '*.authorization', '*.cookie', '*.password', '*.secret', '*.token',
+  '*.*.apiKey', '*.*.authorization',
+  '*.headers.authorization', '*.headers.cookie', '*.headers["x-api-key"]',
+  '*.*.headers.authorization', '*.*.headers.cookie', '*.*.headers["x-api-key"]',
+];
 
 /**
- * Initialises OpenTelemetry once from the configuration and returns its handles. A no-op when no
- * endpoint is configured.
+ * Builds the process's structured logger at `config.server.logLevel`, hands it
+ * to Strands, and enables OpenTelemetry export when an endpoint is configured.
+ *
+ * Call once at boot, before constructing Fastify, and pass the returned logger
+ * as Fastify's `loggerInstance` so request logs are redacted too. Each call
+ * builds a new logger; nothing is cached.
+ *
+ * @param destination Where log lines are written; defaults to stdout.
  */
-export function setupObservability(config: AppConfig): ObservabilityHandles {
-  if (cached) return cached;
-
+export function setupObservability(config: AppConfig, destination?: pino.DestinationStream): ObservabilityHandles {
   if (config.server.otelEndpoint) {
     try {
       setupTracer({ exporters: { otlp: true } });
@@ -40,38 +45,12 @@ export function setupObservability(config: AppConfig): ObservabilityHandles {
     }
   }
 
-  const logger = pino({
+  const options: pino.LoggerOptions = {
     level: config.server.logLevel,
     base: { service: 'promptsheon-server' },
-    redact: {
-      paths: [
-        '*.apiKey', '*.api_key', '*.authorization', '*.cookie', '*.password', '*.secret', '*.token',
-        'req.headers.authorization', 'req.headers.cookie',
-      ],
-      censor: '[REDACTED]',
-    },
-  });
-
-  try {
-    configureLogging(logger);
-  } catch (e) {
-    // configureLogging may not accept pino directly; fall back to a console-backed logger
-    console.error('[observability] configureLogging with pino failed, using console:', (e as Error).message);
-    configureLogging(console as unknown as Parameters<typeof configureLogging>[0]);
-  }
-
-  cached = {
-    tracer: getTracer(),
-    meter: getMeter(),
-    logger,
+    redact: { paths: REDACTED_LOG_PATHS, censor: '[REDACTED]' },
   };
-  return cached;
-}
-
-/** Returns the handles created by {@link setupObservability}. */
-export function getObservability(): ObservabilityHandles {
-  if (!cached) {
-    throw new Error('Observability not initialized. Call setupObservability() first.');
-  }
-  return cached;
+  const logger = destination ? pino(options, destination) : pino(options);
+  configureLogging(logger);
+  return { logger };
 }
