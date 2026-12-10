@@ -1,4 +1,6 @@
 import type Database from 'better-sqlite3';
+import type { FastifyRequest } from 'fastify';
+import type { RateLimitPluginOptions } from '@fastify/rate-limit';
 import type { AppConfig } from '@promptsheon/shared';
 import { DEFAULT_COST_CAPS } from './config/env.js';
 import type { CostLimitConfig } from './hardening/cost-caps.js';
@@ -46,4 +48,26 @@ export function buildReleaseService(
       return Boolean(key && !key.deactivatedAt && verifyReleaseSignature(release, key.publicKeyPem));
     },
   });
+}
+
+/**
+ * Rate-limit key for a request: the authenticated principal (scoped to its
+ * organization) when there is one, otherwise the client address.
+ */
+function rateLimitKey(request: FastifyRequest): string {
+  const principal = request.principal;
+  if (!principal) return `ip:${request.ip}`;
+  return principal.type === 'System'
+    ? `${principal.type}:${principal.id}`
+    : `${principal.type}:${principal.orgId}:${principal.id}`;
+}
+
+/**
+ * Options for `@fastify/rate-limit`: `max` requests per minute per caller.
+ * The limiter runs in `preHandler`, after the authentication hook has
+ * identified the caller, so users sharing an address (a NAT, a proxy) keep
+ * separate budgets; requests without a principal are limited by address.
+ */
+export function buildRateLimitOptions(max: number): RateLimitPluginOptions {
+  return { max, timeWindow: '1 minute', hook: 'preHandler', keyGenerator: rateLimitKey };
 }

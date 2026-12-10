@@ -38,7 +38,7 @@ import { SnapshotStore } from './snapshots/store.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
 import { WebhookReceiver } from './webhooks/receiver.js';
 import { ChaosConfig } from './hardening/chaos.js';
-import { buildCostCap, buildLlmRouter, buildReleaseService } from './composition.js';
+import { buildCostCap, buildLlmRouter, buildRateLimitOptions, buildReleaseService } from './composition.js';
 import { Gateway, ResponseCache, FallbackChain, RateLimiter } from './llm/gateway.js';
 import { LlmSettingsService } from './application/llm-settings-service.js';
 import { IdentityService } from './application/identity-service.js';
@@ -55,6 +55,9 @@ import { KnowledgeCuratorAgent } from './agents/knowledge/curator.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { LlmResponseCacheRepo } from './repos/llm-response-cache.js';
 import type Database from 'better-sqlite3';
+
+/** Requests per minute per caller when `PROMPTSHEON_RATE_LIMIT_MAX` is unset. */
+const DEFAULT_RATE_LIMIT_PER_MINUTE = 100;
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -174,13 +177,7 @@ async function main() {
     }, 'http.request.completed');
   });
 
-  await app.register(rateLimit, {
-    max: config.server.rateLimitMax ?? 100,
-    timeWindow: '1 minute',
-    keyGenerator: (req) => {
-      return req.userId ?? req.ip ?? 'unknown';
-    },
-  });
+  await app.register(rateLimit, buildRateLimitOptions(config.server.rateLimitMax ?? DEFAULT_RATE_LIMIT_PER_MINUTE));
 
   const sseHub = new SseHub();
   const settingsResolver = new SettingsResolver(
