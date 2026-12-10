@@ -31,7 +31,9 @@ repos:
         description: Lint the whole frontend with oxlint (Next.js parity rules + AGENTS.md rules).
         language: system
         entry: bash -c 'cd frontend && pnpm exec oxlint --fix'
-        files: ^frontend/.*\.(ts|tsx|mjs)$
+        # The config and the package manifest change what oxlint enforces, so
+        # editing either must re-run the lint too.
+        files: ^frontend/(.*\.(ts|tsx|mjs)|\.oxlintrc\.json|package\.json)$
         pass_filenames: false
 
       - id: prettier-shared-server
