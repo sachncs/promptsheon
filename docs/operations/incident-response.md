@@ -99,6 +99,12 @@ or raw prompts into an incident ticket.
    pnpm --dir packages/server db:restore
    ```
 
+   To undo a failed upgrade, restore the copy the server takes before it
+   applies pending migrations: `backups/pre-migrate-v<N>-<timestamp>.sqlite`
+   beside the database, where `<N>` is the schema version it was taken at.
+   The server refuses to start on a database whose schema is newer than its
+   own migrations, so roll the release back together with the database.
+
 4. Run the relevant server, evidence, queue, backup, and CAS tests. Repeat
    `/api/health` and `/api/ready` checks, then execute the simulator journey.
 5. Compare the recovered release hash, audit-chain head, evidence counts, and

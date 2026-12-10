@@ -9,6 +9,7 @@ import {
   loadMigrationsFromDirectory,
   MigrationError,
   pendingMigrations,
+  schemaVersion,
   type MigrationSql,
 } from './db-migrate.js';
 
@@ -260,5 +261,17 @@ describe('applyMigrations bookkeeping', () => {
     applyMigrations(db, [synthetic(1)]);
 
     expect(pendingMigrations(db, [synthetic(1), synthetic(2)]).map((m) => m.version)).toEqual([2]);
+  });
+});
+
+describe('schemaVersion', () => {
+  it('is 0 before any migration and the newest applied version afterwards', () => {
+    const db = new Database(':memory:');
+    expect(schemaVersion(db)).toBe(0);
+
+    applyMigrations(db, [synthetic(1), synthetic(4)]);
+
+    expect(schemaVersion(db)).toBe(4);
+    db.close();
   });
 });

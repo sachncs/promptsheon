@@ -278,12 +278,21 @@ export function applyMigrations(
     })();
   }
 
-  const appliedRows = readAppliedRows(db);
   return {
-    schemaVersion: appliedRows.at(-1)?.version ?? 0,
+    schemaVersion: schemaVersion(db),
     applied: pending.map((migration) => migration.version),
     backfilledChecksums: backfill.map((migration) => migration.version),
   };
+}
+
+/**
+ * The highest migration version recorded in `_migrations`, or 0 when the table is missing or
+ * empty. Reads one indexed row, so it is cheap enough for readiness probes.
+ */
+export function schemaVersion(db: Database.Database): number {
+  if (!hasMigrationsTable(db)) return 0;
+  const row = db.prepare('SELECT COALESCE(MAX(version), 0) AS version FROM _migrations').get() as { version: number };
+  return row.version;
 }
 
 /** Lists the migrations recorded as applied, oldest first. */
