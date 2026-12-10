@@ -1584,7 +1584,8 @@
     "packages/shared/db/migrations/074_self_evolve_cycles.up.sql",
     "packages/shared/db/migrations/075_iso_utc_timestamps.up.sql",
     "packages/shared/db/migrations/076_knowledge.up.sql",
-    "packages/shared/db/migrations/077_execution_job_claim_order.up.sql"
+    "packages/shared/db/migrations/077_execution_job_claim_order.up.sql",
+    "packages/shared/db/migrations/078_alert_organization.up.sql"
   ],
   "frontendRoutes": [
     {
@@ -1980,6 +1981,7 @@
     "packages/server/src/agents/planner/planner.ts",
     "packages/server/src/agents/planner/types.ts",
     "packages/server/src/agents/simulated-model.ts",
+    "packages/server/src/agents/spend-gated-model.ts",
     "packages/server/src/agents/utils.ts"
   ],
   "schedulersAndJobs": [
