@@ -1,9 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { computeCostUsd, type TokenUsage } from '../src/llm/pricing.js';
 
 /** Hard cap on live spend for the whole evaluation effort, in USD. */
 export const SPEND_CAP_USD = 3;
+
+/** How long a booking waits for another process to release the ledger lock. */
+const LOCK_TIMEOUT_MS = 10_000;
+/** A lock older than this was left by a crashed process and is taken over. */
+const STALE_LOCK_MS = 30_000;
+const LOCK_RETRY_MS = 10;
 
 /** Characters per token used for the pre-flight prompt estimate; deliberately pessimistic for English. */
 const CHARS_PER_TOKEN = 3;
@@ -35,6 +41,10 @@ export class SpendCapError extends Error {
  * reservation, and this call's worst case (estimated prompt plus the full
  * output budget) fit under the cap. State is saved after each booking, so a
  * crashed run still counts toward the cap on the next start.
+ *
+ * Several processes may share one ledger file (parallel recording runs):
+ * admission re-reads what the others have booked, and each booking re-reads
+ * and rewrites the file under an exclusive lock, so no booking is lost.
  */
 export class SpendLedger {
   private readonly entries: LedgerEntry[];
@@ -67,6 +77,7 @@ export class SpendLedger {
    * @returns a reservation id to pass to {@link settle} or {@link release}.
    */
   reserve(modelId: string, promptChars: number, maxOutputTokens: number): number {
+    this.reload();
     const estimate = computeCostUsd(modelId, { inputTokens: Math.ceil(promptChars / CHARS_PER_TOKEN), outputTokens: maxOutputTokens });
     if (estimate === undefined) throw new Error(`model ${modelId} has no verified price; refusing to spend`);
     if (this.spentUsd + this.reservedUsd + estimate > this.capUsd) throw new SpendCapError(this.spentUsd + this.reservedUsd, estimate, this.capUsd);
@@ -91,8 +102,11 @@ export class SpendLedger {
       cacheWriteInputTokens: usage.cacheWriteInputTokens ?? 0,
       costUsd,
     };
-    this.entries.push(entry);
-    this.save();
+    this.withLock(() => {
+      this.reload();
+      this.entries.push(entry);
+      this.save();
+    });
     return entry;
   }
 
@@ -104,11 +118,51 @@ export class SpendLedger {
     this.reservedUsd -= held;
   }
 
+  /** Replaces the in-memory entries with what is on disk, including other processes' bookings. */
+  private reload(): void {
+    if (!existsSync(this.path)) return;
+    this.entries.splice(0, this.entries.length, ...parseLedger(readFileSync(this.path, 'utf8'), this.path));
+  }
+
+  /** Runs `update` while holding the ledger's lock file. */
+  private withLock(update: () => void): void {
+    const lock = `${this.path}.lock`;
+    mkdirSync(dirname(this.path), { recursive: true });
+    const deadline = Date.now() + LOCK_TIMEOUT_MS;
+    for (;;) {
+      try {
+        closeSync(openSync(lock, 'wx'));
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if (isStale(lock)) {
+          rmSync(lock, { force: true });
+          continue;
+        }
+        if (Date.now() > deadline) throw new Error(`spend ledger ${this.path} is locked by another process`, { cause: error });
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_RETRY_MS);
+      }
+    }
+    try {
+      update();
+    } finally {
+      rmSync(lock, { force: true });
+    }
+  }
+
   private save(): void {
     mkdirSync(dirname(this.path), { recursive: true });
     const temporary = `${this.path}.tmp`;
     writeFileSync(temporary, `${JSON.stringify({ capUsd: this.capUsd, spentUsd: this.spentUsd, entries: this.entries }, null, 2)}\n`);
     renameSync(temporary, this.path);
+  }
+}
+
+function isStale(lock: string): boolean {
+  try {
+    return Date.now() - statSync(lock).mtimeMs > STALE_LOCK_MS;
+  } catch {
+    return false;
   }
 }
 

@@ -33,6 +33,24 @@ describe('SpendLedger', () => {
     expect(new SpendLedger(path, 1).spentUsd).toBeCloseTo(0.005, 10);
   });
 
+  it('keeps every booking when two processes share one ledger file', () => {
+    const path = tempPath();
+    const first = new SpendLedger(path, 1);
+    const second = new SpendLedger(path, 1);
+    first.settle(first.reserve(MODEL, 0, 10), 'first', MODEL, { inputTokens: 10_000, outputTokens: 0 });
+    second.settle(second.reserve(MODEL, 0, 10), 'second', MODEL, { inputTokens: 20_000, outputTokens: 0 });
+    expect(new SpendLedger(path, 1).calls).toBe(2);
+    expect(new SpendLedger(path, 1).spentUsd).toBeCloseTo(0.003, 10);
+  });
+
+  it("counts another process's bookings against the cap", () => {
+    const path = tempPath();
+    const other = new SpendLedger(path, 0.001);
+    const mine = new SpendLedger(path, 0.001);
+    other.settle(other.reserve(MODEL, 0, 10), 'other', MODEL, { inputTokens: 0, outputTokens: 1800 });
+    expect(() => mine.reserve(MODEL, 0, 1000)).toThrow(SpendCapError);
+  });
+
   it('refuses a call whose worst case would cross the cap, counting in-flight reservations', () => {
     const ledger = new SpendLedger(tempPath(), 0.001);
     // 1000 output tokens at $0.50/MTok = $0.0005 each.
