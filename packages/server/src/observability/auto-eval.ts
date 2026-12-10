@@ -1,7 +1,9 @@
 import { LlmJudge } from '../evaluation/judge.js';
 import type { TraceRepo } from '../repos/trace.js';
 import type { TraceScoreRepo } from '../repos/trace-score.js';
-import type { LlmRouter } from '../llm/router.js';
+import { DEFAULT_MAX_TOKENS, type LlmRouter } from '../llm/router.js';
+import { ProviderError } from '../llm/provider-error.js';
+import { admitModelCall, type SpendGate } from '../hardening/cost-caps.js';
 
 /**
  * EvalResult — the output of a single evaluator run against a
@@ -146,33 +148,55 @@ class TokenCostEvaluator implements Evaluator {
   }
 }
 
-/** Where and with what an auto-eval judge call runs. */
+/** Where and with what an auto-eval judge call runs, and who pays for it. */
 interface JudgeTarget {
   provider: string;
   model: string;
+  /** Organization that owns the judged trace and is billed for the judge call. */
+  organizationId: string;
 }
+
+/** Ledger capability that auto-eval judge spend is booked under. */
+export const AUTO_EVAL_CAPABILITY = 'auto-eval';
 
 /**
  * LLM-as-judge evaluator for sampled traces: the shared {@link LlmJudge},
- * reached through the router so its spend is metered, against the configured
- * provider and model. An unusable reply records a `judge_error` row, never a
- * score.
+ * reached through the router against the configured provider and model. Each
+ * call is admitted by the spend gate and booked to the trace's organization;
+ * a refused call, like an unusable reply, records a `judge_error` row, never
+ * a score, and never reaches the provider.
  */
 class LlmJudgeEvaluator implements Evaluator {
   readonly name = 'llm-judge';
   readonly kind = 'llm' as const;
   private readonly judge: LlmJudge;
 
-  constructor(deps: { router: Pick<LlmRouter, 'complete'>; prompt: string; target: JudgeTarget }) {
+  constructor(deps: { router: Pick<LlmRouter, 'complete'>; prompt: string; target: JudgeTarget; spend: SpendGate | undefined }) {
+    const { target } = deps;
     this.judge = new LlmJudge(deps.prompt, async (systemPrompt, payload) => {
-      const reply = await deps.router.complete({
-        prompt: `${systemPrompt}\n\n${payload}`,
-        model: deps.target.model,
-        provider: deps.target.provider,
-        // Required by the router type; it omits it on the wire for models that reject sampling parameters.
-        temperature: 0,
-      });
-      return reply.content;
+      const prompt = `${systemPrompt}\n\n${payload}`;
+      const hold = admitModelCall(
+        deps.spend,
+        { orgId: target.organizationId, capabilityId: AUTO_EVAL_CAPABILITY },
+        { provider: target.provider, modelId: target.model, promptChars: prompt.length, maxOutputTokens: DEFAULT_MAX_TOKENS },
+      );
+      let spentUsd = 0;
+      try {
+        const reply = await deps.router.complete({
+          prompt,
+          model: target.model,
+          provider: target.provider,
+          // Required by the router type; it omits it on the wire for models that reject sampling parameters.
+          temperature: 0,
+        });
+        spentUsd = reply.costUsd;
+        return reply.content;
+      } catch (error) {
+        spentUsd = error instanceof ProviderError ? error.billed?.costUsd ?? 0 : 0;
+        throw error;
+      } finally {
+        hold.settle(spentUsd);
+      }
     });
   }
 
@@ -245,7 +269,8 @@ const DEFAULT_JUDGE_PROMPT = 'Rate the answer on correctness, helpfulness, and s
  * trace_run and persists the results to trace_scores.
  *
  * The optional LLM judge runs against `judgeDefaults` (the server's
- * configured provider) unless the caller overrides it.
+ * configured provider) unless the caller overrides it. Its calls are capped
+ * by `spend`; without a gate only free providers can judge.
  */
 export class AutoEval {
   constructor(
@@ -254,6 +279,8 @@ export class AutoEval {
       scoreRepo: TraceScoreRepo;
       router?: Pick<LlmRouter, 'complete'>;
       judgeDefaults?: { provider: string };
+      /** Caps and books judge spend; share the process-wide gate. */
+      spend?: SpendGate;
     },
   ) {}
 
@@ -279,7 +306,7 @@ export class AutoEval {
       model: run.model,
     };
     let written = 0;
-    for (const ev of [...REGISTRY, ...this.judgeEvaluators(opts)]) {
+    for (const ev of [...REGISTRY, ...this.judgeEvaluators(opts, run.organizationId)]) {
       let result: EvalResult;
       try {
         result = await ev.run(ctx);
@@ -307,7 +334,7 @@ export class AutoEval {
   }
 
   /** The judge, when the caller opted in (`judgeModel`) and a router is available. */
-  private judgeEvaluators(opts: RunAutoEvalOptions): Evaluator[] {
+  private judgeEvaluators(opts: RunAutoEvalOptions, organizationId: string): Evaluator[] {
     const { router, judgeDefaults } = this.deps;
     if (!router || !opts.judgeModel) return [];
     const provider = opts.judgeProvider ?? judgeDefaults?.provider;
@@ -327,7 +354,8 @@ export class AutoEval {
     return [new LlmJudgeEvaluator({
       router,
       prompt: opts.judgePrompt ?? DEFAULT_JUDGE_PROMPT,
-      target: { provider, model: opts.judgeModel },
+      target: { provider, model: opts.judgeModel, organizationId },
+      spend: this.deps.spend,
     })];
   }
 }

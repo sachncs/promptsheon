@@ -7,6 +7,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import type { LlmCompleteRequest, LlmCompleteResult, LlmRouter } from '../src/llm/router.js';
 import { TraceRepo } from '../src/repos/trace.js';
 import { TraceScoreRepo } from '../src/repos/trace-score.js';
+import { SpendGate } from '../src/hardening/cost-caps.js';
 import {
   AutoEval,
   listBuiltInEvaluators,
@@ -28,6 +29,12 @@ function loadAllMigrations() {
     })
     .filter((m) => m.version !== 0)
     .sort((a, b) => a.version - b.version);
+}
+
+/** Unlimited caps in memory, admitting unpriced test models, so judge tests exercise judging rather than spend. */
+function openSpend(): SpendGate {
+  const ledger = { record: () => undefined, todayUsed: () => 0 };
+  return new SpendGate({ perInvocationUsd: Infinity, orgDailyUsd: Infinity, capabilityDailyUsd: Infinity, ledger }, { allowUnpricedModels: true });
 }
 
 function openDb(): Database.Database {
@@ -194,7 +201,7 @@ describe('AutoEval LLM judge', () => {
 
   it('judges with the configured provider and the requested model', async () => {
     const { traceRepo, scoreRepo, router, requests, run, judgeRow } = setup('```json\n{"score": 0.9, "passed": true, "reasoning": "good"}\n```');
-    const autoEval = new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } });
+    const autoEval = new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' }, spend: openSpend() });
     await autoEval.run(run.id, { judgeModel: 'claude-haiku-5-5' });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ provider: 'anthropic', model: 'claude-haiku-5-5' });
@@ -206,7 +213,7 @@ describe('AutoEval LLM judge', () => {
 
   it('lets the caller override the provider', async () => {
     const { traceRepo, scoreRepo, router, requests, run } = setup('{"score": 0.2, "passed": false, "reasoning": "weak"}');
-    const autoEval = new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } });
+    const autoEval = new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' }, spend: openSpend() });
     await autoEval.run(run.id, { judgeModel: 'm', judgeProvider: 'custom' });
     expect(requests[0]?.provider).toBe('custom');
   });
@@ -218,19 +225,19 @@ describe('AutoEval LLM judge', () => {
     ['missing score', '{"passed": true, "reasoning": "x"}'],
   ])('records judge_error with no value for %s', async (_label, content) => {
     const { traceRepo, scoreRepo, router, run, judgeRow } = setup(content);
-    await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } }).run(run.id, { judgeModel: 'm' });
+    await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' }, spend: openSpend() }).run(run.id, { judgeModel: 'm' });
     expect(judgeRow()).toMatchObject({ value: null, label: 'judge_error' });
   });
 
   it('records judge_error when the router call fails', async () => {
     const { traceRepo, scoreRepo, router, run, judgeRow } = setup(new Error('529 overloaded'));
-    await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } }).run(run.id, { judgeModel: 'm' });
+    await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' }, spend: openSpend() }).run(run.id, { judgeModel: 'm' });
     expect(judgeRow()).toMatchObject({ label: 'judge_error', rationale: '529 overloaded' });
   });
 
   it('does not call the judge unless the caller opts in with a model', async () => {
     const { traceRepo, scoreRepo, router, requests, run, judgeRow } = setup('{"score": 1}');
-    await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' } }).run(run.id);
+    await new AutoEval({ traceRepo, scoreRepo, router, judgeDefaults: { provider: 'anthropic' }, spend: openSpend() }).run(run.id);
     expect(requests).toHaveLength(0);
     expect(judgeRow()).toBeUndefined();
   });

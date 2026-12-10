@@ -172,7 +172,7 @@ export class CostCapExceededError extends Error {
   readonly statusCode = 402;
 
   constructor(readonly reason: string) {
-    super(`model call refused: ${reason}`);
+    super(`model call refused by the cost caps: ${reason}`);
     this.name = 'CostCapExceededError';
   }
 }
