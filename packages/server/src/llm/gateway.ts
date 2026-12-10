@@ -244,9 +244,19 @@ export interface GatewayResponse {
   stopReason: LlmStopReason;
   cacheHit: boolean;
   latencyMs: number;
+  /**
+   * True when the token counts, and so the cost, are character estimates
+   * because the provider reported no usage. A cache hit reports false: it
+   * spends nothing, and the cache does not keep whether the original call's
+   * stored counts were estimated.
+   */
+  usageEstimated: boolean;
 }
 
-/** Provider, model, cache-hit flag and latency shared by the chunks of a streamed gateway response. */
+/**
+ * Provider, model, cache-hit flag and latency shared by the chunks of a
+ * streamed gateway response. The final chunk always sets `usageEstimated`.
+ */
 export interface GatewayStreamChunk extends LlmStreamChunk {
   provider: string;
   model: string;
@@ -391,7 +401,7 @@ export class Gateway {
       cache: ResponseCache;
       fallback: FallbackChain;
       rateLimiter: RateLimiter;
-      router: Pick<LlmRouter, 'complete' | 'stream'>;
+      router: Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'>;
       circuitBreaker?: { failureThreshold?: number; cooldownMs?: number };
       /**
        * Caps and books provider spend. Without it only free providers can be
@@ -435,6 +445,7 @@ export class Gateway {
         stopReason: 'end_turn',
         cacheHit: true,
         latencyMs: 0,
+        usageEstimated: false,
       };
     }
 
@@ -445,7 +456,7 @@ export class Gateway {
       // A refusal ends the chain: the caps would refuse any other provider alike.
       const hold = this.admit(request, target, opts);
       try {
-        const outcome = await this.guarded(provider, () => this.deps.router.complete(this.providerRequest(request, target)));
+        const outcome = await this.guarded(provider, () => this.deps.router.completeWithEstimateFlag(this.providerRequest(request, target)));
         if (!outcome.ok) throw outcome.error;
         const result = outcome.value;
         hold.settle(result.costUsd);
@@ -485,7 +496,7 @@ export class Gateway {
     const cacheRequest = { ...request, scopeId: opts.scopeId ?? opts.actorId };
     const cached = this.deps.cache.get(cacheRequest);
     if (cached) {
-      yield { text: cached.content, provider: cached.provider, model: cached.model, cacheHit: true, promptTokens: cached.promptTokens, completionTokens: cached.completionTokens, stopReason: 'end_turn', done: true, latencyMs: 0 };
+      yield { text: cached.content, provider: cached.provider, model: cached.model, cacheHit: true, promptTokens: cached.promptTokens, completionTokens: cached.completionTokens, stopReason: 'end_turn', done: true, latencyMs: 0, usageEstimated: false };
       return;
     }
 
@@ -511,7 +522,9 @@ export class Gateway {
             sawChunk = true;
             content += chunk.text;
           }
-          yield { ...chunk, provider, model, cacheHit: false, latencyMs: Date.now() - started };
+          // Usage missing from the final chunk is estimated below, so the chunk says so.
+          const flag = chunk.done ? { usageEstimated: chunk.usageEstimated === true || chunk.promptTokens === undefined || chunk.completionTokens === undefined } : {};
+          yield { ...chunk, ...flag, provider, model, cacheHit: false, latencyMs: Date.now() - started };
           if (chunk.done) {
             final = chunk;
             break;

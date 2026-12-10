@@ -3,7 +3,7 @@ import { ResponseCache, FallbackChain, Gateway, RateLimiter, cacheKey, type Fall
 import { ProviderError } from '../src/llm/provider-error.js';
 import { computeCostUsd } from '../src/llm/pricing.js';
 import { SpendGate } from '../src/hardening/cost-caps.js';
-import type { LlmCompleteResult, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
+import type { FlaggedCompletion, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
 
 /** Unlimited caps in memory, admitting unpriced test models, so these tests exercise routing rather than spend. */
 function openSpend(): SpendGate {
@@ -14,16 +14,16 @@ function openSpend(): SpendGate {
 const BILLED = { actorId: 'unscoped', organizationId: 'org-test' } as const;
 
 /** Router whose completions come from `behaviour`; these tests never stream through it. */
-function stubRouter(behaviour: (provider: string) => Promise<LlmCompleteResult>): Pick<LlmRouter, 'complete' | 'stream'> {
+function stubRouter(behaviour: (provider: string) => Promise<FlaggedCompletion>): Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'> {
   return {
-    complete: async (req) => behaviour(req.provider),
+    completeWithEstimateFlag: async (req) => behaviour(req.provider),
     stream: () => {
       throw new Error('stubRouter does not stream');
     },
   };
 }
 
-function okResult(provider: string, content = `hello from ${provider}`): LlmCompleteResult {
+function okResult(provider: string, content = `hello from ${provider}`): FlaggedCompletion {
   return {
     content,
     promptTokens: 12,
@@ -31,6 +31,7 @@ function okResult(provider: string, content = `hello from ${provider}`): LlmComp
     costUsd: 0.001,
     model: 'gpt-4',
     stopReason: 'end_turn',
+    usageEstimated: false,
   };
 }
 
@@ -139,12 +140,12 @@ describe('RateLimiter', () => {
 describe('Gateway', () => {
   it('streams simulator chunks and caches the completed response', async () => {
     const router = {
-      async complete(): Promise<LlmCompleteResult> { return okResult('simulated'); },
+      async completeWithEstimateFlag(): Promise<FlaggedCompletion> { return okResult('simulated'); },
       async *stream(): AsyncIterable<LlmStreamChunk> {
         yield { text: 'hello ' };
         yield { text: 'world', done: true };
       },
-    } satisfies Pick<LlmRouter, 'complete' | 'stream'>;
+    } satisfies Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'>;
     const gw = new Gateway({
     spend: openSpend(),
       cache: new ResponseCache(),
@@ -325,7 +326,7 @@ describe('FallbackChain', () => {
   });
 });
 
-function gatewayWith(router: Pick<LlmRouter, 'complete' | 'stream'>, providers: ReadonlyArray<FallbackTarget | string> = ['openai'], cache = new ResponseCache()) {
+function gatewayWith(router: Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'>, providers: ReadonlyArray<FallbackTarget | string> = ['openai'], cache = new ResponseCache()) {
   return new Gateway({
     spend: openSpend(),
     cache,
@@ -336,9 +337,9 @@ function gatewayWith(router: Pick<LlmRouter, 'complete' | 'stream'>, providers: 
   });
 }
 
-function streamRouter(chunks: LlmStreamChunk[], failure?: Error): Pick<LlmRouter, 'complete' | 'stream'> {
+function streamRouter(chunks: LlmStreamChunk[], failure?: Error): Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'> {
   return {
-    complete: async () => okResult('x'),
+    completeWithEstimateFlag: async () => okResult('x'),
     async *stream() {
       for (const chunk of chunks) yield chunk;
       if (failure) throw failure;

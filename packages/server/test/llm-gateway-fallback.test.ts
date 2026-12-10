@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/gateway.js';
 import { ProviderError, type ProviderErrorKind } from '../src/llm/provider-error.js';
 import { SpendGate } from '../src/hardening/cost-caps.js';
-import type { LlmCompleteResult, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
+import type { FlaggedCompletion, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
 
 /** Unlimited caps in memory, admitting unpriced test models, so these tests exercise routing rather than spend. */
 function openSpend(): SpendGate {
@@ -20,10 +20,10 @@ function gatewayFailingWith(kind: ProviderErrorKind) {
     called.push(provider);
     if (provider === 'openai') throw new ProviderError({ provider, kind, message: `openai ${kind}` });
   };
-  const router: Pick<LlmRouter, 'complete' | 'stream'> = {
-    async complete(req): Promise<LlmCompleteResult> {
+  const router: Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'> = {
+    async completeWithEstimateFlag(req): Promise<FlaggedCompletion> {
       fail(req.provider);
-      return { content: `from ${req.provider}`, promptTokens: 1, completionTokens: 1, costUsd: 0, model: req.model, stopReason: 'end_turn' };
+      return { content: `from ${req.provider}`, promptTokens: 1, completionTokens: 1, costUsd: 0, model: req.model, stopReason: 'end_turn', usageEstimated: false };
     },
     async *stream(req): AsyncIterable<LlmStreamChunk> {
       fail(req.provider);

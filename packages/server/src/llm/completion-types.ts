@@ -26,9 +26,17 @@ export interface LlmStreamChunk {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   stopReason?: LlmStopReason;
+  /**
+   * Set on a final chunk whose token counts are character estimates (see
+   * {@link estimateTokens}) rather than provider-reported usage.
+   */
+  usageEstimated?: boolean;
 }
 
-/** Rough token estimator (~4 chars per token) for providers that report no usage. */
+/**
+ * Rough token estimator (~4 chars per token) for providers that report no
+ * usage. Counts it produces must be reported as estimated (`usageEstimated`).
+ */
 export function estimateTokens(text: string): number {
   return text ? Math.ceil(text.length / 4) : 0;
 }

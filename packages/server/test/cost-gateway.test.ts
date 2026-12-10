@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CostCapExceededError, SpendGate, type CostLimitConfig } from '../src/hardening/cost-caps.js';
 import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/gateway.js';
-import type { LlmCompleteRequest, LlmCompleteResult, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
+import type { LlmCompleteRequest, FlaggedCompletion, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
 import { ProviderError } from '../src/llm/provider-error.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { registerPlaygroundRoutes } from '../src/routes/playground.js';
@@ -25,10 +25,10 @@ function caps(orgDailyUsd = 1): CostLimitConfig {
 /** Router that answers every call for `costUsd`, recording what it was asked. */
 function countingRouter(costUsd = 0.003) {
   const calls: LlmCompleteRequest[] = [];
-  const router: Pick<LlmRouter, 'complete' | 'stream'> = {
-    async complete(req): Promise<LlmCompleteResult> {
+  const router: Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'> = {
+    async completeWithEstimateFlag(req): Promise<FlaggedCompletion> {
       calls.push(req);
-      return { content: 'answer', promptTokens: 10, completionTokens: 5, costUsd, model: req.model, stopReason: 'end_turn' };
+      return { content: 'answer', promptTokens: 10, completionTokens: 5, costUsd, model: req.model, stopReason: 'end_turn', usageEstimated: false };
     },
     async *stream(req): AsyncIterable<LlmStreamChunk> {
       calls.push(req);
@@ -39,7 +39,7 @@ function countingRouter(costUsd = 0.003) {
   return { router, calls };
 }
 
-function gatewayWith(router: Pick<LlmRouter, 'complete' | 'stream'>, spend?: SpendGate, fallback = new FallbackChain(['anthropic'])) {
+function gatewayWith(router: Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'>, spend?: SpendGate, fallback = new FallbackChain(['anthropic'])) {
   return new Gateway({
     cache: new ResponseCache(),
     fallback,
@@ -90,8 +90,8 @@ describe('gateway spend gate', () => {
 
   it('books what a provider billed for an answer it then rejected', async () => {
     const config = caps();
-    const router: Pick<LlmRouter, 'complete' | 'stream'> = {
-      complete: async () => { throw new ProviderError({ provider: 'anthropic', kind: 'refusal', message: 'no', billed: { costUsd: 0.002, promptTokens: 1, completionTokens: 1 } }); },
+    const router: Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'> = {
+      completeWithEstimateFlag: async () => { throw new ProviderError({ provider: 'anthropic', kind: 'refusal', message: 'no', billed: { costUsd: 0.002, promptTokens: 1, completionTokens: 1 } }); },
       stream: () => { throw new Error('unused'); },
     };
 

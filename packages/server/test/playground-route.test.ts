@@ -19,6 +19,7 @@ describe('playground routes', () => {
           stopReason: 'end_turn',
           latencyMs: 1,
           cacheHit: false,
+          usageEstimated: false,
         };
       },
     };

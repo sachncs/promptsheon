@@ -112,6 +112,15 @@ export interface LlmCompleteResult {
   stopReason: LlmStopReason;
 }
 
+/**
+ * A completion that also says whether its token counts, and therefore its
+ * cost, were estimated from characters because the provider reported no
+ * usage (or only part of it).
+ */
+export interface FlaggedCompletion extends LlmCompleteResult {
+  usageEstimated: boolean;
+}
+
 /** Construction options for {@link LlmRouter}. */
 export interface LlmRouterOptions {
   /** Per-attempt request timeout; defaults to {@link DEFAULT_REQUEST_TIMEOUT_MS}. */
@@ -336,8 +345,22 @@ export class LlmRouter {
    * table in `pricing.ts`. A refusal or unexpected tool call throws; a
    * `max_tokens` truncation is returned with `stopReason` set so callers can
    * decide, and must not be cached as a complete answer.
+   *
+   * The result has exactly the {@link LlmCompleteResult} fields, because the
+   * execution adapter validates that shape strictly; use
+   * {@link completeWithEstimateFlag} to learn whether usage was estimated.
    */
   async complete(req: LlmCompleteRequest): Promise<LlmCompleteResult> {
+    // The flag is dropped by naming it; the rest is the plain completion.
+    const { usageEstimated: _estimated, ...result } = await this.completeWithEstimateFlag(req);
+    return result;
+  }
+
+  /**
+   * {@link complete}, also reporting whether either token count was a
+   * character estimate. The simulator always estimates.
+   */
+  async completeWithEstimateFlag(req: LlmCompleteRequest): Promise<FlaggedCompletion> {
     if (!this.allowUnpricedModels && !hasVerifiedPrice(req.provider, req.model)) {
       throw configurationError(req.provider, unpricedModelMessage(req.model));
     }
@@ -378,6 +401,7 @@ export class LlmRouter {
       costUsd,
       model: req.model,
       stopReason: result.stopReason,
+      usageEstimated: result.promptTokens === undefined || result.completionTokens === undefined,
     };
   }
 
@@ -416,11 +440,11 @@ export class LlmRouter {
       }
       case 'simulated': {
         const content = `[simulation:${req.model}] ${req.prompt}`;
-        yield { text: content, promptTokens: estimateTokens(req.prompt), completionTokens: estimateTokens(content), done: true, stopReason: 'end_turn' };
+        yield { text: content, promptTokens: estimateTokens(req.prompt), completionTokens: estimateTokens(content), done: true, stopReason: 'end_turn', usageEstimated: true };
         return;
       }
       case 'bedrock': {
-        const result = await this.complete(req);
+        const result = await this.completeWithEstimateFlag(req);
         yield {
           text: result.content,
           promptTokens: result.promptTokens,
@@ -428,6 +452,7 @@ export class LlmRouter {
           ...(result.cacheReadTokens === undefined ? {} : { cacheReadTokens: result.cacheReadTokens }),
           ...(result.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: result.cacheWriteTokens }),
           stopReason: result.stopReason,
+          usageEstimated: result.usageEstimated,
           done: true,
         };
         return;

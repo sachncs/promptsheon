@@ -85,6 +85,8 @@ function responseBody(input: {
       cache_hit: input.result.cacheHit,
       latency_ms: input.result.latencyMs,
       cost_usd: input.result.costUsd,
+      // The usage block above is a character estimate when the provider reported none.
+      usage_estimated: input.result.usageEstimated,
     },
   };
 }

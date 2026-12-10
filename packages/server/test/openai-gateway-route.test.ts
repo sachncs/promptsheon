@@ -15,6 +15,7 @@ function gateway(content = 'simulated response') {
       stopReason: 'end_turn',
       cacheHit: false,
       latencyMs: 1,
+      usageEstimated: false,
     })),
     stream: vi.fn<Gateway['stream']>(async function* (request) {
       yield { text: content.slice(0, 4), provider: request.provider, model: request.model, cacheHit: false };
@@ -105,7 +106,7 @@ describe('OpenAI-compatible gateway finish_reason', () => {
   it.each(stopCases)('maps stop reason %s to finish_reason %s', async (stopReason, finishReason) => {
     const app = Fastify();
     const gw = {
-      complete: vi.fn<Gateway['complete']>(async () => ({ content: 'x', provider: 'simulated', model: 'm', promptTokens: 1, completionTokens: 1, costUsd: 0, stopReason, cacheHit: false, latencyMs: 1 })),
+      complete: vi.fn<Gateway['complete']>(async () => ({ content: 'x', provider: 'simulated', model: 'm', promptTokens: 1, completionTokens: 1, costUsd: 0, stopReason, cacheHit: false, latencyMs: 1, usageEstimated: false })),
       stream: vi.fn<Gateway['stream']>(async function* () {
         yield { text: 'x', provider: 'simulated', model: 'm', cacheHit: false, stopReason, done: true };
       }),

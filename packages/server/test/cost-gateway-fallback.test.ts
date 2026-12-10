@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SpendGate } from '../src/hardening/cost-caps.js';
 import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/gateway.js';
 import { ProviderError } from '../src/llm/provider-error.js';
-import type { LlmCompleteRequest, LlmCompleteResult, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
+import type { LlmCompleteRequest, FlaggedCompletion, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
 
 const BILLED = { actorId: 'u1', organizationId: 'org-1' } as const;
 
@@ -18,10 +18,10 @@ function firstProviderDown(down: string) {
     calls.push(req);
     if (req.provider === down) throw new ProviderError({ provider: down, kind: 'server_error', message: 'unavailable', statusCode: 503 });
   };
-  const router: Pick<LlmRouter, 'complete' | 'stream'> = {
-    async complete(req): Promise<LlmCompleteResult> {
+  const router: Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'> = {
+    async completeWithEstimateFlag(req): Promise<FlaggedCompletion> {
       fail(req);
-      return { content: `from ${req.provider}/${req.model}`, promptTokens: 1, completionTokens: 1, costUsd: 0, model: req.model, stopReason: 'end_turn' };
+      return { content: `from ${req.provider}/${req.model}`, promptTokens: 1, completionTokens: 1, costUsd: 0, model: req.model, stopReason: 'end_turn', usageEstimated: false };
     },
     async *stream(req): AsyncIterable<LlmStreamChunk> {
       fail(req);
@@ -31,7 +31,7 @@ function firstProviderDown(down: string) {
   return { router, calls };
 }
 
-function gateway(router: Pick<LlmRouter, 'complete' | 'stream'>, chain: FallbackChain): Gateway {
+function gateway(router: Pick<LlmRouter, 'completeWithEstimateFlag' | 'stream'>, chain: FallbackChain): Gateway {
   return new Gateway({ cache: new ResponseCache(), fallback: chain, rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }), router, spend: openSpend() });
 }
 
