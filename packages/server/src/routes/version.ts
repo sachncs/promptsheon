@@ -103,6 +103,7 @@ export function registerVersionRoutes(
     // resolve the exact content-addressed version.
     try {
       manifestRepo.registerFromRaw({
+        organizationId,
         capabilityId: parsed.data.capabilityId,
         version: parsed.data.version,
         manifestHash: canonicalHash,

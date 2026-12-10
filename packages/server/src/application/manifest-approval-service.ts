@@ -10,10 +10,10 @@ interface ManifestApproval {
 
 /** Persistence boundary required by manifest approval use cases. */
 export interface ManifestApprovalStore {
-  findByHash(hash: string): Manifest | null;
-  upsertApproval(hash: string, userId: string, vote: 'approve' | 'reject', comment: string): boolean;
-  findApprovals(hash: string): ManifestApproval[];
-  countDistinctApprovers(hash: string): number;
+  findByHashInOrg(hash: string, organizationId: string): Manifest | null;
+  upsertApproval(hash: string, organizationId: string, userId: string, vote: 'approve' | 'reject', comment: string): void;
+  findApprovals(hash: string, organizationId: string): ManifestApproval[];
+  countDistinctApprovers(hash: string, organizationId: string): number;
 }
 
 /** Audit boundary required by state-changing approval use cases. */
@@ -42,15 +42,17 @@ export class ManifestApprovalService {
     private readonly audit: ManifestApprovalAudit,
   ) {}
 
-  get(hash: string): ManifestApprovalSummary | null {
-    if (!this.store.findByHash(hash)) return null;
-    return this.summary(hash);
+  /** Approvals of `organizationId`'s manifest `hash`, or null when it has no such manifest. */
+  get(hash: string, organizationId: string): ManifestApprovalSummary | null {
+    if (!this.store.findByHashInOrg(hash, organizationId)) return null;
+    return this.summary(hash, organizationId);
   }
 
-  vote(hash: string, userId: string, vote: 'approve' | 'reject', comment: string): ManifestApprovalSummary | null {
-    if (!this.store.findByHash(hash)) return null;
+  /** Records `userId`'s vote on `organizationId`'s manifest `hash`; null when it has no such manifest. */
+  vote(hash: string, organizationId: string, userId: string, vote: 'approve' | 'reject', comment: string): ManifestApprovalSummary | null {
+    if (!this.store.findByHashInOrg(hash, organizationId)) return null;
 
-    this.store.upsertApproval(hash, userId, vote, comment);
+    this.store.upsertApproval(hash, organizationId, userId, vote, comment);
     this.audit.append({
       userId,
       action: `manifest.${vote}`,
@@ -59,14 +61,14 @@ export class ManifestApprovalService {
       resourceKind: 'manifest',
       resourceId: hash,
     });
-    return this.summary(hash);
+    return this.summary(hash, organizationId);
   }
 
-  private summary(hash: string): ManifestApprovalSummary {
+  private summary(hash: string, organizationId: string): ManifestApprovalSummary {
     return {
       hash,
-      approvals: this.store.findApprovals(hash),
-      distinctApprovers: this.store.countDistinctApprovers(hash),
+      approvals: this.store.findApprovals(hash, organizationId),
+      distinctApprovers: this.store.countDistinctApprovers(hash, organizationId),
     };
   }
 }

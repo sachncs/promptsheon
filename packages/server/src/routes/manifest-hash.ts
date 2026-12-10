@@ -7,7 +7,7 @@ import { NotFoundError } from '@promptsheon/shared';
 import type { PromptScanRepo } from '../repos/prompt-scan.js';
 import { scan } from '../security/prompt-scanner.js';
 import { authoredText } from '../security/authored-text.js';
-import { organizationIdOf } from '../middleware/org-context.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const ManifestHashParamsSchema = z.object({ hash: z.string().trim().min(1).max(255) });
 
@@ -17,6 +17,8 @@ const ManifestHashParamsSchema = z.object({ hash: z.string().trim().min(1).max(2
  */
 export function registerManifestHashRoutes(app: FastifyInstance, deps: { manifestRepo: ManifestRepo; promptScanRepo?: PromptScanRepo }) {
   app.post('/api/manifests', async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     let merged: Record<string, unknown>;
     try {
       merged = mergeDraftManifest(request.body);
@@ -47,9 +49,11 @@ export function registerManifestHashRoutes(app: FastifyInstance, deps: { manifes
     const meta = manifest.metadata as Record<string, unknown>;
     const goal = typeof meta['goal'] === 'string' ? meta['goal'] : '';
     const createdBy = typeof meta['createdBy'] === 'string' ? meta['createdBy'] : 'unknown';
-    const hash = deps.manifestRepo.create(manifest, { goal, createdBy });
-    const organizationId = organizationIdOf(request);
-    if (deps.promptScanRepo && organizationId) {
+    const hash = deps.manifestRepo.create(manifest, organizationId, { goal, createdBy });
+    if (hash === null) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'capability not found' } });
+    }
+    if (deps.promptScanRepo) {
       deps.promptScanRepo.record({
         organizationId,
         actorId: request.userId ?? createdBy,
@@ -66,7 +70,9 @@ export function registerManifestHashRoutes(app: FastifyInstance, deps: { manifes
     const parsedParams = parseParams(reply, ManifestHashParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { hash } = parsedParams.data;
-    const manifest = deps.manifestRepo.findByHash(hash);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const manifest = deps.manifestRepo.findByHashInOrg(hash, organizationId);
     if (!manifest) throw new NotFoundError('manifest', hash);
     return reply.send(manifest);
   });

@@ -8,7 +8,7 @@ import { AuditChain } from '../src/audit/chain.js';
 import { SseHub } from '../src/sse/hub.js';
 import type { OrgContext } from '../src/middleware/org-context.js';
 import { buildTestDb } from './helpers/db.js';
-import { buildLeafManifest } from './helpers/manifest.js';
+import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
 import { testOrgContext } from './helpers/org-context.js';
 import { seedRelease, seedTenant, type SeededTenant } from './tenancy-fixtures.js';
 
@@ -44,7 +44,7 @@ describe('tenant-scoped routes through the route composition', () => {
     a = seedTenant(db, 'a');
     seedTenant(db, 'b');
     const repos = buildRepos(db);
-    manifestHash = repos.manifest.create(buildLeafManifest({ metadata: { capabilityId: a.capabilityId } }), { createdBy: 'maker' });
+    manifestHash = storeManifest(repos.manifest, buildLeafManifest({ metadata: { capabilityId: a.capabilityId } }), a.orgId, { createdBy: 'maker' });
     hub = new SseHub();
     const real: Partial<AppDeps> = {
       nodeEnvironment: 'test',

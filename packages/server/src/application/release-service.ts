@@ -74,7 +74,7 @@ export interface ReleaseStore {
 /** Approval lookup port required by the maker-checker gate. */
 export interface ManifestApprovalStore {
   computeManifestHash(manifestJson: string): string;
-  findApprovals(manifestHash: string): Array<{ userId: string }>;
+  findApprovals(manifestHash: string, organizationId: string): Array<{ userId: string }>;
 }
 
 /** Audit port required by the release transition use case. */
@@ -105,15 +105,16 @@ export interface ReleaseSignatureGate {
 /**
  * Evaluate the maker-checker gate for a release manifest.
  *
- * Activation requires two distinct approvers, and the creator may not be
- * one of them. The rule is deliberately independent of HTTP concerns.
+ * Activation requires two distinct approvers of `organizationId`'s copy of
+ * the manifest, and the creator may not be one of them. The rule is deliberately independent of HTTP concerns.
  */
 export function approvalGate(
   release: Pick<Release, 'createdBy' | 'manifest'>,
   manifestRepo: ManifestApprovalStore,
+  organizationId: string,
 ): string | null {
   const manifestHash = manifestRepo.computeManifestHash(release.manifest);
-  const approvers = manifestRepo.findApprovals(manifestHash);
+  const approvers = manifestRepo.findApprovals(manifestHash, organizationId);
   const distinct = new Set(approvers.map((approver) => approver.userId));
   if (distinct.has(release.createdBy)) {
     return 'creator cannot approve their own release (maker-checker)';
@@ -153,7 +154,7 @@ export class ReleaseService {
     }
 
     if (input.to === 'approved' || input.to === 'canary' || input.to === 'active') {
-      const gateFailure = approvalGate(existing, this.manifestRepo);
+      const gateFailure = approvalGate(existing, this.manifestRepo, input.organizationId);
       if (gateFailure) throw new ReleaseApprovalRequiredError(gateFailure);
       if (this.evaluationGate && !this.evaluationGate.hasPassingEvaluation(input.releaseId, input.organizationId)) {
         throw new ReleaseApprovalRequiredError('a passing evaluation run is required before release promotion');

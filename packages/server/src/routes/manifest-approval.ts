@@ -63,7 +63,7 @@ export function registerManifestApprovalRoutes(app: FastifyInstance, deps: Manif
       const parsed = parseBody(reply, ManifestVoteSchema, request.body);
       if (!parsed.ok) return;
 
-      const summary = deps.service.vote(hash, context.userId, decision, parsed.data.comment);
+      const summary = deps.service.vote(hash, context.orgId, context.userId, decision, parsed.data.comment);
       if (!summary) throw new NotFoundError('manifest', hash);
       return reply.send(summary);
     };
@@ -77,7 +77,7 @@ export function registerManifestApprovalRoutes(app: FastifyInstance, deps: Manif
     if (!context) return;
     const hash = ownedHash(request, reply, context);
     if (!hash) return;
-    const summary = deps.service.get(hash);
+    const summary = deps.service.get(hash, context.orgId);
     if (!summary) throw new NotFoundError('manifest', hash);
     return reply.send(summary);
   });

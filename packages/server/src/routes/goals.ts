@@ -31,7 +31,7 @@ interface GoalDetail {
 /** Collaborators injected into the goal observability route registration. */
 export interface GoalObservabilityDeps {
   goalEvolver: Pick<GoalBasedEvolutionAgent, 'getState'>;
-  getActiveGoals: () => GoalSummary[];
+  getActiveGoals: (organizationId: string) => GoalSummary[];
   /** Resolves a manifest within the caller's organization; a goal is visible only to the organization owning its manifest. */
   manifests: ManifestOrgLookup;
 }
@@ -43,9 +43,9 @@ export interface GoalObservabilityDeps {
  *
  * Goal state is cached by the agent for active requests and persisted through
  * the goal-evolution repository so observability survives process restarts.
- * Evolution state is keyed by manifest hash and a manifest belongs to exactly one
- * organization, so both routes show only goals of manifests the caller's
- * organization owns; another organization's goal answers 404.
+ * Evolution state is held per organization, and both routes show only goals
+ * of manifests the caller's organization owns; another organization's goal
+ * answers 404.
  */
 export function registerGoalObservabilityRoutes(app: FastifyInstance, deps: GoalObservabilityDeps) {
   const isOwned = (hash: string, organizationId: string): boolean =>
@@ -56,7 +56,7 @@ export function registerGoalObservabilityRoutes(app: FastifyInstance, deps: Goal
     if (!organizationId) return;
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
-    const goals = deps.getActiveGoals().filter((goal) => isOwned(goal.manifestHash, organizationId));
+    const goals = deps.getActiveGoals(organizationId).filter((goal) => isOwned(goal.manifestHash, organizationId));
     return reply.send({ goals: goals.slice(0, parsed.data.limit) });
   });
 
@@ -66,7 +66,7 @@ export function registerGoalObservabilityRoutes(app: FastifyInstance, deps: Goal
     const parsedParams = parseParams(reply, GoalParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { hash } = parsedParams.data;
-    const state = isOwned(hash, organizationId) ? deps.goalEvolver.getState(hash) : undefined;
+    const state = isOwned(hash, organizationId) ? deps.goalEvolver.getState(hash, organizationId) : undefined;
     if (!state) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Goal state not found' } });
     }

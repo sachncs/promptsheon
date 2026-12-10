@@ -8,7 +8,7 @@ import { ManifestRepo } from '../src/repos/manifest.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import type { OrgContext } from '../src/middleware/org-context.js';
 import { buildTestDb } from './helpers/db.js';
-import { buildLeafManifest } from './helpers/manifest.js';
+import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
 import { testOrgContext } from './helpers/org-context.js';
 import { seedTenant, type SeededTenant } from './tenancy-fixtures.js';
 
@@ -32,7 +32,7 @@ describe('POST /api/manifests/:hash/approve|reject', () => {
     db.prepare("INSERT INTO users (id, email, name, created_at, updated_at) VALUES (?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')")
       .run(SECOND_REVIEWER, `${SECOND_REVIEWER}@example.test`, SECOND_REVIEWER);
     const manifestRepo = new ManifestRepo(db);
-    hash = manifestRepo.create(buildLeafManifest({ metadata: { capabilityId: tenant.capabilityId } }), { goal: 'g', createdBy: 'alice' });
+    hash = storeManifest(manifestRepo, buildLeafManifest({ metadata: { capabilityId: tenant.capabilityId } }), tenant.orgId, { goal: 'g', createdBy: 'alice' });
 
     app = Fastify();
     registerErrorHandler(app);

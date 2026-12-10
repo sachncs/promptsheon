@@ -173,6 +173,7 @@ export function registerReleaseRoutes(
     // maker-checker approvals, activation, and signing use the same hash.
     try {
       deps.manifestRepo.registerFromRaw({
+        organizationId,
         capabilityId: parsed.data.capabilityId,
         version: parsed.data.capabilityVersion,
         manifestHash,

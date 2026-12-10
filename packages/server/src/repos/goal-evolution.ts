@@ -34,34 +34,38 @@ export interface GoalEvolutionSummaryRecord {
 export class GoalEvolutionRepo {
   constructor(private readonly db: Database.Database) {}
 
-  upsert(manifestHash: string, state: GoalEvolutionStateRecord): void {
+  /** Store `organizationId`'s evolution state for its manifest `manifestHash`. */
+  upsert(organizationId: string, manifestHash: string, state: GoalEvolutionStateRecord): void {
     this.db.prepare(`
-      INSERT INTO goal_evolution_state (manifest_hash, state_json, updated_at)
-      VALUES (?, ?, ?)
-      ON CONFLICT(manifest_hash) DO UPDATE SET
+      INSERT INTO goal_evolution_state (organization_id, manifest_hash, state_json, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(organization_id, manifest_hash) DO UPDATE SET
         state_json = excluded.state_json,
         updated_at = excluded.updated_at
-    `).run(manifestHash, JSON.stringify(state), new Date().toISOString());
+    `).run(organizationId, manifestHash, JSON.stringify(state), new Date().toISOString());
   }
 
-  findByManifestHash(manifestHash: string): { state: GoalEvolutionStateRecord; updatedAt: string } | null {
+  /** `organizationId`'s evolution state for `manifestHash`, or null. */
+  findByManifestHash(organizationId: string, manifestHash: string): { state: GoalEvolutionStateRecord; updatedAt: string } | null {
     const row = this.db.prepare(`
       SELECT state_json, updated_at
       FROM goal_evolution_state
-      WHERE manifest_hash = ?
-    `).get(manifestHash) as { state_json: string; updated_at: string } | undefined;
+      WHERE organization_id = ? AND manifest_hash = ?
+    `).get(organizationId, manifestHash) as { state_json: string; updated_at: string } | undefined;
     if (!row) return null;
     const parsed: unknown = JSON.parse(row.state_json);
     if (!isGoalEvolutionState(parsed)) throw new Error(`invalid persisted goal-evolution state for ${manifestHash}`);
     return { state: parsed, updatedAt: row.updated_at };
   }
 
-  listSummaries(): GoalEvolutionSummaryRecord[] {
+  /** Summaries of `organizationId`'s evolution runs, newest first. */
+  listSummaries(organizationId: string): GoalEvolutionSummaryRecord[] {
     const rows = this.db.prepare(`
       SELECT manifest_hash, state_json, updated_at
       FROM goal_evolution_state
+      WHERE organization_id = ?
       ORDER BY updated_at DESC
-    `).all() as Array<{ manifest_hash: string; state_json: string; updated_at: string }>;
+    `).all(organizationId) as Array<{ manifest_hash: string; state_json: string; updated_at: string }>;
     return rows.map((row) => {
       const parsed: unknown = JSON.parse(row.state_json);
       if (!isGoalEvolutionState(parsed)) throw new Error(`invalid persisted goal-evolution state for ${row.manifest_hash}`);

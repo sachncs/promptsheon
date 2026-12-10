@@ -21,8 +21,9 @@ describe('GoalEvolutionRepo', () => {
   it('survives agent reconstruction and returns durable summaries', () => {
     const db = new Database(':memory:');
     applyMigrations(db, migrations());
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-1', 'O', 'o', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run();
     const first = new GoalEvolutionRepo(db);
-    first.upsert('manifest-1', {
+    first.upsert('org-1', 'manifest-1', {
       currentHash: 'candidate-1',
       bestHash: 'candidate-1',
       bestScore: 0.91,
@@ -33,15 +34,17 @@ describe('GoalEvolutionRepo', () => {
     });
 
     const reconstructed = new GoalEvolutionRepo(db);
-    expect(reconstructed.findByManifestHash('manifest-1')).toMatchObject({
+    expect(reconstructed.findByManifestHash('org-1', 'manifest-1')).toMatchObject({
       state: { currentHash: 'candidate-1', bestScore: 0.91, iteration: 3 },
     });
-    expect(reconstructed.listSummaries()).toEqual([{
+    expect(reconstructed.listSummaries('org-1')).toEqual([{
       manifestHash: 'manifest-1',
       bestScore: 0.91,
       iterations: 3,
       lastUpdated: expect.any(String),
     }]);
+    expect(reconstructed.findByManifestHash('org-2', 'manifest-1')).toBeNull();
+    expect(reconstructed.listSummaries('org-2')).toEqual([]);
     db.close();
   });
 });

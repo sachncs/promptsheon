@@ -10,7 +10,7 @@ import { ExecutionRepo } from '../src/repos/execution.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { TraceRepo } from '../src/repos/trace.js';
 import { buildTestDb } from './helpers/db.js';
-import { buildLeafManifest } from './helpers/manifest.js';
+import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
 import { testOrgContext } from './helpers/org-context.js';
 
 const RUN_MS = 300;
@@ -51,6 +51,7 @@ class SlowRunner implements ExecutionRunner {
 }
 
 function seedOrganization(db: Database.Database): void {
+  db.prepare("INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-a', 'org-a', 'org-a', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run();
   db.prepare(`INSERT INTO workspaces (id, org_id, name, organization, created_at, updated_at)
               VALUES ('ws1', 'org-a', 'WS', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
   db.prepare(`INSERT INTO projects (id, workspace_id, name, description, created_at, updated_at)
@@ -70,7 +71,7 @@ describe('synchronous POST /api/executions over a real socket', () => {
     db = buildTestDb();
     seedOrganization(db);
     const manifestRepo = new ManifestRepo(db);
-    hash = manifestRepo.create(buildLeafManifest(), { createdBy: 'alice' });
+    hash = storeManifest(manifestRepo, buildLeafManifest(), 'org-a', { createdBy: 'alice' });
     const executionRepo = new ExecutionRepo(db);
     const traceRepo = new TraceRepo(db);
     runner = new SlowRunner();

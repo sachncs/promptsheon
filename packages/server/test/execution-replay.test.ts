@@ -1,3 +1,4 @@
+import { storeManifest } from './helpers/manifest.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import Database from 'better-sqlite3';
@@ -87,6 +88,7 @@ function buildLeafManifest(id = 'm1'): Manifest {
 }
 
 function insertTestData(db: ReturnType<typeof Database>): void {
+  db.prepare("INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES ('unscoped', 'unscoped', 'unscoped', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run();
   db.prepare(
     `INSERT INTO workspaces (id, org_id, name, organization, created_at, updated_at)
      VALUES ('ws1', 'unscoped', 'Test WS', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
@@ -383,7 +385,7 @@ describe('ExecutionReplayService / POST /api/executions/:id/replay', () => {
     });
     // Insert a real manifest so replay can resolve it
     const manifest = buildLeafManifest('m-replay');
-    const manifestHash = h.manifestRepo.create(manifest, { goal: 'g', createdBy: 'tester' });
+    const manifestHash = storeManifest(h.manifestRepo, manifest, 'unscoped', { goal: 'g' });
     h.db.prepare(`UPDATE capability_versions SET manifest_hash = ? WHERE id = 'cv1'`).run(manifestHash);
 
     const stubTrace: ExecutionTrace = {
@@ -461,7 +463,7 @@ describe('ExecutionReplayService / POST /api/executions/:id/replay', () => {
       environment: 'prod',
     });
     const manifest = buildLeafManifest('m-replay-failure');
-    const manifestHash = h.manifestRepo.create(manifest, { goal: 'g', createdBy: 'tester' });
+    const manifestHash = storeManifest(h.manifestRepo, manifest, 'unscoped', { goal: 'g' });
     h.db.prepare(`UPDATE capability_versions SET manifest_hash = ? WHERE id = 'cv1'`).run(manifestHash);
 
     const executor: ReplayExecutor = {

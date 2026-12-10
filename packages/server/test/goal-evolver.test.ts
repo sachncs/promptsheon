@@ -104,6 +104,7 @@ describe('GoalBasedEvolutionAgent', () => {
     hub = new SseHub();
     executor = new FakeExecutor();
     db = buildTestDb();
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-1', 'O', 'o', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run();
   });
 
   afterEach(() => {
@@ -161,10 +162,13 @@ describe('GoalBasedEvolutionAgent', () => {
       executor.costPerCall = 0.25;
       const repo = new GoalEvolutionRepo(db);
       const agent = build({ goalEvolutionRepo: repo });
-      const result = await agent.evolve('h', manifestWithPrompt('p', { evaluation: { datasets: [], scorers: [], passThreshold: 0.5 } }), opts);
+      const result = await agent.evolve('h', manifestWithPrompt('p', { evaluation: { datasets: [], scorers: [], passThreshold: 0.5 } }), { ...opts, organizationId: 'org-1' });
 
       expect(result).toMatchObject({ passed: true, iterations: 1, manifestHash: 'h', totalCost: 0.25 });
-      const saved = repo.findByManifestHash('h')?.state;
+      expect(repo.findByManifestHash('org-2', 'h')).toBeNull();
+      expect(agent.getState('h', 'org-2')).toBeUndefined();
+      expect(agent.listSummaries('org-2')).toEqual([]);
+      const saved = repo.findByManifestHash('org-1', 'h')?.state;
       expect(saved?.totalCost).toBe(0.25);
       expect(saved?.history).toHaveLength(1);
     });
@@ -254,7 +258,7 @@ describe('GoalBasedEvolutionAgent', () => {
       await agent.evolve('h', datasetManifest(0.99), scoped);
 
       // v2 beats v1 by more than the margin, so the run files it as a proposal and ends.
-      const saved = repo.findByManifestHash('h')?.state;
+      const saved = repo.findByManifestHash('org-1', 'h')?.state;
       expect(saved?.history.map((entry) => entry.manifestHash)).toEqual(['h', 'cas-hash-1']);
       expect(saved?.bestHash).toBe('h');
     });

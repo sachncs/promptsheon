@@ -78,8 +78,9 @@ describe('applyMigrations with foreign-key-disabling migrations', () => {
 
     applyMigrations(db, loadMigrations());
 
-    for (const table of ['releases', 'approvals', 'schedules', 'eval_runs', 'manifest_dag', 'manifest_nodes',
-      'manifest_edges', 'manifest_approvals', 'teams', 'team_members']) {
+    // manifest_nodes and manifest_edges are seeded above but dropped by 079.
+    for (const table of ['releases', 'approvals', 'schedules', 'eval_runs', 'manifest_dag', 'manifest_approvals',
+      'teams', 'team_members']) {
       expect({ table, rows: count(db, table) }).toEqual({ table, rows: 1 });
     }
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);

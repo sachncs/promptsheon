@@ -31,8 +31,6 @@ export interface ExecutionRunOptions {
 /** Port for loading an organization-owned manifest. */
 export interface ExecutionManifestStore {
   findByHashInOrg(hash: string, organizationId: string): Manifest | null;
-  /** Global CAS lookup used only for explicitly requested unbound previews. */
-  findByHash?(hash: string): Manifest | null;
   /** Resolve the persisted capability-version row for an owned manifest. */
   findCapabilityVersionIdInOrg?(hash: string, organizationId: string): string | null;
 }
@@ -113,12 +111,8 @@ export class ExecutionService {
     organizationId: string,
     options: ExecutionRunOptions,
   ): Promise<ExecutionRunResult> {
-    let manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
-    if (!manifest && options.preview && this.manifests.findByHash) {
-      const draft = this.manifests.findByHash(manifestHash);
-      const capabilityId = draft?.metadata['capabilityId'];
-      if (draft && (capabilityId === '' || capabilityId === 'unknown')) manifest = draft;
-    }
+    // Drafts belong to the organization that saved them, so a preview finds them here too.
+    const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
     if (!manifest) return { kind: 'manifest-not-found' };
 
     const activeReleases = this.releases.findActiveByManifestHashInOrg(manifestHash, organizationId);

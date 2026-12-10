@@ -148,7 +148,7 @@ export interface AppDeps {
   manifestRepo: ManifestRepo;
   goalEvolver: GoalBasedEvolutionAgent;
   selfEvolve: SelfEvolveService;
-  getActiveGoals: () => Array<{ manifestHash: string; bestScore: number; iterations: number; lastUpdated: string }>;
+  getActiveGoals: (organizationId: string) => Array<{ manifestHash: string; bestScore: number; iterations: number; lastUpdated: string }>;
   sessionStore: import('../sessions/store.js').SessionStore;
   snapshotStore: import('../snapshots/store.js').SnapshotStore;
   getAgent: LiveAgentLookup;

@@ -59,8 +59,8 @@ describe('POST /api/manifests (save/load)', () => {
       VALUES ('org-1', 'Test org', 'test-org', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
     `).run();
     db.prepare(`
-      INSERT INTO workspaces (id, name, organization, created_at, updated_at)
-      VALUES ('ws1', 'ws', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+      INSERT INTO workspaces (id, org_id, name, organization, created_at, updated_at)
+      VALUES ('ws1', 'org-1', 'ws', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
     `).run();
     db.prepare(`
       INSERT INTO projects (id, workspace_id, name, description, created_at, updated_at)
@@ -74,7 +74,8 @@ describe('POST /api/manifests (save/load)', () => {
     promptScanRepo = new PromptScanRepo(db);
     app = Fastify();
     app.addHook('preHandler', async (request) => {
-      (request as unknown as { agentOrgId: string; userId: string }).agentOrgId = 'org-1';
+      const asOrg = request.headers['x-test-org'];
+      (request as unknown as { agentOrgId: string; userId: string }).agentOrgId = typeof asOrg === 'string' ? asOrg : 'org-1';
       (request as unknown as { userId: string }).userId = 'user-1';
     });
     registerErrorHandler(app);
@@ -107,7 +108,7 @@ describe('POST /api/manifests (save/load)', () => {
     expect(response.json()).toEqual(expect.objectContaining({
       error: expect.objectContaining({ code: 'PROMPT_SECURITY_BLOCKED' }),
     }));
-    expect(repo.findByHash('anything')).toBeNull();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM manifest_dag').get()).toEqual({ n: 0 });
   });
 
   it('GET by hash returns the saved manifest', async () => {
@@ -117,6 +118,22 @@ describe('POST /api/manifests (save/load)', () => {
     const body = response.json() as { id: string; metadata: Record<string, unknown> };
     expect(body.id).toBe('m1');
     expect(body.metadata['goal']).toBe('test goal');
+  });
+
+  it("refuses to save a manifest under another organization's capability", async () => {
+    const other = { 'x-test-org': 'org-2' };
+    const response = await app.inject({ method: 'POST', url: '/api/manifests', headers: other, payload: buildManifest('test goal', 'cap1') });
+    expect(response.statusCode).toBe(404);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM manifest_dag').get()).toEqual({ n: 0 });
+  });
+
+  it("never returns another organization's manifest or draft", async () => {
+    const saved = (await app.inject({ method: 'POST', url: '/api/manifests', payload: buildManifest('test goal', 'cap1') })).json() as { hash: string };
+    const draft = (await app.inject({ method: 'POST', url: '/api/manifests', payload: { nodes: [], edges: [] } })).json() as { hash: string };
+    const other = { 'x-test-org': 'org-2' };
+    expect((await app.inject({ method: 'GET', url: `/api/manifests/${saved.hash}`, headers: other })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/manifests/${draft.hash}`, headers: other })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/manifests/${draft.hash}` })).statusCode).toBe(200);
   });
 
   it('GET by unknown hash returns 404', async () => {

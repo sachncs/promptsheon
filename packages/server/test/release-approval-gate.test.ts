@@ -12,6 +12,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { storeManifest } from './helpers/manifest.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -32,27 +33,32 @@ describe('approvalGate (pure logic)', () => {
   function makeMockRepo(approverIds: string[]): any {
     return {
       computeManifestHash: (_: string) => 'h',
-      findApprovals: () => approverIds.map((userId) => ({ userId, vote: 'approve', comment: '', createdAt: '' })),
+      findApprovals: (_: string, organizationId: string) => (organizationId === 'org-1' ? approverIds : []).map((userId) => ({ userId, vote: 'approve', comment: '', createdAt: '' })),
     };
   }
 
   it('allows when 2+ distinct approvers (different from creator)', () => {
-    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob', 'carol']));
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob', 'carol']), 'org-1');
     expect(result).toBeNull();
   });
 
   it('blocks when creator is approver (maker-checker)', () => {
-    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['alice', 'bob']));
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['alice', 'bob']), 'org-1');
     expect(result).toContain('maker-checker');
   });
 
   it('blocks when fewer than 2 approvers', () => {
-    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob']));
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob']), 'org-1');
+    expect(result).toContain('insufficient');
+  });
+
+  it("does not count another organization's votes on identical content", () => {
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob', 'carol']), 'org-2');
     expect(result).toContain('insufficient');
   });
 
   it('blocks when no approvers', () => {
-    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo([]));
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo([]), 'org-1');
     expect(result).toContain('insufficient');
   });
 });
@@ -116,9 +122,9 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
       createdAt: '2026-01-01T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z',
     };
-    const manifestHash = manifestRepo.create(manifest, { goal: 'g', createdBy: creator });
+    const manifestHash = storeManifest(manifestRepo, manifest, 'legacy', { goal: 'g', createdBy: creator });
     for (const approver of approvers) {
-      manifestRepo.upsertApproval(manifestHash, approver, 'approve');
+      manifestRepo.upsertApproval(manifestHash, 'legacy', approver, 'approve');
     }
     const release = releaseRepo.create({
       capabilityId: 'cap1', capabilityVersion: 1, capabilityVersionId: null,

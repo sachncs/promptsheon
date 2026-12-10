@@ -340,7 +340,7 @@ export class GoalBasedEvolutionAgent {
     if (passed && best) this.broadcast(options.organizationId, 'evolution_passed', { iteration: history.length, score: best.score });
 
     const resultHash = best?.hash ?? manifestHash;
-    this.saveState(manifestHash, {
+    this.saveState(options.organizationId, manifestHash, {
       currentHash: resultHash,
       bestHash: resultHash,
       bestScore: best?.score ?? 0,
@@ -819,22 +819,25 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     });
   }
 
-  /** Returns the persisted or in-memory evolution state for a manifest hash. */
-  getState(key: string): GoalEvolutionState | undefined {
-    const cached = this.state.get(key);
+  /** Returns `organizationId`'s persisted or in-memory evolution state for a manifest hash. */
+  getState(key: string, organizationId: string): GoalEvolutionState | undefined {
+    const cached = this.state.get(stateKey(organizationId, key));
     if (cached) return cached;
-    const persisted = this.deps.goalEvolutionRepo?.findByManifestHash(key);
+    const persisted = this.deps.goalEvolutionRepo?.findByManifestHash(organizationId, key);
     if (!persisted) return undefined;
-    this.state.set(key, persisted.state);
+    this.state.set(stateKey(organizationId, key), persisted.state);
     return persisted.state;
   }
 
-  /** Return lightweight summaries directly from the agent-owned state. */
-  listSummaries(): Array<{ manifestHash: string; bestScore: number; iterations: number; lastUpdated: string }> {
+  /** Lightweight summaries of `organizationId`'s evolution runs. */
+  listSummaries(organizationId: string): Array<{ manifestHash: string; bestScore: number; iterations: number; lastUpdated: string }> {
     const summaries = new Map(
-      (this.deps.goalEvolutionRepo?.listSummaries() ?? []).map((summary) => [summary.manifestHash, summary]),
+      (this.deps.goalEvolutionRepo?.listSummaries(organizationId) ?? []).map((summary) => [summary.manifestHash, summary]),
     );
-    for (const [manifestHash, state] of this.state.entries()) {
+    const prefix = stateKey(organizationId, '');
+    for (const [key, state] of this.state.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      const manifestHash = key.slice(prefix.length);
       summaries.set(manifestHash, {
         manifestHash,
         bestScore: state.bestScore,
@@ -845,10 +848,17 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     return Array.from(summaries.values());
   }
 
-  private saveState(manifestHash: string, state: GoalEvolutionState): void {
-    this.state.set(manifestHash, state);
-    this.deps.goalEvolutionRepo?.upsert(manifestHash, state);
+  /** Keeps the state of a run that belongs to an organization; an unscoped run's state is visible to none. */
+  private saveState(organizationId: string | undefined, manifestHash: string, state: GoalEvolutionState): void {
+    if (organizationId === undefined) return;
+    this.state.set(stateKey(organizationId, manifestHash), state);
+    this.deps.goalEvolutionRepo?.upsert(organizationId, manifestHash, state);
   }
+}
+
+/** Evolution state is held per organization: identical manifests in two organizations never share it. */
+function stateKey(organizationId: string, manifestHash: string): string {
+  return `${organizationId}\u0000${manifestHash}`;
 }
 
 function errorMessage(error: unknown): string {

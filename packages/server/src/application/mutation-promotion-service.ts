@@ -29,7 +29,7 @@ export class MutationPromotionService {
   constructor(
     private readonly proposals: MutationProposalRepo,
     private readonly cas: CasStore,
-    private readonly manifests: ManifestRepo,
+    private readonly manifests: Pick<ManifestRepo, 'registerFromRaw'>,
     private readonly releases: ReleaseRepo,
   ) {}
 
@@ -91,14 +91,6 @@ export class MutationPromotionService {
     const candidate = await this.readCandidate(proposal.candidateHash);
     const { manifestJson, capabilityId, manifest } = candidate;
 
-    this.manifests.registerFromRaw({
-      capabilityId,
-      version: manifest.version,
-      manifestHash: proposal.candidateHash,
-      manifestJson,
-      goal: typeof manifest.metadata['goal'] === 'string' ? manifest.metadata['goal'] : undefined,
-      createdBy: input.actorId,
-    });
     let release: Release | null;
     try {
       release = this.releases.createInOrg({
@@ -115,6 +107,16 @@ export class MutationPromotionService {
       release = this.releases.findByPromotionProposalInOrg(input.proposalId, input.organizationId);
     }
     if (!release) throw new MutationPromotionError('candidate capability is not visible in the organization');
+    // Registered only once the release proves the capability is the organization's.
+    this.manifests.registerFromRaw({
+      organizationId: input.organizationId,
+      capabilityId,
+      version: manifest.version,
+      manifestHash: proposal.candidateHash,
+      manifestJson,
+      goal: typeof manifest.metadata['goal'] === 'string' ? manifest.metadata['goal'] : undefined,
+      createdBy: input.actorId,
+    });
     const updated = this.proposals.markPromoted(input.proposalId, input.organizationId, release.id);
     if (!updated) throw new MutationPromotionError('mutation proposal could not be marked as promoted');
     return { proposal: updated, release };

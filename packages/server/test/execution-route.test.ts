@@ -1,3 +1,4 @@
+import { storeManifest } from './helpers/manifest.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerExecutionRoutes } from '../src/routes/execution.js';
@@ -53,6 +54,7 @@ function buildLeafManifest(id: string, version = 1, capabilityId = 'cap1'): Mani
 }
 
 function insertTestData(db: ReturnType<typeof Database>): void {
+  db.prepare("INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES ('unscoped', 'unscoped', 'unscoped', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run();
   db.prepare(`
     INSERT INTO workspaces (id, org_id, name, organization, created_at, updated_at)
     VALUES ('ws1', 'unscoped', 'Test WS', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
@@ -143,7 +145,7 @@ describe('POST /api/executions', () => {
 
   it('executes a real manifest DAG and records per-node run', async () => {
     const manifest = buildLeafManifest('test-m');
-    const hash = manifestRepo.create(manifest, { goal: 'g', createdBy: 'tester' });
+    const hash = storeManifest(manifestRepo, manifest, 'unscoped', { goal: 'g' });
     const response = await app.inject({
       method: 'POST',
       url: '/api/executions',

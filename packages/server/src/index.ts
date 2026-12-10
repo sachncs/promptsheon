@@ -393,7 +393,7 @@ async function main() {
     evidence: evidenceSink,
     manifestRepo: repos.manifest,
     releaseService,
-    getActiveGoals: () => goalEvolver.listSummaries(),
+    getActiveGoals: (organizationId) => goalEvolver.listSummaries(organizationId),
     sessionStore,
     snapshotStore,
     getAgent: liveAgentLookup(executor),

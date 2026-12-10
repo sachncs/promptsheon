@@ -85,8 +85,8 @@ export function registerWebhookRoutes(
   app: FastifyInstance,
   deps: {
     receiver: WebhookReceiver;
-    executor?: ManifestGraphExecutor;
-    manifestRepo?: ManifestRepo;
+    executor?: Pick<ManifestGraphExecutor, 'execute'>;
+    manifestRepo?: Pick<ManifestRepo, 'findByHashInOrg'>;
   },
 ) {
   const replayCache = new ReplayCache();
@@ -166,8 +166,9 @@ export function registerWebhookRoutes(
 
     const matched = deps.receiver.findRoute(id, eventType);
     let executionId: string | null = null;
-    if (matched?.manifestHash && deps.executor && deps.manifestRepo) {
-      const manifest = deps.manifestRepo.findByHash(matched.manifestHash);
+    const routedOrganizationId = matched?.organizationId;
+    if (matched?.manifestHash && routedOrganizationId && deps.executor && deps.manifestRepo) {
+      const manifest = deps.manifestRepo.findByHashInOrg(matched.manifestHash, routedOrganizationId);
       if (manifest) {
         const inputs = mapPayloadToInputs(matched.inputMapping, result.event.payload);
         executionId = randomUUID();
@@ -176,6 +177,7 @@ export function registerWebhookRoutes(
           .execute(matched.manifestHash, manifest, {
             executionId,
             inputs,
+            organizationId: routedOrganizationId,
             environment: 'webhook',
           })
           .then((trace) => {

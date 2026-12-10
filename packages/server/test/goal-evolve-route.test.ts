@@ -5,7 +5,7 @@ import { registerGoalEvolveRoutes } from '../src/routes/goal-evolve.js';
 import { EvolutionCapacityError, EvolutionInProgressError, type GoalBasedEvolutionAgent, type EvolutionOptions, type EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { buildTestDb } from './helpers/db.js';
-import { buildLeafManifest } from './helpers/manifest.js';
+import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 class StubGoalEvolver {
@@ -21,10 +21,11 @@ class StubGoalEvolver {
 
 /** Seeds one org-scoped capability and returns the hash of its stored manifest. */
 function seedManifest(db: Database.Database, repo: ManifestRepo, orgId: string, capabilityId: string): string {
+  db.prepare("INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run(orgId, orgId, orgId);
   db.prepare(`INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES (?, 'WS', '', ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run(`ws-${orgId}`, orgId);
   db.prepare(`INSERT INTO projects (id, workspace_id, name, description, created_at, updated_at) VALUES (?, ?, 'P', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run(`proj-${orgId}`, `ws-${orgId}`);
   db.prepare(`INSERT INTO capabilities (id, project_id, name, description, created_at, updated_at) VALUES (?, ?, 'C', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run(capabilityId, `proj-${orgId}`);
-  return repo.create(buildLeafManifest({ metadata: { capabilityId } }), { goal: 'g', createdBy: 'tester' });
+  return storeManifest(repo, buildLeafManifest({ metadata: { capabilityId } }), orgId, { goal: 'g' });
 }
 
 describe('POST /api/manifests/:hash/evolve', () => {

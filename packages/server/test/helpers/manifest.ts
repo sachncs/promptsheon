@@ -1,3 +1,4 @@
+import type { ManifestRepo } from '../../src/repos/manifest.js';
 import type { Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 
 /** Credential-free simulator model policy used by default. */
@@ -62,4 +63,19 @@ export function buildSubCapability(id: string, overrides: Partial<SubCapabilityM
 /** Manifest with the given DAG nodes and edges on the simulator. */
 export function buildManifest(nodes: SubCapabilityManifest[], edges: Manifest['edges'] = [], overrides: Partial<Manifest> = {}): Manifest {
   return buildLeafManifest({ nodes, edges, ...overrides });
+}
+
+/**
+ * Stores `manifest` for `organizationId` through the repository and returns
+ * its hash, failing the test when the repository refuses it.
+ */
+export function storeManifest(
+  repo: Pick<ManifestRepo, 'create'>,
+  manifest: Manifest,
+  organizationId: string,
+  opts: { goal?: string; createdBy?: string } = {},
+): string {
+  const hash = repo.create(manifest, organizationId, { createdBy: opts.createdBy ?? 'tester', ...(opts.goal === undefined ? {} : { goal: opts.goal }) });
+  if (hash === null) throw new Error(`manifest refused for organization ${organizationId}`);
+  return hash;
 }

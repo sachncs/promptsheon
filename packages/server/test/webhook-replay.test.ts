@@ -8,6 +8,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import type { Manifest } from '@promptsheon/shared';
+import { buildLeafManifest } from './helpers/manifest.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -158,5 +160,66 @@ describe('webhook executor wiring + replay protection', () => {
     expect(first.statusCode).toBe(202);
     expect(second.statusCode).toBe(202);
     await otherApp.close();
+  });
+});
+
+describe('webhook-triggered runs', () => {
+  const SECRET = 'test-secret';
+  const manifest = buildLeafManifest();
+  const stored = new Map([['org-a:hash-1', manifest]]);
+  let calls: Array<{ hash: string; organizationId: string | undefined }>;
+  let app: FastifyInstance;
+
+  beforeEach(async () => {
+    calls = [];
+    const receiver = new WebhookReceiver(
+      [{ id: 'hook', url: 'https://hooks.test/in', events: ['owned', 'foreign', 'unscoped'], active: true, secret: SECRET }],
+      [
+        { endpointId: 'hook', eventType: 'owned', organizationId: 'org-a', manifestHash: 'hash-1', inputMapping: {} },
+        { endpointId: 'hook', eventType: 'foreign', organizationId: 'org-b', manifestHash: 'hash-1', inputMapping: {} },
+        { endpointId: 'hook', eventType: 'unscoped', manifestHash: 'hash-1', inputMapping: {} },
+      ],
+    );
+    app = Fastify({ logger: false });
+    registerErrorHandler(app);
+    registerWebhookRoutes(app, {
+      receiver,
+      manifestRepo: { findByHashInOrg: (hash: string, organizationId: string): Manifest | null => stored.get(`${organizationId}:${hash}`) ?? null },
+      executor: {
+        execute: async (hash, _manifest, options) => {
+          calls.push({ hash, organizationId: options.organizationId });
+          return { executionId: options.executionId, manifestHash: hash, status: 'completed', startedAt: '', endedAt: '', nodeResults: {}, totalCost: 0, totalLatencyMs: 0, totalTokens: 0 };
+        },
+      },
+    });
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  async function deliver(eventType: string): Promise<{ executionId: string | null }> {
+    const body = JSON.stringify({});
+    const ts = Math.floor(Date.now() / 1000);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/webhooks/incoming/hook',
+      headers: { 'content-type': 'application/json', 'x-webhook-signature': sign(SECRET, ts, body), 'x-webhook-event': eventType },
+      payload: body,
+    });
+    expect(response.statusCode).toBe(202);
+    return response.json() as { executionId: string | null };
+  }
+
+  it("runs the route organization's manifest under that organization", async () => {
+    expect((await deliver('owned')).executionId).not.toBeNull();
+    expect(calls).toEqual([{ hash: 'hash-1', organizationId: 'org-a' }]);
+  });
+
+  it("never runs a manifest the route's organization does not own, or any manifest for a route without one", async () => {
+    expect((await deliver('foreign')).executionId).toBeNull();
+    expect((await deliver('unscoped')).executionId).toBeNull();
+    expect(calls).toEqual([]);
   });
 });

@@ -76,6 +76,7 @@ function seedRepoRelease(db: Database.Database, releaseRepo: ReleaseRepo, manife
   });
   const stored = db.prepare('SELECT id FROM releases LIMIT 1').get() as { id: string };
   manifestRepo.registerFromRaw({
+    organizationId: ORG_ID,
     capabilityId: CAP_ID,
     version: 1,
     manifestHash: releaseRepo.computeManifestHash(manifest),

@@ -10,7 +10,7 @@ import { ManifestRepo } from '../src/repos/manifest.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import type { OrgContext } from '../src/middleware/org-context.js';
 import { buildTestDb } from './helpers/db.js';
-import { buildLeafManifest } from './helpers/manifest.js';
+import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
 import { testOrgContext } from './helpers/org-context.js';
 import { seedTenant } from './tenancy-fixtures.js';
 
@@ -25,7 +25,7 @@ describe('manifest maker-checker votes across organizations', () => {
     seedTenant(db, 'a');
     seedTenant(db, 'b');
     const manifestRepo = new ManifestRepo(db);
-    hash = manifestRepo.create(buildLeafManifest({ metadata: { capabilityId: 'cap-a' } }), { createdBy: 'user-a' });
+    hash = storeManifest(manifestRepo, buildLeafManifest({ metadata: { capabilityId: 'cap-a' } }), 'org-a', { createdBy: 'user-a' });
     app = Fastify({ logger: false });
     registerErrorHandler(app);
     app.addHook('preHandler', async (request) => {

@@ -17,6 +17,8 @@ export interface WebhookEndpoint {
 export interface RoutingConfig {
   endpointId: string;
   eventType: string;
+  /** Organization whose manifest the route runs; a route without one never runs anything. */
+  organizationId?: string;
   manifestHash: string;
   inputMapping: Record<string, string>;
 }

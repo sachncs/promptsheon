@@ -41,7 +41,7 @@ export function registerApprovalRoutes(
       return {
         releaseId: release.id,
         manifestHash,
-        approvals: deps.manifestRepo.findApprovals(manifestHash),
+        approvals: deps.manifestRepo.findApprovals(manifestHash, organizationId),
         updatedAt: release.createdAt,
       };
     });
@@ -54,17 +54,14 @@ export function registerApprovalRoutes(
     const { releaseId } = parsed.data;
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
-    if (!deps.releaseRepo.findByIdInOrg(releaseId, organizationId)) {
-      return reply.send({ releaseId, votes: '', distinctApprovers: 0, approvals: [] });
-    }
     const release = deps.releaseRepo.findByIdInOrg(releaseId, organizationId);
     if (!release) return reply.send({ releaseId, distinctApprovers: 0, approvals: [] });
     const manifestHash = deps.releaseRepo.computeManifestHash(release.manifest);
     return reply.send({
       releaseId,
       manifestHash,
-      distinctApprovers: deps.manifestRepo.countDistinctApprovers(manifestHash),
-      approvals: deps.manifestRepo.findApprovals(manifestHash),
+      distinctApprovers: deps.manifestRepo.countDistinctApprovers(manifestHash, organizationId),
+      approvals: deps.manifestRepo.findApprovals(manifestHash, organizationId),
     });
   });
 
@@ -84,7 +81,7 @@ export function registerApprovalRoutes(
     if (!release) throw new NotFoundError('release', releaseId);
 
     const manifestHash = deps.releaseRepo.computeManifestHash(release.manifest);
-    const manifest = deps.manifestRepo.findByHash(manifestHash);
+    const manifest = deps.manifestRepo.findByHashInOrg(manifestHash, organizationId);
     if (!manifest) {
       return reply.code(409).send({
         error: {
@@ -94,13 +91,13 @@ export function registerApprovalRoutes(
       });
     }
 
-    deps.manifestRepo.upsertApproval(manifestHash, voter.userId, parsed.data.decision, parsed.data.comment);
-    const approvals = deps.manifestRepo.findApprovals(manifestHash);
+    deps.manifestRepo.upsertApproval(manifestHash, organizationId, voter.userId, parsed.data.decision, parsed.data.comment);
+    const approvals = deps.manifestRepo.findApprovals(manifestHash, organizationId);
     return reply.code(201).send({
       releaseId,
       decision: parsed.data.decision,
       comment: parsed.data.comment,
-      distinctApprovers: deps.manifestRepo.countDistinctApprovers(manifestHash),
+      distinctApprovers: deps.manifestRepo.countDistinctApprovers(manifestHash, organizationId),
       approvals,
     });
   });
