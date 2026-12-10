@@ -294,7 +294,10 @@ async function main() {
   });
   await sessionStore.init();
 
-  const snapshotStore = new SnapshotStore({ storageDir: `${config.server.casPath}/snapshots` });
+  const snapshotStore = new SnapshotStore({
+    storageDir: `${config.server.casPath}/snapshots`,
+    ...(legacyOrganizationId === null ? {} : { legacyOrganizationId }),
+  });
   await snapshotStore.init();
 
   const webhookReceiver = new WebhookReceiver(
