@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
+import { z } from 'zod';
 
 /** A migration already applied to a database. */
 export interface MigrationRecord {
@@ -57,18 +58,54 @@ const DISABLES_FOREIGN_KEYS = /^\s*PRAGMA\s+foreign_keys\s*=\s*(?:off|0|false|no
 /** Most foreign key violations named in a {@link MigrationError}. */
 const MAX_REPORTED_VIOLATIONS = 5;
 
-/** One row of `PRAGMA foreign_key_check`. */
-interface ForeignKeyViolation {
-  table: string;
-  rowid: number | null;
-  parent: string;
-  fkid: number;
-}
+/** One row of `PRAGMA foreign_key_check`; `rowid` is null for WITHOUT ROWID tables. */
+const foreignKeyViolationSchema = z.object({
+  table: z.string(),
+  rowid: z.number().nullable(),
+  parent: z.string(),
+  fkid: z.number(),
+});
+type ForeignKeyViolation = z.infer<typeof foreignKeyViolationSchema>;
 
 /** A row of `_migrations`; `checksum` is null for rows written before checksums existed. */
-interface AppliedRow {
-  version: number;
-  checksum: string | null;
+const appliedRowSchema = z.object({
+  version: z.number().int().positive(),
+  checksum: z.string().nullable(),
+});
+type AppliedRow = z.infer<typeof appliedRowSchema>;
+
+/** A row of `pragma_table_info`, reduced to the column name. */
+const columnNameSchema = z.object({ name: z.string() });
+
+/** The result of `MAX(version)` over `_migrations`. */
+const schemaVersionRowSchema = z.object({ version: z.number().int().nonnegative() });
+
+/** A row of `_migrations` as {@link appliedMigrations} lists it. */
+const migrationRecordRowSchema = z.object({
+  version: z.number().int().positive(),
+  name: z.string(),
+  applied_at: z.string(),
+});
+
+/** `PRAGMA foreign_keys`: 1 when enforcement is on, 0 when off. */
+const foreignKeysSettingSchema = z.union([z.literal(0), z.literal(1)]);
+
+/**
+ * Parses a value read from SQLite, which enforces column types only loosely.
+ *
+ * @throws MigrationError naming `source` when `value` does not match `schema`
+ */
+function parseRow<T>(schema: z.ZodType<T>, value: unknown, source: string): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw new MigrationError(undefined, `${source} has an unreadable row: ${parsed.error.message}`);
+  }
+  return parsed.data;
+}
+
+/** {@link parseRow} for every row of a query. */
+function parseRows<T>(schema: z.ZodType<T>, rows: unknown, source: string): T[] {
+  return parseRow(z.array(schema), rows, source);
 }
 
 /** The validated difference between the migration files and a database. */
@@ -114,14 +151,19 @@ function hasMigrationsTable(db: Database.Database): boolean {
 }
 
 function hasChecksumColumn(db: Database.Database): boolean {
-  const columns = db.prepare("SELECT name FROM pragma_table_info('_migrations')").all() as Array<{ name: string }>;
+  const columns = parseRows(
+    columnNameSchema,
+    db.prepare("SELECT name FROM pragma_table_info('_migrations')").all(),
+    'pragma_table_info(_migrations)',
+  );
   return columns.some((column) => column.name === 'checksum');
 }
 
 function readAppliedRows(db: Database.Database): AppliedRow[] {
   if (!hasMigrationsTable(db)) return [];
   const checksum = hasChecksumColumn(db) ? 'checksum' : 'NULL AS checksum';
-  return db.prepare(`SELECT version, ${checksum} FROM _migrations ORDER BY version`).all() as AppliedRow[];
+  const rows = db.prepare(`SELECT version, ${checksum} FROM _migrations ORDER BY version`).all();
+  return parseRows(appliedRowSchema, rows, '_migrations');
 }
 
 /**
@@ -216,12 +258,14 @@ function describeViolations(violations: ForeignKeyViolation[]): string {
  * leaves any foreign key violation behind, and the caller's setting is restored either way.
  */
 function applyWithoutForeignKeys(db: Database.Database, migration: MigrationSql): void {
-  const previous = db.pragma('foreign_keys', { simple: true }) as number;
+  const setting = db.pragma('foreign_keys', { simple: true });
+  const previous = parseRow(foreignKeysSettingSchema, setting, 'PRAGMA foreign_keys');
   db.pragma('foreign_keys = OFF');
   try {
     db.transaction(() => {
       db.exec(migration.up);
-      const violations = db.pragma('foreign_key_check') as ForeignKeyViolation[];
+      const check = db.pragma('foreign_key_check');
+      const violations = parseRows(foreignKeyViolationSchema, check, 'PRAGMA foreign_key_check');
       if (violations.length > 0) {
         throw new MigrationError(migration.version, `foreign key violations: ${describeViolations(violations)}`);
       }
@@ -245,15 +289,18 @@ function applyWithoutForeignKeys(db: Database.Database, migration: MigrationSql)
  *
  * A migration that runs `PRAGMA foreign_keys = OFF` is applied with enforcement switched off
  * outside its transaction, then checked with `PRAGMA foreign_key_check` before it commits; the
- * connection's previous setting is restored afterwards.
+ * connection's previous setting is restored afterwards. The check covers the whole database, not
+ * only the tables the migration touched, so orphaned rows left by earlier bugs anywhere in the
+ * database also abort it; delete or repair them, then start again.
  *
  * Run it from one process at a time: concurrent migrators are not coordinated.
  *
  * @param db better-sqlite3 database connection
  * @param migrations list of migration SQL with version numbers
  * @returns the resulting schema version and what this call changed
- * @throws MigrationError when the recorded migrations cannot be reconciled with `migrations`, or
- *   when a foreign-key-disabling migration leaves violations behind
+ * @throws MigrationError when the recorded migrations cannot be reconciled with `migrations` or
+ *   `_migrations` holds a row it cannot read, or when a foreign-key-disabling migration finds any
+ *   foreign key violation in the database
  */
 export function applyMigrations(
   db: Database.Database,
@@ -288,17 +335,29 @@ export function applyMigrations(
 /**
  * The highest migration version recorded in `_migrations`, or 0 when the table is missing or
  * empty. Reads one indexed row, so it is cheap enough for readiness probes.
+ *
+ * @throws MigrationError when `_migrations` holds a version that is not an integer
  */
 export function schemaVersion(db: Database.Database): number {
   if (!hasMigrationsTable(db)) return 0;
-  const row = db.prepare('SELECT COALESCE(MAX(version), 0) AS version FROM _migrations').get() as { version: number };
-  return row.version;
+  return parseRow(
+    schemaVersionRowSchema,
+    db.prepare('SELECT COALESCE(MAX(version), 0) AS version FROM _migrations').get(),
+    '_migrations',
+  ).version;
 }
 
-/** Lists the migrations recorded as applied, oldest first. */
+/**
+ * Lists the migrations recorded as applied, oldest first.
+ *
+ * @throws MigrationError when `_migrations` holds a row it cannot read
+ */
 export function appliedMigrations(db: Database.Database): MigrationRecord[] {
-  const rows = db.prepare('SELECT version, name, applied_at FROM _migrations ORDER BY version')
-    .all() as Array<{ version: number; name: string; applied_at: string }>;
+  const rows = parseRows(
+    migrationRecordRowSchema,
+    db.prepare('SELECT version, name, applied_at FROM _migrations ORDER BY version').all(),
+    '_migrations',
+  );
   return rows.map((r) => ({
     version: r.version,
     name: r.name,

@@ -254,6 +254,14 @@ describe('applyMigrations bookkeeping', () => {
     expect(applyMigrations(db, [synthetic(1), synthetic(2)]).backfilledChecksums).toEqual([]);
   });
 
+  it('refuses a _migrations table whose rows it cannot read', () => {
+    db.exec('CREATE TABLE _migrations (version, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+    db.prepare("INSERT INTO _migrations (version, name, applied_at) VALUES ('one', ?, ?)").run('001_t1.up.sql', NOW);
+
+    expect(() => applyMigrations(db, [synthetic(1)])).toThrow(/_migrations has an unreadable row/);
+    expect(() => schemaVersion(db)).toThrow(/_migrations has an unreadable row/);
+  });
+
   it('lists pending migrations without changing the database', () => {
     expect(pendingMigrations(db, [synthetic(1)]).map((m) => m.version)).toEqual([1]);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name = '_migrations'").get()).toBeUndefined();
