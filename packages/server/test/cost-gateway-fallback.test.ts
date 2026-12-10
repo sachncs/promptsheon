@@ -54,3 +54,54 @@ describe('gateway fallback and caller credentials', () => {
     expect(calls.map((call) => call.provider)).toEqual(['custom', 'custom']);
   });
 });
+
+describe('gateway fallback targets', () => {
+  const request = { prompt: 'p', model: 'claude-haiku-5-5', temperature: 0, provider: 'anthropic' };
+  const chain = () => new FallbackChain([{ provider: 'custom', model: 'gateway-model' }, { provider: 'openai', model: 'gpt-fallback' }]);
+
+  it('sends each fallback provider its configured model', async () => {
+    const { router, calls } = firstProviderDown('anthropic');
+
+    await gateway(router, chain()).complete(request, BILLED);
+
+    expect(calls.map((call) => ({ provider: call.provider, model: call.model }))).toEqual([
+      { provider: 'anthropic', model: 'claude-haiku-5-5' },
+      { provider: 'custom', model: 'gateway-model' },
+    ]);
+  });
+
+  it('reports the served provider and model', async () => {
+    const { router } = firstProviderDown('anthropic');
+    const gw = gateway(router, chain());
+
+    await expect(gw.complete(request, BILLED)).resolves.toMatchObject({ provider: 'custom', model: 'gateway-model' });
+    const chunks = [];
+    for await (const chunk of gw.stream(request, BILLED)) chunks.push(chunk);
+    expect(chunks.at(-1)).toMatchObject({ provider: 'custom', model: 'gateway-model' });
+  });
+
+  it('does not cache an answer served by a fallback model', async () => {
+    const { router, calls } = firstProviderDown('anthropic');
+    const gw = gateway(router, chain());
+
+    await gw.complete(request, BILLED);
+    await drain(gw.stream(request, BILLED));
+    const again = await gw.complete(request, BILLED);
+
+    expect(again.cacheHit).toBe(false);
+    expect(calls.filter((call) => call.provider === 'custom')).toHaveLength(3);
+  });
+
+  it('skips a fallback entry that repeats the requested target', async () => {
+    const { router, calls } = firstProviderDown('none');
+
+    await gateway(router, new FallbackChain([{ provider: 'anthropic', model: 'claude-haiku-5-5' }])).complete(request, BILLED);
+
+    expect(calls).toHaveLength(1);
+  });
+
+  it('rejects a target without a provider or model', () => {
+    expect(() => new FallbackChain([{ provider: 'openai', model: '' }])).toThrow();
+    expect(() => new FallbackChain([])).toThrow();
+  });
+});

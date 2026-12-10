@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ResponseCache, FallbackChain, Gateway, RateLimiter, cacheKey } from '../src/llm/gateway.js';
+import { ResponseCache, FallbackChain, Gateway, RateLimiter, cacheKey, type FallbackTarget } from '../src/llm/gateway.js';
 import { ProviderError } from '../src/llm/provider-error.js';
 import { computeCostUsd } from '../src/llm/pricing.js';
 import { SpendGate } from '../src/hardening/cost-caps.js';
@@ -170,7 +170,7 @@ describe('Gateway', () => {
     const gw = new Gateway({
     spend: openSpend(),
       cache: new ResponseCache(),
-      fallback: new FallbackChain(['custom', 'anthropic', 'openai']),
+      fallback: new FallbackChain([{ provider: 'custom', model: 'm' }, { provider: 'anthropic', model: 'm' }, { provider: 'openai', model: 'm' }]),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router: stubRouter(async (provider) => {
         providers.push(provider);
@@ -244,7 +244,7 @@ describe('Gateway', () => {
     expect(routerCalls).toBe(2);
   });
 
-  it('falls through the chain on provider failure and caches the winner', async () => {
+  it('falls through the chain on provider failure without caching the fallback answer', async () => {
     const cache = new ResponseCache();
     const router = stubRouter(async (provider) => {
       if (provider === 'openai') throw new Error('openai down');
@@ -253,17 +253,17 @@ describe('Gateway', () => {
     const gw = new Gateway({
     spend: openSpend(),
       cache,
-      fallback: new FallbackChain(['openai', 'anthropic', 'custom']),
+      fallback: new FallbackChain([{ provider: 'openai', model: 'm' }, { provider: 'anthropic', model: 'm' }, { provider: 'custom', model: 'm' }]),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router,
     });
     const out = await gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' }, BILLED);
     expect(out.provider).toBe('anthropic');
     expect(out.cacheHit).toBe(false);
-    // Second call hits the cache from anthropic's perspective.
+    // The caller asked for openai; an anthropic answer is never replayed as one.
     const again = await gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' }, BILLED);
     expect(again.provider).toBe('anthropic');
-    expect(again.cacheHit).toBe(true);
+    expect(again.cacheHit).toBe(false);
   });
 
   it('throws when all providers in the chain fail', async () => {
@@ -273,7 +273,7 @@ describe('Gateway', () => {
     const gw = new Gateway({
     spend: openSpend(),
       cache: new ResponseCache(),
-      fallback: new FallbackChain(['openai', 'anthropic']),
+      fallback: new FallbackChain([{ provider: 'openai', model: 'm' }, { provider: 'anthropic', model: 'm' }]),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router,
     });
@@ -316,8 +316,8 @@ describe('Gateway', () => {
 
 describe('FallbackChain', () => {
   it('preserves declared order', () => {
-    const chain = new FallbackChain(['openai', 'anthropic', 'bedrock']);
-    expect(chain.order()).toEqual(['openai', 'anthropic', 'bedrock']);
+    const targets = [{ provider: 'openai', model: 'a' }, { provider: 'anthropic', model: 'b' }, { provider: 'bedrock', model: 'c' }];
+    expect(new FallbackChain(targets).order()).toEqual(targets);
   });
 
   it('rejects empty chain', () => {
@@ -325,7 +325,7 @@ describe('FallbackChain', () => {
   });
 });
 
-function gatewayWith(router: Pick<LlmRouter, 'complete' | 'stream'>, providers = ['openai'], cache = new ResponseCache()) {
+function gatewayWith(router: Pick<LlmRouter, 'complete' | 'stream'>, providers: ReadonlyArray<FallbackTarget | string> = ['openai'], cache = new ResponseCache()) {
   return new Gateway({
     spend: openSpend(),
     cache,
@@ -400,7 +400,7 @@ describe('Gateway response integrity', () => {
       providers.push(provider);
       controller.abort();
       throw new Error('aborted');
-    }), ['openai', 'anthropic']);
+    }), [{ provider: 'openai', model: 'claude-haiku-5-5' }, { provider: 'anthropic', model: 'claude-haiku-5-5' }]);
     await expect(gw.complete({ ...baseRequest, signal: controller.signal }, BILLED)).rejects.toThrow('aborted');
     expect(providers).toEqual(['openai']);
   });

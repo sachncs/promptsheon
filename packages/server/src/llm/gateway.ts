@@ -61,11 +61,9 @@ export interface ResponseCacheStore {
 }
 
 function cacheKey(input: CacheLookup): string {
-  // Deterministic: same prompt + model + temperature → same hash,
-  // regardless of which provider the caller first tried. The
-  // fallback chain is an implementation detail of the gateway;
-  // the cache is keyed on what the caller asked for so a hit
-  // returns the cached provider transparently.
+  // Deterministic: same prompt + model + temperature → same hash.
+  // The key is what the caller asked for, and only the requested
+  // target's own answers are stored under it, never a fallback's.
   const payload = JSON.stringify({
     model: input.model,
     prompt: input.prompt,
@@ -179,21 +177,39 @@ export class ResponseCache {
 /** Exposed for tests so callers can verify the cache key directly. */
 export { cacheKey };
 
+/** A provider together with the model the gateway sends it. */
+export interface FallbackTarget {
+  provider: string;
+  model: string;
+}
+
 /**
- * FallbackChain — sequential provider fallback. Tries providers
- * in declared order; on any non-recoverable failure, retries
- * with the next provider. Used by the gateway so a single
- * upstream outage doesn't take the platform offline.
+ * FallbackChain — sequential fallback targets. When the requested provider
+ * fails with an outage-type error, the gateway tries each target in declared
+ * order, sending that target's own model: a model id is only meaningful to
+ * the provider that serves it.
+ *
+ * A bare provider name names no model, so the gateway never falls back to
+ * it; it is accepted only so existing call sites keep compiling while they
+ * move to configured targets.
  */
 export class FallbackChain {
-  private readonly providers: string[];
-  constructor(providers: string[]) {
-    if (providers.length === 0) throw new Error('FallbackChain requires at least one provider');
-    this.providers = [...providers];
+  private readonly targets: FallbackTarget[];
+
+  /** @throws Error when the chain is empty or a target lacks a provider or model. */
+  constructor(targets: ReadonlyArray<FallbackTarget | string>) {
+    if (targets.length === 0) throw new Error('FallbackChain requires at least one target');
+    for (const target of targets) {
+      const { provider, model } = typeof target === 'string' ? { provider: target, model: undefined } : target;
+      if (provider.trim() === '') throw new Error('FallbackChain target requires a provider');
+      if (model !== undefined && model.trim() === '') throw new Error(`FallbackChain target ${provider} requires a model`);
+    }
+    this.targets = targets.flatMap((target) => typeof target === 'string' ? [] : [{ ...target }]);
   }
 
-  order(): string[] {
-    return [...this.providers];
+  /** The targets that name a model, in declared order. */
+  order(): FallbackTarget[] {
+    return this.targets.map((target) => ({ ...target }));
   }
 }
 
@@ -424,17 +440,19 @@ export class Gateway {
 
     const started = Date.now();
     let lastError: unknown;
-    for (const provider of this.providerOrder(request)) {
+    for (const [attempt, target] of this.targetOrder(request).entries()) {
+      const { provider } = target;
       // A refusal ends the chain: the caps would refuse any other provider alike.
-      const hold = this.admit(request, provider, opts);
+      const hold = this.admit(request, target, opts);
       try {
-        const outcome = await this.guarded(provider, () => this.deps.router.complete(this.providerRequest(request, provider)));
+        const outcome = await this.guarded(provider, () => this.deps.router.complete(this.providerRequest(request, target)));
         if (!outcome.ok) throw outcome.error;
         const result = outcome.value;
         hold.settle(result.costUsd);
         // A truncated or paused answer is returned to the caller but never
-        // replayed to later callers as if it were complete.
-        if (isNormalStop(result.stopReason)) {
+        // replayed to later callers as if it were complete; nor is a fallback
+        // model's answer, which the caller did not ask for.
+        if (attempt === 0 && isNormalStop(result.stopReason)) {
           this.deps.cache.set({
             ...request,
             provider,
@@ -444,7 +462,7 @@ export class Gateway {
             costUsd: result.costUsd,
           }, cacheRequest);
         }
-        return { ...result, provider, latencyMs: Date.now() - started, cacheHit: false };
+        return { ...result, provider, model: target.model, latencyMs: Date.now() - started, cacheHit: false };
       } catch (err) {
         hold.settle(billedCostOf(err));
         lastError = err;
@@ -473,16 +491,17 @@ export class Gateway {
 
     const started = Date.now();
     let lastError: unknown;
-    for (const provider of this.providerOrder(request)) {
+    for (const [attempt, target] of this.targetOrder(request).entries()) {
+      const { provider, model } = target;
       let content = '';
       let sawChunk = false;
       let final: LlmStreamChunk | undefined;
       let spentUsd = 0;
-      const hold = this.admit(request, provider, opts);
+      const hold = this.admit(request, target, opts);
       try {
         // A provider is only eligible for fallback before its first emitted
         // chunk; after that point the response is already observable by the client.
-        const iterator = this.deps.router.stream(this.providerRequest(request, provider))[Symbol.asyncIterator]();
+        const iterator = this.deps.router.stream(this.providerRequest(request, target))[Symbol.asyncIterator]();
         while (true) {
           const outcome = await this.guarded(provider, () => iterator.next());
           if (!outcome.ok) throw outcome.error;
@@ -492,7 +511,7 @@ export class Gateway {
             sawChunk = true;
             content += chunk.text;
           }
-          yield { ...chunk, provider, model: request.model, cacheHit: false, latencyMs: Date.now() - started };
+          yield { ...chunk, provider, model, cacheHit: false, latencyMs: Date.now() - started };
           if (chunk.done) {
             final = chunk;
             break;
@@ -503,15 +522,16 @@ export class Gateway {
         const completionTokens = final.completionTokens ?? LlmRouter.estimateTokens(content);
         const cacheRead = final.cacheReadTokens ?? 0;
         const cacheWrite = final.cacheWriteTokens ?? 0;
-        spentUsd = computeCostUsd(request.model, {
+        spentUsd = computeCostUsd(model, {
           inputTokens: Math.max(0, promptTokens - cacheRead - cacheWrite),
           outputTokens: completionTokens,
           cacheReadInputTokens: cacheRead,
           cacheWriteInputTokens: cacheWrite,
         }) ?? 0;
         // Only a stream that reached its final chunk and ended normally is a
-        // complete answer; anything else was already delivered but must not be replayed.
-        if (final.stopReason === undefined || isNormalStop(final.stopReason)) {
+        // complete answer; anything else was already delivered but must not be
+        // replayed, and neither is a fallback model's answer.
+        if (attempt === 0 && (final.stopReason === undefined || isNormalStop(final.stopReason))) {
           this.deps.cache.set({ ...request, provider, content, promptTokens, completionTokens, costUsd: spentUsd }, cacheRequest);
         }
         return;
@@ -534,32 +554,35 @@ export class Gateway {
     throw err;
   }
 
-  /** Admits one provider attempt against the spend gate; free providers need no gate. */
-  private admit(request: GatewayRequest, provider: string, opts: GatewayCallOptions): SpendHold {
+  /** Admits one target attempt against the spend gate; free providers need no gate. */
+  private admit(request: GatewayRequest, target: FallbackTarget, opts: GatewayCallOptions): SpendHold {
     return admitModelCall(
       this.deps.spend,
       { orgId: opts.organizationId, capabilityId: opts.capabilityId ?? DEFAULT_GATEWAY_CAPABILITY },
-      { provider, modelId: request.model, promptChars: request.prompt.length, maxOutputTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS },
+      { provider: target.provider, modelId: target.model, promptChars: request.prompt.length, maxOutputTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS },
     );
   }
 
   /**
-   * The requested provider first, then the fallback chain without duplicates.
+   * The requested target first, then the fallback chain without repeating it.
    * A request that brings its own endpoint or key never falls back: the next
-   * provider would run on the server's credentials and bill the server.
+   * target would run on the server's credentials and bill the server.
    */
-  private providerOrder(request: GatewayRequest): string[] {
-    if (request.apiKey !== undefined || request.baseUrl !== undefined) return [request.provider];
-    return [request.provider, ...this.deps.fallback.order().filter((provider) => provider !== request.provider)];
+  private targetOrder(request: GatewayRequest): FallbackTarget[] {
+    const requested = { provider: request.provider, model: request.model };
+    if (request.apiKey !== undefined || request.baseUrl !== undefined) return [requested];
+    const fallbacks = this.deps.fallback.order()
+      .filter((target) => target.provider !== requested.provider || target.model !== requested.model);
+    return [requested, ...fallbacks];
   }
 
-  /** The wire request for one provider; caller endpoints and keys only reach the requested provider (see {@link providerOrder}). */
-  private providerRequest(request: GatewayRequest, provider: string): LlmCompleteRequest {
+  /** The wire request for one target; caller endpoints and keys only reach the requested target (see {@link targetOrder}). */
+  private providerRequest(request: GatewayRequest, target: FallbackTarget): LlmCompleteRequest {
     return {
       prompt: request.prompt,
-      model: request.model,
+      model: target.model,
       temperature: request.temperature,
-      provider,
+      provider: target.provider,
       signal: request.signal,
       ...(request.maxTokens === undefined ? {} : { maxTokens: request.maxTokens }),
       ...(request.baseUrl ? { baseUrl: request.baseUrl } : {}),

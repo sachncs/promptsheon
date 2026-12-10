@@ -33,7 +33,7 @@ function gatewayFailingWith(kind: ProviderErrorKind) {
   const gateway = new Gateway({
     spend: openSpend(),
     cache: new ResponseCache(),
-    fallback: new FallbackChain(['openai', 'anthropic']),
+    fallback: new FallbackChain([{ provider: 'openai', model: 'm' }, { provider: 'anthropic', model: 'm' }]),
     rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
     router,
   });
