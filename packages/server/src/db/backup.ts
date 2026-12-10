@@ -51,7 +51,17 @@ export async function backupDatabase(
   }
 }
 
-/** Verify a SQLite backup and atomically restore it to a stopped database path. */
+/** Files SQLite keeps beside a database; they describe that database's pages and nothing else. */
+const SQLITE_SIDECAR_SUFFIXES = ['-wal', '-shm', '-journal'] as const;
+
+/**
+ * Verify a SQLite backup and atomically restore it to a database path.
+ *
+ * The destination must be stopped: its write-ahead log, shared-memory index and rollback journal
+ * are deleted before the restored file takes its place, because SQLite would otherwise replay
+ * frames from the replaced database over the restored pages on the next open. If deleting them
+ * fails, the restore aborts and the destination file is left untouched.
+ */
 export async function restoreDatabase(source: string, destination: string): Promise<DatabaseRestoreResult> {
   const integrity = verifyDatabaseIntegrity(source);
   if (!integrity.valid) throw new Error(`Restore source failed integrity check: ${integrity.result}`);
@@ -61,6 +71,7 @@ export async function restoreDatabase(source: string, destination: string): Prom
   try {
     await copyFile(source, temporaryDestination);
     await chmod(temporaryDestination, 0o600);
+    for (const suffix of SQLITE_SIDECAR_SUFFIXES) await rm(`${destination}${suffix}`, { force: true });
     await rename(temporaryDestination, destination);
     return { source, destination };
   } catch (error) {

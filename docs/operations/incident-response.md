@@ -86,7 +86,11 @@ or raw prompts into an incident ticket.
 
 3. Stop the server and restore only after confirming the target path. The
    restore command verifies the source first, requires an explicit operator
-   acknowledgement, and replaces the destination atomically:
+   acknowledgement, and replaces the destination atomically. It deletes the
+   destination's `-wal`, `-shm` and `-journal` files before the swap: they
+   belong to the database being replaced, and SQLite would otherwise replay
+   their frames over the restored pages. Anything the stopped server had not
+   checkpointed is discarded with them, so take the backup in step 1 first:
 
    ```bash
    PROMPTSHEON_RESTORE_SOURCE=/var/backups/promptsheon/latest.sqlite \
