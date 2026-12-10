@@ -42,3 +42,33 @@ Symptoms: nodes failing with `cost-cap: ... exceeded`, SSE events of kind
 An automatic rollback is recorded as a transition and an audit entry. Read the
 reason, fix the candidate, and re-evaluate before promoting again. See
 [release gate](release-gate.md).
+
+## Audit replication
+
+The audit chain can be shipped to a standby copy by the replicator daemon
+(`pnpm --filter @promptsheon/server db:replicate`), which runs next to the
+primary with `PROMPTSHEON_PRIMARY_DB` and `PROMPTSHEON_REPLICA_TARGET` set
+(`file:/path/replica.db`, or the base URL of a replica server).
+
+A replica server runs with `PROMPTSHEON_AUDIT_REPLICA=true` and a random
+`PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN` of at least 32 characters
+(`openssl rand -hex 32`); the daemon is given the same token. Only then does
+the server serve `POST /api/audit/ingest` and `GET /api/audit/replication-state`,
+and they accept nothing but `Authorization: Bearer <token>`: organization API
+keys are refused. A production replica without a token refuses to start; a
+primary must not set the token.
+
+The replica accepts a frame only if it extends its own chain: the frame's
+previous hash is the replica's head and its entry hash matches its content.
+
+- `409 CHAIN_MISMATCH`: a frame is missing or the primary's chain forked.
+  Restart the daemon; it resumes from the replica's `replication-state`. If it
+  persists, compare `GET /api/audit/state` on both hosts and run
+  `GET /api/audit/verify` on the primary.
+- `409 CONFLICT`: the replica holds a different entry under the same id.
+  Treat it as tampering on one side; do not delete rows to clear it.
+- `422 HASH_MISMATCH`: the frame does not match its hash. Treat it as
+  tampering or corruption on the primary and run `GET /api/audit/verify` there.
+- `422 UNKNOWN_USER`: the entry's author does not exist on the replica. Create
+  the user on the replica, then restart the daemon.
+- `401 UNAUTHORIZED`: the daemon's token differs from the replica's.

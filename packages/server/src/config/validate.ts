@@ -1,6 +1,9 @@
 import type { AppConfig } from '@promptsheon/shared';
+import type { AuditReplicaConfig } from './env.js';
 
 const LOG_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
+/** Shortest accepted shared secret, matching the JWT secret floor. */
+const MIN_SECRET_LENGTH = 32;
 const NODE_ENVIRONMENTS = new Set(['development', 'test', 'production']);
 
 function validateOrigin(value: string): void {
@@ -56,7 +59,7 @@ export function validateConfig(config: AppConfig): void {
   if (isProduction && config.server.allowPrivateNetworks) {
     throw new Error('PROMPTSHEON_ALLOW_PRIVATE_NETWORKS must be disabled in production');
   }
-  if (config.auth.enabled && config.auth.jwtSecret.length < 32) {
+  if (config.auth.enabled && config.auth.jwtSecret.length < MIN_SECRET_LENGTH) {
     throw new Error('PROMPTSHEON_JWT_SECRET must be at least 32 characters when auth is enabled');
   }
   if (isProduction && (!config.server.corsOrigin.trim() || config.server.corsOrigin.trim() === '*')) {
@@ -115,5 +118,23 @@ export function validateConfig(config: AppConfig): void {
   const cycleBudget = config.selfEvolve.cycleBudgetUsd;
   if (cycleBudget !== undefined && (!Number.isFinite(cycleBudget) || cycleBudget <= 0)) {
     throw new Error('PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD must be a positive finite number');
+  }
+}
+
+/**
+ * Rejects unsafe audit replica settings. A token is accepted only on a replica and must be at
+ * least 32 characters; a production replica must have one. Outside production a replica without
+ * a token boots but serves no replication routes, so ingest stays closed either way.
+ */
+export function validateAuditReplicaConfig(replica: AuditReplicaConfig, nodeEnv: string): void {
+  const token = replica.ingestToken;
+  if (token !== undefined && !replica.enabled) {
+    throw new Error('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN is set but PROMPTSHEON_AUDIT_REPLICA is not enabled');
+  }
+  if (token !== undefined && token.length < MIN_SECRET_LENGTH) {
+    throw new Error(`PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN must be at least ${MIN_SECRET_LENGTH} characters`);
+  }
+  if (replica.enabled && token === undefined && nodeEnv === 'production') {
+    throw new Error('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN is required when PROMPTSHEON_AUDIT_REPLICA is enabled in production');
   }
 }

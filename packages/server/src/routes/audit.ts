@@ -1,7 +1,8 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AuditIngestError, type AuditChain, type AuditIngestErrorCode } from '../audit/chain.js';
 import type { AuditReplicationService } from '../application/audit-replication-service.js';
+import { constantTimeEqual, sha256Hex } from '../identity/apikey.js';
 import { parseQuery } from './validate.js';
 
 const ListQuerySchema = z.object({
@@ -35,17 +36,39 @@ const INGEST_ERROR_STATUS: Record<AuditIngestErrorCode, number> = {
   UNKNOWN_USER: 422,
 };
 
+const BEARER_PREFIX = 'Bearer ';
+
 function organizationOf(request: FastifyRequest): string | undefined {
   return request.orgContext?.orgId ?? request.agentOrgId;
 }
 
 /**
- * Registers the audit HTTP routes on the Fastify app. Serves `GET /api/audit`, `GET
- * /api/audit/verify`, `GET /api/audit/state`, `POST /api/audit/ingest` and 1 more.
+ * Builds a preHandler that admits only requests bearing the replica ingest token. Digests are
+ * compared so the comparison is constant-time whatever the presented token's length.
+ */
+function requireReplicationToken(expectedToken: string) {
+  const expectedDigest = sha256Hex(expectedToken);
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const header = request.headers.authorization;
+    const presented = header?.startsWith(BEARER_PREFIX) ? header.slice(BEARER_PREFIX.length) : undefined;
+    if (presented === undefined || !constantTimeEqual(sha256Hex(presented), expectedDigest)) {
+      return reply.code(401).send({
+        error: { code: 'UNAUTHORIZED', message: 'audit replication requires the replica ingest token' },
+      });
+    }
+  };
+}
+
+/**
+ * Registers the audit HTTP routes on the Fastify app: `GET /api/audit`, `GET /api/audit/verify`
+ * and `GET /api/audit/state`. When `replicaIngestToken` is given (the server runs as an audit
+ * replica) it also serves `POST /api/audit/ingest` and `GET /api/audit/replication-state`, which
+ * admit only `Authorization: Bearer <replicaIngestToken>`; organization API keys never reach
+ * them. Without the token those two routes do not exist.
  */
 export function registerAuditRoutes(
   app: FastifyInstance,
-  deps: { auditChain: AuditChain; replication: AuditReplicationService },
+  deps: { auditChain: AuditChain; replication: AuditReplicationService; replicaIngestToken?: string },
 ) {
   app.get('/api/audit', async (request, reply) => {
     const organizationId = organizationOf(request);
@@ -75,6 +98,19 @@ export function registerAuditRoutes(
     return reply.send(deps.auditChain.getChainState());
   });
 
+  if (deps.replicaIngestToken !== undefined) {
+    registerReplicationRoutes(app, deps.auditChain, deps.replication, deps.replicaIngestToken);
+  }
+}
+
+function registerReplicationRoutes(
+  app: FastifyInstance,
+  auditChain: AuditChain,
+  replication: AuditReplicationService,
+  replicaIngestToken: string,
+): void {
+  const preHandler = requireReplicationToken(replicaIngestToken);
+
   /**
    * Ingest an audit frame from the replicator daemon. Idempotent on
    * `id` so retries from the primary never duplicate rows. A frame
@@ -82,11 +118,8 @@ export function registerAuditRoutes(
    * resumes from `/api/audit/replication-state`); one whose hash
    * does not match its content, or whose author is unknown here,
    * answers 422.
-   *
-   * Wired only on hosts running as a replica; the primary does
-   * not need this route.
    */
-  app.post('/api/audit/ingest', async (request, reply) => {
+  app.post('/api/audit/ingest', { preHandler }, async (request, reply) => {
     const parsed = AuditReplicationFrameSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({
@@ -94,7 +127,7 @@ export function registerAuditRoutes(
       });
     }
     try {
-      return reply.send({ ok: true, ...deps.replication.ingest(parsed.data) });
+      return reply.send({ ok: true, ...replication.ingest(parsed.data) });
     } catch (err) {
       if (!(err instanceof AuditIngestError)) throw err;
       return reply.code(INGEST_ERROR_STATUS[err.code]).send({ error: { code: err.code, message: err.message } });
@@ -102,11 +135,11 @@ export function registerAuditRoutes(
   });
 
   /**
-   * Returns the highest rowid the replica has stored so the
+   * Returns the highest primary rowid the replica has stored so the
    * primary's replicator daemon knows where to resume from.
    */
-  app.get('/api/audit/replication-state', async (_request, reply) => {
-    const state = deps.auditChain.getChainState();
+  app.get('/api/audit/replication-state', { preHandler }, async (_request, reply) => {
+    const state = auditChain.getChainState();
     return reply.send({ lastRowid: state.lastRowid, lastHash: state.lastHash });
   });
 }

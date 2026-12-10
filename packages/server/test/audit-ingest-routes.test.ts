@@ -45,18 +45,50 @@ function primaryFrames(count: number): AuditReplicationFrame[] {
   return frames;
 }
 
-describe('audit replication ingest route', () => {
+const TOKEN = 'replica-ingest-token-0123456789abcdef';
+
+async function buildApp(chain: AuditChain, replicaIngestToken?: string): Promise<FastifyInstance> {
+  const app = Fastify({ logger: false });
+  registerErrorHandler(app);
+  registerAuditRoutes(app, {
+    auditChain: chain,
+    replication: new AuditReplicationService(chain),
+    ...(replicaIngestToken === undefined ? {} : { replicaIngestToken }),
+  });
+  await app.ready();
+  return app;
+}
+
+describe('audit replication routes on a server that is not a replica', () => {
+  it('does not expose ingest or replication state', async () => {
+    const replica = buildTestDb();
+    seedUser(replica);
+    const app = await buildApp(new AuditChain(replica));
+    const [frame] = primaryFrames(1);
+
+    const ingest = await app.inject({
+      method: 'POST', url: '/api/audit/ingest', payload: frame!, headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    const state = await app.inject({
+      method: 'GET', url: '/api/audit/replication-state', headers: { authorization: `Bearer ${TOKEN}` },
+    });
+
+    expect(ingest.statusCode).toBe(404);
+    expect(state.statusCode).toBe(404);
+    expect(replica.prepare('SELECT COUNT(*) AS n FROM audit_entries').get()).toEqual({ n: 0 });
+    await app.close();
+    replica.close();
+  });
+});
+
+describe('audit replication routes on a replica', () => {
   let replica: Database.Database;
   let app: FastifyInstance;
 
   beforeEach(async () => {
     replica = buildTestDb();
     seedUser(replica);
-    const chain = new AuditChain(replica);
-    app = Fastify({ logger: false });
-    registerErrorHandler(app);
-    registerAuditRoutes(app, { auditChain: chain, replication: new AuditReplicationService(chain) });
-    await app.ready();
+    app = await buildApp(new AuditChain(replica), TOKEN);
   });
 
   afterEach(async () => {
@@ -64,8 +96,14 @@ describe('audit replication ingest route', () => {
     replica.close();
   });
 
-  function ingest(frame: AuditReplicationFrame) {
-    return app.inject({ method: 'POST', url: '/api/audit/ingest', payload: frame });
+  /** `null` sends no Authorization header. */
+  function ingest(frame: AuditReplicationFrame, authorization: string | null = `Bearer ${TOKEN}`) {
+    return app.inject({
+      method: 'POST',
+      url: '/api/audit/ingest',
+      payload: frame,
+      headers: authorization === null ? {} : { authorization },
+    });
   }
 
   it('accepts a frame from the primary chain', async () => {
@@ -73,6 +111,19 @@ describe('audit replication ingest route', () => {
     const res = await ingest(frame!);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ ok: true, duplicate: false });
+  });
+
+  it.each([
+    ['no authorization header', null],
+    ['a wrong replication token', `Bearer ${TOKEN.slice(0, -1)}x`],
+    ['an ordinary API key', 'Bearer psk_live_ordinary_org_key'],
+    ['the token without the Bearer scheme', TOKEN],
+  ])('rejects %s with 401', async (_label, authorization) => {
+    const [frame] = primaryFrames(1);
+    const res = await ingest(frame!, authorization);
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({ error: { code: 'UNAUTHORIZED', message: expect.any(String) } });
+    expect(replica.prepare('SELECT COUNT(*) AS n FROM audit_entries').get()).toEqual({ n: 0 });
   });
 
   it('rejects a forged frame with 422', async () => {
@@ -87,5 +138,19 @@ describe('audit replication ingest route', () => {
     const res = await ingest(second!);
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: { code: 'CHAIN_MISMATCH', message: expect.any(String) } });
+  });
+
+  it('reports replication state only to the replication token', async () => {
+    const [frame] = primaryFrames(1);
+    await ingest(frame!);
+
+    const denied = await app.inject({ method: 'GET', url: '/api/audit/replication-state' });
+    const allowed = await app.inject({
+      method: 'GET', url: '/api/audit/replication-state', headers: { authorization: `Bearer ${TOKEN}` },
+    });
+
+    expect(denied.statusCode).toBe(401);
+    expect(allowed.statusCode).toBe(200);
+    expect(allowed.json()).toEqual({ lastRowid: 1, lastHash: frame!.entry.entryHash });
   });
 });

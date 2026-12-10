@@ -126,3 +126,28 @@ export function loadConfig(): AppConfig {
     },
   };
 }
+
+/**
+ * Audit replication settings of a server that receives the audit chain from a primary.
+ * Immutable once loaded; validated by {@link validateAuditReplicaConfig}.
+ */
+export interface AuditReplicaConfig {
+  /** Whether this server runs as an audit replica (`PROMPTSHEON_AUDIT_REPLICA`). */
+  readonly enabled: boolean;
+  /**
+   * Shared secret the primary's replicator presents as `Authorization: Bearer <token>`
+   * (`PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN`). It is a system credential, never an
+   * organization's API key. Absent when unset.
+   */
+  readonly ingestToken?: string;
+}
+
+/**
+ * Reads the audit replica settings from the environment. Throws on a malformed flag; semantic
+ * checks live in {@link validateAuditReplicaConfig}.
+ */
+export function loadAuditReplicaConfig(): AuditReplicaConfig {
+  const enabled = envBool('PROMPTSHEON_AUDIT_REPLICA', false);
+  const ingestToken = process.env['PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN'];
+  return ingestToken ? { enabled, ingestToken } : { enabled };
+}

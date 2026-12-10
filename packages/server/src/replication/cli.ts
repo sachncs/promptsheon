@@ -12,9 +12,10 @@
  *   PROMPTSHEON_REPLICA_TARGET=file:/var/lib/promptsheon/replica.db \
  *     pnpm --filter @promptsheon/server db:replicate
  *
- * For HTTP targets:
+ * For HTTP targets (the replica server runs with PROMPTSHEON_AUDIT_REPLICA=true
+ * and the same ingest token):
  *   PROMPTSHEON_REPLICA_TARGET=https://replica.example.com \
- *   PROMPTSHEON_REPLICA_API_KEY=<bearer> \
+ *   PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN=<token> \
  *     pnpm --filter @promptsheon/server db:replicate
  *
  * The daemon polls every PROMPTSHEON_REPLICA_INTERVAL_MS (default
@@ -72,7 +73,7 @@ function envInt(key: string, fallback: number): number {
 async function main(): Promise<void> {
   const dbPath = envString('PROMPTSHEON_PRIMARY_DB', './promptsheon.db');
   const targetSpec = envString('PROMPTSHEON_REPLICA_TARGET', '');
-  const apiKey = envString('PROMPTSHEON_REPLICA_API_KEY', '');
+  const ingestToken = envString('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN', '');
   const intervalMs = envInt('PROMPTSHEON_REPLICA_INTERVAL_MS', 500);
   const oneshot = process.env['PROMPTSHEON_REPLICA_ONESHOT'] === '1';
 
@@ -84,7 +85,7 @@ async function main(): Promise<void> {
   const primary = new Database(dbPath, { readonly: true });
   primary.pragma('foreign_keys = ON');
 
-  const target: ReplicationTarget = await openTarget(targetSpec, apiKey);
+  const target: ReplicationTarget = await openTarget(targetSpec, ingestToken);
   let cursor = await target.lastRowid();
 
   console.log(`[replicate] primary=${dbPath} target=${targetSpec} starting at rowid=${cursor}`);
@@ -135,7 +136,7 @@ async function main(): Promise<void> {
   console.log(`[replicate] done; final cursor=${cursor}`);
 }
 
-async function openTarget(spec: string, apiKey: string): Promise<ReplicationTarget> {
+async function openTarget(spec: string, ingestToken: string): Promise<ReplicationTarget> {
   if (spec.startsWith('file:')) {
     const path = spec.slice('file:'.length);
     const db = new Database(path);
@@ -144,7 +145,10 @@ async function openTarget(spec: string, apiKey: string): Promise<ReplicationTarg
     return new FileTarget(db);
   }
   if (spec.startsWith('http://') || spec.startsWith('https://')) {
-    return new HttpTarget(spec, apiKey);
+    if (!ingestToken) {
+      throw new Error('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN is required for an HTTP replica target');
+    }
+    return new HttpTarget(spec, ingestToken);
   }
   throw new Error(`unrecognised target spec: ${spec}`);
 }

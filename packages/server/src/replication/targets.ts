@@ -34,6 +34,7 @@
  * care which one is wired up.
  */
 import type Database from 'better-sqlite3';
+import { z } from 'zod';
 import { AuditChain } from '../audit/chain.js';
 
 /** One audit entry shipped to a replica with its source row id and previous hash. */
@@ -60,7 +61,7 @@ export interface AuditFrame {
 export interface ReplicationTarget {
   /** Ship one frame. Must be idempotent at the replica. */
   ship(frame: AuditFrame): Promise<void>;
-  /** Return the highest rowid the replica has stored. -1 if empty. */
+  /** Return the highest primary rowid the replica has stored; 0 when it holds none. */
   lastRowid(): Promise<number>;
   /** Close any open resources (network sockets, file handles). */
   close(): Promise<void>;
@@ -91,38 +92,47 @@ export class FileTarget implements ReplicationTarget {
   }
 }
 
+const ReplicationStateSchema = z.object({ lastRowid: z.number().int().nonnegative() });
+
 /**
- * HTTP-backed target: POSTs each frame to the replica's
- * `/api/audit/ingest` endpoint. The replica server authenticates
- * the request with the same org-scoped API key as every other
- * call.
+ * HTTP-backed target: POSTs each frame to a replica server's `/api/audit/ingest` and reads its
+ * resume point from `/api/audit/replication-state`. Both calls present the replica's dedicated
+ * ingest token (`PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN`), never an organization API key. Any
+ * non-2xx answer throws, so the daemon never silently re-ships from the beginning.
  */
 export class HttpTarget implements ReplicationTarget {
+  private readonly baseUrl: string;
+
   constructor(
-    private readonly url: string,
-    private readonly apiKey: string,
+    url: string,
+    private readonly ingestToken: string,
     private readonly fetchImpl: typeof fetch = fetch,
-  ) {}
+  ) {
+    this.baseUrl = url.replace(/\/$/, '');
+  }
 
   async ship(frame: AuditFrame): Promise<void> {
-    const res = await this.fetchImpl(`${this.url.replace(/\/$/, '')}/api/audit/ingest`, {
+    const res = await this.fetchImpl(`${this.baseUrl}/api/audit/ingest`, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
-      },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${this.ingestToken}` },
       body: JSON.stringify(frame),
     });
     if (!res.ok) {
-      throw new Error(`audit replica POST ${this.url} → ${res.status}`);
+      throw new Error(`audit replica POST ${this.baseUrl}/api/audit/ingest → ${res.status}`);
     }
   }
 
   async lastRowid(): Promise<number> {
-    const res = await this.fetchImpl(`${this.url.replace(/\/$/, '')}/api/audit/replication-state`);
-    if (!res.ok) return -1;
-    const json = (await res.json()) as { lastRowid: number };
-    return json.lastRowid ?? -1;
+    const url = `${this.baseUrl}/api/audit/replication-state`;
+    const res = await this.fetchImpl(url, { headers: { authorization: `Bearer ${this.ingestToken}` } });
+    if (!res.ok) {
+      throw new Error(`audit replica GET ${url} → ${res.status}`);
+    }
+    const parsed = ReplicationStateSchema.safeParse(await res.json());
+    if (!parsed.success) {
+      throw new Error(`audit replica GET ${url} returned a malformed replication state`);
+    }
+    return parsed.data.lastRowid;
   }
 
   async close(): Promise<void> {
