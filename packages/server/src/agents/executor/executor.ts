@@ -14,7 +14,7 @@ import { runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
 import { NotFoundError } from '@promptsheon/shared';
 import type { ManifestRepo } from '../../repos/manifest.js';
 import { ChaosConfig, ChaosFailureError } from '../../hardening/chaos.js';
-import { checkCostCap, recordCost, type CostCheckResult, type CostLimitConfig } from '../../hardening/cost-caps.js';
+import { SpendGate, estimateCallCostUsd, type CostLimitConfig, type SpendHold } from '../../hardening/cost-caps.js';
 import { findRedTeamMatches } from '../../hardening/redteam.js';
 import { CircuitBreaker, ConcurrencyLimiter } from '../../application/execution-resilience.js';
 import type { CheckpointPort, ModelAdapter, ToolAuthorizer, ToolRegistry } from '../../application/execution-ports.js';
@@ -23,7 +23,7 @@ import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { scanToolOutput } from '../../firewall/tool-output.js';
 import { findEgressLeak, labelUntrustedToolOutput, ToolEgressDeniedError } from './tool-boundary.js';
-import { computeCostUsd, hasVerifiedPrice, unpricedModelMessage, type TokenUsage } from '../../llm/pricing.js';
+import { hasVerifiedPrice, unpricedModelMessage, type TokenUsage } from '../../llm/pricing.js';
 
 /** Outcome of one DAG execution, including per-node results and aggregate spend. */
 export interface ExecutionTrace {
@@ -99,9 +99,6 @@ function toolCallKey(call: Pick<ToolCall, 'name' | 'callOrdinals'>, inputHash: s
   call.callOrdinals.set(identity, ordinal + 1);
   return `${identity}:${ordinal}`;
 }
-
-/** Rough characters-per-token ratio used only to estimate cost before a call. */
-const CHARS_PER_TOKEN = 4;
 
 /**
  * Model turns a tool-using node may take when its manifest sets no `limits.turns`,
@@ -221,12 +218,8 @@ export class ManifestGraphExecutor {
   private readonly providerLimiters = new Map<string, ConcurrencyLimiter>();
   private readonly toolCircuitBreakers = new Map<string, CircuitBreaker>();
   private readonly toolLimiters = new Map<string, ConcurrencyLimiter>();
-  /**
-   * Estimated spend of model calls currently in flight, by organization. The
-   * persistent ledger only learns of spend after a call returns, so this
-   * closes the window in which parallel calls would all pass the same cap.
-   */
-  private readonly reservedCostUsd = new Map<string, number>();
+  /** Admits and books model spend; absent when no cost cap is configured. */
+  private readonly spendGate: SpendGate | undefined;
 
   constructor(
     private deps: {
@@ -234,6 +227,12 @@ export class ManifestGraphExecutor {
       hub: SseHub;
       manifestRepo?: ManifestRepo;
       chaos?: ChaosConfig;
+      /**
+       * Shared spend gate. Pass the process-wide gate so the executor's holds
+       * and every other model-call path see each other's in-flight spend.
+       */
+      spendGate?: SpendGate;
+      /** Builds a private spend gate when no shared `spendGate` is given. */
       costCap?: CostLimitConfig;
       costOrgId?: string;
       costCapabilityId?: string;
@@ -251,7 +250,9 @@ export class ManifestGraphExecutor {
       /** Overrides provider model construction for the Strands path (used to inject scripted models). */
       modelFactory?: (node: Manifest['nodes'][number]) => Model<BaseModelConfig>;
     },
-  ) {}
+  ) {
+    this.spendGate = deps.spendGate ?? (deps.costCap ? new SpendGate(deps.costCap) : undefined);
+  }
 
   async execute(manifestHash: string, manifest: Manifest, options: ExecuteOptions): Promise<ExecutionTrace> {
     const validation = validateDag(manifest);
@@ -339,15 +340,14 @@ export class ManifestGraphExecutor {
       `run budget $${options.maxCostUsd} exceeded ${where}: $${trace.totalCost.toFixed(6)} spent, $${runReservedUsd.toFixed(6)} in flight`;
 
     /** Adds a node's spend to the trace and settles it against the cost-cap ledger exactly once. */
-    const settleSpend = (node: Manifest['nodes'][number], spend: { costUsd: number; totalTokens: number }, reservedUsd: number): void => {
+    const settleSpend = (node: Manifest['nodes'][number], spend: { costUsd: number; totalTokens: number }, hold: SpendHold | undefined): void => {
       const result = trace.nodeResults[node.id]!;
       result.costUsd += spend.costUsd;
       result.totalTokens += spend.totalTokens;
       trace.totalCost += spend.costUsd;
       trace.totalTokens += spend.totalTokens;
-      this.releaseReservation(ledgerScope.orgId, reservedUsd);
-      runReservedUsd -= reservedUsd;
-      if (this.deps.costCap && spend.costUsd > 0) recordCost(ledgerScope.orgId, ledgerScope.capabilityId, spend.costUsd, this.deps.costCap);
+      runReservedUsd -= hold?.heldUsd() ?? 0;
+      hold?.settle(spend.costUsd);
     };
 
     const upstreamFor = (node: Manifest['nodes'][number]): UpstreamInput[] =>
@@ -391,13 +391,13 @@ export class ManifestGraphExecutor {
       });
 
       // Cost-cap budget held for this node until its actual spend is known.
-      let reservedUsd = 0;
+      let hold: SpendHold | undefined;
       let estimatedCostUsd = 0;
       let spendSettled = false;
       const settleOnce = (spend: { costUsd: number; totalTokens: number }): void => {
         if (spendSettled) return;
         spendSettled = true;
-        settleSpend(node, spend, reservedUsd);
+        settleSpend(node, spend, hold);
       };
 
       try {
@@ -436,7 +436,8 @@ export class ManifestGraphExecutor {
         // Pre-invocation cost-cap check. Per-org / per-capability / per-invocation.
         // The estimate is reserved synchronously with the check, so parallel
         // branches cannot each pass against the same headroom.
-        if (this.deps.costCap) {
+        const spendGate = this.spendGate;
+        if (spendGate) {
           if (!this.deps.config.llm.allowUnpricedModels && !hasVerifiedPrice(node.manifest.model.provider, node.manifest.model.modelId)) {
             const reason = unpricedModelMessage(node.manifest.model.modelId);
             this.deps.hub.broadcast({
@@ -447,24 +448,24 @@ export class ManifestGraphExecutor {
             throw new NodeBlockedError(`cost-cap: ${reason}`);
           }
           // A price is missing only when unpriced models are explicitly allowed; their spend counts as zero.
-          estimatedCostUsd = computeCostUsd(node.manifest.model.modelId, {
-            inputTokens: prompt.length / CHARS_PER_TOKEN,
-            outputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
-          }) ?? 0;
-          const capResult = estimatedCostUsd > runHeadroomUsd()
-            ? { allowed: false, reason: runBudgetReason('before the node') }
-            : this.checkCostHeadroom(ledgerScope, estimatedCostUsd, this.deps.costCap);
-          if (!capResult.allowed) {
+          estimatedCostUsd = estimateCallCostUsd(
+            node.manifest.model.modelId,
+            prompt.length,
+            node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+          );
+          const reservation = estimatedCostUsd > runHeadroomUsd()
+            ? { ok: false as const, reason: runBudgetReason('before the node') }
+            : spendGate.reserve(ledgerScope, estimatedCostUsd);
+          if (!reservation.ok) {
             this.deps.hub.broadcast({
               type: 'error',
-              data: { kind: 'cost_cap_blocked', executionId: options.executionId, nodeId: node.id, reason: capResult.reason },
+              data: { kind: 'cost_cap_blocked', executionId: options.executionId, nodeId: node.id, reason: reservation.reason },
               timestamp: new Date().toISOString(),
             });
-            throw new NodeBlockedError(`cost-cap: ${capResult.reason}`);
+            throw new NodeBlockedError(`cost-cap: ${reservation.reason}`);
           }
-          reservedUsd = estimatedCostUsd;
-          runReservedUsd += reservedUsd;
-          this.reservedCostUsd.set(ledgerScope.orgId, (this.reservedCostUsd.get(ledgerScope.orgId) ?? 0) + reservedUsd);
+          hold = reservation.hold;
+          runReservedUsd += estimatedCostUsd;
         }
 
         if (!preCheck.allowed) throw new NodeBlockedError('pre-guardrail blocked');
@@ -558,20 +559,17 @@ export class ManifestGraphExecutor {
             return usage ? toTokenUsage(usage) : undefined;
           };
           const costMeter = attachCallCostMeter(agent, { modelId: node.manifest.model.modelId, usage: accumulatedUsage });
-          const costCap = this.deps.costCap;
-          const spendGuard = costCap ? attachSpendGuard(agent, {
+          const nodeHold = hold;
+          const spendGuard = this.spendGate && nodeHold ? attachSpendGuard(agent, {
             estimateUsd: estimatedCostUsd,
-            perInvocationUsd: costCap.perInvocationUsd,
+            perInvocationUsd: this.spendGate.config.perInvocationUsd,
             spentUsd: costMeter.spentUsd,
-            heldUsd: () => reservedUsd,
+            heldUsd: nodeHold.heldUsd,
             reserve: (additionalUsd) => {
               if (additionalUsd > runHeadroomUsd()) return runBudgetReason('in the tool loop');
-              const verdict = this.checkCostHeadroom(ledgerScope, additionalUsd, costCap);
-              if (!verdict.allowed) return verdict.reason;
-              reservedUsd += additionalUsd;
-              runReservedUsd += additionalUsd;
-              this.reservedCostUsd.set(ledgerScope.orgId, (this.reservedCostUsd.get(ledgerScope.orgId) ?? 0) + additionalUsd);
-              return undefined;
+              const refusal = nodeHold.extend(additionalUsd);
+              if (refusal === undefined) runReservedUsd += additionalUsd;
+              return refusal;
             },
             onBlocked: (reason) => this.deps.hub.broadcast({
               type: 'error',
@@ -745,25 +743,6 @@ export class ManifestGraphExecutor {
       });
     }
     return trace;
-  }
-
-  /**
-   * Checks the per-call cap against the estimate alone and the daily caps
-   * against the estimate plus every in-flight reservation of the organization
-   * (conservative for the per-capability cap, which shares the reservation).
-   */
-  private checkCostHeadroom(scope: { orgId: string; capabilityId: string }, estimatedCostUsd: number, config: CostLimitConfig): CostCheckResult {
-    const perCall = checkCostCap({ ...scope, estimatedCostUsd, config });
-    if (!perCall.allowed) return perCall;
-    const inFlightUsd = this.reservedCostUsd.get(scope.orgId) ?? 0;
-    return checkCostCap({ ...scope, estimatedCostUsd: estimatedCostUsd + inFlightUsd, config: { ...config, perInvocationUsd: Number.POSITIVE_INFINITY } });
-  }
-
-  private releaseReservation(orgId: string, reservedUsd: number): void {
-    if (reservedUsd === 0) return;
-    const remaining = (this.reservedCostUsd.get(orgId) ?? 0) - reservedUsd;
-    if (remaining > 0) this.reservedCostUsd.set(orgId, remaining);
-    else this.reservedCostUsd.delete(orgId);
   }
 
   /**

@@ -1,3 +1,5 @@
+import { computeCostUsd } from '../llm/pricing.js';
+
 /** Spend caps and the ledger that backs them. */
 export interface CostLimitConfig {
   /** Per-call USD cap. Hard reject (throw) if estimated cost > this. */
@@ -55,4 +57,105 @@ export function checkCostCap(input: CostCheckInput): CostCheckResult {
 /** Record cost after an invocation in the configured ledger. */
 export function recordCost(orgId: string, capabilityId: string, costUsd: number, config: CostLimitConfig): void {
   config.ledger.record(orgId, capabilityId, costUsd);
+}
+
+/** Rough characters-per-token ratio used only to estimate a call's cost before it is made. */
+const CHARS_PER_TOKEN = 4;
+
+/**
+ * Worst-case cost of one model call before it is made: a quarter token per
+ * prompt character plus the whole output budget. A model without a price
+ * counts as free; callers that must refuse unpriced models check that first.
+ */
+export function estimateCallCostUsd(modelId: string, promptChars: number, maxOutputTokens: number): number {
+  return computeCostUsd(modelId, { inputTokens: promptChars / CHARS_PER_TOKEN, outputTokens: maxOutputTokens }) ?? 0;
+}
+
+/** Organization and capability that one model call is billed to. */
+export interface SpendScope {
+  orgId: string;
+  capabilityId: string;
+}
+
+/**
+ * Headroom held by a {@link SpendGate} for calls whose cost is not known yet.
+ * Settle it exactly once with what the calls actually cost.
+ */
+export interface SpendHold {
+  /** USD currently held against the daily caps. */
+  heldUsd(): number;
+  /** Holds `additionalUsd` more, or returns why the caps have no room for it. */
+  extend(additionalUsd: number): string | undefined;
+  /** Frees the held headroom and books `actualUsd` in the ledger; later calls are ignored. */
+  settle(actualUsd: number): void;
+}
+
+/** Outcome of {@link SpendGate.reserve}. */
+export type SpendReservation = { ok: true; hold: SpendHold } | { ok: false; reason: string };
+
+/**
+ * Admits model calls against the configured caps and books their spend.
+ *
+ * The ledger only learns of spend after a call returns, so every admitted
+ * estimate is held until the call settles; parallel calls therefore cannot
+ * all pass against the same headroom. Build one gate per process and share it
+ * by every model-call path, since two gates would not see each other's holds.
+ */
+export class SpendGate {
+  /** Estimated spend of calls in flight, by organization. */
+  private readonly reservedUsd = new Map<string, number>();
+
+  constructor(readonly config: CostLimitConfig) {}
+
+  /** Holds `estimateUsd` for `scope`, or returns which cap refused it. */
+  reserve(scope: SpendScope, estimateUsd: number): SpendReservation {
+    const verdict = this.checkHeadroom(scope, estimateUsd);
+    if (!verdict.allowed) return { ok: false, reason: verdict.reason ?? 'cost cap exceeded' };
+    this.adjust(scope.orgId, estimateUsd);
+    let held = estimateUsd;
+    let settled = false;
+    return {
+      ok: true,
+      hold: {
+        heldUsd: () => held,
+        extend: (additionalUsd) => {
+          if (settled) return 'spend already settled';
+          const extension = this.checkHeadroom(scope, additionalUsd);
+          if (!extension.allowed) return extension.reason ?? 'cost cap exceeded';
+          this.adjust(scope.orgId, additionalUsd);
+          held += additionalUsd;
+          return undefined;
+        },
+        settle: (actualUsd) => {
+          if (settled) return;
+          settled = true;
+          this.adjust(scope.orgId, -held);
+          if (actualUsd > 0) recordCost(scope.orgId, scope.capabilityId, actualUsd, this.config);
+        },
+      },
+    };
+  }
+
+  /**
+   * Checks the per-call cap against the estimate alone and the daily caps
+   * against the estimate plus every in-flight hold of the organization
+   * (conservative for the per-capability cap, which shares the hold).
+   */
+  private checkHeadroom(scope: SpendScope, estimatedCostUsd: number): CostCheckResult {
+    const perCall = checkCostCap({ ...scope, estimatedCostUsd, config: this.config });
+    if (!perCall.allowed) return perCall;
+    const inFlightUsd = this.reservedUsd.get(scope.orgId) ?? 0;
+    return checkCostCap({
+      ...scope,
+      estimatedCostUsd: estimatedCostUsd + inFlightUsd,
+      config: { ...this.config, perInvocationUsd: Number.POSITIVE_INFINITY },
+    });
+  }
+
+  private adjust(orgId: string, deltaUsd: number): void {
+    if (deltaUsd === 0) return;
+    const remaining = (this.reservedUsd.get(orgId) ?? 0) + deltaUsd;
+    if (remaining > 0) this.reservedUsd.set(orgId, remaining);
+    else this.reservedUsd.delete(orgId);
+  }
 }
