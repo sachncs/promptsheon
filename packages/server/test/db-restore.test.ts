@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { backupDatabase, restoreDatabase, verifyDatabaseIntegrity } from '../src/db/backup.js';
@@ -50,6 +50,28 @@ describe('database restore', () => {
     expect(restored.prepare('SELECT value FROM state').all()).toEqual([{ value: 'known-good' }]);
     restored.close();
     expect(verifyDatabaseIntegrity(destinationPath)).toEqual({ valid: true, result: 'ok' });
+  });
+
+  it("keeps the destination's WAL and SHM when the restored file cannot take its place", async () => {
+    const directory = temporaryDirectory();
+    const backupPath = join(directory, 'backup.sqlite');
+    const source = new Database(join(directory, 'source.sqlite'));
+    source.exec('CREATE TABLE state (value TEXT NOT NULL)');
+    await backupDatabase(source, backupPath);
+    source.close();
+
+    // A non-empty directory at the destination makes the final rename fail.
+    const destinationPath = join(directory, 'database.sqlite');
+    mkdirSync(destinationPath);
+    writeFileSync(join(destinationPath, 'occupant'), 'x');
+    writeFileSync(`${destinationPath}-wal`, 'un-checkpointed frames');
+    writeFileSync(`${destinationPath}-shm`, 'shared memory index');
+
+    await expect(restoreDatabase(backupPath, destinationPath)).rejects.toThrow();
+
+    expect(readFileSync(`${destinationPath}-wal`, 'utf8')).toBe('un-checkpointed frames');
+    expect(readFileSync(`${destinationPath}-shm`, 'utf8')).toBe('shared memory index');
+    expect(existsSync(`${destinationPath}.restore.tmp`)).toBe(false);
   });
 
   it('restores to a path that never had a database', async () => {
