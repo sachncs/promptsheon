@@ -29,11 +29,6 @@ const IncidentParamsSchema = z.object({ id: z.string().trim().min(1).max(255) })
 /** Collaborators injected into the incident route registration. */
 export interface IncidentDeps {
   incidentRepo: IncidentRepo;
-  /**
-   * @deprecated Ignored: proposals and reviews are attributed to the
-   * authenticated organization member. Remove from the composition root.
-   */
-  actorId?: () => string;
 }
 
 const NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'incident not found' } };

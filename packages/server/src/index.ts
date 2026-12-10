@@ -451,7 +451,7 @@ async function main() {
     retentionDeps: { sweeper: retention, adminOnly },
     redteamDeps: { redteamRepo: repos.redteam, adminOnly },
     experimentDeps: { experimentRepo: repos.experiment },
-    incidentDeps: { incidentRepo: repos.incident, actorId: () => 'system' },
+    incidentDeps: { incidentRepo: repos.incident },
     featureFlagRepo: repos.featureFlag,
     traceRepo: repos.trace,
     traceScoreRepo: repos.traceScore,
