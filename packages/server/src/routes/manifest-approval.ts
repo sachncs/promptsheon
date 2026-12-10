@@ -26,11 +26,8 @@ export interface ManifestOrgLookup {
 /** Collaborators injected into the manifest approval route registration. */
 export interface ManifestApprovalRouteDeps {
   service: ManifestApprovalService;
-  /**
-   * Resolves a manifest within the caller's organization. Without it every
-   * request is answered 404, because ownership cannot be proven.
-   */
-  manifests?: ManifestOrgLookup;
+  /** Resolves a manifest within the caller's organization; another organization's manifest is not found. */
+  manifests: ManifestOrgLookup;
 }
 
 /**
@@ -53,7 +50,7 @@ export function registerManifestApprovalRoutes(app: FastifyInstance, deps: Manif
     const parsedParams = parseParams(reply, HashParamsSchema, request.params);
     if (!parsedParams.ok) return null;
     const { hash } = parsedParams.data;
-    if (!deps.manifests?.findByHashInOrg(hash, context.orgId)) throw new NotFoundError('manifest', hash);
+    if (!deps.manifests.findByHashInOrg(hash, context.orgId)) throw new NotFoundError('manifest', hash);
     return hash;
   }
 

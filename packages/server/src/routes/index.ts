@@ -285,6 +285,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerGoalEvolveRoutes(app, { goalEvolver: deps.goalEvolver, manifestRepo: deps.manifestRepo });
   registerManifestApprovalRoutes(app, {
     service: new ManifestApprovalService(deps.manifestRepo, deps.auditChain),
+    manifests: deps.manifestRepo,
   });
   registerGoalObservabilityRoutes(app, {
     goalEvolver: deps.goalEvolver,

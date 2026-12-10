@@ -8,6 +8,7 @@ import { AuditChain } from '../src/audit/chain.js';
 import { SseHub } from '../src/sse/hub.js';
 import type { OrgContext } from '../src/middleware/org-context.js';
 import { buildTestDb } from './helpers/db.js';
+import { buildLeafManifest } from './helpers/manifest.js';
 import { testOrgContext } from './helpers/org-context.js';
 import { seedRelease, seedTenant, type SeededTenant } from './tenancy-fixtures.js';
 
@@ -36,12 +37,14 @@ describe('tenant-scoped routes through the route composition', () => {
   let hub: SseHub;
   let caller: OrgContext | undefined;
   let a: SeededTenant;
+  let manifestHash: string;
 
   beforeEach(async () => {
     db = buildTestDb();
     a = seedTenant(db, 'a');
     seedTenant(db, 'b');
     const repos = buildRepos(db);
+    manifestHash = repos.manifest.create(buildLeafManifest({ metadata: { capabilityId: a.capabilityId } }), { createdBy: 'maker' });
     hub = new SseHub();
     const real: Partial<AppDeps> = {
       nodeEnvironment: 'test',
@@ -92,5 +95,15 @@ describe('tenant-scoped routes through the route composition', () => {
     caller = testOrgContext('org-b', 'admin', 'user-b');
     expect((await app.inject({ method: 'GET', url: '/api/schedules' })).json()).toMatchObject({ total: 0 });
     expect((await app.inject({ method: 'GET', url: `/api/schedules/${id}` })).statusCode).toBe(404);
+  });
+
+  it('records manifest votes for the owning organization and hides the manifest from another', async () => {
+    caller = testOrgContext(a.orgId, 'editor', a.userId);
+    const voted = await app.inject({ method: 'POST', url: `/api/manifests/${manifestHash}/approve`, payload: {} });
+    expect(voted.statusCode).toBe(200);
+    expect(voted.json()).toMatchObject({ distinctApprovers: 1 });
+
+    caller = testOrgContext('org-b', 'admin', 'user-b');
+    expect((await app.inject({ method: 'GET', url: `/api/manifests/${manifestHash}/approvals` })).statusCode).toBe(404);
   });
 });
