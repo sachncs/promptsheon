@@ -129,7 +129,8 @@ async function main() {
   const canaryRollbackService = new CanaryRollbackService(repos.release, repos.eval, auditChain);
   const mutationEvaluationService = new MutationEvaluationService(repos.mutationProposal, repos.evalSuite);
   // Widened to Fastify's logger type so the app keeps the default instance type the route modules accept.
-  const loggerInstance: FastifyBaseLogger = setupObservability(config).logger;
+  const observability = setupObservability(config);
+  const loggerInstance: FastifyBaseLogger = observability.logger;
   const app = Fastify({ loggerInstance, bodyLimit: 2_097_152 });
   let acceptingTraffic = true;
   const canaryRollbackMonitor = new CanaryRollbackMonitor(repos.release, canaryRollbackService, app.log);
@@ -520,6 +521,7 @@ async function main() {
     retention.stop();
     sseHub.destroy();
     await app.close();
+    await observability.shutdown();
     db.close();
     process.exit(0);
   };

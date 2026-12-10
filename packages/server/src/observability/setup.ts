@@ -7,6 +7,8 @@ import pino from 'pino';
 export interface ObservabilityHandles {
   /** Redacting structured logger shared by Fastify, the application and Strands. */
   logger: pino.Logger;
+  /** Flushes buffered spans and metrics and stops exporting. Resolves at once when export is off. */
+  shutdown(): Promise<void>;
 }
 
 /**
@@ -23,7 +25,8 @@ const REDACTED_LOG_PATHS = [
 
 /**
  * Builds the process's structured logger at `config.server.logLevel`, hands it
- * to Strands, and enables OpenTelemetry export when an endpoint is configured.
+ * to Strands, and exports OpenTelemetry traces and metrics to
+ * `config.server.otelEndpoint` when one is configured.
  *
  * Call once at boot, before constructing Fastify, and pass the returned logger
  * as Fastify's `loggerInstance` so request logs are redacted too. Each call
@@ -32,18 +35,7 @@ const REDACTED_LOG_PATHS = [
  * @param destination Where log lines are written; defaults to stdout.
  */
 export function setupObservability(config: AppConfig, destination?: pino.DestinationStream): ObservabilityHandles {
-  if (config.server.otelEndpoint) {
-    try {
-      setupTracer({ exporters: { otlp: true } });
-    } catch (e) {
-      console.error('[observability] setupTracer failed:', (e as Error).message);
-    }
-    try {
-      setupMeter({ exporters: { otlp: true } });
-    } catch (e) {
-      console.error('[observability] setupMeter failed:', (e as Error).message);
-    }
-  }
+  const telemetry = config.server.otelEndpoint ? startOtlpExport(config.server.otelEndpoint) : [];
 
   const options: pino.LoggerOptions = {
     level: config.server.logLevel,
@@ -52,5 +44,20 @@ export function setupObservability(config: AppConfig, destination?: pino.Destina
   };
   const logger = destination ? pino(options, destination) : pino(options);
   configureLogging(logger);
-  return { logger };
+  return {
+    logger,
+    shutdown: async () => { await Promise.all(telemetry.map((provider) => provider.shutdown())); },
+  };
+}
+
+/**
+ * Registers Strands' trace and meter providers with OTLP exporters bound to
+ * `endpoint`. The exporters Strands builds take no options and read
+ * `OTEL_EXPORTER_OTLP_ENDPOINT` when constructed, so the configured endpoint
+ * is written there first; it overrides any value inherited from the
+ * environment so telemetry goes where the operator configured it.
+ */
+function startOtlpExport(endpoint: string): Array<{ shutdown(): Promise<void> }> {
+  process.env['OTEL_EXPORTER_OTLP_ENDPOINT'] = endpoint;
+  return [setupTracer({ exporters: { otlp: true } }), setupMeter({ exporters: { otlp: true } })];
 }
