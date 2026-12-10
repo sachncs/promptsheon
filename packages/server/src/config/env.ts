@@ -96,6 +96,7 @@ export function loadConfig(): AppConfig {
       rateLimitMax: envInt('PROMPTSHEON_RATE_LIMIT_MAX', 100),
       otelEndpoint: process.env['PROMPTSHEON_OTEL_ENDPOINT'] || undefined,
       autoEvalSampleRate: envFloat('PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE', 0),
+      chaosEnabled: envBool('PROMPTSHEON_CHAOS_ENABLED', false),
     },
     llm: {
       defaultProvider: envString('PROMPTSHEON_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),

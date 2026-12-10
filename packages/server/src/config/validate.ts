@@ -58,6 +58,9 @@ export function validateConfig(config: AppConfig): void {
   if (isProduction && config.server.allowPrivateNetworks) {
     throw new Error('PROMPTSHEON_ALLOW_PRIVATE_NETWORKS must be disabled in production');
   }
+  if (isProduction && config.server.chaosEnabled) {
+    throw new Error('PROMPTSHEON_CHAOS_ENABLED must be disabled in production');
+  }
   if (config.auth.enabled && config.auth.jwtSecret.length < MIN_SECRET_LENGTH) {
     throw new Error('PROMPTSHEON_JWT_SECRET must be at least 32 characters when auth is enabled');
   }

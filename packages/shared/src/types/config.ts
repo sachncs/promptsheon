@@ -51,6 +51,11 @@ export interface AppConfig {
     otelEndpoint?: string;
     /** Fraction of completed executions evaluated asynchronously (0..1). */
     autoEvalSampleRate?: number;
+    /**
+     * Whether failure injection (chaos testing) is available (`PROMPTSHEON_CHAOS_ENABLED`,
+     * default false). Never allowed in production.
+     */
+    chaosEnabled?: boolean;
   };
   llm: {
     defaultProvider: string;
