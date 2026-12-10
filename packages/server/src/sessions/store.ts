@@ -9,9 +9,10 @@ export interface SessionMessageInput {
   content: Array<{ text: string }>;
 }
 
-/** Stored session: its messages and application state with timestamps. */
+/** Stored session: its owning organization, messages and application state with timestamps. */
 export interface SessionState {
   sessionId: string;
+  organizationId: string;
   messages: MessageType[];
   appState: Record<string, unknown>;
   createdAt: string;
@@ -19,12 +20,15 @@ export interface SessionState {
 }
 
 /**
- * In-memory + optional disk-backed session manager.
+ * In-memory + optional disk-backed conversation sessions.
  *
- * Wraps Strands SessionManager with a thin layer that:
- * - stores messages in the session manager
- * - persists to disk on close (for crash recovery)
- * - restores on server startup (loads all sessions from disk)
+ * - keeps sessions in memory, keyed by id
+ * - persists each change to disk when enabled
+ * - restores sessions from disk on startup
+ *
+ * Every session belongs to one organization and every lookup is scoped by it:
+ * another organization's session behaves exactly like a missing one. A stored
+ * session that names no organization is never loaded, so it stays invisible.
  */
 export class SessionStore {
   private sessions = new Map<string, SessionState>();
@@ -46,19 +50,21 @@ export class SessionStore {
       if (!f.endsWith('.json')) continue;
       const content = await fs.readFile(join(this.storageDir, f), 'utf-8');
       try {
-        const state = JSON.parse(content) as SessionState;
-        this.sessions.set(state.sessionId, state);
+        const state: unknown = JSON.parse(content);
+        if (isOwnedSession(state)) this.sessions.set(state.sessionId, state);
       } catch {
         // skip malformed
       }
     }
   }
 
-  async create(): Promise<SessionState> {
+  /** Creates an empty session owned by `organizationId`. */
+  async create(organizationId: string): Promise<SessionState> {
     const sessionId = randomUUID();
     const now = new Date().toISOString();
     const state: SessionState = {
       sessionId,
+      organizationId,
       messages: [],
       appState: {},
       createdAt: now,
@@ -69,12 +75,15 @@ export class SessionStore {
     return state;
   }
 
-  get(sessionId: string): SessionState | null {
-    return this.sessions.get(sessionId) ?? null;
+  /** The organization's session, or null when it does not exist in that organization. */
+  get(sessionId: string, organizationId: string): SessionState | null {
+    const state = this.sessions.get(sessionId);
+    return state?.organizationId === organizationId ? state : null;
   }
 
-  async appendMessages(sessionId: string, messages: SessionMessageInput[]): Promise<SessionState | null> {
-    const state = this.sessions.get(sessionId);
+  /** Appends to the organization's session; null when it does not exist in that organization. */
+  async appendMessages(sessionId: string, organizationId: string, messages: SessionMessageInput[]): Promise<SessionState | null> {
+    const state = this.get(sessionId, organizationId);
     if (!state) return null;
     state.messages.push(...messages.map((message) => Message.fromMessageData(message)));
     state.updatedAt = new Date().toISOString();
@@ -82,8 +91,9 @@ export class SessionStore {
     return state;
   }
 
-  async delete(sessionId: string): Promise<boolean> {
-    const existed = this.sessions.delete(sessionId);
+  /** Deletes the organization's session; false when it does not exist in that organization. */
+  async delete(sessionId: string, organizationId: string): Promise<boolean> {
+    const existed = this.get(sessionId, organizationId) !== null && this.sessions.delete(sessionId);
     if (existed && this.persistEnabled && this.storageDir) {
       const fs = await import('node:fs/promises');
       try {
@@ -95,8 +105,9 @@ export class SessionStore {
     return existed;
   }
 
-  list(): SessionState[] {
-    return Array.from(this.sessions.values());
+  /** The organization's sessions. */
+  list(organizationId: string): SessionState[] {
+    return Array.from(this.sessions.values()).filter((state) => state.organizationId === organizationId);
   }
 
   private async persist(state: SessionState): Promise<void> {
@@ -105,4 +116,13 @@ export class SessionStore {
     const path = join(this.storageDir, `${state.sessionId}.json`);
     await fs.writeFile(path, JSON.stringify(state, null, 2), 'utf-8');
   }
+}
+
+function isOwnedSession(value: unknown): value is SessionState {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate['sessionId'] === 'string'
+    && typeof candidate['organizationId'] === 'string'
+    && candidate['organizationId'].length > 0
+    && Array.isArray(candidate['messages']);
 }
