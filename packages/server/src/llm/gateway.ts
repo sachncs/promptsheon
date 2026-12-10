@@ -543,12 +543,17 @@ export class Gateway {
     );
   }
 
-  /** The requested provider first, then the fallback chain without duplicates. */
+  /**
+   * The requested provider first, then the fallback chain without duplicates.
+   * A request that brings its own endpoint or key never falls back: the next
+   * provider would run on the server's credentials and bill the server.
+   */
   private providerOrder(request: GatewayRequest): string[] {
+    if (request.apiKey !== undefined || request.baseUrl !== undefined) return [request.provider];
     return [request.provider, ...this.deps.fallback.order().filter((provider) => provider !== request.provider)];
   }
 
-  /** Endpoint and credentials only apply to the provider the caller asked for. */
+  /** The wire request for one provider; caller endpoints and keys only reach the requested provider (see {@link providerOrder}). */
   private providerRequest(request: GatewayRequest, provider: string): LlmCompleteRequest {
     return {
       prompt: request.prompt,
@@ -557,8 +562,8 @@ export class Gateway {
       provider,
       signal: request.signal,
       ...(request.maxTokens === undefined ? {} : { maxTokens: request.maxTokens }),
-      ...(provider === request.provider && request.baseUrl ? { baseUrl: request.baseUrl } : {}),
-      ...(provider === request.provider && request.apiKey ? { apiKey: request.apiKey } : {}),
+      ...(request.baseUrl ? { baseUrl: request.baseUrl } : {}),
+      ...(request.apiKey ? { apiKey: request.apiKey } : {}),
     };
   }
 
