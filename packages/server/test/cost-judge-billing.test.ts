@@ -109,12 +109,25 @@ describe('scheduled release evaluation', () => {
   };
 
   it('makes no judge model call through an evaluation agent that has no spend gate', async () => {
-    const runner = new ReleaseEvaluationRunner(store, new EvaluationAgent(liveConfig()), executor);
+    const runner = new ReleaseEvaluationRunner(store, () => new EvaluationAgent(liveConfig()), executor);
 
     const outcome = await runner.run(release.id, ORG);
 
     expect(replay.requests).toHaveLength(0);
     expect(outcome).toMatchObject({ kind: 'completed', runs: [{ passed: 0, failed: 1 }] });
+  });
+  it("bills each judge call to the release's organization through the shared gate", async () => {
+    const limits = caps(1);
+    const gate = new SpendGate(limits);
+    const judges = new EvaluationAgent(liveConfig());
+    const runner = new ReleaseEvaluationRunner(store, (organizationId) => judges.billedTo(gate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor);
+
+    const outcome = await runner.run(release.id, ORG);
+
+    expect(outcome).toMatchObject({ kind: 'completed', runs: [{ total: 1 }] });
+    expect(replay.requests.length).toBeGreaterThan(0);
+    expect(limits.ledger.todayUsed(ORG, EVAL_JUDGE_CAPABILITY)).toBeGreaterThan(0);
+    expect(limits.ledger.todayUsed('org-2')).toBe(0);
   });
 });
 

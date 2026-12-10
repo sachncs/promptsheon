@@ -30,6 +30,8 @@ import { ReasoningCompiler } from './agents/compiler/compiler.js';
 import { IdeaPlannerAgent } from './agents/planner/index.js';
 import { ManifestGraphExecutor } from './agents/executor/index.js';
 import { AutoEval } from './observability/auto-eval.js';
+import { SpendGate } from './hardening/cost-caps.js';
+import { EVAL_JUDGE_CAPABILITY } from './routes/eval.js';
 import { CostForecastService } from './analysis/forecast.js';
 import { CasStore } from '@promptsheon/shared';
 import { setupObservability } from './observability/setup.js';
@@ -214,9 +216,12 @@ async function main() {
     'manifest DAG cutover complete',
   );
 
+  // One gate for every model-call path, so concurrent calls of any kind share
+  // the same caps; a path without it refuses billable calls.
+  const spendGate = new SpendGate(buildCostCap(config, db), { allowUnpricedModels: config.llm.allowUnpricedModels ?? false });
   const evalAgent = new EvaluationAgent(config);
-  const compiler = new ReasoningCompiler(config);
-  const planner = new IdeaPlannerAgent(config);
+  const compiler = new ReasoningCompiler(config, { spend: spendGate });
+  const planner = new IdeaPlannerAgent(config, { spend: spendGate });
   const llmRouter = buildLlmRouter(config);
   const toolRegistry = new ToolRegistry();
   const knowledgeService = new KnowledgeService({ repo: repos.knowledge });
@@ -224,8 +229,8 @@ async function main() {
   const evidenceSink = new AsyncEvidenceSink(repos.evidence);
   app.addHook('onClose', async () => { await evidenceSink.flush(); });
   const chaosConfig = buildChaosConfig(config);
-  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, costCap: buildCostCap(config, db), ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
-  const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider } });
+  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
+  const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider }, spend: spendGate });
   const durableExecution = new DurableExecutionService(
     repos.executionJob,
     repos.agentSpecification!,
@@ -248,6 +253,7 @@ async function main() {
     fallback: new FallbackChain(['custom', 'anthropic', 'openai']),
     rateLimiter: new RateLimiter({ capacity: 60, refillPerSecond: 1 }),
     router: llmRouter,
+    spend: spendGate,
   });
   const goalEvolver = new GoalBasedEvolutionAgent({
     config,
@@ -259,6 +265,7 @@ async function main() {
     datasetRepo: repos.dataset,
     evaluationAgent: evalAgent,
     goalEvolutionRepo: repos.goalEvolution,
+    spend: spendGate,
   });
   const interruptedCycles = repos.selfEvolveCycle.failInterrupted();
   if (interruptedCycles > 0) app.log.warn({ interruptedCycles }, 'self-evolve cycles interrupted by the previous shutdown were marked failed');
@@ -385,6 +392,7 @@ async function main() {
     settingsResolver,
     llmSettings,
     evalAgent,
+    spendGate,
     goalEvolver,
     selfEvolve,
     compiler,
@@ -427,7 +435,7 @@ async function main() {
     },
     knowledgeDeps: {
       knowledge: knowledgeService,
-      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService }),
+      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate }),
       adminOnly,
     },
     signingDeps: {
@@ -501,7 +509,7 @@ async function main() {
     createRun: (data, organizationId) => repos.eval.createRun(data, organizationId),
     updateRun: (id, data) => repos.eval.updateRun(id, data),
     addResult: (data) => repos.eval.addResult(data),
-  }, evalAgent, executor);
+  }, (organizationId) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor);
   scheduler.registerHandler('eval', buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: releaseEvaluations, logger: app.log }));
   scheduler.registerHandler('release-rotation', buildReleaseRotationScheduleHandler({
     workspaces: repos.workspace,

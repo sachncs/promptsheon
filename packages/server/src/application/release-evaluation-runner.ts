@@ -38,6 +38,12 @@ export interface ReleaseCaseScorer {
   ): Promise<EvalRun>;
 }
 
+/**
+ * The scorer for one organization's release evaluations, whose judge model
+ * calls are billed to that organization (`EvaluationAgent.billedTo`).
+ */
+export type ReleaseScorerFor = (organizationId: string) => ReleaseCaseScorer;
+
 /** Runs a manifest in-process; satisfied by `ManifestGraphExecutor`. */
 export interface ReleaseManifestExecutor {
   execute(manifestHash: string, manifest: Manifest, options: ExecuteOptions): Promise<ExecutionTrace>;
@@ -61,7 +67,7 @@ export class ReleaseEvaluationRunner {
 
   constructor(
     private readonly store: ReleaseEvaluationStore,
-    private readonly scorer: ReleaseCaseScorer,
+    private readonly scorerFor: ReleaseScorerFor,
     private readonly executor: ReleaseManifestExecutor,
   ) {}
 
@@ -76,7 +82,8 @@ export class ReleaseEvaluationRunner {
     if (!release) throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} no longer exists`);
     const manifest = parseManifest(release);
     const scorer = manifest.evaluation.primaryScorer ?? manifest.evaluation.scorers[0] ?? DEFAULT_SCORER;
-    if (!this.scorer.listEvaluators().includes(scorer)) {
+    const caseScorer = this.scorerFor(organizationId);
+    if (!caseScorer.listEvaluators().includes(scorer)) {
       throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} names unknown evaluation scorer '${scorer}'`);
     }
     const plan = this.planDatasets(release, organizationId);
@@ -89,7 +96,7 @@ export class ReleaseEvaluationRunner {
       const failures: string[] = [];
       for (const { dataset, cases } of plan) {
         try {
-          runs.push(await this.evaluateDataset(release, organizationId, manifest, hash, scorer, dataset, cases));
+          runs.push(await this.evaluateDataset(release, organizationId, manifest, hash, caseScorer, scorer, dataset, cases));
         } catch (error) {
           failures.push(`dataset ${dataset.id}: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -120,6 +127,7 @@ export class ReleaseEvaluationRunner {
     organizationId: string,
     manifest: Manifest,
     hash: string,
+    caseScorer: ReleaseCaseScorer,
     scorer: string,
     dataset: Dataset,
     cases: DatasetCase[],
@@ -137,7 +145,7 @@ export class ReleaseEvaluationRunner {
       return actualFromTrace(trace);
     };
     try {
-      const result = await this.scorer.runEval(evalRun, cases, getActual, undefined, manifest, (caseResult) => {
+      const result = await caseScorer.runEval(evalRun, cases, getActual, undefined, manifest, (caseResult) => {
         this.store.addResult({
           runId: evalRun.id,
           caseId: caseResult.caseId,

@@ -107,7 +107,7 @@ describe('scheduled release evaluation and rotation', () => {
       updateRun: (id: string, d: Parameters<typeof repos.eval.updateRun>[1]) => repos.eval.updateRun(id, d),
       addResult: (d: Parameters<typeof repos.eval.addResult>[0]) => repos.eval.addResult(d),
     };
-    return { runner: new ReleaseEvaluationRunner(store, new EvaluationAgent(buildTestConfig()), executor), requests: () => replay.requests.length - sentBefore };
+    return { runner: new ReleaseEvaluationRunner(store, () => new EvaluationAgent(buildTestConfig()), executor), requests: () => replay.requests.length - sentBefore };
   }
 
   describe('ReleaseEvaluationRunner', () => {
@@ -168,7 +168,7 @@ describe('scheduled release evaluation and rotation', () => {
         addResult: (d: Parameters<typeof repos.eval.addResult>[0]) => repos.eval.addResult(d),
       };
 
-      await new ReleaseEvaluationRunner(store, scorer, executor).run(release.id, 'org-a');
+      await new ReleaseEvaluationRunner(store, () => scorer, executor).run(release.id, 'org-a');
 
       expect(seen).toEqual([{ output: YES, toolCalls }]);
     });

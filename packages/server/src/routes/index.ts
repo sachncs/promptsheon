@@ -8,6 +8,7 @@ import { registerReleaseRoutes } from './release.js';
 import { registerExecutionRoutes } from './execution.js';
 import { registerDatasetRoutes } from './dataset.js';
 import { registerEvalRoutes, type EvalRouteConfig } from './eval.js';
+import type { SpendGate } from '../hardening/cost-caps.js';
 import { registerPreconditionRoutes } from './precondition.js';
 import { registerAlertRoutes } from './alert.js';
 import { registerScheduleRoutes } from './schedule.js';
@@ -141,6 +142,8 @@ export interface AppDeps {
   settingsResolver: SettingsResolver;
   llmSettings: LlmSettingsService;
   evalAgent: EvaluationAgent;
+  /** The process-wide gate that caps and books every model call's spend. */
+  spendGate: SpendGate;
   evalRouteConfig: EvalRouteConfig;
   compiler: ReasoningCompiler;
   planner: IdeaPlannerAgent;
@@ -267,7 +270,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
       evidence: deps.evidence,
     });
   registerDatasetRoutes(app, deps.datasetRepo);
-  registerEvalRoutes(app, deps.evalRepo, deps.evalAgent, deps.evalRouteConfig, deps.datasetRepo);
+  registerEvalRoutes(app, deps.evalRepo, deps.evalAgent, deps.evalRouteConfig, deps.datasetRepo, deps.spendGate);
   registerPreconditionRoutes(app, deps.preconditionRepo);
   registerAlertRoutes(app, deps.alertRepo);
   registerScheduleRoutes(app, new ScheduleService(deps.scheduleRepo), deps.scheduleRepo);
