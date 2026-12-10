@@ -88,6 +88,19 @@ describe('production composition', () => {
     expect(router.timeoutMs).toBe(4_321);
     expect(router.retry.maxAttempts).toBe(3);
   });
+
+  it('uses a provider key saved after startup without a restart', async () => {
+    const config = buildTestConfig({ credentials: {} });
+    const router = buildLlmRouter(config);
+    const request = { provider: 'anthropic', model: CLAUDE_MODEL_ID, prompt: 'Reply with the single word ok.', temperature: 0, maxTokens: 16 } as const;
+    await expect(router.complete(request)).rejects.toThrow(/Anthropic API key missing/);
+
+    // Saving settings replaces the credentials object, as LlmSettingsService.hydrateConfig does.
+    config.llm.credentials = { anthropicApiKey: 'replayed' };
+
+    await expect(router.complete(request)).resolves.toMatchObject({ model: CLAUDE_MODEL_ID });
+  });
+
   it('passes the unpriced-model opt-out through to the router', () => {
     const optOut = (llm: Partial<Parameters<typeof buildTestConfig>[0]>) =>
       (buildLlmRouter(buildTestConfig(llm)) as unknown as { allowUnpricedModels: boolean }).allowUnpricedModels;

@@ -136,6 +136,13 @@ export interface LlmRouterOptions {
    * addresses at connect time. Omit to trust request base URLs (tests).
    */
   outboundPolicy?: OutboundUrlPolicy;
+  /**
+   * Reads the configured credentials and base URL at call time instead of
+   * once at construction, so settings saved while the server runs (such as
+   * the key entered during onboarding) take effect without a restart. Takes
+   * precedence over the constructor's `credentials` and `baseUrl`.
+   */
+  configured?: () => { credentials?: LlmCredentials | undefined; baseUrl?: string | undefined };
 }
 
 interface ProviderCompletion {
@@ -274,6 +281,7 @@ export class LlmRouter {
   private readonly allowUnpricedModels: boolean;
   private readonly outboundPolicy: OutboundUrlPolicy | undefined;
   private readonly pinned: Dispatcher | undefined;
+  private readonly configured: LlmRouterOptions['configured'];
 
   constructor(
     private readonly credentials?: LlmCredentials,
@@ -286,6 +294,17 @@ export class LlmRouter {
     this.allowUnpricedModels = options.allowUnpricedModels ?? false;
     this.outboundPolicy = options.outboundPolicy;
     this.pinned = options.outboundPolicy ? pinnedDispatcher(options.outboundPolicy) : undefined;
+    this.configured = options.configured;
+  }
+
+  /** Configured credentials, read live when the router was given a `configured` source. */
+  private get liveCredentials(): LlmCredentials | undefined {
+    return this.configured ? this.configured().credentials : this.credentials;
+  }
+
+  /** Configured base URL, read live when the router was given a `configured` source. */
+  private get liveBaseUrl(): string | undefined {
+    return this.configured ? this.configured().baseUrl : this.baseUrl;
   }
 
   /**
@@ -470,19 +489,19 @@ export class LlmRouter {
     switch (req.provider) {
       case 'openai': {
         const base = (req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '');
-        const apiKey = req.apiKey ?? this.credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'] ?? '';
+        const apiKey = req.apiKey ?? this.liveCredentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'] ?? '';
         if (!apiKey) throw configurationError('openai', 'OpenAI API key missing');
         return { provider: 'openai', format: 'openai', label: 'OpenAI', url: `${base}/v1/chat/completions`, headers: openAiHeaders(apiKey) };
       }
       case 'anthropic': {
         const base = (req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? 'https://api.anthropic.com').replace(/\/$/, '');
-        const apiKey = req.apiKey ?? this.credentials?.anthropicApiKey ?? process.env['ANTHROPIC_API_KEY'] ?? '';
+        const apiKey = req.apiKey ?? this.liveCredentials?.anthropicApiKey ?? process.env['ANTHROPIC_API_KEY'] ?? '';
         if (!apiKey) throw configurationError('anthropic', 'Anthropic API key missing');
         return { provider: 'anthropic', format: 'anthropic', label: 'Anthropic', url: `${base}/v1/messages`, headers: anthropicHeaders(apiKey) };
       }
       default: {
-        const base = (req.baseUrl ?? this.baseUrl ?? '').replace(/\/$/, '');
-        const apiKey = req.apiKey ?? this.credentials?.customApiKey ?? '';
+        const base = (req.baseUrl ?? this.liveBaseUrl ?? '').replace(/\/$/, '');
+        const apiKey = req.apiKey ?? this.liveCredentials?.customApiKey ?? '';
         if (!base || !apiKey) throw configurationError('custom', 'Custom provider requires baseUrl + apiKey');
         return isAnthropicStyleBase(base)
           ? { provider: 'custom', format: 'anthropic', label: 'Custom', url: withApiVersion(base, 'messages'), headers: anthropicHeaders(apiKey) }
@@ -539,7 +558,7 @@ export class LlmRouter {
   }
 
   private async completeBedrock(req: LlmCompleteRequest): Promise<ProviderCompletion> {
-    const credentials = this.credentials?.bedrock;
+    const credentials = this.liveCredentials?.bedrock;
     const region = credentials?.region ?? process.env['AWS_REGION'] ?? process.env['AWS_DEFAULT_REGION'];
     if (!region && !this.bedrockClient) {
       throw configurationError('bedrock', 'Bedrock region is required; configure llm.credentials.bedrock.region or AWS_REGION');
