@@ -1,6 +1,6 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+/* Design tokens stay in the JavaScript theme; Tailwind 4 loads it through @config. */
+@config "../../tailwind.config.mjs";
 
 /* =========================================================================
    Promptsheon — product site
@@ -182,7 +182,7 @@
 
   /* Premium button — subtle hairline + tiny sheen on hover */
   .ps-btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-full text-sm font-medium select-none;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-full text-sm leading-5 font-medium select-none;
     height: 40px;
     padding: 0 18px;
     transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -340,7 +340,13 @@
     height: 1px;
     background: linear-gradient(to right, transparent, var(--line-strong), transparent);
   }
+}
 
+/* Tailwind 4 orders cascade layers before specificity, so a utility on an
+   element inside .docs-prose would beat these descendant rules if they sat in
+   the components layer. They live in the utilities layer, where their higher
+   specificity wins as the documentation pages expect. */
+@layer utilities {
   /* Long-form documentation rhythm — readable on desktop and narrow screens. */
   .docs-prose {
     color: var(--ink-muted);

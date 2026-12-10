@@ -8,9 +8,10 @@ The premium product landing page for Promptsheon, deployed to GitHub Pages.
   default and renders the entire page in well under 300 ms. We use it as a
   HTML-first templating engine with the option of adding scoped interactivity
   where needed.
-- **Tailwind CSS 3** — Utility-first CSS. All design tokens (colour ramp,
-  typography scale, shadows, animation curves) live in
-  [`tailwind.config.mjs`](./tailwind.config.mjs).
+- **Tailwind CSS 4** — Utility-first CSS through `@tailwindcss/vite`. All
+  design tokens (colour ramp, typography scale, shadows, animation curves)
+  live in [`tailwind.config.mjs`](./tailwind.config.mjs), which
+  `src/styles/global.css` loads with `@config`.
 - **TypeScript 7** — Strict mode. `pnpm --dir site check` runs `astro sync`
   and then `@astrojs/check` from the [`check/`](./check) workspace package,
   which pins the TypeScript 6 API that `@astrojs/check` still needs. CI runs

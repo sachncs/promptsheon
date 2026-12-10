@@ -1,6 +1,6 @@
 import { defineConfig } from 'astro/config';
-import tailwind from '@astrojs/tailwind';
 import sitemap from '@astrojs/sitemap';
+import tailwindcss from '@tailwindcss/vite';
 
 const SITE_URL = 'https://sachncs.github.io';
 
@@ -8,10 +8,7 @@ export default defineConfig({
   site: SITE_URL,
   base: '/promptsheon',
   trailingSlash: 'always',
-  integrations: [
-    tailwind({ applyBaseStyles: false }),
-    sitemap(),
-  ],
+  integrations: [sitemap()],
   build: {
     inlineStylesheets: 'auto',
   },
@@ -21,6 +18,7 @@ export default defineConfig({
     defaultStrategy: 'viewport',
   },
   vite: {
+    plugins: [tailwindcss()],
     build: {
       cssMinify: 'lightningcss',
     },
