@@ -83,6 +83,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The server started without a spend gate, so the playground, the planner,
+  prompt compilation and knowledge curation refused every model call. One
+  gate now admits and bills every model call path, and scheduled release
+  evaluations bill each judge call to the release's organization.
+- A provider key saved during onboarding or in settings reached model calls
+  only after a restart; it now applies to the next call.
+- Cancelling an execution, or running out its time budget, did not stop an
+  in-flight Anthropic request, so the run waited for Claude to finish
+  answering. The request is now aborted.
+- Execution node agents printed their output to the server's stdout.
+- The planner accepted sub-idea ids longer than a DAG node id may be, so such
+  a plan could never be built and always degraded after three model calls.
+  The limit is now enforced, and repaired, at the decomposition stage.
 - Manifests were identified by content hash across every organization.
   Saving content another capability already had moved the stored manifest,
   and its maker-checker votes, to the new capability; a draft saved without
@@ -123,6 +136,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spend; they are now scoped to the requesting organization.
 
 ### Removed
+- The `simulated` LLM provider and its canned-output model. Every model call
+  now reaches a real provider. A stored or configured `simulated` provider is
+  read as unconfigured (migration 080 clears it, and maps mutation proposals
+  authored by `simulator` to `system`); `PUT /api/settings` rejects it.
+  Onboarding asks for a provider key. Tests replay recorded Claude exchanges
+  through a local Claude API endpoint instead.
 - Unreferenced barrels, modules and exports across the server, shared and CLI
   packages, and the CLI's unused dependency on `@promptsheon/shared`.
 

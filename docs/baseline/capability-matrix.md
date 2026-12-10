@@ -10,9 +10,9 @@ actually checks the claim.
 | Shared contracts and validation | `packages/shared` | Supported | 46 tests |
 | Fastify HTTP API | `packages/server` | Supported | 1352 tests, `pnpm check:api` against the running server |
 | SQLite repositories and migrations | `packages/server/src/repos`, `packages/shared/db/migrations` (74 migrations) | Supported | repository and migration tests |
-| Model providers | `packages/server/src/llm` | Anthropic, OpenAI, Bedrock, custom OpenAI-compatible and a zero-cost simulator; typed errors, bounded retries, stop reasons | scripted-provider tests; live evals on `claude-haiku-5-5` only |
-| Cost control | `llm/pricing.ts`, `hardening/cost-caps.ts`, `repos/cost-ledger.ts` | Single price table (`claude-haiku-5-5` and simulator), per-call and rolling daily caps, persistent ledger | cost-cap and ledger tests |
-| Executor | `agents/executor` | DAG execution with tool loop, guardrails, tool-output screening, egress checks | scripted tests, 40 replay fixtures, live evals |
+| Model providers | `packages/server/src/llm` | Anthropic, OpenAI, Bedrock and custom OpenAI-compatible endpoints; typed errors, bounded retries, stop reasons | tests replaying recorded `claude-haiku-5-5` exchanges; live evals on `claude-haiku-5-5` only |
+| Cost control | `llm/pricing.ts`, `hardening/cost-caps.ts`, `repos/cost-ledger.ts` | Single price table (`claude-haiku-5-5`), per-call and rolling daily caps, persistent ledger | cost-cap and ledger tests |
+| Executor | `agents/executor` | DAG execution with tool loop, guardrails, tool-output screening, egress checks | recorded-Claude tests, 40 replay fixtures, live evals |
 | Planner and compiler | `agents/planner`, `agents/compiler` | Structured output with validation; a malformed plan degrades to a flagged single-node plan | live evals 21/21 planner trials; an earlier run had 3 of 21 degrade, two from DAG nodes that missed the sub-ideas, which the DAG stage now sends back to the model for repair, and one from the eval harness's 4,096-token cap (production calls default to 8,192) |
 | Evaluation and release gate | `application/release-evaluation.ts` | Newest completed run decides, floor 0.7; shared by promotion gate and canary | release and canary tests |
 | Experiments | `analysis/significance.ts` | Fisher exact test, Wilson and Newcombe intervals, Bonferroni, Bayesian summary; no winner without enough conclusive cases | analysis tests |

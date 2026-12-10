@@ -45,15 +45,15 @@ software—not another prompt notebook or opaque hosted runtime.
   an independent eval run, approval and the release gate.
 - **Programmatic access** — Fastify HTTP API, typed TypeScript SDK, and CI CLI.
 
-## What is real and what is simulated
+## What runs on a live model
 
 | Area | Behaviour |
 |---|---|
-| Model calls | Real when `PROMPTSHEON_LLM_PROVIDER` is `anthropic`, `openai`, `bedrock` or `custom` and a key is configured. The `simulated` provider returns canned output at zero cost and is the only credential-free path. |
-| Pricing | Priced models: `claude-haiku-5-5` and the simulator. A model with no verified price is refused by the cost caps rather than treated as free. |
-| Planner, executor, compiler | Run against the configured model. Their offline tests use scripted models and recorded replay fixtures; live behaviour is measured by the [live evals](docs/evaluation/README.md). |
+| Model calls | Every model call goes to the configured provider: `anthropic`, `openai`, `bedrock` or `custom`. There is no offline or canned-output mode; agents need a provider key. |
+| Pricing | Priced model: `claude-haiku-5-5`. A model with no verified price is refused by the cost caps rather than treated as free. Every model call, including planning, compiling, knowledge curation and eval judging, is admitted and billed through one per-organization spend gate. |
+| Planner, executor, compiler | Run against the configured model. Their tests replay recorded Claude exchanges through a local Claude API endpoint, with no network access; live behaviour is measured by the [live evals](docs/evaluation/README.md). |
 | Evaluation gate | Release approval and canary rollback judge a release by its newest completed eval run. |
-| Organization knowledge | Agents look up reviewed concepts through the `knowledge.*` tools; a curator agent drafts concepts from documents and people verify them. With the `simulated` provider the curator splits a document by its headings instead. See [knowledge](docs/architecture/knowledge.md). |
+| Organization knowledge | Agents look up reviewed concepts through the `knowledge.*` tools; a curator agent drafts concepts from documents and people verify them. See [knowledge](docs/architecture/knowledge.md). |
 | Self-evolve | Real cycles on the goal evolver; see [self-evolve operations](docs/operations/self-evolve.md). |
 | Schedules | Cron-driven evaluations, canary rotations and self-evolve cycles; see [schedules](docs/operations/schedules.md). |
 
@@ -63,9 +63,9 @@ software—not another prompt notebook or opaque hosted runtime.
 
 - Node.js 26.8.1 or newer (`.nvmrc` is included).
 - pnpm 11.23.0.
-- No provider credential is required for the local simulator walkthrough.
-- An LLM provider credential is only required when you switch to a live model.
-  The sample `.env.example` targets Anthropic with `claude-haiku-5-5`.
+- An LLM provider credential. The sample `.env.example` targets Anthropic with
+  `claude-haiku-5-5`; onboarding also asks for the key and applies it without
+  a restart.
 
 ```bash
 git clone https://github.com/sachncs/promptsheon.git
@@ -106,7 +106,7 @@ The first useful workflow is:
 
 1. Complete onboarding and create a workspace.
 2. Create a project and capability.
-3. Choose **Local simulator** during onboarding; it needs no API key.
+3. Connect your model provider during onboarding (Anthropic by default).
 4. Compose the agent graph and save its manifest.
 5. Attach an evaluation suite and run a candidate.
 6. Collect independent approvals and activate a release.
@@ -119,8 +119,7 @@ Read the [quickstart](https://sachncs.github.io/promptsheon/docs/quickstart/) fo
 ### HTTP API
 
 Use the API for automation and custom control planes. Authentication is enabled
-by default in production; the local simulator profile can be explored through
-the browser without a provider or platform API key:
+by default in production:
 
 ```bash
 curl "$PROMPTSHEON_API_URL/api/releases" \

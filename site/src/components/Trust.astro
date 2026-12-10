@@ -5,7 +5,7 @@ const trust = [
   { icon: 'scroll',   title: 'Hash-linked audit',  text: 'Append-only chain. Unauthenticated /api/audit/verify endpoint.' },
   { icon: 'layers',   title: 'Rollback',           text: 'Return to a previous release by content hash. The transition is audited.' },
   { icon: 'key',      title: 'Cedar policies',     text: 'Declarative, testable authorisation for every API call.' },
-  { icon: 'globe',    title: 'Air-gap capable',    text: 'No telemetry. Offline with the simulated provider or a private model endpoint; otherwise calls go to your provider.' },
+  { icon: 'globe',    title: 'Air-gap capable',    text: 'No telemetry. Model calls go only to the provider you configure, which can be a private model endpoint.' },
 ];
 
 const icons: Record<string, string> = {

@@ -24,9 +24,12 @@ documentation in the same change set.
 - Node.js 26 or newer (the CI image and package engine constraint use this
   production baseline).
 - pnpm 11, enabled through Corepack.
-- No LLM provider credential is required for the local simulator, browser
-  onboarding journey, benchmarks, or automated tests. A provider credential is
-  required only when a workflow is intentionally switched to a live model.
+- No LLM provider credential is required for benchmarks or automated tests,
+  including the browser suite: model calls are answered by a local Claude
+  replay endpoint from exchanges recorded against the real API
+  (`packages/server/evals/claude-replay.ts`), so CI never calls a model.
+  Running the product itself needs a provider credential; onboarding asks for
+  an Anthropic API key.
 
 ```bash
 corepack enable
@@ -71,12 +74,11 @@ completion chunk.
 
 ### Credential-free built-in tools
 
-The server registers two deterministic tools for simulator and local
-development workflows: `json.parse` and `text.length`. A manifest must still
-declare the tool and include its name in `metadata.allowedTools`; the durable
-executor applies organization, execution, and allowlist authorization before
-invocation. These tools never make network calls and cap input at one million
-characters.
+The server registers two deterministic, credential-free tools: `json.parse`
+and `text.length`. A manifest must still declare the tool and include its
+name in `metadata.allowedTools`; the durable executor applies organization,
+execution, and allowlist authorization before invocation. These tools never
+make network calls and cap input at one million characters.
 
 Set `PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE` to a decimal between `0` and `1` to
 sample completed durable executions for asynchronous deterministic evaluation.
@@ -101,6 +103,13 @@ pnpm --dir site build
 
 Use focused commands while iterating, then run the complete matrix before
 opening a pull request.
+
+`test:e2e` starts the Claude replay endpoint over
+`frontend/tests/e2e/claude-cassettes` next to the backend, which reaches
+Anthropic only through it. A spec whose model input changes fails with
+"no recorded Claude exchange"; record the missing exchanges locally with
+`PROMPTSHEON_CLAUDE_RECORD=1 pnpm --dir frontend test:e2e` (Haiku only,
+admitted by the spend ledger, refused in CI) and review the new cassettes.
 
 ## Repository structure and boundaries
 

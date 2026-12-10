@@ -126,7 +126,7 @@ segment. Tier 3 features would create a category.
 - **Moat impact**: low alone, but **table stakes**. Without this, an engineer evaluating promptsheon vs. LangSmith deletes promptsheon in the first 5 minutes of demo.
 
 #### T1-2. **Prompt playground + parameter sweep**
-- **Current status**: implemented as `/app/playground` and `/api/playground/{complete,sweep}`. The gateway supports simulator runs, cache hits, bounded sweeps, side-by-side result reporting, and an authenticated OpenAI-compatible `/v1/chat/completions` contract for framework integrations.
+- **Current status**: implemented as `/app/playground` and `/api/playground/{complete,sweep}`. The gateway supports provider runs under the cost caps, cache hits, bounded sweeps, side-by-side result reporting, and an authenticated OpenAI-compatible `/v1/chat/completions` contract for framework integrations.
 - **Remaining**: quality-based ranking across sweep variants. The gateway now
   forwards native OpenAI-compatible and Anthropic event streams as they arrive;
   providers without native streaming are explicitly represented as one

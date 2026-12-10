@@ -63,7 +63,8 @@ or raw prompts into an incident ticket.
 
 - Treat it as a security incident: restrict access, preserve logs, and rotate
   the affected credential through the vault/provider control plane.
-- Do not reproduce with a real secret. Use the simulator and redaction tests.
+- Do not reproduce with a real secret. Use the recorded-Claude test suites,
+  whose replay endpoint never forwards a key, and the redaction tests.
 - Verify organization-scoped queries, API-key revocation, and audit records
   before restoring access.
 
@@ -109,7 +110,8 @@ or raw prompts into an incident ticket.
    own migrations, so roll the release back together with the database.
 
 4. Run the relevant server, evidence, queue, backup, and CAS tests. Repeat
-   `/api/health` and `/api/ready` checks, then execute the simulator journey.
+   `/api/health` and `/api/ready` checks, then run the browser suite, which
+   replays recorded Claude exchanges.
 5. Compare the recovered release hash, audit-chain head, evidence counts, and
    queue metrics with the incident record.
 

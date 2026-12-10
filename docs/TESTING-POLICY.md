@@ -55,15 +55,18 @@ Model behaviour is tested in four tiers. Only the first three run in
 
 | Tier | What it proves | Run | Cost |
 |---|---|---|---|
-| Deterministic scripted | Executor, planner, compiler and evolver logic against scripted models (`test/helpers`), including provider failures, truncation and refusals | `pnpm test` | none |
+| Recorded Claude | Executor, planner, compiler, curator and evolver code running the production Strands `AnthropicModel` and router against Claude exchanges recorded from the real API (`packages/server/test/claude-cassettes`) and replayed by the local endpoint in `packages/server/evals/claude-replay.ts`. A request with no recording fails, so prompt drift is caught. Provider failures (429, 529, slow answers) are injected as transport faults, never as invented model output. The browser suite replays its own recordings (`frontend/tests/e2e/claude-cassettes`) the same way | `pnpm test`, `pnpm --dir frontend test:e2e` | none |
 | Replay fixtures | Recorded live runs (`packages/server/test/replay/fixtures`) played back through the real executor, asserting the same trajectory checks | `pnpm test` | none |
 | HTTP cassettes | Raw provider exchanges (`packages/server/test/cassettes`) played back through the real router: the request it sends must match the recording, and its wire parsers must read the provider's real completion and stream bodies, including truncation | `pnpm test` | none |
 | Live evals | The real model on 46 cases (31 `dev`, 15 `heldout`) with trajectory checks and Wilson intervals | `pnpm --dir packages/server eval:live` | spend, capped |
 
 Rules:
 
-- Scripted tests are the default for any new agent behaviour. Add a replay
-  fixture only for behaviour that depends on what a real model emits.
+- Model output in tests always comes from a recording; no test may fake a
+  model, a stream or a model response. Record a missing exchange locally with
+  `PROMPTSHEON_CLAUDE_RECORD=1` (Haiku only, admitted by the spend ledger,
+  refused in CI), keep model input deterministic so the recording matches on
+  every run, and review the new cassette.
 - Live evals are never part of `pnpm test` and never run on push. In CI the
   `live-evals` job runs on `workflow_dispatch` only, with the
   `ANTHROPIC_API_KEY` repository secret.

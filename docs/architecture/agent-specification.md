@@ -29,7 +29,7 @@ workspace-scoped API or the SDK/CLI workflows.
 
 `validate` and `create` also refuse, with `MODEL_UNPRICED`, a specification
 whose model has no verified price, because the executor's cost cap would
-refuse every run of it. The `simulated` provider is always accepted. Setting
+refuse every run of it. Setting
 `llm.allowUnpricedModels` lifts both checks together.
 
 They refuse, with `GUARDRAIL_UNENFORCEABLE`, an `input`, `output`, `content`

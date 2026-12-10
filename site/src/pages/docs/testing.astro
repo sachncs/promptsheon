@@ -31,7 +31,7 @@ pnpm knip</code></pre>
   <h2>Test tiers for agent behaviour</h2>
   <div class="not-prose grid gap-3 sm:grid-cols-2">
     {[
-      ['Offline unit and integration', 'Run in <code>pnpm test</code> across shared, server, CLI, and SDK. No network and no provider key. Providers are simulated or injected.'],
+      ['Offline unit and integration', 'Run in <code>pnpm test</code> across shared, server, CLI, and SDK. No network and no provider key. Model calls run the production Claude client against exchanges recorded from the real API and replayed by a local endpoint; a request with no recording fails.'],
       ['Offline replay', 'Recorded live runs (one fixture per eval case) are played back through the real executor and checked against the same trajectory rules. They run in <code>pnpm test</code> and catch regressions in tool loops, data flow, truncation, and injection handling without spending tokens.'],
       ['Live evals', 'Run from <code>packages/server</code> with <code>pnpm eval:live</code>. They call the real model, need <code>ANTHROPIC_API_KEY</code>, and are never part of <code>pnpm test</code>. A persistent ledger refuses any call that could push cumulative spend past a $3 cap.'],
       ['Judge calibration', '<code>pnpm eval:judge</code> scores recorded outputs; <code>pnpm eval:calibrate</code> reports agreement with human labels as TPR, TNR, and Cohen kappa. Until a person labels the outputs, the kappa is pending.'],

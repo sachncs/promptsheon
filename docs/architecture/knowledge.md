@@ -81,8 +81,7 @@ duplicating them. Its output is schema-checked: every ID must be new, every
 relation target must exist, and the batch must be ontology-clean. The drafts
 are saved atomically with the document as their source and
 `promptsheon-curator/<model>` as their producer. Nothing it writes reaches
-agents until a person verifies it. With the `simulated` provider the curator
-splits the document by its headings instead of calling a model.
+agents until a person verifies it.
 
 ## Surfaces
 
