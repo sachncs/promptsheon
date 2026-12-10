@@ -1,17 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Agent } from '@strands-agents/sdk';
-import { requestKey, type ClaudeReplay } from '../evals/claude-replay.js';
-import { claudeModel, startClaude } from './helpers/claude.js';
+import { RECORD_ENV, requestKey, type ClaudeReplay } from '../evals/claude-replay.js';
+import { claudeModel, sharedClaudeUrl, startClaude } from './helpers/claude.js';
 
 describe('Claude replay endpoint', () => {
   let replay: ClaudeReplay;
 
   beforeEach(async () => {
-    replay = await startClaude();
+    replay = await startClaude('claude-replay');
   });
 
   afterEach(async () => {
     await replay.close();
+  });
+
+  it('routes every Anthropic client in the run to the replay endpoint', () => {
+    expect(process.env['ANTHROPIC_BASE_URL']).toBe(sharedClaudeUrl());
+    expect(sharedClaudeUrl()).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   });
 
   it('answers the real Strands Anthropic model from a recorded exchange', async () => {
@@ -22,7 +27,8 @@ describe('Claude replay endpoint', () => {
     expect(replay.requests[0]?.body.model).toBe('claude-haiku-5-5');
   });
 
-  it('fails a request that was never recorded instead of inventing an answer', async () => {
+  // Recording would fetch the answer this test proves is never invented.
+  it.skipIf(process.env[RECORD_ENV] === '1')('fails a request that was never recorded instead of inventing an answer', async () => {
     const agent = new Agent({ model: claudeModel(replay, 32), printer: false });
     await expect(agent.invoke(`never recorded ${'x'.repeat(8)}`)).rejects.toThrow(/no recorded Claude exchange/);
   });

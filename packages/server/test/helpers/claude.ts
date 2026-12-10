@@ -1,16 +1,23 @@
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { inject } from 'vitest';
 import { AnthropicModel } from '@strands-agents/sdk/models/anthropic';
 import { RECORDED_MODEL_ID, startClaudeReplay, type ClaudeReplay } from '../../evals/claude-replay.js';
-
-/** Library of recorded Claude exchanges shared by the server tests. */
-export const CLAUDE_CASSETTES = fileURLToPath(new URL('../claude-cassettes/', import.meta.url));
+import { CLAUDE_CASSETTES } from './claude-cassettes.js';
 
 /** Model every recorded exchange was made with. */
 export const CLAUDE_MODEL_ID = RECORDED_MODEL_ID;
 
-/** Starts the replay endpoint over the shared cassette library. */
-export function startClaude(): Promise<ClaudeReplay> {
-  return startClaudeReplay(CLAUDE_CASSETTES);
+/** Base URL of the run-wide replay endpoint started by `test/global-setup.ts`. */
+export function sharedClaudeUrl(): string {
+  return inject('claudeUrl');
+}
+
+/**
+ * Starts a private replay endpoint over the cassettes of one suite, for tests
+ * that inject transport faults or assert on the exact requests sent.
+ */
+export function startClaude(suite: string): Promise<ClaudeReplay> {
+  return startClaudeReplay(join(CLAUDE_CASSETTES, suite));
 }
 
 /**
