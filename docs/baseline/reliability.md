@@ -1,6 +1,6 @@
 # Reliability and throughput baseline
 
-Baseline refreshed on 2026-12-10 (benchmarks captured 2026-09-30) on Node.js 26.8.1 and pnpm 11.23.0. These are
+Baseline refreshed on 2026-12-10 at commit `747e5b2` (benchmarks captured 2026-09-30) on Node.js 26.11.0 and pnpm 11.23.0. These are
 engineering measurements, not production SLO commitments.
 
 ## Current quality gates
@@ -9,7 +9,7 @@ engineering measurements, not production SLO commitments.
 |---|---|
 | Frozen dependency install | Passing locally and required in CI |
 | Workspace typecheck | Passing |
-| Offline tests | Shared 46, server 1352 (161 files), CLI 28, SDK 15 passing; includes scripted-model and replay tests |
+| Offline tests | Shared 66 (8 files), server 1642 (176 files), CLI 34, SDK 15 passing; includes scripted-model and replay tests |
 | Unused code (`pnpm knip`) | Passing |
 | Live evals | 120/120 trials on `claude-haiku-5-5` (Wilson 95% [96.9%, 100%]), manual and budget-capped |
 | Frontend lint | Passing |
@@ -19,7 +19,7 @@ engineering measurements, not production SLO commitments.
 | Docker build and readiness smoke | Required by push CI |
 | Runtime OpenAPI route-surface smoke | Required by Docker CI; must expose at least 100 API path contracts |
 | Runtime API contract smoke | Required by Docker CI; exercises every documented method/path and rejects unexpected 5xx responses |
-| Browser smoke suite | Required by push CI |
+| Browser suite | 94 Playwright specs passing on Chromium; required by push CI |
 | Documentation local-link check | Required in CI |
 
 ## Runtime baseline
