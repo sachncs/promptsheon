@@ -1,7 +1,11 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import type { Org, OrgMember, OrgRole, Team, TeamMember } from '@promptsheon/shared';
 import { BaseRepo } from './base.js';
+
+/** Placeholder organization migration 025 creates for rows that predate organizations. */
+const LEGACY_PLACEHOLDER_ORG_ID = 'legacy';
 
 /** SQLite repository for the `orgs` table, using prepared statements. */
 export class OrgRepo extends BaseRepo<Org> {
@@ -19,6 +23,21 @@ export class OrgRepo extends BaseRepo<Org> {
       .prepare('SELECT * FROM orgs ORDER BY created_at DESC, id DESC LIMIT 1')
       .get() as Record<string, unknown> | undefined;
     return row ? this.mapRow(row) : null;
+  }
+
+  /**
+   * The id of the only organization, or null when there is none or several.
+   * The built-in `legacy` placeholder (migration 025) counts only when it is
+   * the sole organization, matching the backfill of migration 078. Data
+   * written before it was organization-scoped may be assigned to this
+   * organization alone, since no other tenant can own it.
+   */
+  findSoleOrganizationId(): string | null {
+    const ids = this.db.prepare('SELECT id FROM orgs ORDER BY id LIMIT 3').all()
+      .map((row) => z.object({ id: z.string() }).parse(row).id);
+    const tenants = ids.filter((id) => id !== LEGACY_PLACEHOLDER_ORG_ID);
+    if (tenants.length === 1) return tenants[0] ?? null;
+    return tenants.length === 0 && ids.length === 1 ? LEGACY_PLACEHOLDER_ORG_ID : null;
   }
 
   create(data: { name: string; slug: string }): Org {

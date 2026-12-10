@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { Message, type Message as MessageType } from '@strands-agents/sdk';
 
 /** A message to append to a session: role and content. */
@@ -19,6 +20,38 @@ export interface SessionState {
   updatedAt: string;
 }
 
+/** Options of {@link SessionStore}. */
+export interface SessionStoreOptions {
+  /** Directory holding one `<sessionId>.json` file per session. */
+  storageDir?: string;
+  /** Whether sessions are written to and restored from `storageDir`. */
+  persist?: boolean;
+  /**
+   * Organization that adopts stored sessions written before sessions named
+   * their organization. Set it only when exactly one organization exists, so
+   * no session can be handed to the wrong tenant; when unset such sessions
+   * stay invisible.
+   */
+  legacyOrganizationId?: string;
+}
+
+/**
+ * Shape of a session file. Messages are the role and text blocks the routes
+ * accept; `organizationId` is absent from files written before sessions were
+ * organization-scoped.
+ */
+const StoredSessionSchema = z.object({
+  sessionId: z.string().min(1),
+  organizationId: z.string().min(1).optional(),
+  messages: z.array(z.object({
+    role: z.enum(['user', 'assistant']),
+    content: z.array(z.object({ text: z.string() })),
+  })),
+  appState: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
 /**
  * In-memory + optional disk-backed conversation sessions.
  *
@@ -28,16 +61,19 @@ export interface SessionState {
  *
  * Every session belongs to one organization and every lookup is scoped by it:
  * another organization's session behaves exactly like a missing one. A stored
- * session that names no organization is never loaded, so it stays invisible.
+ * session that names no organization is adopted by `legacyOrganizationId`
+ * (and saved with it) when that is set, and otherwise never loaded.
  */
 export class SessionStore {
   private sessions = new Map<string, SessionState>();
   private storageDir: string;
   private persistEnabled: boolean;
+  private readonly legacyOrganizationId: string | undefined;
 
-  constructor(opts: { storageDir?: string; persist?: boolean }) {
+  constructor(opts: SessionStoreOptions) {
     this.storageDir = opts.storageDir ?? '';
     this.persistEnabled = opts.persist ?? false;
+    this.legacyOrganizationId = opts.legacyOrganizationId;
   }
 
   async init(): Promise<void> {
@@ -49,12 +85,24 @@ export class SessionStore {
     for (const f of files) {
       if (!f.endsWith('.json')) continue;
       const content = await fs.readFile(join(this.storageDir, f), 'utf-8');
+      let stored: z.infer<typeof StoredSessionSchema>;
       try {
-        const state: unknown = JSON.parse(content);
-        if (isOwnedSession(state)) this.sessions.set(state.sessionId, state);
+        stored = StoredSessionSchema.parse(JSON.parse(content));
       } catch {
-        // skip malformed
+        continue; // skip malformed
       }
+      const organizationId = stored.organizationId ?? this.legacyOrganizationId;
+      if (organizationId === undefined) continue;
+      const state: SessionState = {
+        sessionId: stored.sessionId,
+        organizationId,
+        messages: stored.messages.map((message) => Message.fromJSON(message)),
+        appState: stored.appState,
+        createdAt: stored.createdAt,
+        updatedAt: stored.updatedAt,
+      };
+      this.sessions.set(state.sessionId, state);
+      if (stored.organizationId === undefined) await this.persist(state);
     }
   }
 
@@ -116,13 +164,4 @@ export class SessionStore {
     const path = join(this.storageDir, `${state.sessionId}.json`);
     await fs.writeFile(path, JSON.stringify(state, null, 2), 'utf-8');
   }
-}
-
-function isOwnedSession(value: unknown): value is SessionState {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return typeof candidate['sessionId'] === 'string'
-    && typeof candidate['organizationId'] === 'string'
-    && candidate['organizationId'].length > 0
-    && Array.isArray(candidate['messages']);
 }

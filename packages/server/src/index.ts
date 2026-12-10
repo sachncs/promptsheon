@@ -284,9 +284,13 @@ async function main() {
     repos.manifest,
     repos.release,
   );
+  // Sessions and snapshots stored before they named an organization go to the
+  // only organization, when there is exactly one; otherwise they stay hidden.
+  const legacyOrganizationId = repos.org.findSoleOrganizationId();
   const sessionStore = new SessionStore({
     storageDir: `${config.server.casPath}/sessions`,
     persist: true,
+    ...(legacyOrganizationId === null ? {} : { legacyOrganizationId }),
   });
   await sessionStore.init();
 
