@@ -20,7 +20,8 @@ The following evidence was produced from the repository and hosted CI run
 | Credential-free browser journeys (every Playwright spec) | Pass | CI `48437936207` |
 | Container build and readiness smoke check | Pass | CI `48437936207` |
 | Credential-free reliability baselines | Pass | CI `48437936207` |
-| Backup and restore drill | Pass, small data set | Local drill on a copy of a browser-test database: integrity `ok`, all 111 tables, 75 migrations and the audit chain identical after restore; 113 rows, so it shows the procedure works, not its behaviour at production scale |
+| Backup and restore drill | Pass at 1.4 million rows | `pnpm db:restore-drill` with 200,000 traces: 1,638 MiB, backup 2.4 s, restore 5.3 s, integrity `ok`, all 111 tables, 75 migrations and the audit chain identical; local arm64 storage, see [incident response](incident-response.md#restore-drill) |
+| Queue load at 100,000 jobs, 64 organizations | Pass | 11,321 claims/s, p95 0.053 ms, exactly once; see [capacity](capacity.md) |
 | LLM provider credential usage | Not used | All browser and execution checks use the deterministic simulator; live evals are a separate, manual job |
 
 ## Included in this release state
@@ -46,7 +47,8 @@ open before an enterprise GA declaration:
    endpoint now has an organization-bound token boundary, but that is not a
    substitute for the complete enterprise identity lifecycle.
 3. Representative production load, soak, stress, provider-outage, worker-crash,
-   database-restart, and production-scale restore-drill reports.
+   and database-restart reports from the target deployment, and the restore
+   drill run on its storage.
 4. LLM-judge calibration against human labels: the labelling file in
    `packages/server/evals/labels` has no human verdicts yet, so judge
    agreement (TPR, TNR, Cohen's kappa) is unmeasured.

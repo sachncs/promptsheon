@@ -97,8 +97,30 @@ or raw prompts into an incident ticket.
 
 4. Run the relevant server, evidence, queue, backup, and CAS tests. Repeat
    `/api/health` and `/api/ready` checks, then execute the simulator journey.
-4. Compare the recovered release hash, audit-chain head, evidence counts, and
+5. Compare the recovered release hash, audit-chain head, evidence counts, and
    queue metrics with the incident record.
+
+### Restore drill
+
+Rehearse the procedure before you need it, on a database the size of
+production. The drill builds a migrated database through the real
+repositories (traces, spans and a genuine audit hash chain), backs it up and
+restores it with the commands above, and fails unless the restored copy
+passes the SQLite integrity check, has the same row count in every table and
+the same migrations, and its audit chain still verifies:
+
+```bash
+PROMPTSHEON_DRILL_DIR=/var/tmp/promptsheon-drill \
+PROMPTSHEON_DRILL_TRACES=200000 \
+pnpm --dir packages/server db:restore-drill
+```
+
+It writes only to the given empty directory. Each trace adds five spans and
+one audit entry. Recorded 2026-12-10 on an arm64 laptop with Node `v26.11.0`:
+200,000 traces gave 1,400,096 rows and a 1,638 MiB database; backup took
+2.4 s, restore 5.3 s; all 111 tables and 75 migrations matched and the audit
+chain verified. Attach the drill's JSON output, from your own storage, to the
+release review.
 
 ## Closure
 
