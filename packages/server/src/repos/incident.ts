@@ -59,35 +59,64 @@ function toProp(r: Row): IncidentProposal {
   };
 }
 
-/** SQLite repository for the `eval_incident_proposals` table, using prepared statements. */
-export class IncidentRepo {
-  constructor(private db: Database.Database) {}
+/** Joins a proposal (aliased `i`) to the organization that owns its suite's capability. */
+const OWNED_BY_ORG = `
+  JOIN eval_suites s ON s.id = i.suite_id
+  JOIN capabilities c ON c.id = s.capability_id
+  JOIN projects p ON p.id = c.project_id
+  JOIN workspaces w ON w.id = p.workspace_id`;
 
-  list(filter?: { suiteId?: string; status?: IncidentStatus }): IncidentProposal[] {
-    let where = '1=1';
-    const params: unknown[] = [];
+/**
+ * SQLite repository for the `eval_incident_proposals` table, using prepared
+ * statements. Proposals are owned through their suite's capability; every
+ * operation is scoped to one organization, and another organization's
+ * proposal or suite behaves exactly like a missing one.
+ */
+export class IncidentRepo {
+  constructor(private readonly db: Database.Database) {}
+
+  /** The organization's proposals, newest first, optionally filtered by suite and status. */
+  listInOrg(organizationId: string, filter?: { suiteId?: string; status?: IncidentStatus }): IncidentProposal[] {
+    let where = 'w.org_id = ?';
+    const params: unknown[] = [organizationId];
     if (filter?.suiteId) {
-      where += ' AND suite_id = ?';
+      where += ' AND i.suite_id = ?';
       params.push(filter.suiteId);
     }
     if (filter?.status) {
-      where += ' AND status = ?';
+      where += ' AND i.status = ?';
       params.push(filter.status);
     }
     const rows = this.db
-      .prepare(`SELECT * FROM eval_incident_proposals WHERE ${where} ORDER BY created_at DESC`)
+      .prepare(`SELECT i.* FROM eval_incident_proposals i ${OWNED_BY_ORG} WHERE ${where} ORDER BY i.created_at DESC, i.id`)
       .all(...params) as Row[];
     return rows.map(toProp);
   }
 
-  findById(id: string): IncidentProposal | null {
+  /** The organization's proposal `id`, or null when it does not exist in that organization. */
+  findByIdInOrg(id: string, organizationId: string): IncidentProposal | null {
     const row = this.db
-      .prepare('SELECT * FROM eval_incident_proposals WHERE id = ?')
-      .get(id) as Row | undefined;
+      .prepare(`SELECT i.* FROM eval_incident_proposals i ${OWNED_BY_ORG} WHERE i.id = ? AND w.org_id = ?`)
+      .get(id, organizationId) as Row | undefined;
     return row ? toProp(row) : null;
   }
 
-  create(input: {
+  /** Whether evaluation suite `suiteId` belongs to the organization. */
+  isSuiteInOrg(suiteId: string, organizationId: string): boolean {
+    return this.db.prepare(
+      `SELECT 1 FROM eval_suites s
+       JOIN capabilities c ON c.id = s.capability_id
+       JOIN projects p ON p.id = c.project_id
+       JOIN workspaces w ON w.id = p.workspace_id
+       WHERE s.id = ? AND w.org_id = ?`,
+    ).get(suiteId, organizationId) !== undefined;
+  }
+
+  /**
+   * Proposes a case for the organization's suite; null when the suite does not
+   * exist in that organization.
+   */
+  createInOrg(organizationId: string, input: {
     suiteId: string;
     caseId: string;
     sourceKind: 'execution_failure' | 'manual';
@@ -97,7 +126,8 @@ export class IncidentRepo {
     severity: 'low' | 'medium' | 'high';
     proposedBy: string;
     notes?: string;
-  }): IncidentProposal {
+  }): IncidentProposal | null {
+    if (!this.isSuiteInOrg(input.suiteId, organizationId)) return null;
     const id = randomUUID();
     this.db
       .prepare(
@@ -117,15 +147,18 @@ export class IncidentRepo {
         input.proposedBy,
         input.notes ?? null,
       );
-    return this.findById(id)!;
+    return this.findByIdInOrg(id, organizationId);
   }
 
-  decide(
+  /** Records the review of the organization's proposal; null when it does not exist in that organization. */
+  decideInOrg(
     id: string,
+    organizationId: string,
     reviewerId: string,
     status: 'accepted' | 'rejected',
     notes: string | null,
   ): IncidentProposal | null {
+    if (!this.findByIdInOrg(id, organizationId)) return null;
     this.db
       .prepare(
         `UPDATE eval_incident_proposals
@@ -133,6 +166,6 @@ export class IncidentRepo {
          WHERE id = ?`,
       )
       .run(status, reviewerId, notes, id);
-    return this.findById(id);
+    return this.findByIdInOrg(id, organizationId);
   }
 }
