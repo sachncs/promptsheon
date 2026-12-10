@@ -15,10 +15,6 @@ const ApprovalQuerySchema = z.object({
 });
 const ReleaseApprovalParamsSchema = z.object({ releaseId: z.string().trim().min(1).max(255) });
 
-function actorOf(request: FastifyRequest): string {
-  return request.userId === 'development' ? 'api' : request.userId ?? 'api';
-}
-
 function orgOf(request: FastifyRequest): string | null {
   return request.orgContext?.orgId ?? request.agentOrgId ?? null;
 }
@@ -32,7 +28,8 @@ function orgOf(request: FastifyRequest): string | null {
  *
  * The release-keyed POST forwards through to the manifest-maker-checker
  * flow (via the release's stored manifest hash) so approvals and
- * activations share the same governance gate.
+ * activations share the same governance gate. The vote is recorded as the
+ * authenticated organization member; agent credentials cannot vote.
  */
 export function registerApprovalRoutes(
   app: FastifyInstance,
@@ -78,8 +75,11 @@ export function registerApprovalRoutes(
     const parsedParams = parseParams(reply, ReleaseApprovalParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { releaseId } = parsedParams.data;
-    const organizationId = orgOf(request);
-    if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+    // A maker-checker vote is cast by an authenticated member, never by an
+    // agent credential or an anonymous fallback identity.
+    const voter = request.orgContext;
+    if (!voter) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'an authenticated organization member is required' } });
+    const organizationId = voter.orgId;
     const parsed = parseBody(reply, ReleaseVoteSchema, request.body);
     if (!parsed.ok) return;
 
@@ -97,8 +97,7 @@ export function registerApprovalRoutes(
       });
     }
 
-    const voterId = actorOf(request);
-    deps.manifestRepo.upsertApproval(manifestHash, voterId, parsed.data.decision, parsed.data.comment);
+    deps.manifestRepo.upsertApproval(manifestHash, voter.userId, parsed.data.decision, parsed.data.comment);
     const approvals = deps.manifestRepo.findApprovals(manifestHash);
     return reply.code(201).send({
       releaseId,

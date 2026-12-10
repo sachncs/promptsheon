@@ -1,0 +1,40 @@
+import type Database from 'better-sqlite3';
+
+const SEEDED_AT = '2026-01-01T00:00:00Z';
+
+/** Ids of the rows {@link seedTenant} creates for one organization. */
+export interface SeededTenant {
+  orgId: string;
+  userId: string;
+  workspaceId: string;
+  projectId: string;
+  capabilityId: string;
+}
+
+/**
+ * Inserts an organization with one member user and a workspace, project and
+ * capability owned by it, so tenancy tests can prove that a second
+ * organization cannot see or change the first one's rows.
+ */
+export function seedTenant(db: Database.Database, name: string): SeededTenant {
+  const tenant: SeededTenant = {
+    orgId: `org-${name}`,
+    userId: `user-${name}`,
+    workspaceId: `ws-${name}`,
+    projectId: `proj-${name}`,
+    capabilityId: `cap-${name}`,
+  };
+  db.prepare('INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(tenant.orgId, name, tenant.orgId, SEEDED_AT, SEEDED_AT);
+  db.prepare('INSERT INTO users (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(tenant.userId, `${tenant.userId}@example.test`, tenant.userId, SEEDED_AT, SEEDED_AT);
+  db.prepare("INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES (?, ?, 'admin', ?)")
+    .run(tenant.orgId, tenant.userId, SEEDED_AT);
+  db.prepare("INSERT INTO workspaces (id, org_id, name, organization, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)")
+    .run(tenant.workspaceId, tenant.orgId, name, SEEDED_AT, SEEDED_AT);
+  db.prepare("INSERT INTO projects (id, workspace_id, name, description, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)")
+    .run(tenant.projectId, tenant.workspaceId, name, SEEDED_AT, SEEDED_AT);
+  db.prepare("INSERT INTO capabilities (id, project_id, name, description, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)")
+    .run(tenant.capabilityId, tenant.projectId, name, SEEDED_AT, SEEDED_AT);
+  return tenant;
+}
