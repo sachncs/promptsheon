@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Gateway, GatewayCallOptions, GatewayRequest } from '../llm/gateway.js';
 import { CostCapExceededError } from '../hardening/cost-caps.js';
 import { allowCallerUrl, parseBody, statusCodeOf } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 import type { OutboundUrlPolicy } from '../security/outbound-url.js';
 
 const CompleteSchema = z.object({
@@ -38,13 +39,12 @@ function actorOf(request: FastifyRequest): string {
 /** Ledger capability playground spend is booked under. */
 const PLAYGROUND_CAPABILITY = 'playground';
 
-/** Rate-limit actor, cache namespace and billing target of a playground request. */
-function callOptionsOf(request: FastifyRequest): GatewayCallOptions {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
+/** Rate-limit actor, cache namespace and billing target of a playground request by `organizationId`. */
+function callOptionsOf(request: FastifyRequest, organizationId: string): GatewayCallOptions {
   return {
     actorId: actorOf(request),
-    scopeId: `${organizationId ?? 'unscoped'}:${actorOf(request)}`,
-    ...(organizationId === undefined ? {} : { organizationId }),
+    scopeId: `${organizationId}:${actorOf(request)}`,
+    organizationId,
     capabilityId: PLAYGROUND_CAPABILITY,
   };
 }
@@ -58,8 +58,9 @@ function callOptionsOf(request: FastifyRequest): GatewayCallOptions {
  *
  * Both endpoints run as the calling actor for rate-limit purposes and bill
  * the caller's organization, under the cost caps even when the caller
- * supplies its own `apiKey` (the caps are an organization policy). A refused
- * call answers 402. A caller-supplied `baseUrl` must pass `outboundPolicy`.
+ * supplies its own `apiKey` (the caps are an organization policy). A caller
+ * with no organization answers 401 `NO_ORG_CONTEXT`; a refused call answers
+ * 402. A caller-supplied `baseUrl` must pass `outboundPolicy`.
  */
 export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: Gateway; outboundPolicy: OutboundUrlPolicy }) {
   app.post('/api/playground/complete', async (request, reply) => {
@@ -67,6 +68,8 @@ export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: 
     if (!parsed.ok) return;
     const data = parsed.data;
     if (!(await allowCallerUrl(reply, data.baseUrl, deps.outboundPolicy))) return;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     const gwRequest: GatewayRequest = {
       prompt: data.prompt,
       model: data.model,
@@ -76,7 +79,7 @@ export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: 
     if (data.baseUrl) gwRequest.baseUrl = data.baseUrl;
     if (data.apiKey) gwRequest.apiKey = data.apiKey;
     try {
-      const result = await deps.gateway.complete(gwRequest, callOptionsOf(request));
+      const result = await deps.gateway.complete(gwRequest, callOptionsOf(request, organizationId));
       return reply.send(result);
     } catch (err) {
       if (err instanceof CostCapExceededError) {
@@ -99,7 +102,9 @@ export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: 
     if (!parsed.ok) return;
     const { base, variants } = parsed.data;
     if (!(await allowCallerUrl(reply, base.baseUrl, deps.outboundPolicy))) return;
-    const callOptions = callOptionsOf(request);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const callOptions = callOptionsOf(request, organizationId);
     const results = await Promise.allSettled(
       variants.map((v) =>
         deps.gateway.complete(

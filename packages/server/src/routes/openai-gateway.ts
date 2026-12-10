@@ -4,6 +4,7 @@ import type { Gateway, GatewayCallOptions, GatewayStreamChunk } from '../llm/gat
 import type { LlmStopReason } from '../llm/completion-types.js';
 import { CostCapExceededError } from '../hardening/cost-caps.js';
 import { statusCodeOf } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const MessageSchema = z.object({
   role: z.enum(['system', 'user', 'assistant', 'tool']),
@@ -41,13 +42,12 @@ function actorOf(request: { userId?: string }): string {
 /** Ledger capability OpenAI-compatible gateway spend is booked under. */
 const OPENAI_GATEWAY_CAPABILITY = 'openai-gateway';
 
-/** Rate-limit actor, cache namespace and billing target of a chat-completions request. */
-function callOptionsOf(request: { userId?: string; orgContext?: { orgId: string }; agentOrgId?: string }): GatewayCallOptions {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
+/** Rate-limit actor, cache namespace and billing target of a chat-completions request by `organizationId`. */
+function callOptionsOf(request: { userId?: string }, organizationId: string): GatewayCallOptions {
   return {
     actorId: actorOf(request),
-    scopeId: `${organizationId ?? 'unscoped'}:${actorOf(request)}`,
-    ...(organizationId === undefined ? {} : { organizationId }),
+    scopeId: `${organizationId}:${actorOf(request)}`,
+    organizationId,
     capabilityId: OPENAI_GATEWAY_CAPABILITY,
   };
 }
@@ -125,8 +125,9 @@ async function sendStream(
 
 /**
  * OpenAI-compatible gateway endpoint used by framework integrations. Spend is
- * billed to the caller's organization under the cost caps; a refused call
- * answers 402 `COST_CAP_EXCEEDED`, before any stream starts.
+ * billed to the caller's organization under the cost caps. A caller with no
+ * organization answers 401 `NO_ORG_CONTEXT`; a refused call answers 402
+ * `COST_CAP_EXCEEDED`, before any stream starts.
  */
 export function registerOpenAiGatewayRoutes(app: FastifyInstance, deps: { gateway: Gateway }): void {
   app.post('/v1/chat/completions', async (request, reply) => {
@@ -135,7 +136,9 @@ export function registerOpenAiGatewayRoutes(app: FastifyInstance, deps: { gatewa
       return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: parsed.error.message } });
     }
 
-    const callOptions = callOptionsOf(request);
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return reply;
+    const callOptions = callOptionsOf(request, organizationId);
     let stream: { first: GatewayStreamChunk; rest: AsyncIterator<GatewayStreamChunk> } | undefined;
     try {
       if (parsed.data.stream) {

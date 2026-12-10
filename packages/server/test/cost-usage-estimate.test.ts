@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/gateway.js';
 import { LlmRouter, type FlaggedCompletion, type LlmRouter as Router, type LlmStreamChunk } from '../src/llm/router.js';
 import { registerOpenAiGatewayRoutes } from '../src/routes/openai-gateway.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 const BEDROCK_MODEL = 'amazon.nova-lite-v1:0';
 
@@ -68,6 +69,7 @@ describe('gateway usage estimation flag', () => {
 
   it('reports the flag in the OpenAI-compatible response', async () => {
     const app = Fastify();
+    app.addHook('preHandler', async (request) => { request.orgContext = testOrgContext('org-1'); });
     registerOpenAiGatewayRoutes(app, { gateway: gatewayOver(new LlmRouter()) });
 
     const response = await app.inject({ method: 'POST', url: '/v1/chat/completions', payload: { model: 'promptsheon-simulator', provider: 'simulated', messages: [{ role: 'user', content: 'hi' }] } });

@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { registerPlaygroundRoutes } from '../src/routes/playground.js';
 import type { Gateway, GatewayRequest } from '../src/llm/gateway.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 describe('playground routes', () => {
   it('preserves provider connection fields across a sweep', async () => {
@@ -24,6 +25,7 @@ describe('playground routes', () => {
       },
     };
     const app = Fastify();
+    app.addHook('preHandler', async (request) => { request.orgContext = testOrgContext('org-1'); });
     await app.register(async (instance) => {
       // The sweep route only completes prompts through the gateway; the example host need not resolve.
       registerPlaygroundRoutes(instance, { gateway: gateway as unknown as Gateway, outboundPolicy: { allowPrivateNetworks: true } });
