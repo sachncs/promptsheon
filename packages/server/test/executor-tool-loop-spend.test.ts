@@ -8,7 +8,7 @@ import { ScriptedModel, textTurn, toolUseTurn, type ScriptedTurn } from './helpe
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
 import { ScriptedAdapter } from './helpers/scripted-adapter.js';
 import { buildTestConfig } from './helpers/config.js';
-import { RecordingEvidence, adapterNode, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
+import { HARNESS_ORG, RecordingEvidence, adapterNode, buildExecutorHarness, buildTool, buildToolRegistry, withTool } from './helpers/executor-harness.js';
 
 /** 20k input tokens on claude-haiku-5-5 cost $0.002; a few turns stay below its long-prompt tier. */
 const TURN_USAGE = { inputTokens: 20_000, outputTokens: 0 };
@@ -168,9 +168,9 @@ describe('unpriced models under cost caps', () => {
 
   it('blocks an adapter node before the provider is called', async () => {
     const scripted = adapter('*');
-    const harness = buildExecutorHarness({ modelAdapter: scripted, costCap: ledgerCap(5), costOrgId: 'org-1' });
+    const harness = buildExecutorHarness({ modelAdapter: scripted, costCap: ledgerCap(5) });
 
-    const trace = await harness.executor.execute('hash', buildManifest([unpricedNode()]), { executionId: 'e1', inputs: {} });
+    const trace = await harness.executor.execute('hash', buildManifest([unpricedNode()]), { executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG });
 
     expect(trace.status).toBe('failed');
     expect(trace.nodeResults['a']?.error).toContain('no verified price for gpt-unpriced; cost caps cannot be enforced');

@@ -1,6 +1,5 @@
-import { validateRegexPattern, type AppConfig, type GuardrailSpec, type Manifest } from '@promptsheon/shared';
+import { validateRegexPattern, type GuardrailSpec, type Manifest, type SseEvent } from '@promptsheon/shared';
 import { z } from 'zod';
-import { SseHub } from '../../sse/hub.js';
 
 /** Inputs a guardrail inspects: the node's values plus identifying context. */
 export interface GuardrailContext {
@@ -159,10 +158,10 @@ function redactPii(input: string): string {
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[EMAIL]');
 }
 
-/** Sink used to surface guardrail blocks and warnings to SSE subscribers. */
+/** Sink used to surface guardrail blocks and warnings to the run's SSE subscribers. */
 export interface GuardrailBroadcast {
-  hub: SseHub;
-  config: AppConfig;
+  /** Publishes to the organization that owns the run. */
+  publish: (event: SseEvent) => void;
 }
 
 /** Runs every guardrail in order; the first blocking or misconfigured one stops the node. */
@@ -178,16 +177,16 @@ export function runAllGuardrails(
     if (outcome.kind === 'pass') continue;
     // A broken guardrail must never degrade into a warning.
     if (spec.onFailure === 'block' || outcome.kind === 'misconfigured') {
-      broadcast.hub.broadcast({
+      broadcast.publish({
         type: 'error',
-        data: { kind: 'guardrail_block', manifestHash: context.manifest.id, nodeId: context.nodeId, spec: spec.type, reason: outcome.reason },
+        data: { kind: 'guardrail_block', executionId: context.executionId, manifestHash: context.manifest.id, nodeId: context.nodeId, spec: spec.type, reason: outcome.reason },
         timestamp: new Date().toISOString(),
       });
       return { allowed: false, redactedValues: values };
     }
-    broadcast.hub.broadcast({
+    broadcast.publish({
       type: 'alert',
-      data: { kind: 'guardrail_warn', manifestHash: context.manifest.id, nodeId: context.nodeId, spec: spec.type, reason: outcome.reason },
+      data: { kind: 'guardrail_warn', executionId: context.executionId, manifestHash: context.manifest.id, nodeId: context.nodeId, spec: spec.type, reason: outcome.reason },
       timestamp: new Date().toISOString(),
     });
   }

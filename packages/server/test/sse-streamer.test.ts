@@ -40,11 +40,12 @@ describe('ExecutionSseStreamer', () => {
   let reply: ReturnType<typeof makeReplySink>;
   let streamer: ExecutionSseStreamer;
   const execId = 'exec-abc';
+  const orgId = 'org-a';
 
   beforeEach(() => {
     hub = new SseHub();
     reply = makeReplySink();
-    streamer = new ExecutionSseStreamer(reply as never, hub, execId);
+    streamer = new ExecutionSseStreamer(reply as never, hub, orgId, execId);
     streamer.open();
   });
 
@@ -65,7 +66,7 @@ describe('ExecutionSseStreamer', () => {
       data: { kind: 'execution_start', executionId: execId, startedAt: '2026-01-01T00:00:00Z' },
       timestamp: '2026-01-01T00:00:00Z',
       executionId: execId,
-    });
+    }, orgId);
     const out = reply.chunks();
     expect(out).toMatch(/event: status/);
     expect(out).toMatch(/execution_start/);
@@ -77,7 +78,7 @@ describe('ExecutionSseStreamer', () => {
       data: { kind: 'execution_start', executionId: 'other-exec' },
       timestamp: '2026-01-01T00:00:00Z',
       executionId: 'other-exec',
-    });
+    }, orgId);
     expect(reply.chunks()).not.toMatch(/execution_start/);
   });
 
@@ -87,7 +88,7 @@ describe('ExecutionSseStreamer', () => {
       data: { kind: 'node_complete', executionId: execId, nodeId: 'node-1' },
       timestamp: '2026-01-01T00:00:01Z',
       executionId: execId,
-    });
+    }, orgId);
     const out = reply.chunks();
     expect(out).toMatch(/event: progress/);
     expect(out).toMatch(/node_complete/);
@@ -100,7 +101,7 @@ describe('ExecutionSseStreamer', () => {
       data: { kind: 'execution_complete', executionId: execId, status: 'completed' },
       timestamp: '2026-01-01T00:00:02Z',
       executionId: execId,
-    });
+    }, orgId);
     const out = reply.chunks();
     expect(out).toMatch(/execution_complete/);
     expect(out).toMatch(/event: complete/);
@@ -113,7 +114,7 @@ describe('ExecutionSseStreamer', () => {
       data: { kind: 'execution_complete', executionId: execId, status: 'completed' },
       timestamp: '2026-01-01T00:00:02Z',
       executionId: execId,
-    });
+    }, orgId);
     const before = reply.chunks().length;
     streamer.sendDone();
     expect(reply.chunks().length).toBe(before);
@@ -127,7 +128,7 @@ describe('ExecutionSseStreamer', () => {
       data: { kind: 'execution_start', executionId: execId },
       timestamp: '2026-01-01T00:00:00Z',
       executionId: execId,
-    });
+    }, orgId);
     expect(reply.chunks().length).toBe(chunksBefore);
   });
 });

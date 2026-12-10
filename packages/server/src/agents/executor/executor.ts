@@ -1,4 +1,4 @@
-import type { AppConfig, Manifest } from '@promptsheon/shared';
+import type { AppConfig, Manifest, SseEvent } from '@promptsheon/shared';
 import { Agent, type AgentResult, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { SseHub } from '../../sse/hub.js';
 import { extractText } from '../utils.js';
@@ -288,7 +288,10 @@ export class ManifestGraphExecutor {
       buildGraph(manifest, this.deps.config, metricsHookCtx ? { metricsHookCtx } : {});
     }
     const startedAt = new Date().toISOString();
-    const broadcast: GuardrailBroadcast = { hub: this.deps.hub, config: this.deps.config };
+    // Every event of the run goes to the run's organization only; the hub
+    // drops events without one, so a run with no organization emits nothing.
+    const publish = (event: SseEvent): void => this.deps.hub.broadcast(event, options.organizationId);
+    const broadcast: GuardrailBroadcast = { publish };
 
     const trace: ExecutionTrace = {
       executionId: options.executionId,
@@ -338,7 +341,7 @@ export class ManifestGraphExecutor {
       if (timedOut) throw new ExecutionTimeoutError();
     };
 
-    this.deps.hub.broadcast({
+    publish({
       type: 'status',
       data: { kind: 'execution_start', executionId: options.executionId, manifestHash, manifestName: manifest.id, startedAt },
       timestamp: startedAt,
@@ -398,7 +401,7 @@ export class ManifestGraphExecutor {
         error: '',
         toolCalls: trajectory,
       };
-      this.deps.hub.broadcast({
+      publish({
         type: 'status',
         data: { kind: 'node_start', executionId: options.executionId, nodeId: node.id },
         timestamp: new Date().toISOString(),
@@ -439,7 +442,7 @@ export class ManifestGraphExecutor {
         // so the scan never depends on optional cost-cap configuration.
         const redteamHits = findRedTeamMatches(JSON.stringify(options.inputs)).map((hit) => hit.pattern.name);
         if (redteamHits.length > 0) {
-          this.deps.hub.broadcast({
+          publish({
             type: 'error',
             data: { kind: 'redteam_blocked', executionId: options.executionId, nodeId: node.id, patterns: redteamHits },
             timestamp: new Date().toISOString(),
@@ -454,7 +457,7 @@ export class ManifestGraphExecutor {
         if (spendGate) {
           if (!this.deps.config.llm.allowUnpricedModels && !hasVerifiedPrice(node.manifest.model.provider, node.manifest.model.modelId)) {
             const reason = unpricedModelMessage(node.manifest.model.modelId);
-            this.deps.hub.broadcast({
+            publish({
               type: 'error',
               data: { kind: 'cost_cap_blocked', executionId: options.executionId, nodeId: node.id, reason },
               timestamp: new Date().toISOString(),
@@ -471,7 +474,7 @@ export class ManifestGraphExecutor {
             ? { ok: false as const, reason: runBudgetReason('before the node') }
             : spendGate.reserve(ledgerScope, estimatedCostUsd);
           if (!reservation.ok) {
-            this.deps.hub.broadcast({
+            publish({
               type: 'error',
               data: { kind: 'cost_cap_blocked', executionId: options.executionId, nodeId: node.id, reason: reservation.reason },
               timestamp: new Date().toISOString(),
@@ -585,7 +588,7 @@ export class ManifestGraphExecutor {
               if (refusal === undefined) runReservedUsd += additionalUsd;
               return refusal;
             },
-            onBlocked: (reason) => this.deps.hub.broadcast({
+            onBlocked: (reason) => publish({
               type: 'error',
               data: { kind: 'cost_cap_blocked', executionId: options.executionId, nodeId: node.id, reason },
               timestamp: new Date().toISOString(),
@@ -661,7 +664,7 @@ export class ManifestGraphExecutor {
         };
         trace.totalLatencyMs += latencyMs;
 
-        this.deps.hub.broadcast({
+        publish({
           type: 'status',
           data: { kind: 'node_complete', executionId: options.executionId, nodeId: node.id, latencyMs, totalTokens },
           timestamp: new Date().toISOString(),
@@ -683,14 +686,14 @@ export class ManifestGraphExecutor {
         }
         const failure = trace.nodeResults[node.id]!;
         if (failure.status === 'cancelled') {
-          this.deps.hub.broadcast({
+          publish({
             type: 'status',
             data: { kind: 'node_cancelled', executionId: options.executionId, nodeId: node.id },
             timestamp: new Date().toISOString(),
           });
           return;
         }
-        this.deps.hub.broadcast({
+        publish({
           type: 'error',
           data: { kind: 'node_failed', executionId: options.executionId, nodeId: node.id, error: failure.error },
           timestamp: new Date().toISOString(),
@@ -754,7 +757,7 @@ export class ManifestGraphExecutor {
         if (retryAfterMs !== undefined) trace.retryAfterMs = retryAfterMs;
       }
       trace.endedAt = new Date().toISOString();
-      this.deps.hub.broadcast({
+      publish({
         type: 'complete',
         data: { kind: 'execution_complete', executionId: options.executionId, status: trace.status, totalCost: trace.totalCost, totalLatencyMs: trace.totalLatencyMs, endedAt: trace.endedAt },
         timestamp: trace.endedAt,

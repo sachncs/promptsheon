@@ -9,7 +9,7 @@ import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildManifest } from './helpers/manifest.js';
 import { ScriptedAdapter } from './helpers/scripted-adapter.js';
-import { adapterNode, buildExecutorHarness } from './helpers/executor-harness.js';
+import { HARNESS_ORG, adapterNode, buildExecutorHarness } from './helpers/executor-harness.js';
 
 describe('production composition', () => {
   let db: Database.Database;
@@ -40,9 +40,9 @@ describe('production composition', () => {
     const adapter = new ScriptedAdapter([{ text: 'never', costUsd: 0.1 }]);
     const base = adapterNode('a');
     const node = { ...base, manifest: { ...base.manifest, model: { ...base.manifest.model, modelId: 'claude-haiku-5-5', maxTokens: 1_000_000 } } };
-    const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter, costCap: buildCostCap(config, db), costOrgId: 'o1' });
+    const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter, costCap: buildCostCap(config, db) });
 
-    const trace = await executor.execute('hash', buildManifest([node]), { executionId: 'e1', inputs: {} });
+    const trace = await executor.execute('hash', buildManifest([node]), { executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG });
 
     expect(trace.status).toBe('failed');
     expect(kinds()).toContain('cost_cap_blocked');

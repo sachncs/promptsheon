@@ -25,7 +25,10 @@ export class MemoryCheckpoints {
   }
 }
 
-/** Builds an executor on a fresh hub and captures every SSE event it emits. */
+/** Organization whose events the harness captures; runs must pass it as `organizationId` to be observed. */
+export const HARNESS_ORG = 'org-1';
+
+/** Builds an executor on a fresh hub and captures every SSE event its {@link HARNESS_ORG} runs emit. */
 export function buildExecutorHarness(deps: Partial<Deps> = {}): {
   executor: ManifestGraphExecutor;
   events: SseEvent[];
@@ -34,7 +37,7 @@ export function buildExecutorHarness(deps: Partial<Deps> = {}): {
 } {
   const hub = new SseHub();
   const events: SseEvent[] = [];
-  hub.subscribe('test', { id: 'c', send: (event: SseEvent) => { events.push(event); }, close: () => undefined });
+  hub.subscribe(HARNESS_ORG, { id: 'c', send: (event: SseEvent) => { events.push(event); }, close: () => undefined });
   const executor = new ManifestGraphExecutor({ config: buildTestConfig(), hub, ...deps });
   return {
     executor,
