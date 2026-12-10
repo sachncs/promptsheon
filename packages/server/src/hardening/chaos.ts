@@ -2,16 +2,17 @@
  * ChaosConfig — process-local failure-injection registry for chaos
  * testing of node-level resilience.
  *
+ * Injections are owned by an organization: an organization's admin can only
+ * fail its own runs, even when another tenant's manifest uses the same node id.
+ *
  * Usage:
  *   const chaos = new ChaosConfig();
- *   chaos.inject('node-a', { kind: 'timeout', delayMs: 5000 });
- *   chaos.shouldFail('node-a');  // → FailureSpec
- *   chaos.clear('node-a');
+ *   chaos.inject('org-1', 'node-a', { kind: 'timeout', delayMs: 5000 });
+ *   chaos.shouldFail('node-a', 'org-1');  // → FailureSpec
+ *   chaos.clear('org-1', 'node-a');
  *
- * Integrates with `ManifestGraphExecutor.execute()` (see
- * `agents/executor/executor.ts`) which checks `shouldFail(nodeId)`
- * before invoking each node. The executor is the canonical integration
- * surface; this class is the state owner.
+ * `ManifestGraphExecutor` (see `agents/executor/executor.ts`) consults
+ * `shouldFail` before invoking each node; this class is the state owner.
  */
 
 type FailureKind = 'timeout' | 'crash' | 'rate-limit';
@@ -27,67 +28,59 @@ export interface FailureSpec {
   hitCount?: number;
 }
 
+type ActiveFailure = FailureSpec & { hits: number };
+
+function specOf(failure: ActiveFailure): FailureSpec {
+  return { kind: failure.kind, message: failure.message, delayMs: failure.delayMs, hitCount: failure.hitCount };
+}
+
 /**
- * Registry of injected failures keyed by node id, consumed by the executor to test resilience.
- * Empty by default, which injects nothing.
+ * Registry of injected failures keyed by organization and node id, consumed
+ * by the executor to test resilience. Empty by default, which injects nothing.
  */
 export class ChaosConfig {
-  private failures = new Map<string, FailureSpec & { hits: number }>();
+  private readonly failuresByOrganization = new Map<string, Map<string, ActiveFailure>>();
 
   /**
-   * Inject a failure for the given node. Replaces any prior injection
-   * for the same node.
+   * Inject a failure for a node of one organization. Replaces any prior
+   * injection for the same node in that organization.
    */
-  inject(nodeId: string, spec: FailureSpec): void {
-    this.failures.set(nodeId, { ...spec, hits: 0 });
+  inject(organizationId: string, nodeId: string, spec: FailureSpec): void {
+    const failures = this.failuresByOrganization.get(organizationId) ?? new Map<string, ActiveFailure>();
+    failures.set(nodeId, { ...spec, hits: 0 });
+    this.failuresByOrganization.set(organizationId, failures);
+  }
+
+  /** Remove an organization's injection for a node. Returns false when none exists. */
+  clear(organizationId: string, nodeId: string): boolean {
+    const failures = this.failuresByOrganization.get(organizationId);
+    if (!failures?.delete(nodeId)) return false;
+    if (failures.size === 0) this.failuresByOrganization.delete(organizationId);
+    return true;
   }
 
   /**
-   * Remove the failure injection for a node. No-op when none exists.
+   * Returns the failure to inject into `nodeId` for a run owned by
+   * `organizationId`, or `null`. A run without an organization never fails.
+   * When `hitCount` is set, the spec fires exactly that many times; the next
+   * call returns `null` and auto-clears the injection.
    */
-  clear(nodeId: string): boolean {
-    return this.failures.delete(nodeId);
-  }
-
-  /**
-   * Clear all injections. Useful in test teardown.
-   */
-  clearAll(): void {
-    this.failures.clear();
-  }
-
-  /**
-   * Returns the active failure spec for `nodeId` or `null` when no
-   * injection is configured. When `hitCount` is set, the spec fires
-   * exactly that many times; on subsequent calls, returns `null` and
-   * auto-clears the injection.
-   */
-  shouldFail(nodeId: string): FailureSpec | null {
-    const spec = this.failures.get(nodeId);
-    if (!spec) return null;
-    spec.hits += 1;
-    if (spec.hitCount !== undefined && spec.hits > spec.hitCount) {
-      this.failures.delete(nodeId);
+  shouldFail(nodeId: string, organizationId?: string): FailureSpec | null {
+    if (organizationId === undefined) return null;
+    const failure = this.failuresByOrganization.get(organizationId)?.get(nodeId);
+    if (!failure) return null;
+    failure.hits += 1;
+    if (failure.hitCount !== undefined && failure.hits > failure.hitCount) {
+      this.clear(organizationId, nodeId);
       return null;
     }
-    return { kind: spec.kind, message: spec.message, delayMs: spec.delayMs, hitCount: spec.hitCount };
+    return specOf(failure);
   }
 
-  /**
-   * List all active injections (for debug / admin endpoints).
-   */
-  list(): Array<{ nodeId: string; spec: FailureSpec }> {
-    return Array.from(this.failures.entries()).map(([nodeId, f]) => ({
-      nodeId,
-      spec: { kind: f.kind, message: f.message, delayMs: f.delayMs, hitCount: f.hitCount },
-    }));
-  }
-
-  /**
-   * Number of nodes with active injections.
-   */
-  size(): number {
-    return this.failures.size;
+  /** List an organization's active injections. */
+  list(organizationId: string): Array<{ nodeId: string; spec: FailureSpec }> {
+    const failures = this.failuresByOrganization.get(organizationId) ?? new Map<string, ActiveFailure>();
+    return Array.from(failures.entries(), ([nodeId, failure]) => ({ nodeId, spec: specOf(failure) }));
   }
 }
 

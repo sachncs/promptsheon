@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { ChaosConfig } from '../hardening/chaos.js';
+import type { ChaosConfig } from '../hardening/chaos.js';
+import { parseBody } from './validate.js';
 
 const InjectSchema = z.object({
   nodeId: z.string().min(1),
@@ -15,50 +16,51 @@ const ClearSchema = z.object({ nodeId: z.string().min(1) });
 /** Collaborators injected into the chaos route registration. */
 export interface ChaosRouteDeps {
   chaos: ChaosConfig;
-  /** Returns true if the caller is authorised to inject/clear. */
-  isAdmin: (request: FastifyRequest) => boolean;
+}
+
+/**
+ * Returns the organization the caller administers, or sends 401 and returns
+ * undefined. 401 (not 403) avoids revealing the endpoint shape to non-admins.
+ */
+function adminOrganizationId(request: FastifyRequest, reply: FastifyReply): string | undefined {
+  const context = request.orgContext;
+  if (context?.role === 'admin') return context.orgId;
+  void reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'admin required' } });
+  return undefined;
 }
 
 /**
  * Register chaos admin routes. Endpoints:
  *   POST /api/admin/chaos/inject — inject a failure
- *   POST /api/admin/chaos/clear — clear one or all
+ *   POST /api/admin/chaos/clear — clear one injection
  *   GET  /api/admin/chaos/list  — list active injections
  *
- * Both mutation endpoints require the caller to satisfy `isAdmin`.
- * Returns 401 (not 403) on auth failure to avoid leaking the endpoint
- * shape to non-admins.
+ * Every endpoint requires an organization admin and acts only on that
+ * organization's injections, so one tenant cannot fail another tenant's runs.
  */
 export function registerChaosRoutes(app: FastifyInstance, deps: ChaosRouteDeps): void {
-  app.post('/api/admin/chaos/inject', async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!deps.isAdmin(request)) {
-      return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'admin required' } });
-    }
-    const parsed = InjectSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: parsed.error.message } });
-    }
-    const { nodeId, kind, message, delayMs, hitCount } = parsed.data;
-    deps.chaos.inject(nodeId, { kind, message, delayMs, hitCount });
-    return reply.code(200).send({ nodeId, kind, message, delayMs, hitCount });
+  app.post('/api/admin/chaos/inject', async (request, reply) => {
+    const organizationId = adminOrganizationId(request, reply);
+    if (!organizationId) return reply;
+    const parsed = parseBody(reply, InjectSchema, request.body);
+    if (!parsed.ok) return reply;
+    const { nodeId, ...spec } = parsed.data;
+    deps.chaos.inject(organizationId, nodeId, spec);
+    return reply.code(200).send(parsed.data);
   });
 
-  app.post('/api/admin/chaos/clear', async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!deps.isAdmin(request)) {
-      return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'admin required' } });
-    }
-    const parsed = ClearSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: parsed.error.message } });
-    }
-    const removed = deps.chaos.clear(parsed.data.nodeId);
+  app.post('/api/admin/chaos/clear', async (request, reply) => {
+    const organizationId = adminOrganizationId(request, reply);
+    if (!organizationId) return reply;
+    const parsed = parseBody(reply, ClearSchema, request.body);
+    if (!parsed.ok) return reply;
+    const removed = deps.chaos.clear(organizationId, parsed.data.nodeId);
     return reply.code(200).send({ nodeId: parsed.data.nodeId, removed });
   });
 
-  app.get('/api/admin/chaos/list', async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!deps.isAdmin(request)) {
-      return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'admin required' } });
-    }
-    return reply.code(200).send({ injections: deps.chaos.list() });
+  app.get('/api/admin/chaos/list', async (request, reply) => {
+    const organizationId = adminOrganizationId(request, reply);
+    if (!organizationId) return reply;
+    return reply.code(200).send({ injections: deps.chaos.list(organizationId) });
   });
 }

@@ -367,14 +367,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerOrgSettingsRoutes(app, deps.orgSettingsDeps);
 
   if (deps.chaosConfig) {
-    registerChaosRoutes(app, {
-      chaos: deps.chaosConfig,
-      isAdmin: (request) => {
-        const meta = request as unknown as Record<string, unknown>;
-        const role = meta['userRole'];
-        return role === 'admin';
-      },
-    });
+    registerChaosRoutes(app, { chaos: deps.chaosConfig });
   }
   const traceService = createTraceService({
     traces: deps.traceRepo,
