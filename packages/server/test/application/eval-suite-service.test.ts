@@ -162,4 +162,57 @@ describe('EvalSuiteService', () => {
     expect(result.regressions).toEqual([{ suiteId: suite.id, suiteName: suite.name, ok: false, rawScore: 0, threshold: suite.passThreshold }]);
     expect(deps.grader.create).not.toHaveBeenCalled();
   });
+
+  it('persists every supplied trial field and the grader result, and nothing it was not given', () => {
+    const deps = dependencies();
+    const runStore: EvalSuiteRunStore = { createRun: vi.fn(), addTrialResult: vi.fn(), finishRun: vi.fn(), failRun: vi.fn() };
+    const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews, runStore);
+    const full: EvalTrial = {
+      caseId: 'full',
+      output: 'ok',
+      transcript: 't',
+      finalState: { done: true },
+      toolCalls: [{ tool: 'search', args: { q: 'x' } }],
+      referenceTranscript: 'r',
+    };
+
+    service.run(suite.id, 'org-a', { trials: [full, { caseId: 'bare', output: 'ok' }] });
+
+    const saved = vi.mocked(runStore.addTrialResult).mock.calls.map(([record]) => record);
+    expect(saved[0]?.trial).toEqual(full);
+    expect(saved[1]?.trial).toEqual({ caseId: 'bare', output: 'ok' });
+    expect(saved[0]?.graderResult).toMatchObject({ results: [{ evaluated: true }], weightedScore: 1, passed: true });
+    expect(runStore.createRun).toHaveBeenCalledWith(expect.objectContaining({ n: 2, k: 1 }));
+  });
+
+  it('records a run as failed when a grader throws', () => {
+    const deps = dependencies();
+    vi.mocked(deps.grader.create).mockReturnValue({ run: () => { throw new Error('grader exploded'); } });
+    const runStore: EvalSuiteRunStore = { createRun: vi.fn(), addTrialResult: vi.fn(), finishRun: vi.fn(), failRun: vi.fn() };
+    const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews, runStore);
+
+    expect(() => service.run(suite.id, 'org-a', { trials: [{ caseId: 'a', output: 'ok' }] })).toThrow('grader exploded');
+    expect(runStore.failRun).toHaveBeenCalledWith(expect.stringMatching(/^run-/), 'grader exploded');
+    expect(runStore.finishRun).not.toHaveBeenCalled();
+  });
+
+  it('queues for review exactly the trials within the borderline band, and counts only failing ones', () => {
+    const deps = dependencies();
+    // Threshold 0.875 and band 0.125 are exact in binary, so the band edges are exact too.
+    const scores: Record<string, { weightedScore: number; passed: boolean }> = {
+      'edge-low': { weightedScore: 0.75, passed: false },
+      'below-band': { weightedScore: 0.74, passed: false },
+      'edge-high': { weightedScore: 1, passed: true },
+    };
+    vi.mocked(deps.grader.create).mockReturnValue({ run: (trial) => ({ results: [{ evaluated: true }], ...scores[trial.caseId]! }) });
+    vi.mocked(deps.store.findByIdInOrg).mockReturnValue({ ...suite, passThreshold: 0.875, borderlineBand: 0.125 });
+    const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
+
+    const result = service.run(suite.id, 'org-a', {
+      trials: Object.keys(scores).map((caseId) => ({ caseId, output: 'ok' })),
+    });
+
+    expect(deps.reviews.enqueue.mock.calls.map(([caseId]) => caseId)).toEqual(['edge-low', 'edge-high']);
+    expect(result.kind === 'success' && result.value.borderlineCount).toBe(1);
+  });
 });

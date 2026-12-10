@@ -87,3 +87,8 @@ site/.astro/
 # Live evaluation spend ledger (local accounting, never committed)
 packages/server/evals/.ledger.json
 packages/server/evals/.ledger.json.tmp
+
+# Mutation testing scratch and reports
+.stryker-tmp/
+reports/mutation/
+stryker-setup-*.js

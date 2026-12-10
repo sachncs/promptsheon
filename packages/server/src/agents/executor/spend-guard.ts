@@ -35,7 +35,7 @@ export interface SpendGuard {
  * have no room. The SDK ends a cancelled loop as a normal turn, so the caller
  * must consult {@link SpendGuard.blockedReason} after the invocation.
  */
-export function attachSpendGuard(agent: Agent, options: SpendGuardOptions): SpendGuard {
+export function attachSpendGuard(agent: Pick<Agent, 'addHook'>, options: SpendGuardOptions): SpendGuard {
   let modelCalls = 0;
   let reason: string | undefined;
   agent.addHook(BeforeModelCallEvent, (event) => {

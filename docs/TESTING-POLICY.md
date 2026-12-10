@@ -32,6 +32,22 @@ The current failure budget is zero: there are no approved quarantined tests.
 Any exception must be visible in the register and reviewed before merge.
 
 
+## Mutation testing
+
+Line coverage shows that code ran, not that a test would notice it change.
+`pnpm --filter @promptsheon/server mutation` runs Stryker over the modules
+where an unnoticed change costs money or security: cost caps, the tool-loop
+spend guard, the outbound URL policy and the eval-suite pass rule and gate.
+It runs only the tests that cover them (`vitest.mutation.config.ts`), takes
+under a minute, runs in the Server Tests CI job, and fails below an 85%
+mutation score.
+
+The mutants that survive are equivalent or cosmetic. Examples are a
+bracket-stripping pattern that behaves the same on every valid address, and
+the dispatcher cache, which changes connection pooling, not behaviour. When
+adding a module to `mutate`, add its tests to the mutation config and kill
+every surviving mutant that changes behaviour.
+
 ## Test tiers
 
 Model behaviour is tested in three tiers. Only the first two run in

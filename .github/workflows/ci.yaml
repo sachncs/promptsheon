@@ -64,6 +64,8 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - name: mutation testing of the cost-cap, spend-guard, outbound-URL and suite-gate modules
+        run: pnpm --filter @promptsheon/server mutation
 
   build:
     name: Build

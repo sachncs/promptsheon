@@ -36,7 +36,7 @@ interface GraderResult {
  * evaluate it. A high mean must not hide a decidable failure, and an
  * unscored rubric must not count towards a pass.
  */
-function suitePasses(graded: readonly GraderResult[], threshold: number): boolean {
+export function suitePasses(graded: readonly Pick<GraderResult, 'weightedScore' | 'vetoedBy' | 'results'>[], threshold: number): boolean {
   if (graded.length === 0) return false;
   const mean = graded.reduce((total, result) => total + result.weightedScore, 0) / graded.length;
   return mean >= threshold && graded.every((result) =>

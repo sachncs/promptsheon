@@ -26,6 +26,17 @@ describe('cost caps', () => {
     expect(result.reason).toContain('estimate');
   });
 
+  it('allows spend that lands exactly on a daily cap and blocks a cent past it', () => {
+    recordCost('o1', 'c-other', 0.95, config);
+    expect(check(0.05).allowed).toBe(true);
+    expect(check(0.06)).toMatchObject({ allowed: false, reason: expect.stringContaining('org-daily') });
+
+    recordCost('o2', 'c1', 0.45, config);
+    const capability = (estimatedCostUsd: number) => checkCostCap({ orgId: 'o2', capabilityId: 'c1', estimatedCostUsd, config });
+    expect(capability(0.05).allowed).toBe(true);
+    expect(capability(0.06)).toMatchObject({ allowed: false, reason: expect.stringContaining('capability-daily') });
+  });
+
   it('blocks per-invocation cap when estimate exceeds', () => {
     const result = check(0.50);
     expect(result.allowed).toBe(false);

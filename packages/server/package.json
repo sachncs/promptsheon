@@ -9,6 +9,7 @@
     "dev": "node --import tsx src/index.ts",
     "start": "node dist/index.js",
     "test": "vitest run",
+    "mutation": "stryker run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit && tsc --noEmit -p test",
     "lint": "tsc --noEmit",
@@ -48,6 +49,8 @@
     "zod": "^4.6.4"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/better-sqlite3": "^7.6.0",
     "@types/node": "^26.6.2",
     "@vitest/coverage-v8": "4.1.11",
