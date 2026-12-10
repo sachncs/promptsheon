@@ -50,13 +50,14 @@ every surviving mutant that changes behaviour.
 
 ## Test tiers
 
-Model behaviour is tested in three tiers. Only the first two run in
+Model behaviour is tested in four tiers. Only the first three run in
 `pnpm test`, which needs no network and no credentials.
 
 | Tier | What it proves | Run | Cost |
 |---|---|---|---|
 | Deterministic scripted | Executor, planner, compiler and evolver logic against scripted models (`test/helpers`), including provider failures, truncation and refusals | `pnpm test` | none |
 | Replay fixtures | Recorded live runs (`packages/server/test/replay/fixtures`) played back through the real executor, asserting the same trajectory checks | `pnpm test` | none |
+| HTTP cassettes | Raw provider exchanges (`packages/server/test/cassettes`) played back through the real router: the request it sends must match the recording, and its wire parsers must read the provider's real completion and stream bodies, including truncation | `pnpm test` | none |
 | Live evals | The real model on 46 cases (31 `dev`, 15 `heldout`) with trajectory checks and Wilson intervals | `pnpm --dir packages/server eval:live` | spend, capped |
 
 Rules:
@@ -71,6 +72,11 @@ Rules:
   `claude-haiku-5-5`. Re-record a fixture (`pnpm eval:record`) only after an
   intentional behaviour change and review the fixture diff.
 - Tune prompts against `dev` cases; read `heldout` only to confirm.
-- A recorded fixture must never contain a key; the recorder refuses one.
+- A recorded fixture or cassette must never contain a key; both recorders
+  refuse one, and cassettes never record request headers.
+- Re-record cassettes (`pnpm --dir packages/server eval:cassettes`, four
+  Haiku calls through the spend ledger) only when the provider's wire format
+  or the router's request intentionally changes. Cassettes exist for
+  Anthropic only: no OpenAI key is configured to record one.
 
 Details and commands: [`docs/evaluation/README.md`](evaluation/README.md).

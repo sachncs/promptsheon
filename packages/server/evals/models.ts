@@ -230,7 +230,15 @@ export class FixtureLeakError extends Error {
  * @throws FixtureLeakError when a credential is found; nothing is returned.
  */
 export function serializeFixture(fixture: Fixture, secrets: readonly string[]): string {
-  const text = `${JSON.stringify(fixture)}\n`;
+  return assertNoSecrets(`${JSON.stringify(fixture)}\n`, secrets);
+}
+
+/**
+ * Returns `text` unchanged, or throws {@link FixtureLeakError} when it holds a
+ * configured secret or anything shaped like a credential. Every recording
+ * passes through here before it is written.
+ */
+export function assertNoSecrets(text: string, secrets: readonly string[]): string {
   for (const secret of secrets) {
     if (secret.length >= 8 && text.includes(secret)) throw new FixtureLeakError('a configured secret');
   }

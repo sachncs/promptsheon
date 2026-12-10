@@ -23,6 +23,7 @@
     "policy:eval": "node --import tsx src/policy/eval-cli.ts",
     "eval:live": "node --import tsx evals/run.ts",
     "eval:record": "node --import tsx evals/run.ts --record --trials 1",
+    "eval:cassettes": "node --import tsx evals/record-cassettes.ts",
     "eval:judge": "node --import tsx evals/judge.ts",
     "eval:calibrate": "node --import tsx evals/calibrate.ts"
   },
