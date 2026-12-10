@@ -32,11 +32,8 @@ interface GoalDetail {
 export interface GoalObservabilityDeps {
   goalEvolver: Pick<GoalBasedEvolutionAgent, 'getState'>;
   getActiveGoals: () => GoalSummary[];
-  /**
-   * Resolves a manifest within the caller's organization. A goal is visible only to the
-   * organization owning its manifest; without this lookup no goal is visible.
-   */
-  manifests?: ManifestOrgLookup;
+  /** Resolves a manifest within the caller's organization; a goal is visible only to the organization owning its manifest. */
+  manifests: ManifestOrgLookup;
 }
 
 /**
@@ -52,7 +49,7 @@ export interface GoalObservabilityDeps {
  */
 export function registerGoalObservabilityRoutes(app: FastifyInstance, deps: GoalObservabilityDeps) {
   const isOwned = (hash: string, organizationId: string): boolean =>
-    deps.manifests?.findByHashInOrg(hash, organizationId) != null;
+    deps.manifests.findByHashInOrg(hash, organizationId) !== null;
 
   app.get('/api/goals', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);

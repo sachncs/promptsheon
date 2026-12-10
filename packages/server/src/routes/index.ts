@@ -290,6 +290,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerGoalObservabilityRoutes(app, {
     goalEvolver: deps.goalEvolver,
     getActiveGoals: deps.getActiveGoals,
+    manifests: deps.manifestRepo,
   });
   registerSessionRoutes(app, { store: deps.sessionStore });
   registerSnapshotRoutes(app, { store: deps.snapshotStore, getAgent: deps.getAgent });

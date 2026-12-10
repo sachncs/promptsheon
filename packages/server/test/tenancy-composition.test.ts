@@ -56,7 +56,7 @@ describe('tenant-scoped routes through the route composition', () => {
       releaseRepo: repos.release,
       sseHub: hub,
       auditChain: new AuditChain(db, false),
-      getActiveGoals: () => [],
+      getActiveGoals: () => [{ manifestHash, bestScore: 0.9, iterations: 2, lastUpdated: '2026-01-01T00:00:00Z' }],
       e2eSessionEnabled: false,
       allowUnpricedModels: false,
     };
@@ -105,5 +105,15 @@ describe('tenant-scoped routes through the route composition', () => {
 
     caller = testOrgContext('org-b', 'admin', 'user-b');
     expect((await app.inject({ method: 'GET', url: `/api/manifests/${manifestHash}/approvals` })).statusCode).toBe(404);
+  });
+
+  it('lists goal runs to the organization that owns the manifest only', async () => {
+    caller = testOrgContext(a.orgId, 'viewer', a.userId);
+    expect((await app.inject({ method: 'GET', url: '/api/goals' })).json()).toEqual({
+      goals: [expect.objectContaining({ manifestHash })],
+    });
+
+    caller = testOrgContext('org-b', 'admin', 'user-b');
+    expect((await app.inject({ method: 'GET', url: '/api/goals' })).json()).toEqual({ goals: [] });
   });
 });
