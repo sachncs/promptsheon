@@ -131,7 +131,8 @@ async function main() {
   // manual `new XRepo(db)` calls this function used to carry.
   const repos = buildRepos(db);
   const repositoryService = new RepositoryService(repos.repo);
-  const identityService = new IdentityService(new AgentIdentityRepo(db));
+  const agentIdentities = new AgentIdentityRepo(db);
+  const identityService = new IdentityService(agentIdentities);
 
   const auditChain = new AuditChain(db, config.server.fipsMode);
   const releaseService = buildReleaseService(repos, auditChain);
@@ -314,14 +315,12 @@ async function main() {
 
   app.addHook(
     'preHandler',
-    authMiddleware(config, repos.apiKey, config.auth.svidPublicKeyPem
-      ? {
-          svidPublicKeyPem: config.auth.svidPublicKeyPem,
-          systemUserId: () => repos.user.list().find((user) => user.role === 'admin')?.id,
-        }
-      : {
-          systemUserId: () => repos.user.list().find((user) => user.role === 'admin')?.id,
-        }),
+    authMiddleware(config, repos.apiKey, {
+      systemUserId: () => repos.user.list().find((user) => user.role === 'admin')?.id,
+      ...(config.auth.svidPublicKeyPem
+        ? { svid: { publicKeyPem: config.auth.svidPublicKeyPem, isRevoked: (token: string) => agentIdentities.isSvidRevoked(token) } }
+        : {}),
+    }),
   );
   app.addHook('preHandler', orgContextMiddleware({
     membershipRepo: repos.membership,

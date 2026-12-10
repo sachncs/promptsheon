@@ -90,8 +90,7 @@ describe('SVID revocation', () => {
   async function authenticate(revoked: ReadonlySet<string>, token: string): Promise<number> {
     const app = Fastify({ logger: false });
     app.addHook('preHandler', authMiddleware(config, apiKeyRepo, {
-      svidPublicKeyPem: keys.publicKey,
-      isSvidRevoked: (candidate) => revoked.has(candidate),
+      svid: { publicKeyPem: keys.publicKey, isRevoked: (candidate) => revoked.has(candidate) },
     }));
     app.get('/api/things', async () => ({ ok: true }));
     await app.ready();

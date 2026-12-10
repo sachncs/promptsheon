@@ -41,6 +41,11 @@ export class AgentIdentityRepo {
     ).run(svid, agentId, revokedAt);
   }
 
+  /** Whether the SVID `token` has been revoked (svid_revocations holds the full token). */
+  isSvidRevoked(token: string): boolean {
+    return this.db.prepare('SELECT 1 FROM svid_revocations WHERE svid_id = ?').get(token) !== undefined;
+  }
+
   revokeApiKey(id: string, organizationId: string, revokedAt: string): void {
     this.db.prepare('UPDATE agent_identities SET revoked_at = ? WHERE id = ? AND organization_id = ?').run(revokedAt, id, organizationId);
   }

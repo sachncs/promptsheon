@@ -28,6 +28,25 @@ const PUBLIC_PATHS = new Set([
 ]);
 
 /**
+ * SVID verification settings. The revocation check is required alongside the
+ * public key so a server cannot accept SVIDs while ignoring revocations.
+ */
+export interface SvidAuthOptions {
+  /** Operator public key (PEM) that SVID signatures are verified against. */
+  publicKeyPem: string;
+  /** Reports whether `token` was revoked (DELETE /api/identity/:id); consulted after the signature check. */
+  isRevoked: (token: string) => boolean;
+}
+
+/** Optional collaborators of {@link authMiddleware}. */
+export interface AuthMiddlewareOptions {
+  /** Enables `Authorization: SVID` authentication; without it SVID requests get 503. */
+  svid?: SvidAuthOptions;
+  /** Resolves the development principal used when authentication is disabled. */
+  systemUserId?: () => string | undefined;
+}
+
+/**
  * Auth middleware — Bearer + SVID authentication with an explicit
  * development system principal when authentication is disabled.
  *
@@ -40,7 +59,7 @@ const PUBLIC_PATHS = new Set([
  *    + the SVID subject + org + classification so the Cedar
  *    gate can authorize the action.
  *
- * An SVID that `isSvidRevoked` reports as revoked (DELETE
+ * An SVID that `svid.isRevoked` reports as revoked (DELETE
  * /api/identity/:id) is rejected with 401 even while its signature
  * and lifetime are still valid.
  *
@@ -59,14 +78,9 @@ const PUBLIC_PATHS = new Set([
 export function authMiddleware(
   config: AppConfig,
   apiKeyRepo: ApiKeyRepo,
-  opts: {
-    svidPublicKeyPem?: string;
-    systemUserId?: () => string | undefined;
-    /** Reports whether an SVID token has been revoked; consulted after the signature check. */
-    isSvidRevoked?: (token: string) => boolean;
-  } = {},
+  opts: AuthMiddlewareOptions = {},
 ) {
-  const svidPublicKeyPem = opts.svidPublicKeyPem;
+  const svid = opts.svid;
   return async (request: FastifyRequest, reply: FastifyReply) => {
     if (request.url.startsWith(BOOTSTRAP_PREFIX)) {
       request.userId = 'bootstrap';
@@ -98,7 +112,7 @@ export function authMiddleware(
 
     const authHeader = request.headers.authorization;
     if (typeof authHeader === 'string' && authHeader.startsWith('SVID ')) {
-      if (!svidPublicKeyPem) {
+      if (!svid) {
         return reply.code(503).send({
           error: {
             code: 'SVID_PUBLIC_KEY_NOT_CONFIGURED',
@@ -107,13 +121,13 @@ export function authMiddleware(
         });
       }
       const token = authHeader.slice(5);
-      const v = verifySVID(token, svidPublicKeyPem);
+      const v = verifySVID(token, svid.publicKeyPem);
       if (v === null) {
         return reply.code(401).send({
           error: { code: 'INVALID_SVID', message: 'SVID failed signature or freshness check' },
         });
       }
-      if (opts.isSvidRevoked?.(token)) {
+      if (svid.isRevoked(token)) {
         return reply.code(401).send({
           error: { code: 'SVID_REVOKED', message: 'SVID has been revoked' },
         });
