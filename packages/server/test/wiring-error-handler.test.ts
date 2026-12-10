@@ -1,0 +1,40 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, it } from 'vitest';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
+
+function errorWithStatus(message: string, statusCode: number): Error & { statusCode: number } {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+describe('registerErrorHandler', () => {
+  let app: FastifyInstance;
+
+  async function respondTo(error: Error): Promise<{ statusCode: number; body: { error: { code: string; message: string } } }> {
+    app = Fastify({ logger: false });
+    registerErrorHandler(app);
+    app.get('/fail', async () => { throw error; });
+    const response = await app.inject({ method: 'GET', url: '/fail' });
+    return { statusCode: response.statusCode, body: response.json() };
+  }
+
+  afterEach(async () => { await app.close(); });
+
+  it('keeps the message of a client error', async () => {
+    const { statusCode, body } = await respondTo(errorWithStatus('manifest is locked', 409));
+    expect(statusCode).toBe(409);
+    expect(body.error.message).toBe('manifest is locked');
+  });
+
+  it('withholds the message of a server error that carries a status', async () => {
+    const { statusCode, body } = await respondTo(errorWithStatus('SQLITE_CORRUPT: /var/lib/promptsheon/db.sqlite', 503));
+    expect(statusCode).toBe(503);
+    expect(body.error.code).toBe('INTERNAL_ERROR');
+    expect(body.error.message).not.toContain('SQLITE');
+  });
+
+  it('withholds the message of an unexpected error', async () => {
+    const { statusCode, body } = await respondTo(new Error('connect ECONNREFUSED 10.0.0.5:5432'));
+    expect(statusCode).toBe(500);
+    expect(body.error.message).not.toContain('ECONNREFUSED');
+  });
+});
