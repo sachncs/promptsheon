@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { client } from './api';
 import type { Session } from './session';
+import type { LlmProvider } from '@promptsheon/shared/config';
 
 const BootstrapStatusSchema = z.object({
   needsAdmin: z.boolean(),
@@ -59,7 +60,7 @@ export const bootstrapApi = {
     return CreateAdminResponseSchema.parse(data);
   },
   validateLlm: async (input: {
-    provider: 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
+    provider: LlmProvider;
     apiKey?: string | undefined;
     bedrock?: { region: string; accessKeyId: string; secretAccessKey: string } | undefined;
     model: string;
@@ -69,7 +70,7 @@ export const bootstrapApi = {
     return LlmProbeResponseSchema.parse(data);
   },
   saveLlm: async (input: {
-    provider: 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
+    provider: LlmProvider;
     model: string;
     apiKey?: string | undefined;
     bedrock?: { region: string; accessKeyId: string; secretAccessKey: string } | undefined;

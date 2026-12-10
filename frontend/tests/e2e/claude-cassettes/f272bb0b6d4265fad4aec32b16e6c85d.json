@@ -1,0 +1,24 @@
+{
+  "name": "f272bb0b6d4265fad4aec32b16e6c85d",
+  "recordedAt": "2026-12-10T22:57:20.760Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 4096,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nYou are a helpful assistant.\n\n# User input\n{\"input\":\"Summarize this customer support request and identify its urgency.\",\"preview\":true}"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtsXrjrdEYuzxvZj3thR\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQSqwcKEAgUGAI4AUIIdGhpbmtpbmcSDPgkeXH1bUaGQrF1DBoMlzTQIj5m9BGkyOwqIjCpL7MrjSVWzeVvav6JN+Qlx89LGup1i1uaCWwKxvDgT6PokCFTYrPVLARaDAJvPFYqyAbQcRhPicSPj+Ma+1V/HZoOOlsibasNyhsGY64NUmnwKSlB4O4kXJ3kDMKf/HmqkLPUA/nUqkQdgeV+D/r9hfR2C/m4U36ncMywadVXpFEWRWH7G432vx6DvLEAriC9jWNNjzttnc+bHStKfUaWg+S8DTvSF2wJMs/IULdu6XO67swthfCeHousN7NqJcxcs2GRrqpqBjPXu/zH6pKeRqs3MXyyfne0TxoVZ2wo+8m6Q3TnHs/b9gcw77sJxnz/OUTa/ZINJFxyBZp8i1xy/TTvYOdm8A9+27oSksfLyy5q0UWT2wbB41f8WMrpbyyy5lSNnTVxEpkTrFZRvC56iOK+vEeSZirh7yhcgJp0EZlh7ZHOwYXXHswxQAHO2wA3DPDCtGLfmpAUIUSC/zZlIMVpaSj8YQ+aVeBKVPg06YiFzrjfuXyShAiYIepw5cgnQCC9BHourNc/3ZcA+D0YnhFPizqEso47gxOwt7bBm0aZBIwOVCWE8lHd9DMTxrH3rZUAhFuQVStFk7IZrjw+WVO0GVamX9qMLRm4Q0blwj0ODso1fmgg8qfIjigYmOg0UfGdFBPcPPiLkYhdYpoW1haoxQa4s8QpAu06NWQd7dm4gmRD03MQtxHGt8KOuC3Jf7oIKwDkStu2tcVoewpBRTXYuFkATDJkoya3381rnBhYJ7C/BX88KI/8f8+Gv2Q792r1JSLL/6UkZqyYyd5qxwa4NMHJfCYGwCi6cj/0CWCVX7A6imgFdLqLbcVlxDpxUw5xbH/Y+IBlRwiVLAPl2XmjhGFO58VQZjxKVpDPPfdi21r7BmaXZQ72Xtpui+C0ypGfQlNO8a7aNehOiYqETSTT+2A5Jl0DYksP+sfTQsxKqKf9VezSSANx63mFBV2J+5Rrpymg1V2XzcEtLBo0vGFg/H+3moS+Kl61+kmZR4XwdEZa+0QhVjeL00nDB7knGpqfUThXVb2DYSFoYDxqesV1NeNNuwi6NazfHwgWuo2GtaCJ/V7X9G+yEUE1K6rGXqge3A9Gb2Id45mlQG1dHX7rcv852VtZ0X4+BkxhJ/1s3/yWK44c1oFplD/X+1caPEsmF6ytOJLr9Km2cN2Mjr8Odcwj5V98CqIYAQ==\"},{\"type\":\"text\",\"text\":\"The request didn't include the customer support message itself. The input only contains the instruction, so there's nothing to summarize yet.\\n\\nPlease paste the customer's message, including any relevant details such as:\\n\\n- The customer's issue or question\\n- Any error messages, order numbers, or account details (remove sensitive personal information if needed)\\n- How long the problem has persisted\\n- Any deadlines, business impact, or statements like \\\"urgent\\\" or \\\"still waiting\\\"\\n\\nOnce you share it, I'll provide:\\n\\n- **Summary:** a brief description of the issue and what the customer needs\\n- **Urgency:** a rating (Low, Medium, High, or Critical) with a short justification\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":52,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":307,\"output_tokens_details\":{\"thinking_tokens\":100},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

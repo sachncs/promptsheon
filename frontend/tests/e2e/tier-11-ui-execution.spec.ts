@@ -1,8 +1,12 @@
 import { test, expect, request } from '@playwright/test';
 import { bootstrapAdminViaApi, clearClientState, seedSession, type SessionInfo } from './helpers/seed-session';
+import { connectReplayedClaude, REPLAYED_CLAUDE_MODEL } from './helpers/claude';
+
+// Short and fixed, so the playground request matches its recorded exchange.
+const PLAYGROUND_PROMPT = 'Reply with the single word: ready';
 
 test.describe('tier 11: browser execution journey', () => {
-  test('saves a capability, runs a simulator preview, and shows its trace', async ({ page, baseURL }) => {
+  test('saves a capability, runs a Claude preview, and shows its trace', async ({ page, baseURL }) => {
     if (!baseURL) throw new Error('baseURL not provided');
 
     const admin: SessionInfo = await bootstrapAdminViaApi(baseURL, {
@@ -13,11 +17,7 @@ test.describe('tier 11: browser execution journey', () => {
     const api = await request.newContext({ baseURL });
     const headers = { Authorization: `Bearer ${admin.apiKey}` };
 
-    const llmResponse = await api.post('/api/bootstrap/llm', {
-      headers,
-      data: { provider: 'simulated', model: 'promptsheon-e2e-simulator' },
-    });
-    expect(llmResponse.ok(), await llmResponse.text()).toBeTruthy();
+    await connectReplayedClaude(api, baseURL, admin.apiKey);
 
     const workspaceResponse = await api.post('/api/workspaces', {
       headers,
@@ -46,11 +46,11 @@ test.describe('tier 11: browser execution journey', () => {
     await page.waitForURL(/\/app\/traces$/, { timeout: 15_000 });
     await expect(page.getByRole('heading', { name: 'Traces' })).toBeVisible();
     await expect(page.getByText('Recent runs')).toBeVisible();
-    await expect(page.getByText('promptsheon-e2e-simulator', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(REPLAYED_CLAUDE_MODEL, { exact: true }).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('success', { exact: true }).first()).toBeVisible();
   });
 
-  test('runs the credential-free simulator in the playground and reuses its cache', async ({ page, baseURL }) => {
+  test('runs Claude in the playground and reuses its cache', async ({ page, baseURL }) => {
     if (!baseURL) throw new Error('baseURL not provided');
 
     const admin: SessionInfo = await bootstrapAdminViaApi(baseURL, {
@@ -59,20 +59,18 @@ test.describe('tier 11: browser execution journey', () => {
       adminEmail: `playground-${Date.now()}@promptsheon.test`,
     });
     const api = await request.newContext({ baseURL });
-    const headers = { Authorization: `Bearer ${admin.apiKey}` };
-    const llmResponse = await api.post('/api/bootstrap/llm', {
-      headers,
-      data: { provider: 'simulated', model: 'promptsheon-e2e-simulator' },
-    });
-    expect(llmResponse.ok(), await llmResponse.text()).toBeTruthy();
+    await connectReplayedClaude(api, baseURL, admin.apiKey);
     await api.dispose();
 
     await clearClientState(page);
     await seedSession(page, admin);
     await page.goto('/app/playground');
-    await page.getByLabel('Model').fill('promptsheon-e2e-simulator');
+    await page.locator('textarea').first().fill(PLAYGROUND_PROMPT);
+    await page.getByLabel('Model').fill(REPLAYED_CLAUDE_MODEL);
     await page.getByRole('button', { name: /^run$/i }).click();
-    await expect(page.getByText(/\[simulation:promptsheon-e2e-simulator\]/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(`anthropic/${REPLAYED_CLAUDE_MODEL}`)).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('pre').filter({ hasText: /ready/i })).toBeVisible();
+    await expect(page.getByText('cache hit', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^run$/i }).click();
     await expect(page.getByText('cache hit', { exact: true })).toBeVisible({ timeout: 15_000 });
   });

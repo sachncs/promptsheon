@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { walkOnboarding } from './helpers/walk-onboarding';
 import { bootstrapAdminViaApi, seedSession } from './helpers/seed-session';
+import { claudeTimeout, connectReplayedClaude } from './helpers/claude';
 
 const BACKEND_PORT = process.env['PROMPTSHEON_E2E_BACKEND_PORT'] ?? '8081';
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
@@ -57,11 +58,7 @@ test.describe('tier 3: app shell after onboarding', () => {
       orgName: `Recovery Org ${Date.now()}`,
       adminEmail: `recovery-${Date.now()}@promptsheon.test`,
     });
-    const response = await request.post(`${BACKEND_URL}/api/bootstrap/llm`, {
-      headers: { Authorization: `Bearer ${session.apiKey}` },
-      data: { provider: 'simulated', model: 'promptsheon-recovery-simulator' },
-    });
-    expect(response.ok(), `simulator setup failed: ${await response.text()}`).toBeTruthy();
+    await connectReplayedClaude(request, BACKEND_URL, session.apiKey);
 
     await page.route('**/api/bootstrap/admin', async (route) => {
       const upstream = await route.fetch();
@@ -86,11 +83,7 @@ test.describe('tier 3: app shell after onboarding', () => {
       orgName: `Rejected Recovery Org ${Date.now()}`,
       adminEmail: `rejected-recovery-${Date.now()}@promptsheon.test`,
     });
-    const response = await request.post(`${BACKEND_URL}/api/bootstrap/llm`, {
-      headers: { Authorization: `Bearer ${session.apiKey}` },
-      data: { provider: 'simulated', model: 'promptsheon-recovery-simulator' },
-    });
-    expect(response.ok(), `simulator setup failed: ${await response.text()}`).toBeTruthy();
+    await connectReplayedClaude(request, BACKEND_URL, session.apiKey);
 
     await page.route('**/api/bootstrap/admin', async (route) => {
       const upstream = await route.fetch();
@@ -115,11 +108,7 @@ test.describe('tier 3: app shell after onboarding', () => {
       orgName: `Stale Session Org ${Date.now()}`,
       adminEmail: `stale-session-${Date.now()}@promptsheon.test`,
     });
-    const response = await request.post(`${BACKEND_URL}/api/bootstrap/llm`, {
-      headers: { Authorization: `Bearer ${session.apiKey}` },
-      data: { provider: 'simulated', model: 'promptsheon-stale-session-simulator' },
-    });
-    expect(response.ok(), `simulator setup failed: ${await response.text()}`).toBeTruthy();
+    await connectReplayedClaude(request, BACKEND_URL, session.apiKey);
 
     await page.goto('/');
     await page.evaluate((input) => {
@@ -158,7 +147,8 @@ test.describe('tier 3: app shell after onboarding', () => {
 
     await page.goto('/onboarding');
     await expect(page.getByRole('heading', { name: 'Choose a model provider' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /local simulator/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^anthropic/i })).toBeVisible();
+    await expect(page.getByLabel(/api key/i)).toBeVisible();
   });
 
   test('rejects malformed local sessions without redirect churn', async ({ page }) => {
@@ -182,10 +172,10 @@ test.describe('tier 3: app shell after onboarding', () => {
     await seedSession(page, session);
     await page.goto('/app/admin/quotas');
     await page.getByLabel('User ID').fill('quota-user');
-    await page.getByLabel('Label').fill('Daily simulator limit');
+    await page.getByLabel('Label').fill('Daily run limit');
     await page.getByLabel('Daily runs').fill('2');
     await page.getByRole('button', { name: 'Add quota' }).click();
-    await expect(page.getByText('Daily simulator limit', { exact: true })).toBeVisible();
+    await expect(page.getByText('Daily run limit', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Disable' }).click();
     await expect(page.getByText('disabled', { exact: true })).toBeVisible();
   });
@@ -251,7 +241,7 @@ test.describe('tier 3: app shell after onboarding', () => {
     await expect(workspaceSelect).toContainText(secondName);
   });
 
-  test('runs an agent specification through the simulator and renders evidence', async ({ page, request, baseURL }) => {
+  test('runs an agent specification on replayed Claude and renders evidence', async ({ page, request, baseURL }) => {
     if (!baseURL) throw new Error('E2E base URL is required');
     const session = await bootstrapAdminViaApi(baseURL, {
       orgName: `Agent Execution Org ${Date.now()}`,
@@ -263,6 +253,7 @@ test.describe('tier 3: app shell after onboarding', () => {
       data: { name: `Execution workspace ${Date.now()}`, organization: session.orgName },
     });
     expect(workspace.ok(), await workspace.text()).toBeTruthy();
+    await connectReplayedClaude(request, baseURL, session.apiKey);
 
     await seedSession(page, session);
     await page.goto('/app/agents/new');
@@ -276,14 +267,16 @@ test.describe('tier 3: app shell after onboarding', () => {
     await expect(page.getByText(/execution\.(started|completed)/).first()).toBeVisible({ timeout: 10_000 });
   });
 
-  test('plans an editable DAG from an idea without a provider key', async ({ page }) => {
+  test('plans an editable DAG from an idea with Claude', async ({ page }) => {
+    test.setTimeout(claudeTimeout(30_000) + 30_000);
     await walkOnboarding(page);
     await page.goto('/app/editor');
+    // The idea reaches the planner's prompt, so it is fixed to match its recorded exchanges.
     await page.getByLabel('Plan from an idea').fill('Triage support requests and draft safe replies');
     await page.getByRole('button', { name: 'Plan DAG' }).click();
-    await expect(page.getByText('DAG planned', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Understand', { exact: true })).toBeVisible();
-    await expect(page.getByText('Execute', { exact: true })).toBeVisible();
-    await expect(page.getByText('Review', { exact: true })).toBeVisible();
+    await expect(page.getByText('DAG planned', { exact: true }).first()).toBeVisible({ timeout: claudeTimeout(30_000) });
+    // Claude names the stages; the planned graph must land on the canvas as editable nodes.
+    await expect(page.locator('.react-flow__node').first()).toBeVisible();
+    expect(await page.locator('.react-flow__node').count()).toBeGreaterThan(1);
   });
 });

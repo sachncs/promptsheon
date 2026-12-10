@@ -2,6 +2,7 @@ import axios from 'axios';
 import { z } from 'zod';
 import { ManifestSchema, PlannedDagSchema, type KnowledgeConceptInput } from '@promptsheon/shared/validation';
 import type { Manifest } from '@promptsheon/shared';
+import type { LlmProvider } from '@promptsheon/shared/config';
 import type { Execution } from '@promptsheon/shared';
 import type { Schedule } from '@promptsheon/shared';
 import type { Dataset, DatasetCase } from '@promptsheon/shared';
@@ -266,7 +267,7 @@ export interface MutationProposal {
   changes: Record<string, unknown>;
   rationale: string;
   expectedOutcome: string;
-  authorType: 'human' | 'system' | 'simulator';
+  authorType: 'human' | 'system';
   authorId: string;
   risk: 'low' | 'medium' | 'high' | 'critical';
   confidence: number;
@@ -689,7 +690,7 @@ const MutationProposalSchema = z.object({
   changes: z.record(z.string(), z.unknown()),
   rationale: z.string(),
   expectedOutcome: z.string(),
-  authorType: z.enum(['human', 'system', 'simulator']),
+  authorType: z.enum(['human', 'system']),
   authorId: z.string(),
   risk: z.enum(['low', 'medium', 'high', 'critical']),
   confidence: z.number().min(0).max(1),
@@ -3142,7 +3143,7 @@ export const playgroundApi = {
   complete: async (data: {
     prompt: string;
     model: string;
-    provider: 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
+    provider: LlmProvider;
     temperature?: number;
     baseUrl?: string;
     apiKey?: string;
@@ -3156,7 +3157,7 @@ export const playgroundApi = {
     base: {
       prompt: string;
       model: string;
-    provider: 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
+      provider: LlmProvider;
       baseUrl?: string;
       apiKey?: string;
     };

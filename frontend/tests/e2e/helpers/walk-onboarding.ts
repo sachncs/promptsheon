@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { REPLAYED_CLAUDE_KEY, REPLAYED_CLAUDE_MODEL } from './claude';
 
 const UNIQUE = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -6,7 +7,7 @@ const UNIQUE = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
  * Walks the full 4-step /onboarding flow:
  *   1. Welcome
  *   2. Admin + org
- *   3. LLM provider (credential-free local simulator)
+ *   3. LLM provider (Anthropic, answered by the Claude replay endpoint)
  *   4. Finish → /app
  */
 export async function walkOnboarding(page: Page): Promise<void> {
@@ -72,12 +73,14 @@ export async function walkOnboarding(page: Page): Promise<void> {
     await page.getByRole('button', { name: /continue/i }).click();
   }
 
-  // LLM step: use the built-in simulator so the browser suite is
-  // deterministic and never needs a live provider credential.
-  await page.getByRole('button', { name: /local simulator/i }).click();
-  await page.getByLabel(/model name/i).fill('promptsheon-e2e-simulator');
+  // LLM step: connect Claude the way an operator does. The backend reaches
+  // Anthropic only through the replay endpoint, so the probe is answered from
+  // a recorded exchange and the placeholder key never leaves the machine.
+  await page.getByRole('button', { name: /^anthropic/i }).click();
+  await page.getByLabel(/model name/i).fill(REPLAYED_CLAUDE_MODEL);
+  await page.getByLabel(/api key/i).fill(REPLAYED_CLAUDE_KEY);
 
-  // Test connection against the local simulator.
+  // Test connection: the server's provider probe sends one Messages request.
   await page.getByRole('button', { name: /test connection/i }).click();
 
   // Wait for probe to succeed: "Connected · NNms · model" appears.

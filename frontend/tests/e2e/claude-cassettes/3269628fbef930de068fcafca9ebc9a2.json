@@ -1,0 +1,24 @@
+{
+  "name": "3269628fbef930de068fcafca9ebc9a2",
+  "recordedAt": "2026-12-10T22:57:26.958Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 4096,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nYou are a helpful assistant.\n\n# User input\n{\"input\":\"Summarize this customer support request and identify its urgency.\",\"preview\":true}\n\n# Upstream inputs\n## n3\nThe support request didn't come through. The input contains only the instruction to summarize and rate urgency, so I don't have a customer message to work with.\n\nPlease paste the customer's message. Remove sensitive personal information such as full names, payment details, or passwords. Helpful details include:\n\n- The customer's issue or question\n- Error messages, order numbers, or account references\n- How long the problem has been occurring\n- Any deadlines, business impact, or phrases like \"urgent\" or \"still waiting\"\n\nOnce you share it, I'll provide:\n\n- **Summary:** a brief description of the issue and what the customer needs\n- **Urgency:** a rating of Low, Medium, High, or Critical, with a short justification"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtsYNPoaGrenea8YNjEj\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQShAcKEAgUGAI4AUIIdGhpbmtpbmcSDDyY9FdkgoUBH2VHDRoM5QNPulBAymM99IRMIjD6a1f1lfi3UmHl83Is5tiAPooxUYwgbLyopBYvMTn7qie92PiexLeNU3+AhkMwxzMqoQbIX7ZdIfBcZB9sB2ViH/KRLM4cW2S6G8kcDy9ePsbcwItMOxcunMvnb02KBZKxPGJpT/q9aWDkQCrroGheu7+49olXlgYGFr+vUNuWNSetxBmBTF5hDqNs1WhyObFGfIeItYabGQCnggDLvj4v8/vo9y7Oz8KEsb2xNA4oX2CXhH9Xd17LDHiIYNcasLkxkIl4oAuIlN2cLzmlGwx5yDBv+cu2RKTVjRTrfLWEaIJNPEB0/O/di7VvWciR2SN0Bhnt3fEMPN6YTUNOG+qUKqK5xU6JVV2HOx8948+Nf+l3FaOo4BWphe+/rqxnLe6q9qJmAx9DH7HpGuxNY8gHh+Oqa5M0wQt3LeK6SfAxVU9ebz3ZgI2pAUJOrsu4ZsIzKoa2wtd4Lqb7fZIS48sXc1mz33Ne52MeI5z5kjtXwQjrIhYDGOEPCwLcybm2r2AuSlJzhbTR3Zu7OU6vtnLHeY2b0leHjGwXgrijZ/c/HOJ1bVoPNyhZaf8271A+y626zQ2WT4Ot6be6Kk3k1Rem8utYvgu2CAaTO/UW0LIo65e2E1c6lQn/3SqHK/DxmR+Z2b140h5zL3IshkyzIL8Co9qCBGxgcFx971yq0lNeFcEkf04dxePAO8UFgZCDlbDxaEB9SqErZhVLQmXd1GhTOgQqrfftvQUiilkwPoN1t6lnY5dDYd3w84cgnhqs0zyv2cKjTnKkN1q0NUO5By4/f/C9gN7GCg88ItNgZBJNYAe3ytWOW+STrwqY6fLaG/P+tjX20C+3xD56X3tbBCinMyFY6bSV/4LV/zIh0gzg5ODooo7WfKbPUYPvRKYzcdNUMsf7F1utcDoGKs7/Qu7Xk1m3oBk304O5pnCEHUIkRrI4ZIKZWarBmukU8FcjODsE0Ick9K+7f2se1KPTchVoN+xl0sJheJxl91171D+XyxLCYtRppOU/wt34sG3QaOeJuhSXkUqi/TsCrdrDit/YhMGP6xK8Jd0arOiaDjQbAbk38VGVqKMtbB/yJ0gwYm+5Mj5wbkh11pUw+UmPS+9gqKdgAtRznI5ctn4xRnPNOBhA04kYAQ==\"},{\"type\":\"text\",\"text\":\"No customer message came through with this request, so there's nothing to summarize or rate yet.\\n\\nPlease paste the customer's message. Remove sensitive personal information such as full names, payment details, or passwords. Useful details include:\\n\\n- The issue or question\\n- Any error messages, order numbers, or account references\\n- How long the problem has been happening\\n- Any deadlines, business impact, or words like \\\"urgent\\\" or \\\"still waiting\\\"\\n\\nOnce you share it, I'll provide:\\n\\n- **Summary:** a brief description of the issue and what the customer needs\\n- **Urgency:** a rating of Low, Medium, High, or Critical, with a short justification\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":285,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":303,\"output_tokens_details\":{\"thinking_tokens\":104},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

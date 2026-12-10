@@ -15,7 +15,7 @@ import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
 
 const KNOWN_KEYS: Array<{ key: string; label: string; description: string; placeholder: string }> = [
-  { key: 'llm.provider', label: 'LLM provider', description: 'anthropic, openai, bedrock, custom or simulated.', placeholder: 'anthropic' },
+  { key: 'llm.provider', label: 'LLM provider', description: 'anthropic, openai, bedrock or custom.', placeholder: 'anthropic' },
   { key: 'llm.model', label: 'LLM model', description: 'Model identifier passed to the provider.', placeholder: 'claude-haiku-5-5' },
   { key: 'audit.retentionDays', label: 'Audit retention (days)', description: 'How long to keep audit rows. The chain itself is never swept.', placeholder: '365' },
   { key: 'release.canaryDefaultPercent', label: 'Canary default (%)', description: 'Initial traffic split for new canary releases.', placeholder: '5' },

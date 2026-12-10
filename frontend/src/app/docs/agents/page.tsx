@@ -25,8 +25,9 @@ export default function AgentSpecificationsDocsPage() {
           Build → Validate → Create draft → Review diff → Publish → Execute → Observe evidence
         </div>
         <p className="mt-3 text-sm leading-relaxed text-text-muted">
-          The local simulator is the default development path. It exercises validation, durable
-          execution, budgets, cancellation, and evidence persistence without an external model key.
+          Agents run on Claude by default. Every execution passes through validation, durable
+          execution, budgets, cancellation, and evidence persistence, and its model spend is booked
+          against the workspace cost caps.
         </p>
       </section>
 
@@ -37,8 +38,8 @@ export default function AgentSpecificationsDocsPage() {
   "objective": "Answer questions with evidence.",
   "prompt": { "system": "Be precise." },
   "modelPolicy": {
-    "provider": "simulated",
-    "model": "promptsheon-simulator"
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5"
   },
   "lifecycle": { "owner": "team-research" }
 }`}</pre>
@@ -77,7 +78,7 @@ export default function AgentSpecificationsDocsPage() {
       </section>
 
       <section className="space-y-5">
-        <h2 className="font-semibold text-h2 text-text-strong">Execute without a provider key</h2>
+        <h2 className="font-semibold text-h2 text-text-strong">Execute a revision</h2>
         <DocCurl cmd="POST /api/workspaces/{workspaceId}/execution-jobs" />
         <pre className="overflow-x-auto rounded-xl border border-border-subtle bg-surface-0 p-5 font-mono text-xs leading-relaxed text-text-muted">{`{
   "agentHash": "<64-character revision hash>",

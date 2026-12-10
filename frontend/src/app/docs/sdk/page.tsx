@@ -45,7 +45,7 @@ export default function SdkDoc() {
       <DocCurl cmd="await client.diffAgentSpecifications(workspaceId, parentHash, hash);" />
       <DocCurl cmd="await client.publishAgentSpecification(workspaceId, hash);" />
       <DocCurl cmd="await client.enqueueExecution({ workspaceId, agentHash: hash, inputs: { input: 'hello' }, idempotencyKey: 'local-001' });" />
-      <p>Use the simulator provider for a credential-free local execution, then poll the returned job with <code>getExecution</code> and inspect evidence with <code>listEvidence</code>.</p>
+      <p>The execution runs on the configured provider; poll the returned job with <code>getExecution</code> and inspect evidence with <code>listEvidence</code>.</p>
 
       <h2>Agent execution evidence</h2>
       <DocCurl cmd="await client.listEvidence({ workspaceId, agentHash, eventType: 'model.called' });" />

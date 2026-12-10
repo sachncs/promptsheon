@@ -1,0 +1,24 @@
+{
+  "name": "e64237a479857b65fb461b95cf07b7e9",
+  "recordedAt": "2026-12-10T22:57:22.499Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 4096,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nYou are a helpful assistant.\n\n# User input\n{\"input\":\"Summarize this customer support request and identify its urgency.\",\"preview\":true}\n\n# Upstream inputs\n## n1\nThe request didn't include the customer support message itself. The input only contains the instruction, so there's nothing to summarize yet.\n\nPlease paste the customer's message, including any relevant details such as:\n\n- The customer's issue or question\n- Any error messages, order numbers, or account details (remove sensitive personal information if needed)\n- How long the problem has persisted\n- Any deadlines, business impact, or statements like \"urgent\" or \"still waiting\"\n\nOnce you share it, I'll provide:\n\n- **Summary:** a brief description of the issue and what the customer needs\n- **Urgency:** a rating (Low, Medium, High, or Critical) with a short justification"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtsY3aUR2k5RHhUiR93S\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQS0gYKEAgUGAI4AUIIdGhpbmtpbmcSDN45EpjVErQCHgfvARoM/D2ZgnUj8Sta3xlaIjAu06kqcoXG9fUAZXUV8V+xYq9oGMHpDrIVicT57IWqitUk/TDcYNzJ1wRjbsnuYzQq7wUn0haAkxhSd6GcNElf2vQQ7v7l7BJYxDKceEZiZ4hg7jwdKqBsLI0w2D84vLnwvCjMaOJdATvB3zCznIx1Hb4VO8hR/IbgT7112aURrssjLsE2TAloEP0hQKIT+oKJVxocoZBmmbundmWfX/iGW3j7mVnVRpd3+XjSRhUHKyZ6YiEY68+BEIlwNoXrjswsL4xchGBYq6RDUP3u9sn7aanIHdGI9gEXAmHB9K8fFWoSGiW59jwV6znVExY1CaPLUcvJf2RhrBnaSyyK67RTDfHYdnICK6nGOTkX2JO9b/2MXJHkLJ4J1yDhji+glN1/0py9DBdlUmX/em9u1XjTp20rPNf/pO32//5xVdfGeNM+qzEyl/4FZtvQeQctNhZAzR2oV8SzAkBbEzPGMRszIM/k1jJdKBsuHrno/PCm48fyfG1AflYpNKE/mb+C93aYdkWBrTUZHcgiFtoHI/8YFy1xLjnieSW4EpoTUG0Roi+fkRUVGzu0HH/jd6FfjwT9l+zhUPHEBa7kjd6Xu6th2tIbdks7q37kmvPCLoBUqwG482qorZ1476HNjaYJkLjqm6FoQl9nZcOQiYTqTW5Cq6eQIN7/GJz26w2dKkAJx0LFLFKTjbmN1G98+Dfd/qoWf04ndkTYQ62WHuPJxfjGi2p8EbJwhy2rswnjc7zZlsGoH/PPN0XqBf2jvmYE9RLxrVmcA2K72hzmcMY+yoNUT4Ig0X9u84xtsKKBCSdggoxu7FVleQdKnUPyBYFSLmC6bhWNeJPMeyaVg/1MEaGdrGr5/hDzPtXdUGC5bFR+ZJ/tPVLCSdqsosQGu+1WOq6lvjQTDMCcbj5kpPTVAC+x510YR/mpEwpIHK9qrY9r4MGmwRyv3tcdkZJXH9LDllY6f0TqFuoAIuakr98eulFqPbplXCDQZ43c2quqTnxyaVsbIZ3pFRaQKjbjALOCqKPwZlr6u5GKCcnLnFMf5WadLXjtn3fG+4pfQ2+D9lf2CKfiGAE=\"},{\"type\":\"text\",\"text\":\"It looks like the customer support message didn't come through. The input contains only the instruction, so there's nothing to summarize or rate yet.\\n\\nPlease paste the customer's message. Include any of the following that apply:\\n\\n- The customer's issue or question\\n- Error messages, order numbers, or account details (remove sensitive personal information)\\n- How long the problem has been going on\\n- Deadlines, business impact, or phrases like \\\"urgent\\\" or \\\"still waiting\\\"\\n\\nOnce you share it, I'll provide:\\n\\n- **Summary:** a brief description of the issue and what the customer needs\\n- **Urgency:** a rating (Low, Medium, High, or Critical) with a short justification\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":271,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":296,\"output_tokens_details\":{\"thinking_tokens\":88},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "9a0d42c13910e228786a105b65108519",
+  "recordedAt": "2026-12-10T22:58:08.269Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 4096,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nBe precise, cite evidence, and say when you are uncertain.\n\n# User input\n{\"input\":\"\"}"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtsbQwgiFUgUHLNW3MMo\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQSkQYKEAgUGAI4AUIIdGhpbmtpbmcSDOy633aAdGUZ/kWU/hoMWbZLXv8Cp8NrePAdIjCyscAaUB3wXq18WK8sqjUr14nO5mxBZXegRg8zACz0muunMsM1CQpNHWXdpyawXNkqrgXFQBtmVAI+FVB6S7f61UXhgaqMig/w88Q0JmnsdzBmu5bnGNX7nZUyG2/tq02bldi5LS1fiOPwrV6YkPyVm2XKEzmCMfZ+wJbTkc2wjDp0MXSM4+u8Xny9+1a5vQ9cgUGkYvepJIgzFuCcwNb6fbLiAP0sl+79DwXL1wALTpJDRc2v5Vz+Zz1om1N1XJCJb0hrWkTbrZvuj0vgthBYI/3kaffnw0lDJJiTSEP+eOt2l2mW7ew93Cc/gY5c0Sus4D6CV9wr0kHt8ahs6mNhzPBG1XwyZDysq7sGc+7VMuDiiKmNT1Zqo7xVQR7G4Yor5qJGoysYWItzq6TCz34fJ+GOAGJepeFo+ea/APolLfsKH8SU8G1d4VzqIvtXVt7hJKGs1FOgTAK6Ho1NUgK3Ns743O+Ncb97eCCanHBwQWTeNkNUPDkhls1j1Py48Us91h9olgcFmbVAjlngVd2CdRS1NPA5LlWTa6klTAMLAnNymvVeA9zNIOdwdvf74QbfrxduIUT0kzXF1iI3KCJKMYRtvMmbBqHPMLBS5UZGda30qsQnorErm1B++9ZA+RWqCiA5AsfFqq6PRBxkqYaIVwZuSGunpwmDDbk9XHHOdE4UwzANExhr63SrVqyPu8ydD9tprMkxELVwn4t/JzNiOHq1fKEOu6YBIc4hRCNsyFbocOrmGIjfyVkrHXRFz/RzlFXYat6PhxC3qC4qEnnkvsiAyC0d5RdIKZOfUOOChAhLOvGuOGkcCvJp6ykDDKfG48WILmGCz2JWxSZbPLDl1icLvhKhC+pG0AXGN2YrS9kCXOfekpJBiqiVrQht92UOpYtEjQ6Qk1qZup3WoTi6etQZLhbEiUo0s5MlufmcpMxKtLJLY/9rsEC69q3bI5IdXab2hx89dmDBf4QQdTYiUBgB\"},{\"type\":\"text\",\"text\":\"Your message contains an empty input field (`{\\\"input\\\":\\\"\\\"}`), so I don't have a question or task to work on yet.\\n\\nWhat would you like help with? For example, you could:\\n\\n- Ask a factual question, and I'll answer with my confidence level and note any uncertainty.\\n- Share a document, dataset, code, or claim to review or verify.\\n- Request an explanation, comparison, or analysis of a topic.\\n\\nIf you meant to send something and it didn't go through, please resend it.\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":41,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":209,\"output_tokens_details\":{\"thinking_tokens\":62},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

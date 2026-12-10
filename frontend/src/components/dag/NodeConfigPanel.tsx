@@ -184,7 +184,6 @@ export function NodeConfigPanel({ selectedNodeId, manifest, onChange }: NodeConf
               className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
             >
               <option value="custom">Custom / NVIDIA</option>
-              <option value="simulated">Simulated</option>
               <option value="openai">OpenAI</option>
               <option value="anthropic">Anthropic</option>
               <option value="bedrock">Bedrock</option>

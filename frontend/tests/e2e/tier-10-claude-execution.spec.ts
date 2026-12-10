@@ -1,15 +1,23 @@
 import { test, expect, request } from '@playwright/test';
 import { bootstrapAdminViaApi } from './helpers/seed-session';
+import { connectReplayedClaude, REPLAYED_CLAUDE_MODEL } from './helpers/claude';
 
 const BACKEND_PORT = process.env['PROMPTSHEON_E2E_BACKEND_PORT'] ?? '8081';
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
+
+// Everything that reaches the model is fixed, so the request matches its
+// recorded Claude exchange byte for byte on every run.
+const MANIFEST_ID = 'e2e-claude-execution';
+const SYSTEM_PROMPT = 'Answer with the single word that names the city. No punctuation.';
+const QUESTION = 'What is the capital of France?';
+const MODEL = { provider: 'anthropic', modelId: REPLAYED_CLAUDE_MODEL, temperature: 0, maxTokens: 16 };
 
 function agentManifest(id: string): Record<string, unknown> {
   const nodeManifest = {
     id: `${id}-node-manifest`,
     version: 1,
-    prompt: { systemPrompt: 'Return a concise deterministic answer.', userTemplate: '{{input}}' },
-    model: { provider: 'simulated', modelId: 'promptsheon-e2e-simulator', temperature: 0, maxTokens: 256 },
+    prompt: { systemPrompt: SYSTEM_PROMPT, userTemplate: '{{input}}' },
+    model: MODEL,
     runtime: { timeoutMs: 5_000, nodeTimeoutMs: 2_000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 },
     context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
     memory: { enabled: false, type: 'stateless' },
@@ -26,8 +34,8 @@ function agentManifest(id: string): Record<string, unknown> {
   return {
     id,
     version: 1,
-    prompt: { systemPrompt: 'Run the deterministic simulator.', userTemplate: '{{input}}' },
-    model: { provider: 'simulated', modelId: 'promptsheon-e2e-simulator', temperature: 0, maxTokens: 256 },
+    prompt: { systemPrompt: SYSTEM_PROMPT, userTemplate: '{{input}}' },
+    model: MODEL,
     runtime: { timeoutMs: 5_000, nodeTimeoutMs: 2_000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 },
     context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
     memory: { enabled: false, type: 'stateless' },
@@ -38,7 +46,7 @@ function agentManifest(id: string): Record<string, unknown> {
     nodes: [{
       id: 'respond',
       name: 'Respond',
-      description: 'Deterministic simulator response',
+      description: 'Answers the question',
       goal: 'Respond to the input',
       manifest: nodeManifest,
       dependsOn: [],
@@ -49,7 +57,7 @@ function agentManifest(id: string): Record<string, unknown> {
       retry: { kind: 'constant', maxAttempts: 1, baseDelayMs: 100, maxDelayMs: 1_000 },
       conversationManager: { kind: 'sliding-window', windowSize: 4 },
       state: { enabled: false, type: 'stateless' },
-      limits: { outputTokens: 256 },
+      limits: { outputTokens: 16 },
     }],
     edges: [],
     metadata: { capabilityId: 'unknown' },
@@ -58,32 +66,33 @@ function agentManifest(id: string): Record<string, unknown> {
   };
 }
 
-test('tier 10: executes a simulator manifest and exposes trace evidence without an LLM key', async () => {
+test('tier 10: executes a Claude manifest and exposes trace evidence', async () => {
   const ctx = await request.newContext({ baseURL: BACKEND_URL });
   const session = await bootstrapAdminViaApi(BACKEND_URL, {
-    orgName: `Simulator Org ${Date.now()}`,
-    adminEmail: `simulator-${Date.now()}@promptsheon.test`,
+    orgName: `Claude Execution Org ${Date.now()}`,
+    adminEmail: `claude-execution-${Date.now()}@promptsheon.test`,
   });
+  await connectReplayedClaude(ctx, BACKEND_URL, session.apiKey);
   const headers = { Authorization: `Bearer ${session.apiKey}` };
 
   const manifestResponse = await ctx.post('/api/manifests', {
     headers,
-    data: agentManifest(`simulator-${Date.now()}`),
+    data: agentManifest(MANIFEST_ID),
   });
   expect(manifestResponse.ok(), await manifestResponse.text()).toBeTruthy();
   const { hash } = (await manifestResponse.json()) as { hash: string };
 
   const executionResponse = await ctx.post('/api/executions', {
     headers,
-    data: { manifestHash: hash, inputs: { input: 'summarise this fixture' }, preview: true },
+    data: { manifestHash: hash, inputs: { input: QUESTION }, preview: true },
   });
   expect(executionResponse.ok(), await executionResponse.text()).toBeTruthy();
   const execution = (await executionResponse.json()) as {
     status: string;
     nodeResults: Record<string, { output: string }>;
   };
-  expect(execution.status).toBe('completed');
-  expect(execution.nodeResults['respond']?.output).toContain('[simulation:promptsheon-e2e-simulator]');
+  expect(execution.status, JSON.stringify(execution)).toBe('completed');
+  expect(execution.nodeResults['respond']?.output).toMatch(/paris/i);
 
   const tracesResponse = await ctx.get('/api/traces', { headers, params: { page: 1, pageSize: 25, nameLike: `manifest:${hash.slice(0, 12)}` } });
   expect(tracesResponse.ok(), await tracesResponse.text()).toBeTruthy();

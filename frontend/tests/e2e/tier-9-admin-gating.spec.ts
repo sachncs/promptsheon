@@ -74,7 +74,7 @@ test.describe('tier 9: admin gating (server-enforced)', () => {
     await clearClientState(page);
     await seedSession(page, admin);
     await page.goto('/app/settings', { waitUntil: 'domcontentloaded' });
-    // The suite runs on the simulated provider, so change a setting that leaves execution alone,
+    // The suite runs on replayed Claude, so change a setting that leaves the provider alone,
     // to a value no earlier run saved: Save stays disabled when nothing changed.
     await page.getByPlaceholder('365').fill(String(366 + (Date.now() % 3_000)));
     const saveResponse = page.waitForResponse((response) =>

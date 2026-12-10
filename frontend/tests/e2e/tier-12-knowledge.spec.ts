@@ -9,8 +9,10 @@ test.describe('tier 12: knowledge', () => {
     await page.goto('/app/knowledge');
     await expect(page.getByRole('heading', { name: 'Knowledge', level: 1 })).toBeVisible();
 
-    // Every term must name exactly one concept, so each run uses its own headings.
-    const run = Date.now();
+    // The document reaches the curator's prompt, so it is fixed to match its
+    // recorded Claude exchange. Every term must name exactly one concept, which
+    // holds because each suite run starts from a fresh database.
+    const run = 'E2E';
     await page.getByLabel(/^title/i).first().fill(`Plans ${run}`);
     await page.getByLabel(/document text/i).fill(`# Refund window ${run}\nRefunds within 17 days of purchase.\n# Annual plans ${run}\nRefunded pro rata after day 17.`);
     await page.getByRole('button', { name: 'Propose concepts' }).click();

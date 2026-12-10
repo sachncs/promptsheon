@@ -1,0 +1,24 @@
+{
+  "name": "8eb535dd61afafa3cae546f7d10190da",
+  "recordedAt": "2026-12-10T22:57:25.160Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 4096,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nYou are a helpful assistant.\n\n# User input\n{\"input\":\"Summarize this customer support request and identify its urgency.\",\"preview\":true}\n\n# Upstream inputs\n## n2\nIt looks like the customer support message didn't come through. The input contains only the instruction, so there's nothing to summarize or rate yet.\n\nPlease paste the customer's message. Include any of the following that apply:\n\n- The customer's issue or question\n- Error messages, order numbers, or account details (remove sensitive personal information)\n- How long the problem has been going on\n- Deadlines, business impact, or phrases like \"urgent\" or \"still waiting\"\n\nOnce you share it, I'll provide:\n\n- **Summary:** a brief description of the issue and what the customer needs\n- **Urgency:** a rating (Low, Medium, High, or Critical) with a short justification"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChtsYB6A89F6dK9uHqYpE\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQSqQgKEAgUGAI4AUIIdGhpbmtpbmcSDBR6ULQPVzpAnMqS8BoMWOIEkp7h2n/HPfB1IjDJEsOsQlyR5SXEtGvMC2Yrt9bgktt2ljo35yC4c3ROXIFR/XFG2XmyrQdsGRIH8yoqxgcKIFpKQrvEu4TGygiLIDSel0M5FQQVSmKw0M4kNLeD60rTheq/kHlosCfZqvsuBpdHwj3W8D27+pF01aS8rShK1128V3yrQ7p1w3I1q7nUK0b802Lfmhtk/iEUuLYgQIWI95h2DAeMFG8qeeJLd0L6lXs5dn68Uuz+5cnJKZTiN69naWXUmlt1SkFEWgtfzrMhOMwzb8GcP3pi4uyFRTIkP8hKtHJ55OfTIifEAVH3eWqzbtC82509YEWXlrBWXl32hy9TyvYMpsT/Frq0keEKKXk6sg+CBAoaiwbCjVabeYJofi7+TP0OA2QJJr/DEz2SGcDUj6vsn7AKzFrlaQ5Zm6+dQ+M42v//aPCYiw0AsarcRq/6DqJSQ75K7oMruLADkLbD9lnU2Uk2CayYyqzAeGSk42rifffVjwWZmoreDB97h40sEqCm/DvX11JBYrfjdMznQwKBIbtsCYtP1xd+UGa/kOaIbJPY04MBtTYyo3PLXYba/5emjHZ6XZjSnmOXLk5RjKmT7lXrPfyCyoxNkV6jdccrL6guRneHGpNrywsrFfi5O97c41hTKe7jOrrswuJgeMIirxiVkZhWxhPzCtE+KUp1RusCO61Av6Z3kgYV8IlmhEQ9k45Boa/muDZ4ULViv0SmLU80qDn37vQm78PmM+e43EOm9Uo21QjCKbawTYTDMCetgcp8CBF8zA8bJwcvFDEDOAwjb3Lxv4RgjkCv3CIQhFluyXyqL7TIKzqQR+jyNu3YBpDW6mw7G5+UY3ZfUL4Tq3FwIbDZk0S0WqPf/jOAKtbu0bAVeYuuq/mbeK65J3aEbmiNnpChqhJpu/4Vyk/g+kbtmK9xG2yyExksXEDw/YJKQ09dWtkoNs+6+pBuVP4uVYvVMephmFn4MBtU9bjMB84sY33jHFxK+ET05s/vziZoDNaBCS2+ijLIYCpiMnD0BE6DR06LWwmEzQc06JXFHGRAQI9TUJADl1FUf3gHxBxReR8iGXwXz4Sw5w/I1AD4DH/pO+DT0eCigwZM7TBWZfSqWeWR3EWnkK+QQrV2DArl5xKE459y/5N8OId0QWpuEXxdznII7wueNSXbpMJDPD8oVlU4NEFI23fuBVUyGsiuWX0L7c6iJyM2v1gv17zqNQSbghE7bDXPqIpb4u2ex67GcNM3/AFHKPYs7FS+7yXZ/KUvCPSgvKvmeOpMbzvFs6MmYBCb9I48+ORJI9wNDb994XLGj2y4nQQybr63O/dqNmTa9C1ddKwlYdDjgUXW8Jv627oedwUplr++zokYAQ==\"},{\"type\":\"text\",\"text\":\"The support request didn't come through. The input contains only the instruction to summarize and rate urgency, so I don't have a customer message to work with.\\n\\nPlease paste the customer's message. Remove sensitive personal information such as full names, payment details, or passwords. Helpful details include:\\n\\n- The customer's issue or question\\n- Error messages, order numbers, or account references\\n- How long the problem has been occurring\\n- Any deadlines, business impact, or phrases like \\\"urgent\\\" or \\\"still waiting\\\"\\n\\nOnce you share it, I'll provide:\\n\\n- **Summary:** a brief description of the issue and what the customer needs\\n- **Urgency:** a rating of Low, Medium, High, or Critical, with a short justification\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":272,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":371,\"output_tokens_details\":{\"thinking_tokens\":150},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

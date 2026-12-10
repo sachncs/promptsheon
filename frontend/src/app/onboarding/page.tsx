@@ -15,7 +15,7 @@ import { authApi, userApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
-import { DEFAULT_LLM_MODEL } from '@promptsheon/shared/config';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, LLM_PROVIDERS, isLlmProvider, type LlmProvider } from '@promptsheon/shared/config';
 
 const steps = [
   { id: 'welcome', label: 'Welcome', icon: Bot },
@@ -24,27 +24,19 @@ const steps = [
   { id: 'finish', label: 'Finish', icon: CheckCircle2 },
 ];
 
-type Provider = 'openai' | 'anthropic' | 'bedrock' | 'custom' | 'simulated';
-
-const providerDefaults: Record<Provider, { model: string; placeholder: string; baseUrl: string; apiStyle: 'anthropic' | 'openai' }> = {
+const providerDefaults: Record<LlmProvider, { model: string; placeholder: string; baseUrl: string; apiStyle: 'anthropic' | 'openai' }> = {
   openai:    { model: 'gpt-4o-mini',                       placeholder: 'sk-…',                                                                              baseUrl: 'https://api.openai.com',                    apiStyle: 'openai' },
   anthropic: { model: DEFAULT_LLM_MODEL,                  placeholder: 'sk-ant-…',                                                                           baseUrl: 'https://api.anthropic.com',                 apiStyle: 'anthropic' },
   bedrock:   { model: `anthropic.${DEFAULT_LLM_MODEL}`, placeholder: '',                                                                       baseUrl: '',                                          apiStyle: 'anthropic' },
   custom:    { model: '',                                  placeholder: 'paste your model id',                                                                baseUrl: 'https://api.minimax.io/anthropic',          apiStyle: 'anthropic' },
-  simulated: { model: 'promptsheon-simulator',             placeholder: '',                                                                                     baseUrl: '',                                          apiStyle: 'openai' },
 };
 
-const providerLabels: Record<Provider, { title: string; hint: string }> = {
+const providerLabels: Record<LlmProvider, { title: string; hint: string }> = {
   openai:    { title: 'OpenAI',          hint: 'gpt-4o, gpt-4o-mini, gpt-4.1' },
   anthropic: { title: 'Anthropic',       hint: 'claude-haiku-5-5 (priced; recommended)' },
   bedrock:   { title: 'AWS Bedrock',     hint: 'Claude on AWS' },
   custom:    { title: 'Custom endpoint', hint: 'Any OpenAI- or Anthropic-compatible URL' },
-  simulated: { title: 'Local simulator', hint: 'Credential-free deterministic development mode' },
 };
-
-function isProvider(value: string | undefined): value is Provider {
-  return value !== undefined && value in providerDefaults;
-}
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -362,8 +354,8 @@ function LlmStep({
   onBack: () => void;
   onNext: () => void;
 }) {
-  const initialProvider = isProvider(presetProvider) ? presetProvider : 'anthropic';
-  const [provider, setProvider] = React.useState<Provider>(initialProvider);
+  const initialProvider: LlmProvider = isLlmProvider(presetProvider) ? presetProvider : DEFAULT_LLM_PROVIDER;
+  const [provider, setProvider] = React.useState<LlmProvider>(initialProvider);
   const [model, setModel] = React.useState(providerDefaults[initialProvider].model);
   const [apiKey, setApiKey] = React.useState('');
   const [bedrockRegion, setBedrockRegion] = React.useState('us-east-1');
@@ -379,7 +371,7 @@ function LlmStep({
     | { kind: 'error'; message: string }
   >({ kind: 'idle' });
 
-  function selectProvider(next: Provider): void {
+  function selectProvider(next: LlmProvider): void {
     setProvider(next);
     setModel(providerDefaults[next].model);
     setBaseUrl(providerDefaults[next].baseUrl);
@@ -393,9 +385,7 @@ function LlmStep({
       setFormError('Please add a model name before testing the connection.');
       return;
     }
-    if (provider === 'simulated') {
-      // The simulator is intentionally credential-free.
-    } else if (provider === 'bedrock') {
+    if (provider === 'bedrock') {
       if (!bedrockAccess.trim() || !bedrockSecret.trim()) {
         setFormError('Enter the AWS access key id and secret before testing.');
         return;
@@ -415,7 +405,7 @@ function LlmStep({
       const baseReq: Parameters<typeof bootstrapApi.validateLlm>[0] = { provider, model: model.trim() };
       if (provider === 'bedrock') {
         baseReq.bedrock = { region: bedrockRegion, accessKeyId: bedrockAccess.trim(), secretAccessKey: bedrockSecret.trim() };
-      } else if (provider !== 'simulated') {
+      } else {
         baseReq.apiKey = apiKey.trim();
         if (provider === 'custom' && baseUrl.trim()) baseReq.baseUrl = baseUrl.trim();
       }
@@ -432,7 +422,7 @@ function LlmStep({
       const req: Parameters<typeof bootstrapApi.saveLlm>[0] = { provider, model: model.trim() };
       if (provider === 'bedrock') {
         req.bedrock = { region: bedrockRegion, accessKeyId: bedrockAccess.trim(), secretAccessKey: bedrockSecret.trim() };
-      } else if (provider !== 'simulated') {
+      } else {
         req.apiKey = apiKey.trim();
         if (provider === 'custom' && baseUrl.trim()) req.baseUrl = baseUrl.trim();
       }
@@ -453,10 +443,10 @@ function LlmStep({
 
   return (
     <section>
-      <Header title="Choose a model provider" subtitle="Use the local simulator to explore the product loop without credentials, or connect a real provider when you are ready." />
+      <Header title="Choose a model provider" subtitle="Promptsheon runs on Claude: paste an Anthropic API key to connect. OpenAI, AWS Bedrock and compatible endpoints are also supported." />
 
-      <div className="grid gap-2 sm:grid-cols-5">
-        {(Object.keys(providerDefaults) as Provider[]).map((p) => (
+      <div className="grid gap-2 sm:grid-cols-4">
+        {LLM_PROVIDERS.map((p) => (
           <button
             key={p}
             type="button"
@@ -501,11 +491,7 @@ function LlmStep({
             mono
           />
         </Field>
-        {provider === 'simulated' ? (
-          <div className="rounded-lg border border-brand/30 bg-brand/5 px-3 py-3 text-sm text-text-muted">
-            The simulator returns deterministic, clearly labelled responses. It never calls a network provider and does not need an API key.
-          </div>
-        ) : provider === 'bedrock' ? (
+        {provider === 'bedrock' ? (
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Region" htmlFor="region">
               <Input id="region" value={bedrockRegion} onChange={(e) => setBedrockRegion(e.target.value)} />

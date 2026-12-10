@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ThemedSelect } from '@/components/brand/themed-select';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from '@promptsheon/shared/config';
 
 const ParentSpecificationSchema = z.object({
   role: z.string(),
@@ -36,8 +37,8 @@ export default function NewAgentPage({ searchParams }: { searchParams: Promise<{
   const [role, setRole] = useState('Research assistant');
   const [objective, setObjective] = useState('Answer questions with evidence.');
   const [systemPrompt, setSystemPrompt] = useState('Be precise, cite evidence, and say when you are uncertain.');
-  const [provider, setProvider] = useState('simulated');
-  const [model, setModel] = useState('promptsheon-simulator');
+  const [provider, setProvider] = useState<string>(DEFAULT_LLM_PROVIDER);
+  const [model, setModel] = useState<string>(DEFAULT_LLM_MODEL);
   const [owner, setOwner] = useState('workspace team');
   const [changeReason, setChangeReason] = useState('Initial agent specification');
   const [advancedJson, setAdvancedJson] = useState('{}');
