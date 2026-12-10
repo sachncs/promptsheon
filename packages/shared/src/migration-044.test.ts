@@ -1,22 +1,14 @@
-import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import { applyMigrations, type MigrationSql } from './db-migrate.js';
+import { applyMigrations, loadMigrationsFromDirectory, type MigrationSql } from './db-migrate.js';
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'db', 'migrations');
 const DRAFTS_MIGRATION = 44;
 
 function loadMigrations(): MigrationSql[] {
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((file) => file.endsWith('.up.sql'))
-    .map((file) => ({
-      version: Number.parseInt(file.slice(0, 3), 10),
-      name: file,
-      up: readFileSync(join(MIGRATIONS_DIR, file), 'utf-8'),
-    }))
-    .sort((a, b) => a.version - b.version);
+  return loadMigrationsFromDirectory(MIGRATIONS_DIR);
 }
 
 describe('Migration 044 (manifest drafts)', () => {

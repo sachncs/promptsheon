@@ -1,22 +1,26 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import { applyMigrations, type MigrationSql } from './db-migrate.js';
+import {
+  applyMigrations,
+  loadMigrationsFromDirectory,
+  MigrationError,
+  pendingMigrations,
+  type MigrationSql,
+} from './db-migrate.js';
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'db', 'migrations');
 const NOW = '2026-01-01T00:00:00Z';
 
 function loadMigrations(): MigrationSql[] {
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((file) => file.endsWith('.up.sql'))
-    .map((file) => ({
-      version: Number.parseInt(file.slice(0, 3), 10),
-      name: file,
-      up: readFileSync(join(MIGRATIONS_DIR, file), 'utf-8'),
-    }))
-    .sort((a, b) => a.version - b.version);
+  return loadMigrationsFromDirectory(MIGRATIONS_DIR);
+}
+
+function synthetic(version: number, sql = `CREATE TABLE t${version} (id INTEGER);`): MigrationSql {
+  return { version, name: `${String(version).padStart(3, '0')}_t${version}.up.sql`, up: sql };
 }
 
 function migrationsBefore(version: number): MigrationSql[] {
@@ -113,5 +117,148 @@ describe('applyMigrations with foreign-key-disabling migrations', () => {
     applyMigrations(db, loadMigrations());
 
     expect(db.pragma('foreign_keys', { simple: true })).toBe(0);
+  });
+});
+
+describe('loadMigrationsFromDirectory', () => {
+  const directories: string[] = [];
+
+  afterEach(() => {
+    for (const directory of directories) rmSync(directory, { recursive: true, force: true });
+    directories.length = 0;
+  });
+
+  function directoryWith(files: Record<string, string>): string {
+    const directory = mkdtempSync(join(tmpdir(), 'promptsheon-migrations-'));
+    directories.push(directory);
+    for (const [name, sql] of Object.entries(files)) writeFileSync(join(directory, name), sql);
+    return directory;
+  }
+
+  it('loads up migrations in version order and ignores other files', () => {
+    const directory = directoryWith({
+      '002_second.up.sql': 'SELECT 2;',
+      '000_down.sql': '',
+      '001_first.up.sql': 'SELECT 1;',
+      'README.md': '',
+    });
+
+    expect(loadMigrationsFromDirectory(directory)).toEqual([
+      { version: 1, name: '001_first.up.sql', up: 'SELECT 1;' },
+      { version: 2, name: '002_second.up.sql', up: 'SELECT 2;' },
+    ]);
+  });
+
+  it('accepts a version number that was never used', () => {
+    const versions = loadMigrations().map((m) => m.version);
+
+    expect(versions).not.toContain(23);
+    expect(versions).toContain(22);
+    expect(versions).toContain(24);
+  });
+
+  it('rejects a malformed migration file name', () => {
+    const directory = directoryWith({ '01-first.up.sql': 'SELECT 1;' });
+
+    expect(() => loadMigrationsFromDirectory(directory)).toThrow(MigrationError);
+    expect(() => loadMigrationsFromDirectory(directory)).toThrow(/01-first\.up\.sql/);
+  });
+
+  it('rejects two files with the same version', () => {
+    const directory = directoryWith({ '001_first.up.sql': 'SELECT 1;', '001_again.up.sql': 'SELECT 1;' });
+
+    expect(() => loadMigrationsFromDirectory(directory)).toThrow(/migration 1: 001_first\.up\.sql and 001_again\.up\.sql share a version/);
+  });
+
+  it('rejects version zero', () => {
+    const directory = directoryWith({ '000_base.up.sql': 'SELECT 1;' });
+
+    expect(() => loadMigrationsFromDirectory(directory)).toThrow(/migration 0/);
+  });
+});
+
+describe('applyMigrations bookkeeping', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+  });
+
+  afterEach(() => db.close());
+
+  function checksums(): Array<{ version: number; checksum: string | null }> {
+    return db.prepare('SELECT version, checksum FROM _migrations ORDER BY version').all() as Array<{ version: number; checksum: string | null }>;
+  }
+
+  it('records a checksum per migration and reports what it applied', () => {
+    const report = applyMigrations(db, [synthetic(1), synthetic(2)]);
+
+    expect(report).toEqual({ schemaVersion: 2, applied: [1, 2], backfilledChecksums: [] });
+    expect(checksums().map((row) => row.checksum)).toEqual([
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+    ]);
+  });
+
+  it('is a no-op the second time', () => {
+    applyMigrations(db, loadMigrations());
+
+    const report = applyMigrations(db, loadMigrations());
+
+    expect(report.applied).toEqual([]);
+    expect(report.schemaVersion).toBe(Math.max(...loadMigrations().map((m) => m.version)));
+  });
+
+  it('accepts a version number that was never used', () => {
+    expect(applyMigrations(db, [synthetic(1), synthetic(3)]).schemaVersion).toBe(3);
+  });
+
+  it('refuses a database whose schema is newer than this build', () => {
+    applyMigrations(db, [synthetic(1), synthetic(2)]);
+
+    expect(() => applyMigrations(db, [synthetic(1)])).toThrow(/schema v2 is newer than this build \(v1\)/);
+  });
+
+  it('refuses an applied migration whose file has changed', () => {
+    applyMigrations(db, [synthetic(1)]);
+
+    expect(() => applyMigrations(db, [synthetic(1, 'CREATE TABLE t1 (id TEXT);')]))
+      .toThrow(/migration 1: .*changed after it was applied/);
+  });
+
+  it('refuses an applied migration whose file is missing', () => {
+    applyMigrations(db, [synthetic(1), synthetic(2), synthetic(3)]);
+
+    expect(() => applyMigrations(db, [synthetic(1), synthetic(3)])).toThrow(/migration 2: .*no migration file/);
+  });
+
+  it('refuses a pending migration older than the newest applied one', () => {
+    applyMigrations(db, [synthetic(1), synthetic(3)]);
+
+    expect(() => applyMigrations(db, [synthetic(1), synthetic(2), synthetic(3)]))
+      .toThrow(/migration 2: .*migration 3 is already applied/);
+    expect(appliedVersions(db)).toEqual([1, 3]);
+  });
+
+  it('backfills checksums recorded before checksums existed', () => {
+    db.exec(`CREATE TABLE _migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL,
+      applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+    db.exec('CREATE TABLE t1 (id INTEGER)');
+    db.prepare('INSERT INTO _migrations (version, name, applied_at) VALUES (1, ?, ?)').run('001_t1.up.sql', NOW);
+
+    const report = applyMigrations(db, [synthetic(1), synthetic(2)]);
+
+    expect(report).toEqual({ schemaVersion: 2, applied: [2], backfilledChecksums: [1] });
+    expect(checksums().every((row) => row.checksum !== null)).toBe(true);
+    expect(applyMigrations(db, [synthetic(1), synthetic(2)]).backfilledChecksums).toEqual([]);
+  });
+
+  it('lists pending migrations without changing the database', () => {
+    expect(pendingMigrations(db, [synthetic(1)]).map((m) => m.version)).toEqual([1]);
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = '_migrations'").get()).toBeUndefined();
+
+    applyMigrations(db, [synthetic(1)]);
+
+    expect(pendingMigrations(db, [synthetic(1), synthetic(2)]).map((m) => m.version)).toEqual([2]);
   });
 });

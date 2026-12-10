@@ -1,25 +1,18 @@
-import { readdir, readFile } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type Database from 'better-sqlite3';
-import { applyMigrations, type MigrationSql } from '@promptsheon/shared';
+import { applyMigrations, loadMigrationsFromDirectory, type MigrationReport } from '@promptsheon/shared';
+
+const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'shared', 'db', 'migrations');
 
 /**
- * Applies every pending migration in order and records it. Safe to run on every boot; already
- * applied migrations are skipped.
+ * Applies every pending migration in order and records it with its checksum. Safe to run on every
+ * boot; already applied migrations are skipped.
+ *
+ * @returns the schema version reached and what changed; callers should log backfilled checksums
+ * @throws MigrationError when the database is newer than this build, an applied migration's file
+ *   is missing or changed, or a pending migration is older than an applied one
  */
-export async function runMigrations(db: Database.Database): Promise<void> {
-  const currentDir = dirname(fileURLToPath(import.meta.url));
-  const migrationDir = join(currentDir, '..', '..', '..', 'shared', 'db', 'migrations');
-
-  const files = await readdir(migrationDir);
-  const migrations: MigrationSql[] = [];
-  for (const f of files) {
-    if (!f.endsWith('.up.sql')) continue;
-    const version = parseInt(f.split('_')[0], 10);
-    if (Number.isNaN(version) || version === 0) continue;
-    const up = await readFile(join(migrationDir, f), 'utf-8');
-    migrations.push({ version, name: f, up });
-  }
-  applyMigrations(db, migrations);
+export async function runMigrations(db: Database.Database): Promise<MigrationReport> {
+  return applyMigrations(db, loadMigrationsFromDirectory(MIGRATIONS_DIR));
 }

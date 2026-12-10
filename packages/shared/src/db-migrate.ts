@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 
 /** A migration already applied to a database. */
@@ -14,6 +17,19 @@ export interface MigrationSql {
   up: string;
 }
 
+/** What {@link applyMigrations} did to a database. */
+export interface MigrationReport {
+  /** Highest applied migration version afterwards; 0 when none is applied. */
+  schemaVersion: number;
+  /** Versions applied by this call, oldest first. */
+  applied: number[];
+  /**
+   * Versions applied before checksums were recorded, whose checksum was taken from the current
+   * file on trust. Callers should log them.
+   */
+  backfilledChecksums: number[];
+}
+
 /** Raised when a migration cannot be applied or the recorded migrations cannot be trusted. */
 export class MigrationError extends Error {
   /**
@@ -25,6 +41,12 @@ export class MigrationError extends Error {
     this.name = 'MigrationError';
   }
 }
+
+/** Name of an `up` migration file: a three-digit version, a snake_case description. */
+const MIGRATION_FILE_NAME = /^(\d{3})_[a-z0-9_]+\.up\.sql$/;
+
+/** Suffix that marks a file as an `up` migration; other files in the directory are ignored. */
+const UP_MIGRATION_SUFFIX = '.up.sql';
 
 /**
  * Matches a migration that turns foreign key enforcement off, which it does to rebuild a table
@@ -43,9 +65,140 @@ interface ForeignKeyViolation {
   fkid: number;
 }
 
+/** A row of `_migrations`; `checksum` is null for rows written before checksums existed. */
+interface AppliedRow {
+  version: number;
+  checksum: string | null;
+}
+
+/** The validated difference between the migration files and a database. */
+interface MigrationPlan {
+  pending: MigrationSql[];
+  backfill: MigrationSql[];
+}
+
+/**
+ * Reads every `NNN_description.up.sql` file in a directory, oldest first. Other files (such as
+ * `000_down.sql`) are ignored. Version numbers need not be contiguous: a number that was never
+ * used is not a gap.
+ *
+ * @throws MigrationError when an `.up.sql` file is misnamed, numbered 0, or shares its version
+ */
+export function loadMigrationsFromDirectory(directory: string): MigrationSql[] {
+  const byVersion = new Map<number, MigrationSql>();
+  for (const name of readdirSync(directory).sort()) {
+    if (!name.endsWith(UP_MIGRATION_SUFFIX)) continue;
+    const match = MIGRATION_FILE_NAME.exec(name);
+    if (!match?.[1]) {
+      throw new MigrationError(undefined, `migration file ${name} is not named NNN_description.up.sql`);
+    }
+    const version = Number.parseInt(match[1], 10);
+    if (version === 0) throw new MigrationError(version, `${name}: versions start at 1`);
+    const existing = byVersion.get(version);
+    if (existing) throw new MigrationError(version, `${name} and ${existing.name} share a version`);
+    byVersion.set(version, { version, name, up: readFileSync(join(directory, name), 'utf-8') });
+  }
+  return [...byVersion.values()].sort((a, b) => a.version - b.version);
+}
+
+/**
+ * SHA-256 of a migration's SQL as read. Line endings are part of the hash, so a checkout that
+ * converts them changes it.
+ */
+function checksumOf(migration: MigrationSql): string {
+  return createHash('sha256').update(migration.up, 'utf8').digest('hex');
+}
+
+function hasMigrationsTable(db: Database.Database): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_migrations'").get() !== undefined;
+}
+
+function hasChecksumColumn(db: Database.Database): boolean {
+  const columns = db.prepare("SELECT name FROM pragma_table_info('_migrations')").all() as Array<{ name: string }>;
+  return columns.some((column) => column.name === 'checksum');
+}
+
+function readAppliedRows(db: Database.Database): AppliedRow[] {
+  if (!hasMigrationsTable(db)) return [];
+  const checksum = hasChecksumColumn(db) ? 'checksum' : 'NULL AS checksum';
+  return db.prepare(`SELECT version, ${checksum} FROM _migrations ORDER BY version`).all() as AppliedRow[];
+}
+
+/**
+ * Compares the migration files with what the database records and refuses anything that cannot
+ * be reconciled safely: a schema newer than these files, an applied migration whose file is
+ * missing or changed, or a pending migration older than one already applied.
+ */
+function planMigrations(db: Database.Database, migrations: MigrationSql[]): MigrationPlan {
+  const files = new Map<number, MigrationSql>();
+  for (const migration of migrations) {
+    if (!Number.isInteger(migration.version) || migration.version < 1) {
+      throw new MigrationError(migration.version, `${migration.name}: versions must be positive integers`);
+    }
+    if (files.has(migration.version)) throw new MigrationError(migration.version, 'listed more than once');
+    files.set(migration.version, migration);
+  }
+
+  const applied = readAppliedRows(db);
+  const newestFile = Math.max(0, ...files.keys());
+  const newestApplied = Math.max(0, ...applied.map((row) => row.version));
+  if (newestApplied > newestFile) {
+    throw new MigrationError(
+      undefined,
+      `database schema v${newestApplied} is newer than this build (v${newestFile}); refusing to start`,
+    );
+  }
+
+  const backfill: MigrationSql[] = [];
+  for (const row of applied) {
+    const file = files.get(row.version);
+    if (!file) throw new MigrationError(row.version, 'is recorded as applied but has no migration file');
+    if (row.checksum === null) backfill.push(file);
+    else if (row.checksum !== checksumOf(file)) {
+      throw new MigrationError(row.version, `${file.name} changed after it was applied (checksum mismatch)`);
+    }
+  }
+
+  const appliedVersions = new Set(applied.map((row) => row.version));
+  const pending = [...files.values()]
+    .filter((migration) => !appliedVersions.has(migration.version))
+    .sort((a, b) => a.version - b.version);
+  const outOfOrder = pending.find((migration) => migration.version < newestApplied);
+  if (outOfOrder) {
+    throw new MigrationError(
+      outOfOrder.version,
+      `is pending but migration ${newestApplied} is already applied; refusing to apply out of order`,
+    );
+  }
+  return { pending, backfill };
+}
+
+/**
+ * Lists the migrations that {@link applyMigrations} would apply, oldest first, without changing
+ * the database.
+ *
+ * @throws MigrationError under the same conditions as {@link applyMigrations}
+ */
+export function pendingMigrations(db: Database.Database, migrations: MigrationSql[]): MigrationSql[] {
+  return planMigrations(db, migrations).pending;
+}
+
+function ensureMigrationsTable(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS _migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      checksum TEXT
+    )
+  `);
+  // Databases created before checksums were recorded lack the column.
+  if (!hasChecksumColumn(db)) db.exec('ALTER TABLE _migrations ADD COLUMN checksum TEXT');
+}
+
 function recordMigration(db: Database.Database, migration: MigrationSql): void {
-  db.prepare('INSERT INTO _migrations (version, name, applied_at) VALUES (?, ?, ?)')
-    .run(migration.version, migration.name, new Date().toISOString());
+  db.prepare('INSERT INTO _migrations (version, name, applied_at, checksum) VALUES (?, ?, ?, ?)')
+    .run(migration.version, migration.name, new Date().toISOString(), checksumOf(migration));
 }
 
 function describeViolations(violations: ForeignKeyViolation[]): string {
@@ -81,39 +234,40 @@ function applyWithoutForeignKeys(db: Database.Database, migration: MigrationSql)
 
 /**
  * Apply a batch of SQL migrations to the database in version order.
- * Each migration is applied in a transaction with its _migrations row.
+ * Each migration is applied in a transaction with its _migrations row and the SHA-256 of its SQL.
  * Already-applied migrations (by version) are skipped.
+ *
+ * Before anything is applied the recorded migrations are checked against `migrations`: every
+ * applied version must still have a file with an unchanged checksum, the database must not be
+ * newer than the newest file, and no pending migration may be older than an applied one. Version
+ * numbers that were never used are not gaps. Rows recorded before checksums existed get the
+ * checksum of the current file and are listed in the report.
  *
  * A migration that runs `PRAGMA foreign_keys = OFF` is applied with enforcement switched off
  * outside its transaction, then checked with `PRAGMA foreign_key_check` before it commits; the
  * connection's previous setting is restored afterwards.
  *
+ * Run it from one process at a time: concurrent migrators are not coordinated.
+ *
  * @param db better-sqlite3 database connection
  * @param migrations list of migration SQL with version numbers
- * @throws MigrationError when a foreign-key-disabling migration leaves violations behind
+ * @returns the resulting schema version and what this call changed
+ * @throws MigrationError when the recorded migrations cannot be reconciled with `migrations`, or
+ *   when a foreign-key-disabling migration leaves violations behind
  */
 export function applyMigrations(
   db: Database.Database,
   migrations: MigrationSql[],
-): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS _migrations (
-      version INTEGER PRIMARY KEY,
-      name TEXT NOT NULL,
-      applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
+): MigrationReport {
+  const { pending, backfill } = planMigrations(db, migrations);
+  ensureMigrationsTable(db);
 
-  const applied = new Set<number>(
-    (db.prepare('SELECT version FROM _migrations').all() as Array<{ version: number }>).map(
-      (r) => r.version,
-    ),
-  );
+  const setChecksum = db.prepare('UPDATE _migrations SET checksum = ? WHERE version = ?');
+  db.transaction(() => {
+    for (const migration of backfill) setChecksum.run(checksumOf(migration), migration.version);
+  })();
 
-  const sorted = [...migrations].sort((a, b) => a.version - b.version);
-
-  for (const migration of sorted) {
-    if (applied.has(migration.version)) continue;
+  for (const migration of pending) {
     if (DISABLES_FOREIGN_KEYS.test(migration.up)) {
       applyWithoutForeignKeys(db, migration);
       continue;
@@ -123,6 +277,13 @@ export function applyMigrations(
       recordMigration(db, migration);
     })();
   }
+
+  const appliedRows = readAppliedRows(db);
+  return {
+    schemaVersion: appliedRows.at(-1)?.version ?? 0,
+    applied: pending.map((migration) => migration.version),
+    backfilledChecksums: backfill.map((migration) => migration.version),
+  };
 }
 
 /** Lists the migrations recorded as applied, oldest first. */
