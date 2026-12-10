@@ -381,6 +381,16 @@ export interface GatewayCallOptions {
 export const DEFAULT_GATEWAY_CAPABILITY = 'gateway';
 
 /** What a failed call still cost: a provider may bill for an answer that was then rejected. */
+/** Priced cost of `content` streamed for `prompt` when the provider reported no usage; 0 when `model` has no price. */
+function estimatedCostUsd(model: string, prompt: string, content: string): number {
+  return computeCostUsd(model, {
+    inputTokens: LlmRouter.estimateTokens(prompt),
+    outputTokens: LlmRouter.estimateTokens(content),
+    cacheReadInputTokens: 0,
+    cacheWriteInputTokens: 0,
+  }) ?? 0;
+}
+
 function billedCostOf(error: unknown): number {
   return error instanceof ProviderError ? error.billed?.costUsd ?? 0 : 0;
 }
@@ -487,7 +497,8 @@ export class Gateway {
   /**
    * Streams uncached provider output and persists the complete response on
    * success. Spend is admitted before the first chunk and booked from the
-   * final chunk's usage, or from what a failed provider billed.
+   * final chunk's usage, from what a failed provider billed, or, for text
+   * streamed without reported usage, from a character-count estimate.
    *
    * @throws CostCapExceededError when the spend gate refuses the requested target.
    */
@@ -507,7 +518,8 @@ export class Gateway {
       let content = '';
       let sawChunk = false;
       let final: LlmStreamChunk | undefined;
-      let spentUsd = 0;
+      // Left unset when the provider reported no usage for what it streamed; see the `finally` below.
+      let spentUsd: number | undefined;
       const hold = this.admitAttempt(request, target, opts, lastError);
       try {
         // A provider is only eligible for fallback before its first emitted
@@ -549,12 +561,15 @@ export class Gateway {
         }
         return;
       } catch (err) {
-        spentUsd = billedCostOf(err);
+        const billedUsd = billedCostOf(err);
+        spentUsd = billedUsd > 0 || !sawChunk ? billedUsd : undefined;
         lastError = err;
         if (sawChunk || request.signal?.aborted || isRequestFault(err)) throw err;
       } finally {
-        // Also runs when the consumer stops reading early, so the hold is never leaked.
-        hold.settle(spentUsd);
+        // Also runs when the consumer stops reading early, so the hold is never leaked. Text
+        // already streamed without reported usage (no final chunk, an early stop, a mid-stream
+        // failure) was produced and usually billed, so its estimated cost is booked.
+        hold.settle(spentUsd ?? estimatedCostUsd(model, request.prompt, content));
       }
     }
     throw lastError ?? new Error('all providers in fallback chain failed');
