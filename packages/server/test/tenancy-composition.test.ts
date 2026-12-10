@@ -1,0 +1,96 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type Database from 'better-sqlite3';
+import { registerRoutes, type AppDeps } from '../src/routes/index.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { buildRepos } from '../src/repos/factory.js';
+import { AuditChain } from '../src/audit/chain.js';
+import { SseHub } from '../src/sse/hub.js';
+import type { OrgContext } from '../src/middleware/org-context.js';
+import { buildTestDb } from './helpers/db.js';
+import { testOrgContext } from './helpers/org-context.js';
+import { seedRelease, seedTenant, type SeededTenant } from './tenancy-fixtures.js';
+
+/**
+ * Stand-in for collaborators these tests never reach: any property read or
+ * call yields another stand-in, so route registration can run without them.
+ */
+function unused(): never {
+  const target = function stub() { /* never invoked by the routes under test */ };
+  const proxy: unknown = new Proxy(target, {
+    get: (_target, property) => (property === 'then' ? undefined : proxy),
+    apply: () => proxy,
+    construct: () => proxy as object,
+  });
+  return proxy as never;
+}
+
+/**
+ * Registers every route through the real composition (`registerRoutes`) over
+ * real repositories, so a tenant-scoped route that the composition wires
+ * without its organization collaborators fails here, not in production.
+ */
+describe('tenant-scoped routes through the route composition', () => {
+  let app: FastifyInstance;
+  let db: Database.Database;
+  let hub: SseHub;
+  let caller: OrgContext | undefined;
+  let a: SeededTenant;
+
+  beforeEach(async () => {
+    db = buildTestDb();
+    a = seedTenant(db, 'a');
+    seedTenant(db, 'b');
+    const repos = buildRepos(db);
+    hub = new SseHub();
+    const real: Partial<AppDeps> = {
+      nodeEnvironment: 'test',
+      authEnabled: true,
+      db,
+      evalRouteConfig: { allowedHosts: [], allowPrivateNetworks: false },
+      scheduleRepo: repos.schedule,
+      manifestRepo: repos.manifest,
+      releaseRepo: repos.release,
+      sseHub: hub,
+      auditChain: new AuditChain(db, false),
+      getActiveGoals: () => [],
+      e2eSessionEnabled: false,
+      allowUnpricedModels: false,
+    };
+    const deps = new Proxy(real, {
+      get: (target, property: string) => (property in target ? target[property as keyof AppDeps] : unused()),
+    }) as AppDeps;
+
+    app = Fastify({ logger: false });
+    registerErrorHandler(app);
+    app.addHook('preHandler', async (request) => {
+      if (caller) request.orgContext = caller;
+    });
+    await registerRoutes(app, deps);
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    caller = undefined;
+    hub.destroy();
+    await app.close();
+    db.close();
+  });
+
+  it('serves schedules to the owning organization and hides them from another', async () => {
+    caller = testOrgContext(a.orgId, 'admin', a.userId);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/schedules',
+      payload: { workspaceId: a.workspaceId, releaseId: seedRelease(db, a), kind: 'eval', cron: '0 * * * *' },
+    });
+    expect(created.statusCode).toBe(201);
+    const { id } = created.json<{ id: string }>();
+    expect((await app.inject({ method: 'GET', url: '/api/schedules' })).json()).toMatchObject({ total: 1 });
+    expect((await app.inject({ method: 'GET', url: `/api/schedules/${id}` })).statusCode).toBe(200);
+
+    caller = testOrgContext('org-b', 'admin', 'user-b');
+    expect((await app.inject({ method: 'GET', url: '/api/schedules' })).json()).toMatchObject({ total: 0 });
+    expect((await app.inject({ method: 'GET', url: `/api/schedules/${id}` })).statusCode).toBe(404);
+  });
+});

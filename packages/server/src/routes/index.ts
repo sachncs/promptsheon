@@ -270,7 +270,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerEvalRoutes(app, deps.evalRepo, deps.evalAgent, deps.evalRouteConfig, deps.datasetRepo);
   registerPreconditionRoutes(app, deps.preconditionRepo);
   registerAlertRoutes(app, deps.alertRepo);
-  registerScheduleRoutes(app, new ScheduleService(deps.scheduleRepo));
+  registerScheduleRoutes(app, new ScheduleService(deps.scheduleRepo), deps.scheduleRepo);
   registerSettingsRoutes(app, deps.settingsResolver);
   registerSseRoutes(app, deps.sseHub);
   registerSelfEvolveRoutes(app, deps.selfEvolve);

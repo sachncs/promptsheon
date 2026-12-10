@@ -28,16 +28,15 @@ export interface ScheduleOrgScope {
  *
  * Every route works within the caller's organization: a schedule is owned through its
  * workspace, and one can be created only for a release of the caller's own workspace.
- * Another organization's schedule, workspace or release answers 404. Without `scope`
- * ownership cannot be proven, so lists are empty and every lookup answers 404.
+ * Another organization's schedule, workspace or release answers 404.
  */
-export function registerScheduleRoutes(app: FastifyInstance, service: ScheduleService, scope?: ScheduleOrgScope) {
+export function registerScheduleRoutes(app: FastifyInstance, service: ScheduleService, scope: ScheduleOrgScope) {
   app.get('/api/schedules', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const parsed = parseQuery(reply, PaginationSchema, request.query);
     if (!parsed.ok) return;
-    return reply.send(scope?.findManyInOrg(organizationId, parsed.data) ?? { items: [], total: 0 });
+    return reply.send(scope.findManyInOrg(organizationId, parsed.data));
   });
 
   app.get('/api/schedules/:id', async (request, reply) => {
@@ -45,7 +44,7 @@ export function registerScheduleRoutes(app: FastifyInstance, service: ScheduleSe
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ScheduleParamsSchema, request.params);
     if (!parsedParams.ok) return;
-    const item = scope?.findByIdInOrg(parsedParams.data.id, organizationId);
+    const item = scope.findByIdInOrg(parsedParams.data.id, organizationId);
     if (!item) return reply.code(404).send(NOT_FOUND);
     return reply.send(item);
   });
@@ -55,7 +54,7 @@ export function registerScheduleRoutes(app: FastifyInstance, service: ScheduleSe
     if (!organizationId) return;
     const parsed = parseBody(reply, CreateScheduleSchema, request.body);
     if (!parsed.ok) return;
-    if (!scope?.isReleaseInWorkspaceOfOrg(parsed.data.releaseId, parsed.data.workspaceId, organizationId)) {
+    if (!scope.isReleaseInWorkspaceOfOrg(parsed.data.releaseId, parsed.data.workspaceId, organizationId)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found in workspace' } });
     }
     try {
@@ -76,7 +75,7 @@ export function registerScheduleRoutes(app: FastifyInstance, service: ScheduleSe
     const { id } = parsedParams.data;
     const parsed = parseBody(reply, UpdateScheduleSchema, request.body);
     if (!parsed.ok) return;
-    if (!scope?.findByIdInOrg(id, organizationId)) return reply.code(404).send(NOT_FOUND);
+    if (!scope.findByIdInOrg(id, organizationId)) return reply.code(404).send(NOT_FOUND);
     try {
       return reply.send(service.update(id, parsed.data));
     } catch (error) {
@@ -93,7 +92,7 @@ export function registerScheduleRoutes(app: FastifyInstance, service: ScheduleSe
     const parsedParams = parseParams(reply, ScheduleParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    if (!scope?.findByIdInOrg(id, organizationId)) return reply.code(404).send(NOT_FOUND);
+    if (!scope.findByIdInOrg(id, organizationId)) return reply.code(404).send(NOT_FOUND);
     service.delete(id);
     return reply.code(204).send();
   });

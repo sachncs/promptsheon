@@ -19,7 +19,9 @@ describe('ScheduleRepo read models', () => {
         enabled INTEGER NOT NULL,
         created_at TEXT NOT NULL,
         created_by TEXT NOT NULL
-      )
+      );
+      CREATE TABLE workspaces (id TEXT PRIMARY KEY, org_id TEXT);
+      INSERT INTO workspaces (id, org_id) VALUES ('workspace-1', 'org-1');
     `);
     db.prepare(
       `INSERT INTO schedules
@@ -31,6 +33,7 @@ describe('ScheduleRepo read models', () => {
     expect(schedule).toMatchObject({
       id: 'schedule-1',
       workspaceId: 'workspace-1',
+      organizationId: 'org-1',
       releaseId: 'release-1',
       webhookPath: '/hook',
       nextFireAt: '2020-01-01T00:00:00.000Z',
