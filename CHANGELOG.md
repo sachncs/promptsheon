@@ -83,6 +83,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Manifests were identified by content hash across every organization.
+  Saving content another capability already had moved the stored manifest,
+  and its maker-checker votes, to the new capability; a draft saved without
+  a capability, and `GET /api/manifests/:hash`, were readable by every
+  organization; `POST /api/manifests` accepted another organization's
+  capability; and goal-evolution history was shared by identical manifests.
+  A manifest is now identified by organization and hash (migration 079):
+  each organization keeps its own copy, votes and evolution state, and every
+  manifest read, vote and run is scoped to the caller's organization.
+- A manifest registered from raw JSON (capability versions, releases and
+  promoted proposals) read back with no nodes unless the same content had
+  also been saved through `POST /api/manifests`. Manifests are now read from
+  their stored JSON.
 - Injected node failures never fired, because the executor looked them up
   without the run's organization.
 - Budget and per-user quota routes let a request with no organization read

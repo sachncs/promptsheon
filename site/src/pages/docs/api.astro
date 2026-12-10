@@ -92,6 +92,7 @@ GET  /api/capabilities/:id/self-evolve/cycles?limit=N</code></pre>
 
   <h2>Recent changes</h2>
   <ul>
+    <li>Manifests belong to the organization that stores them. <code>GET /api/manifests/:hash</code>, approvals and executions see only the caller's organization's manifests, and <code>POST /api/manifests</code> answers 404 for a capability of another organization.</li>
     <li>Cost rollups (<code>/api/analytics/cost</code> and the budget forecast) are scoped to the requesting organization. Earlier builds could include other tenants' spend.</li>
     <li>Failed schedule fires advance to the next cron slot instead of retrying immediately. Only <code>self-evolve</code> schedules have a handler; eval and release-rotation schedules are disabled on their first fire.</li>
     <li>Self-evolution state and cycles are new endpoints; cycles persist in <code>self_evolve_cycles</code>.</li>
