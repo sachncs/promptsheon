@@ -21,6 +21,7 @@ The following evidence was produced from the repository and hosted CI run
 | Container build and readiness smoke check | Pass | CI `48437936207` |
 | Credential-free reliability baselines | Pass | CI `48437936207` |
 | Backup and restore drill | Pass at 1.4 million rows | `pnpm db:restore-drill` with 200,000 traces: 1,638 MiB, backup 2.4 s, restore 5.3 s, integrity `ok`, all 111 tables, 75 migrations and the audit chain identical; local arm64 storage, see [incident response](incident-response.md#restore-drill) |
+| Worker crash | Pass | `worker-crash.test.ts` kills a worker process with SIGKILL in the middle of a job; another worker reclaims the expired lease and resumes from the checkpoints, re-running only the interrupted step |
 | Queue load at 100,000 jobs, 64 organizations | Pass | 11,321 claims/s, p95 0.053 ms, exactly once; see [capacity](capacity.md) |
 | LLM provider credential usage | Not used | All browser and execution checks use the deterministic simulator; live evals are a separate, manual job |
 
@@ -48,7 +49,9 @@ open before an enterprise GA declaration:
    substitute for the complete enterprise identity lifecycle.
 3. Representative production load, soak, stress, provider-outage, worker-crash,
    and database-restart reports from the target deployment, and the restore
-   drill run on its storage.
+   drill run on its storage. The worker-crash, queue-load and restore checks
+   above are local; they show the mechanisms work, not the deployment's
+   numbers.
 4. LLM-judge calibration against human labels: the labelling file in
    `packages/server/evals/labels` has no human verdicts yet, so judge
    agreement (TPR, TNR, Cohen's kappa) is unmeasured.
