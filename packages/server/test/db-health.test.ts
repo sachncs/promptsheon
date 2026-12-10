@@ -17,11 +17,11 @@ describe('database health probe', () => {
 
   afterEach(() => db.close());
 
-  it('answers readiness without scanning the database', () => {
-    const probe = new SqliteHealthProbe(db);
+  it('never scans the database; runMigrations does that once at boot', () => {
     const prepare = vi.spyOn(db, 'prepare');
     const pragma = vi.spyOn(db, 'pragma');
 
+    const probe = new SqliteHealthProbe(db);
     for (let probeCall = 0; probeCall < 3; probeCall += 1) expect(probe.quickCheck()).toBe(true);
 
     const statements = [...prepare.mock.calls, ...pragma.mock.calls].map(([sql]) => String(sql).toLowerCase());

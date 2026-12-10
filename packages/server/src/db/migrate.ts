@@ -46,6 +46,19 @@ async function backupBeforeMigrating(db: Database.Database, version: number, dir
 }
 
 /**
+ * Runs `PRAGMA quick_check` once. It reads every page, so it belongs at boot, not in readiness
+ * probes that arrive every few seconds.
+ *
+ * @throws Error carrying SQLite's first finding when the database is damaged
+ */
+function assertQuickCheckPasses(db: Database.Database): void {
+  const result: unknown = db.pragma('quick_check', { simple: true });
+  if (result !== 'ok') {
+    throw new Error(`database ${db.name} failed PRAGMA quick_check, refusing to start: ${String(result)}`);
+  }
+}
+
+/**
  * Applies every pending migration in order and records it with its checksum. Safe to run on every
  * boot; already applied migrations are skipped.
  *
@@ -53,14 +66,19 @@ async function backupBeforeMigrating(db: Database.Database, version: number, dir
  * is first backed up to `pre-migrate-v<version>-<timestamp>.sqlite` in the backup directory. A
  * fresh or in-memory database has nothing to lose and is not backed up.
  *
+ * Before anything else the database must pass `PRAGMA quick_check`; this is the server's one
+ * integrity scan per boot, so a damaged database stops the server instead of being migrated.
+ *
  * @returns the schema version reached, what changed and the backup taken; callers should log
  *   backfilled checksums
  * @throws MigrationError when the database is newer than this build, an applied migration's file
  *   is missing or changed, or a pending migration is older than an applied one
- * @throws Error when the backup cannot be written or verified; nothing is migrated then
+ * @throws Error when the database fails `quick_check`, or the backup cannot be written or
+ *   verified; nothing is migrated then
  */
 export async function runMigrations(db: Database.Database, options: RunMigrationsOptions = {}): Promise<MigrationRun> {
   const migrations = loadMigrationsFromDirectory(MIGRATIONS_DIR);
+  assertQuickCheckPasses(db);
   const currentVersion = schemaVersion(db);
   let backupPath: string | null = null;
   if (!db.memory && currentVersion > 0 && pendingMigrations(db, migrations).length > 0) {
