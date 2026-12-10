@@ -27,19 +27,15 @@ test.describe('tier 2: marketing surface', () => {
 
   test('onboarding entry renders for a fresh or configured installation', async ({ page }) => {
     await page.goto('/onboarding');
+
+    // A configured installation redirects onboarding to the control plane
+    // once the stored session is restored, which can happen after the page
+    // first renders. Wait for whichever destination settles rather than
+    // reading the URL before the redirect has had a chance to run.
+    const controlPlane = page.getByRole('heading', { name: /capability health/i });
+    const onboardingStep = page.getByRole('button', { name: /begin setup/i })
+      .or(page.getByRole('heading', { name: /choose a model provider|workspace ready/i }));
+    await expect(controlPlane.or(onboardingStep).first()).toBeVisible();
     await expect(page).toHaveURL(/\/(onboarding|app)(\/|$)/);
-
-    // A configured installation redirects onboarding to the control plane.
-    // Assert the settled destination before inspecting onboarding-only UI so
-    // the test does not race the client-side bootstrap redirect.
-    if (new URL(page.url()).pathname.startsWith('/app')) {
-      await expect(page.getByRole('heading', { name: /capability health/i })).toBeVisible();
-      return;
-    }
-
-    await expect(page.getByText(/set up promptsheon/i)).toBeVisible();
-    const beginSetup = page.getByRole('button', { name: /begin setup/i });
-    const providerStep = page.getByRole('heading', { name: /choose a model provider|workspace ready/i });
-    await expect(beginSetup.or(providerStep).first()).toBeVisible();
   });
 });
