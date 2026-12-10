@@ -12,7 +12,6 @@ test.describe('tier 10: responsive visitor and app surfaces', () => {
   test.beforeAll(async ({ baseURL }) => {
     if (baseURL) {
       session = await bootstrapAdminViaApi(baseURL, {
-        baseUrl: baseURL,
         orgName: 'Responsive Org',
         adminName: 'Responsive Admin',
         adminEmail: 'responsive@promptsheon.test',

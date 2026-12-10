@@ -57,7 +57,6 @@ test.describe('tier 1: route smoke (authenticated)', () => {
   test.beforeAll(async ({ baseURL }) => {
     if (!cachedSession && baseURL) {
       cachedSession = await bootstrapAdminViaApi(baseURL, {
-        baseUrl: baseURL,
         orgName: 'Tier1 Org',
         adminName: 'Tier1 Admin',
         adminEmail: 'tier1@promptsheon.test',

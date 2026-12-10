@@ -20,8 +20,8 @@ export interface SessionInfo {
   completedAt: string;
 }
 
+/** Optional overrides for the bootstrapped admin; the API base URL is the first argument. */
 export interface SeedOptions {
-  baseUrl: string;
   orgName?: string;
   adminName?: string;
   adminEmail?: string;

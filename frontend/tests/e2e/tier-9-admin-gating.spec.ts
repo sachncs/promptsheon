@@ -19,7 +19,6 @@ test.describe('tier 9: admin gating (server-enforced)', () => {
   test.beforeAll(async ({ baseURL }) => {
     if (!admin && baseURL) {
       admin = await bootstrapAdminViaApi(baseURL, {
-        baseUrl: baseURL,
         orgName: 'Tier9 Org',
         adminName: 'Tier9 Admin',
         adminEmail: 'tier9@promptsheon.test',

@@ -6,7 +6,6 @@ test.describe('tier 11: browser execution journey', () => {
     if (!baseURL) throw new Error('baseURL not provided');
 
     const admin: SessionInfo = await bootstrapAdminViaApi(baseURL, {
-      baseUrl: baseURL,
       orgName: `Tier 11 Org ${Date.now()}`,
       adminName: 'Tier 11 Admin',
       adminEmail: `tier-11-${Date.now()}@promptsheon.test`,
@@ -55,7 +54,6 @@ test.describe('tier 11: browser execution journey', () => {
     if (!baseURL) throw new Error('baseURL not provided');
 
     const admin: SessionInfo = await bootstrapAdminViaApi(baseURL, {
-      baseUrl: baseURL,
       orgName: `Playground Org ${Date.now()}`,
       adminName: 'Playground Admin',
       adminEmail: `playground-${Date.now()}@promptsheon.test`,

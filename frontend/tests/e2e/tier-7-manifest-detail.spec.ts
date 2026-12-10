@@ -14,7 +14,6 @@ test.describe('tier 7: manifest detail (real page)', () => {
     if (!baseURL) throw new Error('baseURL not provided');
     if (!admin) {
       admin = await bootstrapAdminViaApi(baseURL, {
-        baseUrl: baseURL,
         orgName: 'Tier7 Org',
         adminName: 'Tier7 Admin',
         adminEmail: 'tier7@promptsheon.test',

@@ -83,7 +83,7 @@ test('tier 10: executes a simulator manifest and exposes trace evidence without 
     nodeResults: Record<string, { output: string }>;
   };
   expect(execution.status).toBe('completed');
-  expect(execution.nodeResults.respond.output).toContain('[simulation:promptsheon-e2e-simulator]');
+  expect(execution.nodeResults['respond']?.output).toContain('[simulation:promptsheon-e2e-simulator]');
 
   const tracesResponse = await ctx.get('/api/traces', { headers, params: { page: 1, pageSize: 25, nameLike: `manifest:${hash.slice(0, 12)}` } });
   expect(tracesResponse.ok(), await tracesResponse.text()).toBeTruthy();
