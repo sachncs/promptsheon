@@ -73,12 +73,17 @@ export function isPriced(modelId: string): boolean {
 /** Providers that never bill: the credential-free simulator and test doubles. */
 const FREE_PROVIDERS: ReadonlySet<string> = new Set(['simulated', 'scripted']);
 
+/** True for a provider that never bills, so its calls need no spend accounting. */
+export function isFreeProvider(provider: string): boolean {
+  return FREE_PROVIDERS.has(provider);
+}
+
 /**
  * True when spend on `modelId` can be measured: the model is in the price
  * table or its provider is free. Cost caps can only bind such models.
  */
 export function hasVerifiedPrice(provider: string, modelId: string): boolean {
-  return FREE_PROVIDERS.has(provider) || isPriced(modelId);
+  return isFreeProvider(provider) || isPriced(modelId);
 }
 
 /** Error message for a call refused because its model has no verified price. */

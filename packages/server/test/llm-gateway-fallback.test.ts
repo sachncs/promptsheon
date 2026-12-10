@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/gateway.js';
 import { ProviderError, type ProviderErrorKind } from '../src/llm/provider-error.js';
+import { SpendGate } from '../src/hardening/cost-caps.js';
 import type { LlmCompleteResult, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
+
+/** Unlimited caps in memory, admitting unpriced test models, so these tests exercise routing rather than spend. */
+function openSpend(): SpendGate {
+  const ledger = { record: () => undefined, todayUsed: () => 0 };
+  return new SpendGate({ perInvocationUsd: Infinity, orgDailyUsd: Infinity, capabilityDailyUsd: Infinity, ledger }, { allowUnpricedModels: true });
+}
+
+const BILLED = { actorId: 'unscoped', organizationId: 'org-test' } as const;
 
 const request = { prompt: 'p', model: 'm', temperature: 0, provider: 'openai' };
 
@@ -22,6 +31,7 @@ function gatewayFailingWith(kind: ProviderErrorKind) {
     },
   };
   const gateway = new Gateway({
+    spend: openSpend(),
     cache: new ResponseCache(),
     fallback: new FallbackChain(['openai', 'anthropic']),
     rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
@@ -39,20 +49,20 @@ async function drain(stream: AsyncIterable<{ text: string }>): Promise<string> {
 describe('Gateway fallback', () => {
   it.each(['client_error', 'refusal', 'unexpected_output'] as const)('does not retry a %s on the next provider', async (kind) => {
     const completing = gatewayFailingWith(kind);
-    await expect(completing.gateway.complete(request)).rejects.toMatchObject({ kind });
+    await expect(completing.gateway.complete(request, BILLED)).rejects.toMatchObject({ kind });
     expect(completing.called).toEqual(['openai']);
 
     const streaming = gatewayFailingWith(kind);
-    await expect(drain(streaming.gateway.stream(request))).rejects.toMatchObject({ kind });
+    await expect(drain(streaming.gateway.stream(request, BILLED))).rejects.toMatchObject({ kind });
     expect(streaming.called).toEqual(['openai']);
   });
 
   it.each(['server_error', 'auth', 'configuration'] as const)('falls back to the next provider after a %s', async (kind) => {
     const completing = gatewayFailingWith(kind);
-    await expect(completing.gateway.complete(request)).resolves.toMatchObject({ provider: 'anthropic', content: 'from anthropic' });
+    await expect(completing.gateway.complete(request, BILLED)).resolves.toMatchObject({ provider: 'anthropic', content: 'from anthropic' });
 
     const streaming = gatewayFailingWith(kind);
-    await expect(drain(streaming.gateway.stream(request))).resolves.toBe('from anthropic');
+    await expect(drain(streaming.gateway.stream(request, BILLED))).resolves.toBe('from anthropic');
     expect(streaming.called).toEqual(['openai', 'anthropic']);
   });
 });

@@ -1,9 +1,10 @@
 import { computeCostUsd } from './pricing.js';
 import { createHash } from 'node:crypto';
-import { LlmRouter, type LlmCompleteRequest } from '../llm/router.js';
+import { DEFAULT_MAX_TOKENS, LlmRouter, type LlmCompleteRequest } from '../llm/router.js';
 import { isNormalStop, type LlmStopReason, type LlmStreamChunk } from './completion-types.js';
-import { countsAgainstCircuit, isRequestFault } from './provider-error.js';
+import { ProviderError, countsAgainstCircuit, isRequestFault } from './provider-error.js';
 import { CircuitBreaker } from '../application/execution-resilience.js';
+import { admitModelCall, type SpendGate, type SpendHold } from '../hardening/cost-caps.js';
 
 /**
  * ResponseCache — content-hash-keyed response cache for the
@@ -337,6 +338,27 @@ export class RateLimiter {
   }
 }
 
+/**
+ * Who a gateway call runs as and is billed to. `actorId` keys the rate limit,
+ * `scopeId` the cache namespace; spend is booked to `organizationId` under
+ * `capabilityId`, and a billable call without an organization is refused.
+ */
+export interface GatewayCallOptions {
+  actorId: string;
+  scopeId?: string;
+  organizationId?: string;
+  /** Ledger capability the spend is booked under; defaults to {@link DEFAULT_GATEWAY_CAPABILITY}. */
+  capabilityId?: string;
+}
+
+/** Ledger capability for gateway spend when the caller names none. */
+export const DEFAULT_GATEWAY_CAPABILITY = 'gateway';
+
+/** What a failed call still cost: a provider may bill for an answer that was then rejected. */
+function billedCostOf(error: unknown): number {
+  return error instanceof ProviderError ? error.billed?.costUsd ?? 0 : 0;
+}
+
 /** Outcome of a breaker-guarded call; failures that say nothing about provider health are returned, not thrown. */
 type GuardedOutcome<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
@@ -355,6 +377,11 @@ export class Gateway {
       rateLimiter: RateLimiter;
       router: Pick<LlmRouter, 'complete' | 'stream'>;
       circuitBreaker?: { failureThreshold?: number; cooldownMs?: number };
+      /**
+       * Caps and books provider spend. Without it only free providers can be
+       * called: billable calls fail closed with `CostCapExceededError`.
+       */
+      spend?: SpendGate;
     },
   ) {}
 
@@ -369,7 +396,14 @@ export class Gateway {
     };
   }
 
-  async complete(request: GatewayRequest, opts: { actorId: string; scopeId?: string } = { actorId: 'unscoped' }): Promise<GatewayResponse> {
+  /**
+   * Completes `request`, from the cache when possible. Each uncached provider
+   * attempt is admitted by the spend gate first and booked with what the
+   * provider charged; the router's internal retries report one cost.
+   *
+   * @throws CostCapExceededError when the spend gate refuses the call.
+   */
+  async complete(request: GatewayRequest, opts: GatewayCallOptions = { actorId: 'unscoped' }): Promise<GatewayResponse> {
     this.takeRateLimit(opts.actorId);
     const cacheRequest = { ...request, scopeId: opts.scopeId ?? opts.actorId };
     const cacheHit = this.deps.cache.get(cacheRequest);
@@ -391,10 +425,13 @@ export class Gateway {
     const started = Date.now();
     let lastError: unknown;
     for (const provider of this.providerOrder(request)) {
+      // A refusal ends the chain: the caps would refuse any other provider alike.
+      const hold = this.admit(request, provider, opts);
       try {
         const outcome = await this.guarded(provider, () => this.deps.router.complete(this.providerRequest(request, provider)));
         if (!outcome.ok) throw outcome.error;
         const result = outcome.value;
+        hold.settle(result.costUsd);
         // A truncated or paused answer is returned to the caller but never
         // replayed to later callers as if it were complete.
         if (isNormalStop(result.stopReason)) {
@@ -409,6 +446,7 @@ export class Gateway {
         }
         return { ...result, provider, latencyMs: Date.now() - started, cacheHit: false };
       } catch (err) {
+        hold.settle(billedCostOf(err));
         lastError = err;
         // The caller gave up, or the request itself was at fault: trying more providers would only waste spend.
         if (request.signal?.aborted || isRequestFault(err)) throw err;
@@ -417,8 +455,14 @@ export class Gateway {
     throw lastError ?? new Error('all providers in fallback chain failed');
   }
 
-  /** Stream uncached provider output and persist the complete response on success. */
-  async *stream(request: GatewayRequest, opts: { actorId: string; scopeId?: string } = { actorId: 'unscoped' }): AsyncIterable<GatewayStreamChunk> {
+  /**
+   * Streams uncached provider output and persists the complete response on
+   * success. Spend is admitted before the first chunk and booked from the
+   * final chunk's usage, or from what a failed provider billed.
+   *
+   * @throws CostCapExceededError when the spend gate refuses the call.
+   */
+  async *stream(request: GatewayRequest, opts: GatewayCallOptions = { actorId: 'unscoped' }): AsyncIterable<GatewayStreamChunk> {
     this.takeRateLimit(opts.actorId);
     const cacheRequest = { ...request, scopeId: opts.scopeId ?? opts.actorId };
     const cached = this.deps.cache.get(cacheRequest);
@@ -433,6 +477,8 @@ export class Gateway {
       let content = '';
       let sawChunk = false;
       let final: LlmStreamChunk | undefined;
+      let spentUsd = 0;
+      const hold = this.admit(request, provider, opts);
       try {
         // A provider is only eligible for fallback before its first emitted
         // chunk; after that point the response is already observable by the client.
@@ -452,31 +498,30 @@ export class Gateway {
             break;
           }
         }
+        if (!final) return;
+        const promptTokens = final.promptTokens ?? LlmRouter.estimateTokens(request.prompt);
+        const completionTokens = final.completionTokens ?? LlmRouter.estimateTokens(content);
+        const cacheRead = final.cacheReadTokens ?? 0;
+        const cacheWrite = final.cacheWriteTokens ?? 0;
+        spentUsd = computeCostUsd(request.model, {
+          inputTokens: Math.max(0, promptTokens - cacheRead - cacheWrite),
+          outputTokens: completionTokens,
+          cacheReadInputTokens: cacheRead,
+          cacheWriteInputTokens: cacheWrite,
+        }) ?? 0;
         // Only a stream that reached its final chunk and ended normally is a
         // complete answer; anything else was already delivered but must not be replayed.
-        if (final && (final.stopReason === undefined || isNormalStop(final.stopReason))) {
-          const promptTokens = final.promptTokens ?? LlmRouter.estimateTokens(request.prompt);
-          const completionTokens = final.completionTokens ?? LlmRouter.estimateTokens(content);
-          const cacheRead = final.cacheReadTokens ?? 0;
-          const cacheWrite = final.cacheWriteTokens ?? 0;
-          this.deps.cache.set({
-            ...request,
-            provider,
-            content,
-            promptTokens,
-            completionTokens,
-            costUsd: computeCostUsd(request.model, {
-              inputTokens: Math.max(0, promptTokens - cacheRead - cacheWrite),
-              outputTokens: completionTokens,
-              cacheReadInputTokens: cacheRead,
-              cacheWriteInputTokens: cacheWrite,
-            }) ?? 0,
-          }, cacheRequest);
+        if (final.stopReason === undefined || isNormalStop(final.stopReason)) {
+          this.deps.cache.set({ ...request, provider, content, promptTokens, completionTokens, costUsd: spentUsd }, cacheRequest);
         }
         return;
       } catch (err) {
+        spentUsd = billedCostOf(err);
         lastError = err;
         if (sawChunk || request.signal?.aborted || isRequestFault(err)) throw err;
+      } finally {
+        // Also runs when the consumer stops reading early, so the hold is never leaked.
+        hold.settle(spentUsd);
       }
     }
     throw lastError ?? new Error('all providers in fallback chain failed');
@@ -487,6 +532,15 @@ export class Gateway {
     const err: Error & { statusCode?: number } = new Error('rate limit exceeded');
     err.statusCode = 429;
     throw err;
+  }
+
+  /** Admits one provider attempt against the spend gate; free providers need no gate. */
+  private admit(request: GatewayRequest, provider: string, opts: GatewayCallOptions): SpendHold {
+    return admitModelCall(
+      this.deps.spend,
+      { orgId: opts.organizationId, capabilityId: opts.capabilityId ?? DEFAULT_GATEWAY_CAPABILITY },
+      { provider, modelId: request.model, promptChars: request.prompt.length, maxOutputTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS },
+    );
   }
 
   /** The requested provider first, then the fallback chain without duplicates. */

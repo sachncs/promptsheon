@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Gateway, GatewayRequest } from '../llm/gateway.js';
+import type { Gateway, GatewayCallOptions, GatewayRequest } from '../llm/gateway.js';
+import { CostCapExceededError } from '../hardening/cost-caps.js';
 import { allowCallerUrl, parseBody, statusCodeOf } from './validate.js';
 import type { OutboundUrlPolicy } from '../security/outbound-url.js';
 
@@ -34,9 +35,18 @@ function actorOf(request: FastifyRequest): string {
   return request.userId ?? 'unscoped';
 }
 
-function cacheScopeOf(request: FastifyRequest): string {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId ?? 'unscoped';
-  return `${organizationId}:${actorOf(request)}`;
+/** Ledger capability playground spend is booked under. */
+const PLAYGROUND_CAPABILITY = 'playground';
+
+/** Rate-limit actor, cache namespace and billing target of a playground request. */
+function callOptionsOf(request: FastifyRequest): GatewayCallOptions {
+  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
+  return {
+    actorId: actorOf(request),
+    scopeId: `${organizationId ?? 'unscoped'}:${actorOf(request)}`,
+    ...(organizationId === undefined ? {} : { organizationId }),
+    capabilityId: PLAYGROUND_CAPABILITY,
+  };
 }
 
 /**
@@ -46,8 +56,10 @@ function cacheScopeOf(request: FastifyRequest): string {
  *   POST /api/playground/sweep — fire N variants (different
  *     temperatures or prompt edits) and return side-by-side.
  *
- * Both endpoints run as the calling actor for rate-limit purposes. A
- * caller-supplied `baseUrl` must pass `outboundPolicy`.
+ * Both endpoints run as the calling actor for rate-limit purposes and bill
+ * the caller's organization, under the cost caps even when the caller
+ * supplies its own `apiKey` (the caps are an organization policy). A refused
+ * call answers 402. A caller-supplied `baseUrl` must pass `outboundPolicy`.
  */
 export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: Gateway; outboundPolicy: OutboundUrlPolicy }) {
   app.post('/api/playground/complete', async (request, reply) => {
@@ -64,9 +76,13 @@ export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: 
     if (data.baseUrl) gwRequest.baseUrl = data.baseUrl;
     if (data.apiKey) gwRequest.apiKey = data.apiKey;
     try {
-      const result = await deps.gateway.complete(gwRequest, { actorId: actorOf(request), scopeId: cacheScopeOf(request) });
+      const result = await deps.gateway.complete(gwRequest, callOptionsOf(request));
       return reply.send(result);
     } catch (err) {
+      if (err instanceof CostCapExceededError) {
+        request.log.warn({ reason: err.reason }, 'playground completion refused by the cost caps');
+        return reply.code(err.statusCode).send({ error: { code: err.code, message: err.message } });
+      }
       const status = statusCodeOf(err, 502);
       request.log.error({ err, status }, 'playground provider request failed');
       return reply.code(status).send({
@@ -83,7 +99,7 @@ export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: 
     if (!parsed.ok) return;
     const { base, variants } = parsed.data;
     if (!(await allowCallerUrl(reply, base.baseUrl, deps.outboundPolicy))) return;
-    const actorId = actorOf(request);
+    const callOptions = callOptionsOf(request);
     const results = await Promise.allSettled(
       variants.map((v) =>
         deps.gateway.complete(
@@ -95,7 +111,7 @@ export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: 
             ...(base.baseUrl ? { baseUrl: base.baseUrl } : {}),
             ...(base.apiKey ? { apiKey: base.apiKey } : {}),
           },
-          { actorId, scopeId: cacheScopeOf(request) },
+          callOptions,
         ),
       ),
     );
@@ -105,8 +121,13 @@ export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: 
         variant: variants[i],
         status: r.status,
         value: r.status === 'fulfilled' ? r.value : undefined,
-        error: r.status === 'rejected' ? 'The provider request failed.' : undefined,
+        error: r.status === 'rejected' ? variantError(r.reason) : undefined,
       })),
     });
   });
+}
+
+/** Message for a failed sweep variant; a cost-cap refusal says so rather than blaming the provider. */
+function variantError(reason: unknown): string {
+  return reason instanceof CostCapExceededError ? reason.message : 'The provider request failed.';
 }

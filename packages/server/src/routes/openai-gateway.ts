@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Gateway } from '../llm/gateway.js';
+import type { Gateway, GatewayCallOptions, GatewayStreamChunk } from '../llm/gateway.js';
 import type { LlmStopReason } from '../llm/completion-types.js';
+import { CostCapExceededError } from '../hardening/cost-caps.js';
 import { statusCodeOf } from './validate.js';
 
 const MessageSchema = z.object({
@@ -37,9 +38,18 @@ function actorOf(request: { userId?: string }): string {
   return request.userId ?? 'unscoped';
 }
 
-function scopeOf(request: { userId?: string; orgContext?: { orgId: string }; agentOrgId?: string }): string {
-  const organizationId = request.orgContext?.orgId ?? request.agentOrgId ?? 'unscoped';
-  return `${organizationId}:${actorOf(request)}`;
+/** Ledger capability OpenAI-compatible gateway spend is booked under. */
+const OPENAI_GATEWAY_CAPABILITY = 'openai-gateway';
+
+/** Rate-limit actor, cache namespace and billing target of a chat-completions request. */
+function callOptionsOf(request: { userId?: string; orgContext?: { orgId: string }; agentOrgId?: string }): GatewayCallOptions {
+  const organizationId = request.orgContext?.orgId ?? request.agentOrgId;
+  return {
+    actorId: actorOf(request),
+    scopeId: `${organizationId ?? 'unscoped'}:${actorOf(request)}`,
+    ...(organizationId === undefined ? {} : { organizationId }),
+    capabilityId: OPENAI_GATEWAY_CAPABILITY,
+  };
 }
 
 /** Translates a provider-neutral stop reason into the OpenAI `finish_reason` vocabulary. */
@@ -79,14 +89,23 @@ function responseBody(input: {
   };
 }
 
+/**
+ * Writes the stream as OpenAI SSE events. The first chunk is read by the
+ * caller before any header is sent, so a refusal can still answer with JSON.
+ */
 async function sendStream(
   reply: { type(value: string): unknown; raw: { setHeader(name: string, value: string): void; write(payload: string): boolean; end(): void } },
-  stream: AsyncIterable<{ text: string; done?: boolean; stopReason?: LlmStopReason; model: string; provider: string; cacheHit: boolean; latencyMs?: number }>,
+  firstChunk: GatewayStreamChunk,
+  rest: AsyncIterator<GatewayStreamChunk>,
   input: { id: string; created: number; model: string },
 ): Promise<unknown> {
   reply.raw.setHeader('content-type', 'text/event-stream; charset=utf-8');
   let first = true;
-  for await (const chunk of stream) {
+  const chunks = async function* (): AsyncIterable<GatewayStreamChunk> {
+    yield firstChunk;
+    for (let next = await rest.next(); !next.done; next = await rest.next()) yield next.value;
+  };
+  for await (const chunk of chunks()) {
     const payload = {
       id: input.id,
       object: 'chat.completion.chunk',
@@ -102,7 +121,11 @@ async function sendStream(
   return reply;
 }
 
-/** OpenAI-compatible gateway endpoint used by framework integrations. */
+/**
+ * OpenAI-compatible gateway endpoint used by framework integrations. Spend is
+ * billed to the caller's organization under the cost caps; a refused call
+ * answers 402 `COST_CAP_EXCEEDED`, before any stream starts.
+ */
 export function registerOpenAiGatewayRoutes(app: FastifyInstance, deps: { gateway: Gateway }): void {
   app.post('/v1/chat/completions', async (request, reply) => {
     const parsed = ChatCompletionSchema.safeParse(request.body);
@@ -110,25 +133,28 @@ export function registerOpenAiGatewayRoutes(app: FastifyInstance, deps: { gatewa
       return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: parsed.error.message } });
     }
 
+    const callOptions = callOptionsOf(request);
+    let stream: { first: GatewayStreamChunk; rest: AsyncIterator<GatewayStreamChunk> } | undefined;
     try {
       if (parsed.data.stream) {
-        const id = `chatcmpl-gateway-${Date.now()}`;
-        return sendStream(
-          reply,
-          deps.gateway.stream(
-            { prompt: toPrompt(parsed.data.messages), model: parsed.data.model, provider: parsed.data.provider, temperature: parsed.data.temperature, stream: true },
-            { actorId: actorOf(request), scopeId: scopeOf(request) },
-          ),
-          { id, created: Math.floor(Date.now() / 1000), model: parsed.data.model },
+        const rest = deps.gateway.stream(
+          { prompt: toPrompt(parsed.data.messages), model: parsed.data.model, provider: parsed.data.provider, temperature: parsed.data.temperature, stream: true },
+          callOptions,
+        )[Symbol.asyncIterator]();
+        const first = await rest.next();
+        if (!first.done) stream = { first: first.value, rest };
+      } else {
+        const result = await deps.gateway.complete(
+          { prompt: toPrompt(parsed.data.messages), model: parsed.data.model, provider: parsed.data.provider, temperature: parsed.data.temperature },
+          callOptions,
         );
+        return reply.send(responseBody({ model: parsed.data.model, result }));
       }
-      const result = await deps.gateway.complete(
-        { prompt: toPrompt(parsed.data.messages), model: parsed.data.model, provider: parsed.data.provider, temperature: parsed.data.temperature },
-        { actorId: actorOf(request), scopeId: scopeOf(request) },
-      );
-      const body = responseBody({ model: parsed.data.model, result });
-      return reply.send(body);
     } catch (error) {
+      if (error instanceof CostCapExceededError) {
+        request.log.warn({ reason: error.reason }, 'OpenAI-compatible gateway request refused by the cost caps');
+        return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
+      }
       const status = statusCodeOf(error, 502);
       request.log.error({ err: error, status }, 'OpenAI-compatible gateway request failed');
       return reply.code(status).send({
@@ -138,5 +164,13 @@ export function registerOpenAiGatewayRoutes(app: FastifyInstance, deps: { gatewa
         },
       });
     }
+    const id = `chatcmpl-gateway-${Date.now()}`;
+    const input = { id, created: Math.floor(Date.now() / 1000), model: parsed.data.model };
+    if (!stream) return sendStream(reply, { text: '', done: true, provider: parsed.data.provider, model: parsed.data.model, cacheHit: false }, emptyIterator(), input);
+    return sendStream(reply, stream.first, stream.rest, input);
   });
+}
+
+function emptyIterator(): AsyncIterator<GatewayStreamChunk> {
+  return { next: () => Promise.resolve({ done: true, value: undefined }) };
 }

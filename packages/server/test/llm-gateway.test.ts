@@ -2,7 +2,16 @@ import { describe, it, expect } from 'vitest';
 import { ResponseCache, FallbackChain, Gateway, RateLimiter, cacheKey } from '../src/llm/gateway.js';
 import { ProviderError } from '../src/llm/provider-error.js';
 import { computeCostUsd } from '../src/llm/pricing.js';
+import { SpendGate } from '../src/hardening/cost-caps.js';
 import type { LlmCompleteResult, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
+
+/** Unlimited caps in memory, admitting unpriced test models, so these tests exercise routing rather than spend. */
+function openSpend(): SpendGate {
+  const ledger = { record: () => undefined, todayUsed: () => 0 };
+  return new SpendGate({ perInvocationUsd: Infinity, orgDailyUsd: Infinity, capabilityDailyUsd: Infinity, ledger }, { allowUnpricedModels: true });
+}
+
+const BILLED = { actorId: 'unscoped', organizationId: 'org-test' } as const;
 
 /** Router whose completions come from `behaviour`; these tests never stream through it. */
 function stubRouter(behaviour: (provider: string) => Promise<LlmCompleteResult>): Pick<LlmRouter, 'complete' | 'stream'> {
@@ -137,6 +146,7 @@ describe('Gateway', () => {
       },
     } satisfies Pick<LlmRouter, 'complete' | 'stream'>;
     const gw = new Gateway({
+    spend: openSpend(),
       cache: new ResponseCache(),
       fallback: new FallbackChain(['simulated']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
@@ -144,12 +154,12 @@ describe('Gateway', () => {
     });
 
     const chunks = [];
-    for await (const chunk of gw.stream({ prompt: 'hello', model: 'sim', temperature: 0, provider: 'simulated' })) chunks.push(chunk);
+    for await (const chunk of gw.stream({ prompt: 'hello', model: 'sim', temperature: 0, provider: 'simulated' }, BILLED)) chunks.push(chunk);
     expect(chunks.map((chunk) => chunk.text).join('')).toBe('hello world');
     expect(chunks.at(-1)?.done).toBe(true);
 
     const cached = [];
-    for await (const chunk of gw.stream({ prompt: 'hello', model: 'sim', temperature: 0, provider: 'simulated' })) cached.push(chunk);
+    for await (const chunk of gw.stream({ prompt: 'hello', model: 'sim', temperature: 0, provider: 'simulated' }, BILLED)) cached.push(chunk);
     expect(cached).toHaveLength(1);
     expect(cached[0]?.cacheHit).toBe(true);
     expect(cached[0]?.text).toBe('hello world');
@@ -158,6 +168,7 @@ describe('Gateway', () => {
   it('honours the requested simulator before configured real-provider fallbacks', async () => {
     const providers: string[] = [];
     const gw = new Gateway({
+    spend: openSpend(),
       cache: new ResponseCache(),
       fallback: new FallbackChain(['custom', 'anthropic', 'openai']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
@@ -169,7 +180,7 @@ describe('Gateway', () => {
 
     const result = await gw.complete({
       prompt: 'hello', model: 'promptsheon-simulator', temperature: 0.2, provider: 'simulated',
-    });
+    }, BILLED);
 
     expect(result.provider).toBe('simulated');
     expect(providers).toEqual(['simulated']);
@@ -187,12 +198,13 @@ describe('Gateway', () => {
       return okResult('openai');
     });
     const gw = new Gateway({
+    spend: openSpend(),
       cache,
       fallback: new FallbackChain(['openai']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router,
     });
-    const out = await gw.complete({ prompt: 'hi', model: 'gpt-4', temperature: 0, provider: 'openai' });
+    const out = await gw.complete({ prompt: 'hi', model: 'gpt-4', temperature: 0, provider: 'openai' }, BILLED);
     expect(out.content).toBe('cached hello');
     expect(out.cacheHit).toBe(true);
     expect(routerCalls).toBe(0);
@@ -205,12 +217,13 @@ describe('Gateway', () => {
       content: 'cached hello', promptTokens: 1, completionTokens: 1, costUsd: 0.5,
     });
     const gw = new Gateway({
+    spend: openSpend(),
       cache,
       fallback: new FallbackChain(['openai']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router: stubRouter(async () => okResult('openai')),
     });
-    const out = await gw.complete({ prompt: 'hi', model: 'gpt-4', temperature: 0, provider: 'openai' });
+    const out = await gw.complete({ prompt: 'hi', model: 'gpt-4', temperature: 0, provider: 'openai' }, BILLED);
     expect(out.cacheHit).toBe(true);
     expect(out.costUsd).toBe(0);
   });
@@ -219,14 +232,15 @@ describe('Gateway', () => {
     const cache = new ResponseCache();
     let routerCalls = 0;
     const gw = new Gateway({
+    spend: openSpend(),
       cache,
       fallback: new FallbackChain(['simulated']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router: stubRouter(async () => { routerCalls += 1; return okResult('simulated'); }),
     });
     const request = { prompt: 'same', model: 'm', temperature: 0, provider: 'simulated' } as const;
-    await gw.complete(request, { actorId: 'actor-a' });
-    await gw.complete(request, { actorId: 'actor-b' });
+    await gw.complete(request, { actorId: 'actor-a', organizationId: 'org-test' });
+    await gw.complete(request, { actorId: 'actor-b', organizationId: 'org-test' });
     expect(routerCalls).toBe(2);
   });
 
@@ -237,16 +251,17 @@ describe('Gateway', () => {
       return okResult(provider);
     });
     const gw = new Gateway({
+    spend: openSpend(),
       cache,
       fallback: new FallbackChain(['openai', 'anthropic', 'custom']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router,
     });
-    const out = await gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' });
+    const out = await gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' }, BILLED);
     expect(out.provider).toBe('anthropic');
     expect(out.cacheHit).toBe(false);
     // Second call hits the cache from anthropic's perspective.
-    const again = await gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' });
+    const again = await gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' }, BILLED);
     expect(again.provider).toBe('anthropic');
     expect(again.cacheHit).toBe(true);
   });
@@ -256,32 +271,35 @@ describe('Gateway', () => {
       throw new Error('down');
     });
     const gw = new Gateway({
+    spend: openSpend(),
       cache: new ResponseCache(),
       fallback: new FallbackChain(['openai', 'anthropic']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
       router,
     });
     await expect(
-      gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' }),
+      gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' }, BILLED),
     ).rejects.toThrow(/down/);
   });
 
   it('throws 429 on rate-limit exhaustion', async () => {
     const router = stubRouter(async (p) => okResult(p));
     const gw = new Gateway({
+    spend: openSpend(),
       cache: new ResponseCache(),
       fallback: new FallbackChain(['openai']),
       rateLimiter: new RateLimiter({ capacity: 0, refillPerSecond: 0 }),
       router,
     });
     await expect(
-      gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' }, { actorId: 'a' }),
+      gw.complete({ prompt: 'p', model: 'm', temperature: 0, provider: 'openai' }, { actorId: 'a', organizationId: 'org-test' }),
     ).rejects.toMatchObject({ statusCode: 429 });
   });
 
   it('opens a failing provider circuit before the next upstream call', async () => {
     let calls = 0;
     const gw = new Gateway({
+    spend: openSpend(),
       cache: new ResponseCache(),
       fallback: new FallbackChain(['openai']),
       rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
@@ -289,9 +307,9 @@ describe('Gateway', () => {
       circuitBreaker: { failureThreshold: 2, cooldownMs: 60_000 },
     });
     const request = { prompt: 'circuit', model: 'm', temperature: 0, provider: 'openai' };
-    await expect(gw.complete(request)).rejects.toThrow('provider down');
-    await expect(gw.complete(request)).rejects.toThrow('provider down');
-    await expect(gw.complete(request)).rejects.toThrow('circuit open: provider:openai');
+    await expect(gw.complete(request, BILLED)).rejects.toThrow('provider down');
+    await expect(gw.complete(request, BILLED)).rejects.toThrow('provider down');
+    await expect(gw.complete(request, BILLED)).rejects.toThrow('circuit open: provider:openai');
     expect(calls).toBe(2);
   });
 });
@@ -309,6 +327,7 @@ describe('FallbackChain', () => {
 
 function gatewayWith(router: Pick<LlmRouter, 'complete' | 'stream'>, providers = ['openai'], cache = new ResponseCache()) {
   return new Gateway({
+    spend: openSpend(),
     cache,
     fallback: new FallbackChain(providers),
     rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }),
@@ -337,16 +356,16 @@ describe('Gateway response integrity', () => {
   it('does not cache a response that stopped on max_tokens', async () => {
     let calls = 0;
     const gw = gatewayWith(stubRouter(async (provider) => { calls += 1; return { ...okResult(provider), stopReason: 'max_tokens' }; }));
-    expect((await gw.complete(baseRequest)).stopReason).toBe('max_tokens');
-    await gw.complete(baseRequest);
+    expect((await gw.complete(baseRequest, BILLED)).stopReason).toBe('max_tokens');
+    await gw.complete(baseRequest, BILLED);
     expect(calls).toBe(2);
   });
 
   it('keys the cache on max_tokens', async () => {
     let calls = 0;
     const gw = gatewayWith(stubRouter(async (provider) => { calls += 1; return okResult(provider); }));
-    await gw.complete({ ...baseRequest, maxTokens: 100 });
-    await gw.complete({ ...baseRequest, maxTokens: 200 });
+    await gw.complete({ ...baseRequest, maxTokens: 100 }, BILLED);
+    await gw.complete({ ...baseRequest, maxTokens: 200 }, BILLED);
     expect(calls).toBe(2);
   });
 
@@ -357,7 +376,7 @@ describe('Gateway response integrity', () => {
       throw new ProviderError({ provider: 'openai', kind: 'client_error', message: 'bad request', statusCode: 400 });
     }));
     for (let index = 0; index < 4; index += 1) {
-      await expect(gw.complete(baseRequest)).rejects.toMatchObject({ statusCode: 400 });
+      await expect(gw.complete(baseRequest, BILLED)).rejects.toMatchObject({ statusCode: 400 });
     }
     expect(calls).toBe(4);
   });
@@ -368,9 +387,9 @@ describe('Gateway response integrity', () => {
       calls += 1;
       throw new ProviderError({ provider: 'openai', kind: 'overloaded', message: 'busy', statusCode: 529 });
     }));
-    await expect(gw.complete(baseRequest)).rejects.toThrow('busy');
-    await expect(gw.complete(baseRequest)).rejects.toThrow('busy');
-    await expect(gw.complete(baseRequest)).rejects.toThrow('circuit open');
+    await expect(gw.complete(baseRequest, BILLED)).rejects.toThrow('busy');
+    await expect(gw.complete(baseRequest, BILLED)).rejects.toThrow('busy');
+    await expect(gw.complete(baseRequest, BILLED)).rejects.toThrow('circuit open');
     expect(calls).toBe(2);
   });
 
@@ -382,7 +401,7 @@ describe('Gateway response integrity', () => {
       controller.abort();
       throw new Error('aborted');
     }), ['openai', 'anthropic']);
-    await expect(gw.complete({ ...baseRequest, signal: controller.signal })).rejects.toThrow('aborted');
+    await expect(gw.complete({ ...baseRequest, signal: controller.signal }, BILLED)).rejects.toThrow('aborted');
     expect(providers).toEqual(['openai']);
   });
 });
@@ -395,7 +414,7 @@ describe('Gateway streaming accounting', () => {
   it('caches provider usage and priced cost instead of a character estimate', async () => {
     const cache = new ResponseCache();
     const gw = gatewayWith(streamRouter([{ text: 'hi' }, usageChunk]), ['openai'], cache);
-    await drain(gw.stream(baseRequest));
+    await drain(gw.stream(baseRequest, BILLED));
     const entry = cache.get({ ...baseRequest, scopeId: 'unscoped' });
     expect(entry).toMatchObject({ promptTokens: 1000, completionTokens: 40 });
     expect(entry?.costUsd).toBeCloseTo(computeCostUsd('claude-haiku-5-5', {
@@ -408,14 +427,14 @@ describe('Gateway streaming accounting', () => {
     ['no final chunk', [{ text: 'cut' }]],
   ])('does not cache a stream that ended with %s', async (_label, chunks) => {
     const cache = new ResponseCache();
-    await drain(gatewayWith(streamRouter(chunks), ['openai'], cache).stream(baseRequest));
+    await drain(gatewayWith(streamRouter(chunks), ['openai'], cache).stream(baseRequest, BILLED));
     expect(cache.get({ ...baseRequest, scopeId: 'unscoped' })).toBeNull();
   });
 
   it('does not cache a stream that failed after output and surfaces the error', async () => {
     const cache = new ResponseCache();
     const gw = gatewayWith(streamRouter([{ text: 'partial' }], new Error('boom')), ['openai'], cache);
-    await expect(drain(gw.stream(baseRequest))).rejects.toThrow('boom');
+    await expect(drain(gw.stream(baseRequest, BILLED))).rejects.toThrow('boom');
     expect(cache.get({ ...baseRequest, scopeId: 'unscoped' })).toBeNull();
   });
 });
