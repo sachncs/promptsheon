@@ -22,7 +22,7 @@ export interface LlmCredentials {
 
 /**
  * Immutable server configuration loaded from the environment: server, LLM, cost caps,
- * authentication and self-evolve settings.
+ * authentication, self-evolve and audit replica settings.
  */
 export interface AppConfig {
   server: {
@@ -95,5 +95,19 @@ export interface AppConfig {
     maxConcurrent: number;
     /** USD a single self-evolve cycle may spend on executions, judges and revisions (default 1). */
     cycleBudgetUsd?: number;
+  };
+  /**
+   * Audit replication settings of a server that receives the audit chain from a primary.
+   * Optional so hand-built configs stay valid; absent means the server is not a replica.
+   */
+  auditReplica?: {
+    /** Whether this server runs as an audit replica (`PROMPTSHEON_AUDIT_REPLICA`). */
+    enabled: boolean;
+    /**
+     * Shared secret the primary's replicator presents as `Authorization: Bearer <token>`
+     * (`PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN`). A system credential, never an
+     * organization's API key; loaded only at the composition root.
+     */
+    ingestToken?: string;
   };
 }

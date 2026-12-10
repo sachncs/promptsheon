@@ -1,57 +1,87 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { loadAuditReplicaConfig } from '../src/config/env.js';
-import { validateAuditReplicaConfig } from '../src/config/validate.js';
+import type { AppConfig } from '@promptsheon/shared';
+import { loadConfig } from '../src/config/env.js';
+import { validateConfig } from '../src/config/validate.js';
 
 const TOKEN = 'r'.repeat(32);
 
-describe('loadAuditReplicaConfig', () => {
+/** A configuration `validateConfig` accepts in every environment, so each test varies one thing. */
+function configFor(nodeEnv: string, auditReplica?: AppConfig['auditReplica']): AppConfig {
+  return {
+    server: {
+      port: 8080,
+      host: '127.0.0.1',
+      dbPath: 'test.db',
+      casPath: '.test-cas',
+      frontendPath: './frontend/dist',
+      corsOrigin: 'https://app.example.com',
+      logLevel: 'info',
+      nodeEnv,
+      fipsMode: false,
+      allowPrivateNetworks: false,
+    },
+    llm: {
+      defaultProvider: 'anthropic',
+      defaultModel: 'claude-haiku-5-5',
+      apiKeyEnvVar: 'ANTHROPIC_API_KEY',
+      maxRetries: 5,
+      timeoutMs: 120000,
+    },
+    auth: { enabled: true, jwtSecret: 'j'.repeat(32) },
+    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrent: 3 },
+    ...(auditReplica === undefined ? {} : { auditReplica }),
+  };
+}
+
+describe('loadConfig audit replica settings', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it('is disabled with no token by default', () => {
+  it('is not a replica and has no token by default', () => {
     vi.stubEnv('PROMPTSHEON_AUDIT_REPLICA', '');
     vi.stubEnv('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN', '');
-    expect(loadAuditReplicaConfig()).toEqual({ enabled: false });
+    expect(loadConfig().auditReplica).toEqual({ enabled: false });
   });
 
   it('reads replica mode and the ingest token', () => {
     vi.stubEnv('PROMPTSHEON_AUDIT_REPLICA', 'true');
     vi.stubEnv('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN', TOKEN);
-    expect(loadAuditReplicaConfig()).toEqual({ enabled: true, ingestToken: TOKEN });
+    expect(loadConfig().auditReplica).toEqual({ enabled: true, ingestToken: TOKEN });
   });
 
   it('rejects a malformed replica flag', () => {
     vi.stubEnv('PROMPTSHEON_AUDIT_REPLICA', 'sometimes');
-    expect(() => loadAuditReplicaConfig()).toThrow('PROMPTSHEON_AUDIT_REPLICA must be a boolean');
+    expect(() => loadConfig()).toThrow('PROMPTSHEON_AUDIT_REPLICA must be a boolean');
   });
 });
 
-describe('validateAuditReplicaConfig', () => {
+describe('validateConfig audit replica settings', () => {
   it('accepts a primary with no replica settings', () => {
-    expect(() => validateAuditReplicaConfig({ enabled: false }, 'production')).not.toThrow();
+    expect(() => validateConfig(configFor('production'))).not.toThrow();
+    expect(() => validateConfig(configFor('production', { enabled: false }))).not.toThrow();
   });
 
   it('accepts a replica with a long enough token', () => {
-    expect(() => validateAuditReplicaConfig({ enabled: true, ingestToken: TOKEN }, 'production')).not.toThrow();
+    expect(() => validateConfig(configFor('production', { enabled: true, ingestToken: TOKEN }))).not.toThrow();
   });
 
   it('refuses to boot a production replica without an ingest token', () => {
-    expect(() => validateAuditReplicaConfig({ enabled: true }, 'production'))
+    expect(() => validateConfig(configFor('production', { enabled: true })))
       .toThrow('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN is required');
   });
 
   it('allows a development replica without a token, which then serves no ingest route', () => {
-    expect(() => validateAuditReplicaConfig({ enabled: true }, 'development')).not.toThrow();
+    expect(() => validateConfig(configFor('development', { enabled: true }))).not.toThrow();
   });
 
   it('rejects a short ingest token', () => {
-    expect(() => validateAuditReplicaConfig({ enabled: true, ingestToken: 'short' }, 'development'))
+    expect(() => validateConfig(configFor('development', { enabled: true, ingestToken: 'short' })))
       .toThrow('at least 32 characters');
   });
 
   it('rejects an ingest token on a server that is not a replica', () => {
-    expect(() => validateAuditReplicaConfig({ enabled: false, ingestToken: TOKEN }, 'development'))
+    expect(() => validateConfig(configFor('development', { enabled: false, ingestToken: TOKEN })))
       .toThrow('PROMPTSHEON_AUDIT_REPLICA');
   });
 });
