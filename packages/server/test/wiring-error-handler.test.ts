@@ -37,4 +37,11 @@ describe('registerErrorHandler', () => {
     expect(statusCode).toBe(500);
     expect(body.error.message).not.toContain('ECONNREFUSED');
   });
+
+  it.each([0, 100, 200, 302])('treats an error carrying the non-error status %i as an internal error', async (status) => {
+    const { statusCode, body } = await respondTo(errorWithStatus('redirect to /internal/admin', status));
+    expect(statusCode).toBe(500);
+    expect(body.error.code).toBe('INTERNAL_ERROR');
+    expect(body.error.message).not.toContain('/internal/admin');
+  });
 });

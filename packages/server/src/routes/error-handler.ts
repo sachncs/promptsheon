@@ -1,11 +1,22 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 
+const CLIENT_ERROR_STATUS = 400;
 const SERVER_ERROR_STATUS = 500;
+const MAX_ERROR_STATUS = 599;
+
+function isClientErrorStatus(status: number | undefined): status is number {
+  return status !== undefined && status >= CLIENT_ERROR_STATUS && status < SERVER_ERROR_STATUS;
+}
+
+function isServerErrorStatus(status: number | undefined): status is number {
+  return status !== undefined && status >= SERVER_ERROR_STATUS && status <= MAX_ERROR_STATUS;
+}
 
 /**
  * Installs the API's last-resort error handler, which maps an error no route
- * handled to the `{ error: { code, message } }` envelope. Errors that carry a
- * status keep it; anything else is a 500. Only client (4xx) errors echo their
+ * handled to the `{ error: { code, message } }` envelope. Errors that carry an
+ * error status (4xx or 5xx) keep it; anything else, including a non-error
+ * status such as 2xx or 3xx, is a 500. Only client (4xx) errors echo their
  * message: a server error's message can leak internals such as file paths,
  * hosts or SQL, so it is logged and withheld.
  */
@@ -15,7 +26,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
     if (error.name === 'NotFoundError') {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
     }
-    if (status !== undefined && status < SERVER_ERROR_STATUS) {
+    if (isClientErrorStatus(status)) {
       return reply.code(status).send({ error: { code: 'APP_ERROR', message: error.message } });
     }
     if (status === undefined && (error.message.includes('Validation') || error.message.includes('ZodError'))) {
@@ -24,7 +35,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
     }
     app.log.error(error);
     return reply
-      .code(status ?? SERVER_ERROR_STATUS)
+      .code(isServerErrorStatus(status) ? status : SERVER_ERROR_STATUS)
       .send({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
   });
 }
