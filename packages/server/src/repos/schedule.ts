@@ -73,6 +73,42 @@ export class ScheduleRepo extends BaseRepo<Schedule> {
     }));
   }
 
+  /** The organization's schedules (owned through their workspace), newest first. */
+  findManyInOrg(organizationId: string, opts: { page: number; pageSize: number }): Paginated<Schedule> {
+    const total = z.object({ count: z.number().int().nonnegative() }).parse(
+      this.db.prepare(
+        `SELECT COUNT(*) AS count FROM schedules s JOIN workspaces w ON w.id = s.workspace_id WHERE w.org_id = ?`,
+      ).get(organizationId),
+    ).count;
+    const rows = this.db.prepare(
+      `SELECT s.* FROM schedules s JOIN workspaces w ON w.id = s.workspace_id
+       WHERE w.org_id = ?
+       ORDER BY s.created_at DESC, s.id
+       LIMIT ? OFFSET ?`,
+    ).all(organizationId, opts.pageSize, (opts.page - 1) * opts.pageSize);
+    return { items: rows.map(toSchedule), total };
+  }
+
+  /** The organization's schedule `id`, or null when it does not exist in that organization. */
+  findByIdInOrg(id: string, organizationId: string): Schedule | null {
+    const row = this.db.prepare(
+      `SELECT s.* FROM schedules s JOIN workspaces w ON w.id = s.workspace_id
+       WHERE s.id = ? AND w.org_id = ?`,
+    ).get(id, organizationId);
+    return row ? toSchedule(row) : null;
+  }
+
+  /** Whether `releaseId` is a release of a capability inside `workspaceId`, and that workspace belongs to the organization. */
+  isReleaseInWorkspaceOfOrg(releaseId: string, workspaceId: string, organizationId: string): boolean {
+    return this.db.prepare(
+      `SELECT 1 FROM releases r
+       JOIN capabilities c ON c.id = r.capability_id
+       JOIN projects p ON p.id = c.project_id
+       JOIN workspaces w ON w.id = p.workspace_id
+       WHERE r.id = ? AND w.id = ? AND w.org_id = ?`,
+    ).get(releaseId, workspaceId, organizationId) !== undefined;
+  }
+
   findByReleaseId(releaseId: string): Schedule[] {
     const rows = this.db.prepare('SELECT * FROM schedules WHERE release_id = ?')
       .all(releaseId);
@@ -84,12 +120,13 @@ export class ScheduleRepo extends BaseRepo<Schedule> {
     const now = new Date();
     const nowIso = now.toISOString();
     const nextFireAt = nextCronFire(data.cron, now).toISOString();
-    this.db.prepare(`INSERT INTO schedules (id, workspace_id, release_id, kind, cron, enabled, created_at, updated_at, next_fire_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, data.workspaceId, data.releaseId, data.kind, data.cron, data.enabled ? 1 : 0, nowIso, nowIso, nextFireAt);
+    const enabled = data.enabled ?? true;
+    this.db.prepare(`INSERT INTO schedules (id, workspace_id, release_id, kind, cron, enabled, created_at, next_fire_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, data.workspaceId, data.releaseId, data.kind, data.cron, enabled ? 1 : 0, nowIso, nextFireAt);
     return {
       id, workspaceId: data.workspaceId, releaseId: data.releaseId, kind: data.kind, cron: data.cron,
       webhookPath: '', nextFireAt, lastFireAt: null, firedCount: 0,
-      enabled: data.enabled ?? true, createdAt: nowIso, createdBy: '',
+      enabled, createdAt: nowIso, createdBy: '',
     };
   }
 
@@ -99,8 +136,8 @@ export class ScheduleRepo extends BaseRepo<Schedule> {
     const cron = data.cron ?? existing.cron;
     const enabled = data.enabled ?? existing.enabled;
     const nextFireAt = data.nextFireAt ?? (data.cron ? nextCronFire(cron, new Date()).toISOString() : existing.nextFireAt);
-    this.db.prepare(`UPDATE schedules SET cron = ?, enabled = ?, next_fire_at = ?, updated_at = ? WHERE id = ?`)
-      .run(cron, enabled ? 1 : 0, nextFireAt, new Date().toISOString(), id);
+    this.db.prepare(`UPDATE schedules SET cron = ?, enabled = ?, next_fire_at = ? WHERE id = ?`)
+      .run(cron, enabled ? 1 : 0, nextFireAt, id);
     return { ...existing, cron, enabled, nextFireAt };
   }
 
@@ -112,9 +149,9 @@ export class ScheduleRepo extends BaseRepo<Schedule> {
     const firedCount = existing.firedCount + 1;
     this.db.prepare(
       `UPDATE schedules
-       SET last_fire_at = ?, fired_count = ?, next_fire_at = ?, updated_at = ?
+       SET last_fire_at = ?, fired_count = ?, next_fire_at = ?
        WHERE id = ?`,
-    ).run(lastFireAt, firedCount, nextFireAt, lastFireAt, id);
+    ).run(lastFireAt, firedCount, nextFireAt, id);
     return { ...existing, lastFireAt, firedCount, nextFireAt };
   }
 }

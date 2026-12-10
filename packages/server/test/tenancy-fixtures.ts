@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { applyMigrations } from '@promptsheon/shared';
 
 const SEEDED_AT = '2026-01-01T00:00:00Z';
@@ -25,7 +26,7 @@ export function seedTenant(db: Database.Database, name: string): SeededTenant {
   const tenant: SeededTenant = {
     orgId: `org-${name}`,
     userId: `user-${name}`,
-    workspaceId: `ws-${name}`,
+    workspaceId: randomUUID(),
     projectId: `proj-${name}`,
     capabilityId: `cap-${name}`,
   };
@@ -42,6 +43,16 @@ export function seedTenant(db: Database.Database, name: string): SeededTenant {
   db.prepare("INSERT INTO capabilities (id, project_id, name, description, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)")
     .run(tenant.capabilityId, tenant.projectId, name, SEEDED_AT, SEEDED_AT);
   return tenant;
+}
+
+/** Inserts an active release of the tenant's capability and returns its (UUID) id. */
+export function seedRelease(db: Database.Database, tenant: SeededTenant): string {
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO releases (id, capability_id, capability_version, manifest, environment, status, created_at)
+     VALUES (?, ?, 1, '{}', 'dev', 'active', ?)`,
+  ).run(id, tenant.capabilityId, SEEDED_AT);
+  return id;
 }
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shared', 'db', 'migrations');
