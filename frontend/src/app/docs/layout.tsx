@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Github } from 'lucide-react';
+import { GithubMark } from '@/brand/github-mark';
 import { Logo } from '@/brand/logo';
 import { Surface } from '@/components/brand/surface';
 import { Button } from '@/components/ui/button';
@@ -81,7 +81,7 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
               className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-md text-text-muted hover:bg-surface-2 hover:text-text-default"
               aria-label="GitHub"
             >
-              <Github className="h-4 w-4" />
+              <GithubMark className="h-4 w-4" />
             </a>
             <Link href="/app">
               <Button size="sm">Open dashboard</Button>

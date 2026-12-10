@@ -7,11 +7,10 @@ import {
   Controls,
   MiniMap,
   addEdge,
-  applyNodeChanges,
   type Connection,
   type Edge,
   type Node,
-  type NodeChange,
+  type NodeChangeset,
   type ReactFlowInstance,
   type ReactFlowProps,
 } from '@xyflow/react';
@@ -37,7 +36,7 @@ export interface DagCanvasProps {
 }
 
 export function DagCanvas({ nodes, edges, onNodesChange, onEdgesChange, onConnect, onNodeClick, readOnly = false }: DagCanvasProps) {
-  const flowInstance = React.useRef<ReactFlowInstance<Node, Edge> | null>(null);
+  const flowInstance = React.useRef<ReactFlowInstance<DagNode, Edge> | null>(null);
   const { theme } = useTheme();
 
   // Refit whenever the set of nodes changes (a template or plan replaces the
@@ -53,9 +52,9 @@ export function DagCanvas({ nodes, edges, onNodesChange, onEdgesChange, onConnec
   }, [nodeSetKey]);
 
   const handleNodesChange = React.useCallback(
-    (changes: NodeChange[]) => {
+    (changes: NodeChangeset<DagNode>) => {
       if (readOnly) return;
-      onNodesChange?.(applyNodeChanges(changes, nodes) as DagNode[]);
+      onNodesChange?.(changes.applyTo(nodes));
     },
     [nodes, onNodesChange, readOnly],
   );
@@ -70,7 +69,7 @@ export function DagCanvas({ nodes, edges, onNodesChange, onEdgesChange, onConnec
     [edges, onConnect, onEdgesChange, readOnly],
   );
 
-  const reactFlowProps: ReactFlowProps = React.useMemo(
+  const reactFlowProps: ReactFlowProps<DagNode, Edge> = React.useMemo(
     () => ({
       nodes,
       edges,
@@ -83,7 +82,7 @@ export function DagCanvas({ nodes, edges, onNodesChange, onEdgesChange, onConnec
       // The canvas column can be narrow; the default 0.5 floor would stop a
       // plan of a few nodes from fitting at all.
       minZoom: MIN_ZOOM,
-      colorMode: theme,
+      forceColorMode: theme,
       onInit: (instance) => {
         flowInstance.current = instance;
       },

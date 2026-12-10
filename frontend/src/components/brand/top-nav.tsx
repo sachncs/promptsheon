@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import * as React from 'react';
-import { Github, Menu } from 'lucide-react';
+import { Menu } from 'lucide-react';
+import { GithubMark } from '@/brand/github-mark';
 import { Logo } from '@/brand/logo';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
@@ -48,7 +49,7 @@ export function TopNav({ links, className }: { links: TopNavLink[]; className?: 
             className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-md text-text-muted hover:bg-surface-2 hover:text-text-default"
             aria-label="GitHub"
           >
-            <Github className="h-4 w-4" />
+            <GithubMark className="h-4 w-4" />
           </a>
           <ThemeToggle className="text-text-muted hover:text-text-default" />
           <Link href="/onboarding" className="hidden sm:inline-flex">
