@@ -114,7 +114,7 @@ export function registerExecutionRoutes(
     const accept = request.headers['accept'] ?? '';
     const wantsStream = typeof accept === 'string' && accept.includes('text/event-stream');
     const streamer =
-      wantsStream && deps.sseHub ? new ExecutionSseStreamer(reply, deps.sseHub, executionId) : null;
+      wantsStream && deps.sseHub ? new ExecutionSseStreamer(reply, deps.sseHub, organizationId, executionId) : null;
     if (streamer) {
       streamer.open();
       // Client disconnect — close the streamer so the hub listener

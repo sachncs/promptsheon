@@ -1,5 +1,5 @@
-import type { Schedule } from '@promptsheon/shared';
-import type { ScheduleRepo } from '../repos/schedule.js';
+import type { Schedule, SseEvent } from '@promptsheon/shared';
+import type { DueSchedule, ScheduleRepo } from '../repos/schedule.js';
 import type { SseHub } from '../sse/hub.js';
 
 /**
@@ -49,7 +49,7 @@ export class Scheduler {
         const handler = this.handlers.get(schedule.kind);
         if (!handler) {
           this.scheduleRepo.update(schedule.id, { enabled: false });
-          this.sseHub.broadcast({
+          this.publish(schedule, {
             type: 'error',
             data: { scheduleId: schedule.id, error: `No handler registered for schedule kind '${schedule.kind}'. Schedule disabled.` },
             timestamp: new Date().toISOString(),
@@ -59,14 +59,14 @@ export class Scheduler {
 
         try {
           await handler(schedule);
-          this.sseHub.broadcast({
+          this.publish(schedule, {
             type: 'status',
             data: { scheduleId: schedule.id, status: 'fired' },
             timestamp: new Date().toISOString(),
           });
         } catch (e) {
           console.error(`Schedule ${schedule.id} failed:`, e);
-          this.sseHub.broadcast({
+          this.publish(schedule, {
             type: 'error',
             data: { scheduleId: schedule.id, error: e instanceof Error ? e.message : String(e) },
             timestamp: new Date().toISOString(),
@@ -80,5 +80,10 @@ export class Scheduler {
     } finally {
       this.running = false;
     }
+  }
+
+  /** Schedule events go only to the organization that owns the schedule's workspace. */
+  private publish(schedule: DueSchedule, event: SseEvent): void {
+    this.sseHub.broadcast(event, schedule.organizationId ?? undefined);
   }
 }

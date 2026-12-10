@@ -37,6 +37,9 @@ function toSchedule(row: unknown): Schedule {
   };
 }
 
+/** A schedule that is due to fire, with the organization that owns its workspace. */
+export type DueSchedule = Schedule & { organizationId: string | null };
+
 /** SQLite repository for the `schedules` table, using prepared statements. */
 export class ScheduleRepo extends BaseRepo<Schedule> {
   constructor(db: Database.Database) {
@@ -57,10 +60,17 @@ export class ScheduleRepo extends BaseRepo<Schedule> {
     return { items: rows.map(toSchedule), total };
   }
 
-  findDueSchedules(now: Date): Schedule[] {
-    const rows = this.db.prepare("SELECT * FROM schedules WHERE enabled = 1 AND next_fire_at <= ?")
-      .all(now.toISOString());
-    return rows.map(toSchedule);
+  /** Enabled schedules whose next fire time is at or before `now`, across every organization. */
+  findDueSchedules(now: Date): DueSchedule[] {
+    const rows = this.db.prepare(
+      `SELECT s.*, w.org_id AS organization_id
+       FROM schedules s JOIN workspaces w ON w.id = s.workspace_id
+       WHERE s.enabled = 1 AND s.next_fire_at <= ?`,
+    ).all(now.toISOString());
+    return rows.map((row) => ({
+      ...toSchedule(row),
+      organizationId: z.object({ organization_id: z.string().nullable() }).parse(row).organization_id,
+    }));
   }
 
   findByReleaseId(releaseId: string): Schedule[] {

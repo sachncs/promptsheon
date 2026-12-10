@@ -15,9 +15,10 @@ type StreamEventName =
 
 /**
  * Forward executor hub events for a single execution to a Fastify
- * reply as Server-Sent Events. The streamer acts as an SseClient:
- * the SseHub calls `send()` for every event the executor emits,
- * and we filter by executionId before writing to the response.
+ * reply as Server-Sent Events. The streamer acts as an SseClient
+ * subscribed to its organization's events; the SseHub calls `send()`
+ * for each of them and the streamer writes only those that belong to
+ * its execution.
  *
  * MUST be opened before the executor runs and MUST be closed
  * when the request ends. Forgetting close pins the hub listener
@@ -26,45 +27,41 @@ type StreamEventName =
 export class ExecutionSseStreamer implements SseClient {
   id: string;
   private inner: SseServerClient;
-  private channel: string;
   private closed = false;
   private completionFired = false;
 
   constructor(
     private reply: FastifyReply,
     private hub: SseHub,
+    private organizationId: string,
     private executionId: string,
   ) {
     this.id = `streamer:${executionId}`;
     this.inner = new SseServerClient(reply, this.id);
-    // The executor's hub.broadcast(event) call (no channel arg)
-    // fans out to every subscriber on every channel. Subscribing
-    // to a per-execution channel is enough to receive all events;
-    // we filter by executionId inside send().
-    this.channel = `execution-stream:${executionId}`;
   }
 
   open(): void {
     if (this.closed) return;
-    this.hub.subscribe(this.channel, this);
+    this.hub.subscribe(this.organizationId, this);
   }
 
   /**
-   * SseClient.send — invoked by SseHub for every event the executor
-   * broadcasts. Filters by executionId and maps the executor's
-   * `kind` payload onto the SSE event names callers expect.
+   * SseClient.send — invoked by SseHub for every event of the
+   * organization. Drops events of other executions (and events that
+   * name no execution), then maps the executor's `kind` payload onto
+   * the SSE event names callers expect.
    */
   send(event: SseEvent): void {
     if (this.closed) return;
-    if (event.executionId && event.executionId !== this.executionId) return;
+    const data = isRecord(event.data) ? event.data : {};
+    if (executionIdOf(event, data) !== this.executionId) return;
 
-    const data = (event.data ?? {}) as Record<string, unknown>;
     const kind = data['kind'];
     if (typeof kind === 'string') {
       const mapped = mapHubKindToFrame(kind, data, event.timestamp);
       if (mapped) {
         this.inner.send({
-          type: mapped.type as SseEventType,
+          type: mapped.type,
           data: { event: mapped.event, ...mapped.data },
           timestamp: mapped.timestamp,
         });
@@ -74,7 +71,6 @@ export class ExecutionSseStreamer implements SseClient {
         return;
       }
     }
-    // Pass-through for events with no execution-scoped mapping.
     this.inner.send(event);
   }
 
@@ -91,9 +87,20 @@ export class ExecutionSseStreamer implements SseClient {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.hub.unsubscribe(this.channel, this);
+    this.hub.unsubscribe(this.organizationId, this);
     this.inner.close();
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The executor carries the execution id inside `data`; other emitters may set it on the event. */
+function executionIdOf(event: SseEvent, data: Record<string, unknown>): string | undefined {
+  if (event.executionId) return event.executionId;
+  const fromData = data['executionId'];
+  return typeof fromData === 'string' ? fromData : undefined;
 }
 
 function mapHubKindToFrame(
