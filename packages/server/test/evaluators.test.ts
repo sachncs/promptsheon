@@ -4,6 +4,7 @@ import { LLMScorer } from '../src/agents/evaluation/scorers.js';
 import type { AppConfig } from '@promptsheon/shared';
 import { createModel, UnsupportedProviderError } from '../src/agents/model.js';
 import { CostCapExceededError } from '../src/hardening/cost-caps.js';
+import { unbilledModelFactory } from '../src/agents/spend-gated-model.js';
 import { buildTestConfig } from './helpers/config.js';
 import { CLAUDE_MODEL_ID } from './helpers/claude.js';
 
@@ -19,24 +20,24 @@ const buildConfig = (): AppConfig => buildTestConfig({ defaultProvider: 'anthrop
 
 describe('buildEvaluatorRegistry', () => {
   it('builds registry with 6 evaluators', () => {
-    const reg = buildEvaluatorRegistry(buildConfig());
+    const reg = buildEvaluatorRegistry(buildConfig(), unbilledModelFactory(buildConfig()));
     expect(reg.size).toBe(6);
   });
 
   it('evaluators include the model-free deterministic scorer', () => {
-    const reg = buildEvaluatorRegistry(buildConfig());
+    const reg = buildEvaluatorRegistry(buildConfig(), unbilledModelFactory(buildConfig()));
     expect([...reg.keys()].sort()).toEqual([
       'coherence', 'correctness', 'deterministic', 'goal-success-rate', 'helpfulness', 'llm-judge',
     ]);
   });
 
   it('getEvaluator returns the right instance', () => {
-    const reg = buildEvaluatorRegistry(buildConfig());
+    const reg = buildEvaluatorRegistry(buildConfig(), unbilledModelFactory(buildConfig()));
     expect(getEvaluator(reg, 'helpfulness').name).toBe('helpfulness');
   });
 
   it('getEvaluator throws for unknown name', () => {
-    const reg = buildEvaluatorRegistry(buildConfig());
+    const reg = buildEvaluatorRegistry(buildConfig(), unbilledModelFactory(buildConfig()));
     expect(() => getEvaluator(reg, 'unknown')).toThrow(/unknown evaluator/);
   });
 
@@ -66,7 +67,7 @@ describe('buildEvaluatorRegistry', () => {
 
   it('refuses the retired simulated provider', async () => {
     const config = buildTestConfig({ defaultProvider: 'simulated', defaultModel: 'promptsheon-simulator' });
-    const reg = buildEvaluatorRegistry(config);
+    const reg = buildEvaluatorRegistry(config, () => createModel(config));
 
     await expect(reg.get('helpfulness')?.evaluate({ actual: 'a', expected: 'a', inputs: {} })).rejects.toThrow(UnsupportedProviderError);
   });

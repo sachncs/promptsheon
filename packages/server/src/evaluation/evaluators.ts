@@ -1,5 +1,4 @@
 import type { AppConfig } from '@promptsheon/shared';
-import { createModel } from '../agents/model.js';
 import { LlmJudge, strandsJudgeTransport, type JudgeModelFactory } from './judge.js';
 
 /** One tool invocation made by the agent under evaluation. */
@@ -69,21 +68,26 @@ class JudgeEvaluator implements Evaluator {
   }
 }
 
-/** Builds an evaluator that scores with an {@link LlmJudge} over the configured model. */
+/**
+ * Builds an evaluator that scores with an {@link LlmJudge} on `modelFactory`'s
+ * models. There is no default: the factory decides who pays for judging, so a
+ * caller must pass a metered one (or `unbilledModelFactory`, which refuses).
+ */
 export function createJudgeEvaluator(
   config: AppConfig,
   name: string,
   instruction: string,
-  modelFactory: JudgeModelFactory = () => createModel(config),
+  modelFactory: JudgeModelFactory,
 ): Evaluator {
   return new JudgeEvaluator(name, new LlmJudge(instruction, strandsJudgeTransport(modelFactory), config.llm.judgeVotes ?? 1));
 }
 
 /**
- * Factory for the bundled evaluators. `modelFactory` overrides how judge
- * models are built (tests point it at recorded Claude exchanges).
+ * Factory for the bundled evaluators. `modelFactory` builds the judges'
+ * models and decides who pays for them (tests point it at recorded Claude
+ * exchanges).
  */
-export function buildEvaluatorRegistry(config: AppConfig, modelFactory?: JudgeModelFactory): Map<string, Evaluator> {
+export function buildEvaluatorRegistry(config: AppConfig, modelFactory: JudgeModelFactory): Map<string, Evaluator> {
   const reg = new Map<string, Evaluator>();
   reg.set('deterministic', new DeterministicEvaluator());
   const judges: Array<[string, string]> = [
