@@ -7,6 +7,7 @@ export * from './canonical-json.js';
 export * from './agent-specification.js';
 export * from './intent-spec.js';
 export * from './intent-spec-hash.js';
+export * from './intent-plan.js';
 export * from './execution-state.js';
 export * from './db-migrate.js';
 export * from './eval/pass-at-k.js';
