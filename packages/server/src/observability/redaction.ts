@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { LoggerOptions } from 'pino';
 
 const SENSITIVE_KEY = /(?:api[-_]?key|authorization|cookie|password|secret|token|credential|private[-_]?key|access[-_]?key)/i;
 /** Usage counters such as totalTokens or max_tokens are metrics, not credentials. */
@@ -49,23 +50,37 @@ function redactText(text: string): string {
 /** How sensitive a payload is: `public`, `internal` or `sensitive`. Higher sensitivity redacts more. */
 export type RedactionSensitivity = 'public' | 'internal' | 'sensitive';
 
-/** Recursively removes credentials and common PII before telemetry leaves a process. */
+/** Nesting below this depth is dropped rather than walked; telemetry never needs it. */
+const MAX_REDACTION_DEPTH = 32;
+
+/**
+ * Recursively removes credentials and common PII before telemetry leaves a
+ * process. Cycles and nesting deeper than {@link MAX_REDACTION_DEPTH} are
+ * replaced with markers, so any value is safe to pass.
+ */
 export function redactTelemetry(value: unknown, sensitivity: RedactionSensitivity = 'internal'): unknown {
   if (sensitivity === 'public') return value;
-  if (typeof value === 'string') {
-    return redactText(value);
-  }
-  if (Array.isArray(value)) return value.map((item) => redactTelemetry(item, sensitivity));
-  if (value && typeof value === 'object') {
+  return redactValue(value, new WeakSet<object>(), 0);
+}
+
+function redactValue(value: unknown, ancestors: WeakSet<object>, depth: number): unknown {
+  if (typeof value === 'string') return redactText(value);
+  if (!value || typeof value !== 'object') return value;
+  if (ancestors.has(value)) return '[Circular]';
+  if (depth >= MAX_REDACTION_DEPTH) return '[Truncated]';
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) return value.map((item) => redactValue(item, ancestors, depth + 1));
     const output: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
       if (item === undefined) continue;
       const isCounter = typeof item === 'number' && TOKEN_COUNT_KEY.test(key);
-      output[key] = SENSITIVE_KEY.test(key) && !isCounter ? '[REDACTED]' : redactTelemetry(item, sensitivity);
+      output[key] = SENSITIVE_KEY.test(key) && !isCounter ? '[REDACTED]' : redactValue(item, ancestors, depth + 1);
     }
     return output;
+  } finally {
+    ancestors.delete(value);
   }
-  return value;
 }
 
 /** Stable JSON encoding used for evidence hashes and export verification. */
@@ -80,4 +95,25 @@ export function canonicalTelemetryJson(value: unknown): string {
 /** Hashes the redacted canonical payload stored with an evidence record. */
 export function hashTelemetry(value: unknown): string {
   return createHash('sha256').update(canonicalTelemetryJson(value), 'utf8').digest('hex');
+}
+
+/**
+ * Options of every logger the server's processes build. Each line's fields
+ * and its message pass through {@link redactTelemetry}: credential-named keys
+ * at any depth (request headers, provider error configs, request bodies, where
+ * a caller's or provider's key ends up when a call fails), credential shapes
+ * such as `sk-...` keys and bearer tokens in free text, and common PII.
+ */
+export function redactingLoggerOptions(level: string): LoggerOptions {
+  return {
+    level,
+    formatters: {
+      log: (fields) => redactTelemetry(fields) as Record<string, unknown>,
+    },
+    hooks: {
+      logMethod(args, method) {
+        method.apply(this, args.map((arg) => (typeof arg === 'string' ? redactTelemetry(arg) : arg)) as Parameters<typeof method>);
+      },
+    },
+  };
 }

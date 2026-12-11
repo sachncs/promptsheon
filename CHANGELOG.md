@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Server logs redacted credentials only at a fixed list of paths, so a key at
+  the top level of a log line, deeper than two levels, under `set-cookie`,
+  `proxy-authorization` or an OAuth token name, or inside a message, was
+  written as is; the firewall sidecar redacted nothing. Every log line's fields
+  and message now go through the telemetry redactor, which matches credential
+  names at any depth and credential shapes such as `sk-` keys in free text,
+  and the firewall uses the same logger settings.
 - Repository, branch, tag, contents, commit and merge-request routes served
   any organization's repositories to a caller without a member context,
   which included every agent (SVID) credential: the lookup fell back to an

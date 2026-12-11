@@ -19,6 +19,7 @@ import Database from 'better-sqlite3';
 import { runMigrations } from '../db/index.js';
 import { AuditChain } from '../audit/chain.js';
 import { registerFirewallPlugin } from './middleware.js';
+import { redactingLoggerOptions } from '../observability/redaction.js';
 
 
 
@@ -67,7 +68,7 @@ async function main(): Promise<void> {
   await runMigrations(db);
 
   const chain = new AuditChain(db, false);
-  const app = Fastify({ logger: { level: 'info' } });
+  const app = Fastify({ logger: redactingLoggerOptions('info') });
   await registerFirewallPlugin(app, {
     db,
     chain,

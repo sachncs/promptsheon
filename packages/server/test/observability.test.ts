@@ -51,6 +51,29 @@ describe('setupObservability', () => {
     expect(output).not.toContain('sk-body');
   });
 
+  it('redacts credentials at the top level, deep in nesting, in messages and in errors, but keeps token counts', () => {
+    const { stream, lines } = captureLines();
+    const { logger } = setupObservability(configWithLogLevel('info'), stream);
+    const cyclic: Record<string, unknown> = { name: 'loop' };
+    cyclic['self'] = cyclic;
+
+    logger.info({
+      apiKey: 'top-level-key',
+      token: 'top-level-token',
+      a: { b: { c: { d: { refreshToken: 'deep-refresh', clientSecret: 'deep-secret' } } } },
+      res: { headers: { 'set-cookie': 'sid=leaky', 'proxy-authorization': 'Basic proxy-cred' } },
+      usage: { promptTokens: 120, cacheReadTokens: 80 },
+      cyclic,
+    }, 'call failed with sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789');
+    logger.error({ err: Object.assign(new Error('upstream said Bearer abcdefghijklmnop0123'), { config: { headers: { 'x-api-key': 'err-key' } } }) }, 'boom');
+
+    const output = JSON.stringify(lines());
+    for (const leaked of ['top-level-key', 'top-level-token', 'deep-refresh', 'deep-secret', 'sid=leaky', 'proxy-cred', 'AbCdEfGhIjKlMnOp', 'abcdefghijklmnop0123', 'err-key']) {
+      expect(output, leaked).not.toContain(leaked);
+    }
+    expect(lines()[0]).toMatchObject({ usage: { promptTokens: 120, cacheReadTokens: 80 }, cyclic: { name: 'loop', self: '[Circular]' } });
+  });
+
   it('returns a fresh logger on every call instead of a cached one', () => {
     const first = setupObservability(configWithLogLevel('info'), captureLines().stream);
     const second = setupObservability(configWithLogLevel('info'), captureLines().stream);

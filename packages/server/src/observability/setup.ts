@@ -2,6 +2,7 @@ import { setupTracer, setupMeter } from '@strands-agents/sdk/telemetry';
 import { configureLogging } from '@strands-agents/sdk';
 import type { AppConfig } from '@promptsheon/shared';
 import pino from 'pino';
+import { redactingLoggerOptions } from './redaction.js';
 
 /** Handles produced by {@link setupObservability}. */
 export interface ObservabilityHandles {
@@ -11,17 +12,6 @@ export interface ObservabilityHandles {
   shutdown(): Promise<void>;
 }
 
-/**
- * Credential-bearing fields removed from every log line. Request headers,
- * provider error configs (`err.config.headers`) and request bodies are the
- * places a caller's or provider's key ends up when a call fails.
- */
-const REDACTED_LOG_PATHS = [
-  '*.apiKey', '*.api_key', '*.authorization', '*.cookie', '*.password', '*.secret', '*.token',
-  '*.*.apiKey', '*.*.authorization',
-  '*.headers.authorization', '*.headers.cookie', '*.headers["x-api-key"]',
-  '*.*.headers.authorization', '*.*.headers.cookie', '*.*.headers["x-api-key"]',
-];
 
 /**
  * Builds the process's structured logger at `config.server.logLevel`, hands it
@@ -37,11 +27,7 @@ const REDACTED_LOG_PATHS = [
 export function setupObservability(config: AppConfig, destination?: pino.DestinationStream): ObservabilityHandles {
   const telemetry = config.server.otelEndpoint ? startOtlpExport(config.server.otelEndpoint) : [];
 
-  const options: pino.LoggerOptions = {
-    level: config.server.logLevel,
-    base: { service: 'promptsheon-server' },
-    redact: { paths: REDACTED_LOG_PATHS, censor: '[REDACTED]' },
-  };
+  const options: pino.LoggerOptions = { ...redactingLoggerOptions(config.server.logLevel), base: { service: 'promptsheon-server' } };
   const logger = destination ? pino(options, destination) : pino(options);
   configureLogging(logger);
   return {
