@@ -23,26 +23,10 @@
  * single batch — useful for tests.
  */
 import Database from 'better-sqlite3';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { applyMigrations } from '@promptsheon/shared';
+import { runMigrations } from '../db/index.js';
 import { FileTarget, HttpTarget, type AuditFrame, type ReplicationTarget } from './targets.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'shared', 'db', 'migrations');
 
-function loadAllMigrations() {
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.up.sql'))
-    .map((f) => {
-      const version = parseInt(f.split('_')[0], 10);
-      const up = readFileSync(join(MIGRATIONS_DIR, f), 'utf-8');
-      return { version, name: f, up };
-    })
-    .filter((m) => m.version !== 0)
-    .sort((a, b) => a.version - b.version);
-}
 
 interface AuditRow {
   id: string;
@@ -141,7 +125,7 @@ async function openTarget(spec: string, ingestToken: string): Promise<Replicatio
     const path = spec.slice('file:'.length);
     const db = new Database(path);
     db.pragma('foreign_keys = ON');
-    applyMigrations(db, loadAllMigrations());
+    await runMigrations(db);
     return new FileTarget(db);
   }
   if (spec.startsWith('http://') || spec.startsWith('https://')) {
