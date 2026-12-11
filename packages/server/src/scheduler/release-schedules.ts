@@ -1,4 +1,5 @@
-import type { Schedule } from '@promptsheon/shared';
+import type { EvalRun, Schedule, SseEvent } from '@promptsheon/shared';
+import { detectScoreDrift } from '../evaluation/score-drift.js';
 import type { CanaryRotationOutcome } from '../application/canary-rotation-service.js';
 import type { ReleaseEvaluationOutcome } from '../application/release-evaluation-runner.js';
 import type { ScheduleHandler } from './scheduler.js';
@@ -20,11 +21,18 @@ function organizationOf(deps: ReleaseScheduleDeps, schedule: Schedule): string {
 /** Collaborators of {@link buildEvalScheduleHandler}. */
 export interface EvalScheduleDeps extends ReleaseScheduleDeps {
   evaluations: { run(releaseId: string, organizationId: string): Promise<ReleaseEvaluationOutcome> };
+  /** Earlier runs of the release, the baseline drift is measured against. */
+  history: { findRunsByReleaseIdInOrg(releaseId: string, organizationId: string): EvalRun[] };
+  /** Delivers a drift alert to the organization's event stream. */
+  alerts: { broadcast(event: SseEvent, organizationId?: string): void };
+  logger: Logger & { warn(data: Record<string, unknown>, message: string): void };
 }
 
 /**
  * Handler for `eval` schedules: evaluates the schedule's release over its capability's datasets.
  * An evaluation already in flight is skipped; a misconfiguration throws so the scheduler reports it.
+ * A run scoring well below the release's recent runs on the same dataset is
+ * reported as drift to the organization, even while it still passes.
  */
 export function buildEvalScheduleHandler(deps: EvalScheduleDeps): ScheduleHandler {
   return async (schedule) => {
@@ -39,6 +47,14 @@ export function buildEvalScheduleHandler(deps: EvalScheduleDeps): ScheduleHandle
       releaseId: schedule.releaseId,
       runs: outcome.runs.map((run) => ({ id: run.id, status: run.status, score: run.score })),
     }, 'scheduled evaluation finished');
+    const history = deps.history.findRunsByReleaseIdInOrg(schedule.releaseId, organizationId);
+    for (const run of outcome.runs) {
+      const drift = detectScoreDrift(run, history);
+      if (!drift) continue;
+      const fields = { scheduleId: schedule.id, releaseId: schedule.releaseId, ...drift };
+      deps.logger.warn(fields, 'scheduled evaluation scored below the release baseline');
+      deps.alerts.broadcast({ type: 'status', data: { kind: 'score_drift', ...fields }, timestamp: new Date().toISOString() }, organizationId);
+    }
   };
 }
 

@@ -541,7 +541,7 @@ async function main() {
     updateRun: (id, data) => repos.eval.updateRun(id, data),
     addResult: (data) => repos.eval.addResult(data),
   }, (organizationId) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor);
-  scheduler.registerHandler('eval', buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: releaseEvaluations, logger: app.log }));
+  scheduler.registerHandler('eval', buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: releaseEvaluations, history: repos.eval, alerts: sseHub, logger: app.log }));
   scheduler.registerHandler('release-rotation', buildReleaseRotationScheduleHandler({
     workspaces: repos.workspace,
     rotations: new CanaryRotationService(repos.release, repos.eval, releaseService, auditChain),

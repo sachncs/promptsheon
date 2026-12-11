@@ -42,6 +42,18 @@ monitor watches it.
 | A case fails to execute or score | Recorded as a failed case, not a failed fire |
 | A dataset could not be scored at all | Its run is marked `error`; the fire fails after the other datasets finish |
 
+### Score drift
+
+After a scheduled evaluation, each finished run is compared with the median
+score of the same release's last five finished runs on the same dataset. When
+it falls more than 0.1 below that median (with at least three earlier runs to
+compare against), the server logs `scheduled evaluation scored below the
+release baseline` and sends the release's organization a `status` event with
+`kind: "score_drift"`, the run, its score, the baseline and how many runs the
+baseline used. The release's manifest is fixed, so a drop like this points at
+the model or a tool behaving differently; the alert fires even when the run
+still passes, before the release gate would notice.
+
 ## release-rotation
 
 Progressive canary delivery. Each fire judges the release with the same rule as

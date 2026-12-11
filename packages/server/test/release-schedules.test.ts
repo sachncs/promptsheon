@@ -250,7 +250,7 @@ describe('scheduled release evaluation and rotation', () => {
       seedDataset(repos, capabilityId, [YES]);
       const { runner } = buildRunner();
       const info = vi.fn();
-      const handler = buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: runner, logger: { info } });
+      const handler = buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: runner, history: repos.eval, alerts: { broadcast: vi.fn() }, logger: { info, warn: vi.fn() } });
 
       await handler(schedule(workspaceId, release.id, 'eval'));
 
@@ -262,7 +262,9 @@ describe('scheduled release evaluation and rotation', () => {
       const handler = buildEvalScheduleHandler({
         workspaces: { findOrganizationId: () => null },
         evaluations: { run: vi.fn() },
-        logger: { info: vi.fn() },
+        history: { findRunsByReleaseIdInOrg: () => [] },
+        alerts: { broadcast: vi.fn() },
+        logger: { info: vi.fn(), warn: vi.fn() },
       });
       await expect(handler(schedule('ws-x', 'rel', 'eval'))).rejects.toThrow('without an organization');
     });
@@ -272,7 +274,9 @@ describe('scheduled release evaluation and rotation', () => {
       const handler = buildEvalScheduleHandler({
         workspaces: { findOrganizationId: () => 'org-a' },
         evaluations: { run: async () => ({ kind: 'already_running' }) },
-        logger: { info },
+        history: { findRunsByReleaseIdInOrg: () => [] },
+        alerts: { broadcast: vi.fn() },
+        logger: { info, warn: vi.fn() },
       });
       await handler(schedule('ws-a', 'rel', 'eval'));
       expect(info).toHaveBeenCalledWith(expect.anything(), 'scheduled evaluation skipped: one is already running');

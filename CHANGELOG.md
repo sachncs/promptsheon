@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Score drift alerts on scheduled evaluations. A scheduled run scoring more
+  than 0.1 below the median of the release's last five runs on the same
+  dataset is logged as a warning and reported to the organization as a
+  `score_drift` status event, even while it still passes.
 - Daily reconciliation of the cost ledger with the Anthropic bill. With
   `PROMPTSHEON_ANTHROPIC_ADMIN_KEY` set, the server reads each settled UTC
   day's cost from Anthropic's Usage and Cost Analytics API, compares it with
