@@ -1,3 +1,6 @@
+import { isTerminalExecutionState } from '@promptsheon/shared';
+import type { ExecutionJob } from '../repos/execution-job.js';
+import type { RunEventReader } from '../sse/streamer.js';
 import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -63,6 +66,11 @@ export function registerExecutionRoutes(
     replayService: ExecutionReplayService;
     sseHub?: SseHub;
     evidence?: EvidenceRecorder;
+    /** The runs' stored events and jobs; with them, run streams work from any server and can resume. */
+    runs?: {
+      events: RunEventReader;
+      find(organizationId: string, id: string): ExecutionJob | null;
+    };
   },
 ) {
   app.get('/api/executions', async (request, reply) => {
@@ -86,6 +94,39 @@ export function registerExecutionRoutes(
     return reply.send(item);
   });
 
+  /**
+   * Stream a manifest run's events as Server-Sent Events, from the start or,
+   * with `Last-Event-ID`, after the last event the client saw. Works whichever
+   * server runs the job, and ends after the run's last event. Another
+   * organization's run reads as missing.
+   */
+  app.get('/api/executions/:id/events', async (request, reply) => {
+    const parsed = parseParams(reply, ExecutionParamsSchema, request.params);
+    if (!parsed.ok) return;
+    const { id } = parsed.data;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const runs = deps.runs;
+    const job = runs?.find(organizationId, id);
+    if (!runs || !deps.sseHub || !job || job.kind !== 'manifest-run') {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+    }
+
+    // The stream owns the raw response; Fastify must not write a second one.
+    reply.hijack();
+    const streamer: ExecutionSseStreamer = new ExecutionSseStreamer(reply, deps.sseHub, organizationId, id, {
+      reader: runs.events,
+      after: lastEventIdOf(request.headers['last-event-id']),
+      isRunOver: () => {
+        const current = runs.find(organizationId, id);
+        return current === null || isTerminalExecutionState(current.state);
+      },
+      onDone: () => streamer.close(),
+    });
+    reply.raw.once('close', () => streamer.close());
+    streamer.open();
+  });
+
   app.post('/api/executions', async (request, reply) => {
     const parsed = parseBody(reply, ExecuteManifestSchema, request.body);
     if (!parsed.ok) return;
@@ -102,7 +143,9 @@ export function registerExecutionRoutes(
     const accept = request.headers['accept'] ?? '';
     const wantsStream = typeof accept === 'string' && accept.includes('text/event-stream');
     const streamer =
-      wantsStream && deps.sseHub ? new ExecutionSseStreamer(reply, deps.sseHub, organizationId, executionId) : null;
+      wantsStream && deps.sseHub
+        ? new ExecutionSseStreamer(reply, deps.sseHub, organizationId, executionId, deps.runs ? { reader: deps.runs.events } : undefined)
+        : null;
     if (streamer) {
       streamer.open();
       // Client disconnect — close the streamer so the hub listener
@@ -241,4 +284,10 @@ export function registerExecutionRoutes(
     }
     return reply.send({ items: deps.executionRepo.findReplaysByOriginal(id) });
   });
+}
+
+/** The sequence a client resumes after: its `Last-Event-ID`, or 0 (the start) when absent or not a sequence. */
+function lastEventIdOf(header: string | string[] | undefined): number {
+  const value = Array.isArray(header) ? header[0] : header;
+  return value !== undefined && /^\d{1,15}$/.test(value) ? Number(value) : 0;
 }

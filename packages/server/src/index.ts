@@ -70,6 +70,8 @@ import type Database from 'better-sqlite3';
 
 /** Requests per minute per caller when `PROMPTSHEON_RATE_LIMIT_MAX` is unset. */
 const DEFAULT_RATE_LIMIT_PER_MINUTE = 100;
+/** How long a run's events stay readable for a stream that resumes or replays it. */
+const RUN_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -180,7 +182,11 @@ async function main() {
   const rateLimitPerMinute = config.server.rateLimitMax ?? DEFAULT_RATE_LIMIT_PER_MINUTE;
   await app.register(rateLimit, buildRateLimitOptions(rateLimitPerMinute));
 
-  const sseHub = new SseHub();
+  // Run events are journaled so a run's stream works from any server and resumes after a reconnect.
+  const sseHub = new SseHub({
+    journal: repos.runEvent,
+    onJournalError: (error, event) => app.log.error({ err: error, eventType: event.type }, 'run event could not be journaled'),
+  });
   const settingsResolver = new SettingsResolver(
     {},
     process.env as Record<string, string>,
@@ -277,6 +283,11 @@ async function main() {
       incomingWebhooks.pruneDeliveries();
     } catch (error) {
       app.log.error({ err: error }, 'incoming webhook delivery pruning failed');
+    }
+    try {
+      repos.runEvent.pruneBefore(new Date(Date.now() - RUN_EVENT_RETENTION_MS));
+    } catch (error) {
+      app.log.error({ err: error }, 'run event pruning failed');
     }
   }, 60 * 60 * 1000);
   deliveryPruneTimer.unref();
@@ -391,6 +402,7 @@ async function main() {
     releaseRepo: repos.release,
     executionRepo: repos.execution,
     executionService,
+    runEventRepo: repos.runEvent,
     datasetRepo: repos.dataset,
     evalRepo: repos.eval,
     evalRouteConfig: {

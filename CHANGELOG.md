@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `GET /api/executions/:id/events` streams a manifest run's events as
+  Server-Sent Events, from the start or after the client's `Last-Event-ID`,
+  and ends after the run's last event (also when the run died without one).
+  Another organization's run reads as missing.
 - `POST /api/manifests/:hash/evolve` with `Prefer: respond-async` answers
   202 with the evolution's job id and a `Location`, and
   `GET /api/manifests/:hash/evolutions/:jobId` reads its state and, once it
@@ -99,6 +103,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A run's live events (node started, completed or failed, and the run
+  completing) reached only subscribers in the server process that ran it. Since
+  runs became durable jobs, any server can claim one, so a streaming
+  `POST /api/executions` could miss every event. Each run's events are now
+  stored in order (migration 088) and streams read them from the database, so
+  they arrive whichever process runs the job. Each event arrives once and in
+  order, with its sequence as the SSE id. Events are pruned after seven days.
 - Goal evolution (`POST /api/manifests/:hash/evolve`) ran inside the HTTP
   request, so a request that timed out lost its result. It is now a durable
   job (migration 087) that outlives the request. The route still answers with

@@ -14,6 +14,11 @@ export interface SseEvent {
   data: unknown;
   timestamp: string;
   executionId?: string;
+  /**
+   * Position of the event in its run's stored event log, from 1. Set when the
+   * event was journaled; a client resumes after it with `Last-Event-ID`.
+   */
+  sequence?: number;
 }
 
 /** A connected stream consumer that can be sent events and closed. */

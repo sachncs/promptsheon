@@ -2,6 +2,19 @@ import type { SseClient, SseEvent } from '@promptsheon/shared';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 
+/** Where the hub records each run's events, so streams in any process can read them. */
+export interface RunEventJournal {
+  /** Store `event` for the organization's run and return its sequence number. */
+  append(organizationId: string, runId: string, event: SseEvent): number;
+}
+
+/** What a hub does besides delivering to its own subscribers. */
+export interface SseHubOptions {
+  journal?: RunEventJournal;
+  /** Called when the journal cannot store an event; the event is still delivered here. */
+  onJournalError?: (error: unknown, event: SseEvent) => void;
+}
+
 /**
  * Organization-scoped publish/subscribe hub for SSE clients.
  *
@@ -17,7 +30,7 @@ export class SseHub {
   private readonly subscribers = new Map<string, Set<SseClient>>();
   private readonly heartbeatInterval: NodeJS.Timeout;
 
-  constructor() {
+  constructor(private readonly options: SseHubOptions = {}) {
     this.heartbeatInterval = setInterval(() => this.sendHeartbeat(), HEARTBEAT_INTERVAL_MS);
   }
 
@@ -41,12 +54,25 @@ export class SseHub {
 
   /**
    * Delivers `event` to the subscribers of `organizationId`. An event without
-   * an organization is dropped rather than broadcast.
+   * an organization is dropped rather than broadcast. With a journal, an
+   * event that names a run is stored first and delivered with its sequence.
    */
   broadcast(event: SseEvent, organizationId?: string): void {
     if (!organizationId) return;
+    const delivered = this.journaled(event, organizationId);
     for (const client of this.subscribers.get(organizationId) ?? []) {
-      client.send(event);
+      client.send(delivered);
+    }
+  }
+
+  private journaled(event: SseEvent, organizationId: string): SseEvent {
+    const runId = runIdOf(event);
+    if (!this.options.journal || runId === undefined) return event;
+    try {
+      return { ...event, sequence: this.options.journal.append(organizationId, runId, event) };
+    } catch (error) {
+      this.options.onJournalError?.(error, event);
+      return event;
     }
   }
 
@@ -73,4 +99,13 @@ export class SseHub {
       for (const client of clients) client.send(heartbeat);
     }
   }
+}
+
+/** The run an event belongs to: the executor carries it inside `data`; other emitters set it on the event. */
+export function runIdOf(event: SseEvent): string | undefined {
+  if (event.executionId) return event.executionId;
+  const data = event.data;
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return undefined;
+  const fromData = (data as Record<string, unknown>)['executionId'];
+  return typeof fromData === 'string' ? fromData : undefined;
 }

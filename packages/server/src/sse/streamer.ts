@@ -1,7 +1,31 @@
 import type { SseClient, SseEvent, SseEventType } from '@promptsheon/shared';
 import type { FastifyReply } from 'fastify';
-import { SseHub } from './hub.js';
+import { runIdOf, SseHub } from './hub.js';
 import { SseServerClient } from './client.js';
+
+/** Reads a run's stored events (see `RunEventRepo`). */
+export interface RunEventReader {
+  listAfter(organizationId: string, runId: string, after: number): SseEvent[];
+}
+
+/** How a streamer also reads its run's stored events, for runs another process executes. */
+export interface RunEventLogOptions {
+  reader: RunEventReader;
+  /** Resume after this sequence (a client's `Last-Event-ID`); 0 replays from the start. */
+  after?: number;
+  /** How often to read new stored events. */
+  pollMs?: number;
+  /**
+   * Whether the run has ended. Read when a poll finds no new events, so a
+   * stream of a run that died without a completion event still ends.
+   */
+  isRunOver?: () => boolean;
+  /** Called once the stream sent its final frame. */
+  onDone?: () => void;
+}
+
+/** How often a streamer reads its run's stored events: short enough to feel live. */
+const RUN_EVENT_POLL_MS = 100;
 
 type StreamEventName =
   | 'execution_start'
@@ -29,20 +53,45 @@ export class ExecutionSseStreamer implements SseClient {
   private inner: SseServerClient;
   private closed = false;
   private completionFired = false;
+  /** Highest stored sequence already sent; events at or below it are duplicates. */
+  private lastSequence: number;
+  private poller: NodeJS.Timeout | undefined;
 
   constructor(
     private reply: FastifyReply,
     private hub: SseHub,
     private organizationId: string,
     private executionId: string,
+    private readonly log?: RunEventLogOptions,
   ) {
     this.id = `streamer:${executionId}`;
     this.inner = new SseServerClient(reply, this.id);
+    this.lastSequence = log?.after ?? 0;
   }
 
+  /**
+   * Start streaming: events this process broadcasts arrive through the hub;
+   * with a run-event log, the run's stored events are read too, so events of
+   * a run another process executes arrive as well, each once.
+   */
   open(): void {
     if (this.closed) return;
     this.hub.subscribe(this.organizationId, this);
+    if (!this.log) return;
+    this.poll();
+    this.poller = setInterval(() => this.poll(), this.log.pollMs ?? RUN_EVENT_POLL_MS);
+    this.poller.unref();
+  }
+
+  private poll(): void {
+    if (this.closed || this.completionFired || !this.log) return;
+    const events = this.log.reader.listAfter(this.organizationId, this.executionId, this.lastSequence);
+    for (const event of events) this.send(event);
+    if (events.length === 0 && this.log.isRunOver?.()) {
+      // Read once more: the run's last events may have landed after the read above.
+      for (const event of this.log.reader.listAfter(this.organizationId, this.executionId, this.lastSequence)) this.send(event);
+      this.sendDone();
+    }
   }
 
   /**
@@ -54,7 +103,19 @@ export class ExecutionSseStreamer implements SseClient {
   send(event: SseEvent): void {
     if (this.closed) return;
     const data = isRecord(event.data) ? event.data : {};
-    if (executionIdOf(event, data) !== this.executionId) return;
+    if (runIdOf(event) !== this.executionId) return;
+    if (event.sequence !== undefined) {
+      if (event.sequence <= this.lastSequence) return;
+      // Events before this one may come from another process and not be read yet: send them first, in order.
+      if (this.log && event.sequence > this.lastSequence + 1) {
+        for (const earlier of this.log.reader.listAfter(this.organizationId, this.executionId, this.lastSequence)) {
+          if (earlier.sequence === undefined || earlier.sequence >= event.sequence) break;
+          this.send(earlier);
+        }
+      }
+      if (event.sequence <= this.lastSequence) return;
+      this.lastSequence = event.sequence;
+    }
 
     const kind = data['kind'];
     if (typeof kind === 'string') {
@@ -64,6 +125,7 @@ export class ExecutionSseStreamer implements SseClient {
           type: mapped.type,
           data: { event: mapped.event, ...mapped.data },
           timestamp: mapped.timestamp,
+          ...(event.sequence === undefined ? {} : { sequence: event.sequence }),
         });
         if (mapped.event === 'execution_complete') {
           this.sendDone();
@@ -74,19 +136,29 @@ export class ExecutionSseStreamer implements SseClient {
     this.inner.send(event);
   }
 
+  /** Send the final `done` frame, after any of the run's stored events not yet sent. */
   sendDone(): void {
     if (this.closed || this.completionFired) return;
+    if (this.log) {
+      for (const event of this.log.reader.listAfter(this.organizationId, this.executionId, this.lastSequence)) {
+        if (this.completionFired) break;
+        this.send(event);
+      }
+      if (this.completionFired) return;
+    }
     this.completionFired = true;
     this.inner.send({
       type: 'complete',
       data: { event: 'done' },
       timestamp: new Date().toISOString(),
     });
+    this.log?.onDone?.();
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.poller) clearInterval(this.poller);
     this.hub.unsubscribe(this.organizationId, this);
     this.inner.close();
   }
@@ -94,13 +166,6 @@ export class ExecutionSseStreamer implements SseClient {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** The executor carries the execution id inside `data`; other emitters may set it on the event. */
-function executionIdOf(event: SseEvent, data: Record<string, unknown>): string | undefined {
-  if (event.executionId) return event.executionId;
-  const fromData = data['executionId'];
-  return typeof fromData === 'string' ? fromData : undefined;
 }
 
 function mapHubKindToFrame(

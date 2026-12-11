@@ -471,6 +471,11 @@
     },
     {
       "file": "packages/server/src/routes/execution.ts",
+      "method": "GET",
+      "path": "/api/executions/:id/events"
+    },
+    {
+      "file": "packages/server/src/routes/execution.ts",
       "method": "POST",
       "path": "/api/executions"
     },
@@ -1528,6 +1533,7 @@
     "packages/server/src/repos/release.ts",
     "packages/server/src/repos/repo-store.ts",
     "packages/server/src/repos/repo.ts",
+    "packages/server/src/repos/run-event.ts",
     "packages/server/src/repos/schedule.ts",
     "packages/server/src/repos/search.ts",
     "packages/server/src/repos/self-evolve-cycle.ts",
@@ -1633,7 +1639,8 @@
     "packages/shared/db/migrations/084_evolution_leases.up.sql",
     "packages/shared/db/migrations/085_execution_attempts.up.sql",
     "packages/shared/db/migrations/086_manifest_run_jobs.up.sql",
-    "packages/shared/db/migrations/087_goal_evolution_jobs.up.sql"
+    "packages/shared/db/migrations/087_goal_evolution_jobs.up.sql",
+    "packages/shared/db/migrations/088_run_events.up.sql"
   ],
   "frontendRoutes": [
     {

@@ -24,7 +24,8 @@ export class SseServerClient implements SseClient {
   send(event: SseEvent): void {
     if (this.closed) return;
     const data = JSON.stringify(event);
-    this.reply.raw.write(`id: ${event.timestamp}\n`);
+    // A journaled event's id is its sequence, so a client can resume after it with Last-Event-ID.
+    this.reply.raw.write(`id: ${event.sequence ?? event.timestamp}\n`);
     this.reply.raw.write(`event: ${event.type}\n`);
     this.reply.raw.write(`data: ${data}\n\n`);
   }

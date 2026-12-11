@@ -1,4 +1,5 @@
 -- Down migration: drop all tables (for testing).
+DROP TABLE IF EXISTS run_events;
 DROP TABLE IF EXISTS execution_attempts;
 DROP TABLE IF EXISTS evolution_leases;
 DROP TABLE IF EXISTS conversation_session_messages;

@@ -83,6 +83,7 @@ import { EvalSuiteService } from '../application/eval-suite-service.js';
 import { GraderRunner } from '../agents/evaluation/grader-runner.js';
 import { ExecutionReplayService } from '../application/execution-replay-service.js';
 import type { ExecutionService } from '../application/execution-service.js';
+import type { RunEventRepo } from '../repos/run-event.js';
 import type { LlmSettingsService } from '../application/llm-settings-service.js';
 import type { UserRepo } from '../repos/user.js';
 import type { ApiKeyRepo } from '../repos/api-key.js';
@@ -200,6 +201,8 @@ export interface AppDeps {
   /** Whether models without a verified price may run (`llm.allowUnpricedModels`). */
   allowUnpricedModels: boolean;
   durableExecutionService: DurableExecutionService;
+  /** Each run's stored events, read by run streams. */
+  runEventRepo: RunEventRepo;
   /** Runs manifests as durable jobs; its `runAttempt` must be the queue worker's manifest-run handler. */
   executionService: ExecutionService;
   canaryRollbackService: CanaryRollbackService;
@@ -263,6 +266,10 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
       ),
       sseHub: deps.sseHub,
       evidence: deps.evidence,
+      runs: {
+        events: deps.runEventRepo,
+        find: (organizationId, id) => deps.durableExecutionService.findJob(organizationId, id),
+      },
     });
   registerDatasetRoutes(app, deps.datasetRepo);
   registerEvalRoutes(app, deps.evalRepo, deps.evalAgent, deps.evalRouteConfig, deps.datasetRepo, deps.spendGate);
