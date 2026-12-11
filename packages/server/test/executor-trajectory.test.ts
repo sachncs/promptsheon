@@ -14,6 +14,9 @@ import type { ModelAdapter } from '../src/application/execution-ports.js';
 import {
   HARNESS_ORG, MemoryCheckpoints, RecordingEvidence, buildExecutorHarness, buildTool, buildToolRegistry, claudeAdapter, claudeDeps, claudeNode, withTool,
 } from './helpers/executor-harness.js';
+import { EvidenceRepo } from '../src/repos/evidence.js';
+import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
+import { recordGaps } from '../src/application/record-completeness.js';
 import { CLAUDE_MODEL_ID, startClaude } from './helpers/claude.js';
 import type { ClaudeReplay } from '../evals/claude-replay.js';
 import { actualFromTrace } from '../src/agents/evaluation/evaluation.js';
@@ -95,6 +98,34 @@ describe('ManifestGraphExecutor tool loop', () => {
     expect(trace.nodeResults['n1']?.output).toMatch(/final answer/i);
     expect(tool.calls.map((call) => call.input)).toEqual([{ q: 'a' }, { q: 'b' }]);
     expect(replay.requests).toHaveLength(3);
+  });
+
+  it('leaves a complete evidence record of a real tool loop, by the rules that quarantine a run', async () => {
+    const db = buildTestDb();
+    try {
+      const evidence = new EvidenceRepo(db);
+      const sink = new AsyncEvidenceSink(evidence);
+      const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
+      const { registry } = buildToolRegistry([tool]);
+      const scope = { organizationId: 'org-1', workspaceId: 'ws-1', correlationId: 'e1', traceId: 'trace-1' };
+      // The run service records a decision for each authorization, as here.
+      const authorizer = { authorize: (toolName: string) => { sink.record({ ...scope, eventType: 'permission.decided', payload: { toolName, allowed: true } }); return true; } };
+      const { executor } = buildExecutorHarness({ ...claudeDeps(replay), evidence: sink });
+      sink.record({ ...scope, eventType: 'execution.started', payload: {} });
+
+      const trace = await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_TWICE)]), {
+        executionId: 'e1', inputs: {}, organizationId: 'org-1', workspaceId: 'ws-1', traceRunId: 'trace-1', toolRegistry: registry, toolAuthorizer: authorizer,
+      });
+      sink.record({ ...scope, eventType: 'execution.completed', payload: {} });
+      await sink.flush();
+
+      expect(trace.status).toBe('completed');
+      const nodes = Object.values(trace.nodeResults).map((node) => ({ nodeId: node.nodeId, totalTokens: node.totalTokens, toolCalls: node.toolCalls?.map((call) => call.tool) }));
+      expect(nodes).toEqual([{ nodeId: 'n1', totalTokens: expect.any(Number), toolCalls: ['lookup', 'lookup'] }]);
+      expect(recordGaps('completed', nodes, evidence.listByTrace('org-1', 'trace-1', 'ws-1'))).toEqual([]);
+    } finally {
+      db.close();
+    }
   });
 
   it('never invokes a tool when no authorizer or organization is available', async () => {

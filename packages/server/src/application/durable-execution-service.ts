@@ -10,6 +10,8 @@ import { ExecutionTimeoutError } from '../agents/executor/executor.js';
 import { ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
 import type { CheckpointPort, ToolAuthorizer, ToolRegistry } from './execution-ports.js';
 import type { EvidenceRecorder } from '../observability/evidence-sink.js';
+import type { EvidenceRepo } from '../repos/evidence.js';
+import { recordGaps, type AttemptOutcome } from './record-completeness.js';
 import type { TraceRepo } from '../repos/trace.js';
 import type { UserQuotaRepo, UserQuotaViolation } from '../repos/user-quota.js';
 
@@ -90,6 +92,8 @@ export class DurableExecutionService {
     private readonly autoEvalSampleRate = 0,
     private readonly random: () => number = Math.random,
     private readonly logger?: { warn(data: Record<string, unknown>, message: string): void },
+    /** Reads an attempt's evidence back so a run with an incomplete record is caught. */
+    private readonly evidenceReader?: Pick<EvidenceRepo, 'listByTrace'>,
   ) {}
 
   enqueue(input: {
@@ -286,6 +290,7 @@ export class DurableExecutionService {
     const traceRunId = trace?.id;
     let quotaReserved = false;
     let spent: { tokens: number; costUsd: number } | undefined;
+    let returned: unknown;
     this.recordEvidence({
       eventType: 'execution.started',
       job,
@@ -319,7 +324,7 @@ export class DurableExecutionService {
         authorize: async (toolName, organizationId, executionId) => {
           if (organizationId !== job.organizationId || executionId !== job.id) return false;
           if (!allowedTools.has(toolName)) {
-            this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: false } });
+            this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: false }, traceRunId });
             return false;
           }
           // The published specification's allowlist is the policy and denies by
@@ -327,7 +332,7 @@ export class DurableExecutionService {
           const result = this.toolAuthorizer
             ? await this.toolAuthorizer.authorize(toolName, organizationId, executionId)
             : true;
-          this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: result } });
+          this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: result }, traceRunId });
           return result;
         },
       };
@@ -344,6 +349,7 @@ export class DurableExecutionService {
         // Enforced before every model call, so a run stops at its budget instead of failing after it.
         maxCostUsd: record.specification.resourceBudget.maxCostUsd,
       });
+      returned = result;
       const totals = executionTotals(result);
       // Spend of a run that then fails is still spend: it must reach the trace (and so the user quota).
       spent = { tokens: totals.totalTokens, costUsd: totals.costUsd };
@@ -378,11 +384,15 @@ export class DurableExecutionService {
       // before its evidence is durable. Otherwise clients can observe a
       // completed job with only a partial evidence timeline.
       await this.evidence?.flush();
+      // A run whose record has gaps is quarantined: its output is withheld and the job fails.
+      const gaps = this.recordGapsOf('completed', result, job, traceRunId);
+      if (gaps.length > 0) throw new RecordIncompleteError(gaps);
       if (traceRunId) this.traces?.finalize(traceRunId, 'success', { tokens: totals.totalTokens, costUsd: totals.costUsd });
       this.scheduleAutoEval(traceRunId);
       if (quotaReserved) this.quotas?.releaseForJob(job.id);
       return result;
     } catch (error) {
+      const failedOutcome = context.signal.aborted ? 'cancelled' : 'failed';
       this.recordEvidence({
         eventType: context.signal.aborted ? 'execution.cancelled' : 'execution.failed',
         job,
@@ -396,6 +406,8 @@ export class DurableExecutionService {
         traceRunId,
       });
       await this.evidence?.flush();
+      // A quarantined run was already checked; any other failed run that returned a trace is checked now.
+      if (!(error instanceof RecordIncompleteError) && returned !== undefined) this.recordGapsOf(failedOutcome, returned, job, traceRunId);
       if (traceRunId) this.traces?.finalize(traceRunId, 'error', spent);
       this.scheduleAutoEval(traceRunId);
       if (quotaReserved) this.quotas?.releaseForJob(job.id);
@@ -411,6 +423,26 @@ export class DurableExecutionService {
     void this.autoEvaluator.run(traceRunId).catch((error: unknown) => {
       this.logger?.warn({ err: error, traceRunId }, 'auto-evaluation of a durable execution failed');
     });
+  }
+
+  /**
+   * Checks the attempt's evidence against what the executor reported doing.
+   * Gaps are recorded as an `error.observed` event (kind `record.incomplete`)
+   * and returned; without a reader or a trace there is nothing to check.
+   */
+  private recordGapsOf(outcome: AttemptOutcome, result: unknown, job: ExecutionJob, traceRunId: string | undefined): string[] {
+    if (!this.evidenceReader || !this.evidence || !traceRunId) return [];
+    const parsed = ExecutedNodesSchema.safeParse(result);
+    const nodes = parsed.success
+      ? Object.values(parsed.data.nodeResults).map((node) => ({ nodeId: node.nodeId, totalTokens: node.totalTokens, toolCalls: node.toolCalls?.map((call) => call.tool) }))
+      : [];
+    const events = this.evidenceReader.listByTrace(job.organizationId, traceRunId, job.workspaceId ?? undefined);
+    const gaps = [...(parsed.success ? [] : ['the executor result could not be read']), ...recordGaps(outcome, nodes, events)];
+    if (gaps.length > 0) {
+      this.logger?.warn({ jobId: job.id, gaps }, 'run evidence record is incomplete');
+      this.recordEvidence({ eventType: 'error.observed', job, payload: { kind: 'record.incomplete', gaps }, traceRunId });
+    }
+    return gaps;
   }
 
   private recordEvidence(input: {
@@ -434,6 +466,23 @@ export class DurableExecutionService {
     } catch {
       // Evidence is non-critical telemetry. Execution state remains authoritative.
     }
+  }
+}
+
+/** The node results the completeness rules read from an executor trace. */
+const ExecutedNodesSchema = z.object({
+  nodeResults: z.record(z.string(), z.object({
+    nodeId: z.string(),
+    totalTokens: z.number(),
+    toolCalls: z.array(z.object({ tool: z.string() })).optional(),
+  })),
+});
+
+/** A run whose evidence record has gaps: it is failed, not retried, and its output withheld. */
+export class RecordIncompleteError extends ExecutionWorkError {
+  constructor(readonly gaps: readonly string[]) {
+    super(`run record incomplete: ${gaps.join('; ')}`);
+    this.name = 'RecordIncompleteError';
   }
 }
 

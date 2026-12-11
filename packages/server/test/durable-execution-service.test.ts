@@ -5,7 +5,7 @@ import { DurableExecutionService } from '../src/application/durable-execution-se
 import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
 import { ExecutionJobRepo } from '../src/repos/execution-job.js';
 import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
-import type { AppendEvidenceInput } from '../src/repos/evidence.js';
+import { EvidenceRepo, type AppendEvidenceInput } from '../src/repos/evidence.js';
 import { TraceRepo } from '../src/repos/trace.js';
 import { UserQuotaRepo } from '../src/repos/user-quota.js';
 import { ToolRegistry, type ToolAuthorizer } from '../src/application/execution-ports.js';
@@ -252,5 +252,77 @@ describe('DurableExecutionService', () => {
     expect(new ExecutionJobRepo(db).get('org1', job.id).error).toContain('daily tokens quota exceeded');
     expect(executeCalls).toBe(0);
     expect((db.prepare('SELECT COUNT(*) AS count FROM user_quota_reservations WHERE execution_job_id = ?').get(job.id) as { count: number }).count).toBe(0);
+  });
+
+  describe('evidence record completeness', () => {
+    const agentHash = 'f'.repeat(64);
+    const specification = AgentSpecificationSchema.parse({
+      role: 'Recorded tool user',
+      objective: 'Use one tool and leave a complete record.',
+      prompt: { system: 'Use tools.' },
+      modelPolicy: { provider: 'anthropic', model: 'claude-haiku-5-5' },
+      permissions: { allowedTools: ['kb_search'] },
+      lifecycle: { owner: 'test-team' },
+    });
+
+    /** Runs one job whose runner reports a node that called a model and kb_search, recording what `record` says. */
+    const runRecorded = async (record: { model: boolean; tool: boolean }) => {
+      const evidence = new EvidenceRepo(db);
+      const sink = new AsyncEvidenceSink(evidence);
+      const service = new DurableExecutionService(
+        new ExecutionJobRepo(db),
+        { get: async () => ({ hash: agentHash, workspaceId: 'ws1', schemaVersion: '1.0', parentHash: null, author: 'test', changeReason: 'test', status: 'published' as const, createdAt: '2026-01-01', publishedAt: '2026-01-01', specification }) },
+        {
+          execute: async (_hash, _manifest, options) => {
+            const scope = { organizationId: 'org1', workspaceId: 'ws1', correlationId: options.executionId, traceId: options.traceRunId ?? null, stepId: 'answer' };
+            if (!(await options.toolAuthorizer?.authorize('kb_search', 'org1', options.executionId))) throw new Error('kb_search was not authorized');
+            if (record.model) sink.record({ ...scope, eventType: 'model.called', payload: { model: 'claude-haiku-5-5' } });
+            if (record.tool) sink.record({ ...scope, eventType: 'tool.called', payload: { name: 'kb_search', success: true } });
+            return {
+              status: 'completed',
+              totalTokens: 40,
+              totalCost: 0.001,
+              totalLatencyMs: 1,
+              nodeResults: { answer: { nodeId: 'answer', status: 'completed', output: 'done', totalTokens: 40, toolCalls: [{ tool: 'kb_search', args: {}, result: {} }] } },
+            };
+          },
+        },
+        new ExecutionCheckpointRepo(db),
+        new ToolRegistry(),
+        undefined,
+        sink,
+        new TraceRepo(db),
+        undefined,
+        undefined,
+        0,
+        Math.random,
+        undefined,
+        evidence,
+      );
+      const worker = service.createWorker({ workerId: 'record-test', pollMs: 2, leaseMs: 500, maxBackoffMs: 1, random: () => 0 });
+      const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash, inputs: { input: 'hi' }, idempotencyKey: `record-${record.model}-${record.tool}` });
+      worker.start();
+      await waitFor(() => ['completed', 'failed'].includes(new ExecutionJobRepo(db).get('org1', job.id).state));
+      await worker.stop();
+      return { job: new ExecutionJobRepo(db).get('org1', job.id), observed: evidence.listByOrganization('org1', { eventType: 'error.observed' }) };
+    };
+
+    it('completes a run whose every call is recorded', async () => {
+      const { job, observed } = await runRecorded({ model: true, tool: true });
+      expect({ state: job.state, error: job.error, observed: observed.map((event) => event.payload) }).toEqual({ state: 'completed', error: null, observed: [] });
+    });
+
+    it('quarantines a completed run whose tool call left no record: the job fails and the gap is recorded', async () => {
+      const { job, observed } = await runRecorded({ model: true, tool: false });
+      expect(job.state).toBe('failed');
+      expect(job.error).toContain('run record incomplete: node answer called kb_search 1 times but 0 were recorded');
+      expect(observed.map((event) => event.payload)).toContainEqual({ kind: 'record.incomplete', gaps: ['node answer called kb_search 1 times but 0 were recorded'] });
+    });
+
+    it('quarantines a run whose model call left no record', async () => {
+      const { job } = await runRecorded({ model: false, tool: true });
+      expect(job.state).toBe('failed');
+      expect(job.error).toContain('node answer used 40 tokens with no model.called event');
+    });
   });
 });

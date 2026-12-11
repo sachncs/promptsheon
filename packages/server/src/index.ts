@@ -255,6 +255,7 @@ async function main() {
     config.server.autoEvalSampleRate ?? 0,
     Math.random,
     app.log,
+    repos.evidence,
   );
   const goalEvolver = new GoalBasedEvolutionAgent({
     config,

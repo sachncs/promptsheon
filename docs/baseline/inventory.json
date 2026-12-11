@@ -1552,6 +1552,7 @@
     "packages/server/src/application/mutation-promotion-service.ts",
     "packages/server/src/application/project-service.ts",
     "packages/server/src/application/provider-adapters.ts",
+    "packages/server/src/application/record-completeness.ts",
     "packages/server/src/application/release-evaluation-runner.ts",
     "packages/server/src/application/release-evaluation.ts",
     "packages/server/src/application/release-service.ts",
