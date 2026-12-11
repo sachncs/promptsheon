@@ -322,13 +322,14 @@ export function registerEvalSuiteRoutes(
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const result = await deps.suiteExecution?.gate(id, organizationId, parsed.data.trials);
+    // A gate with nothing to check cannot vouch for a change, so it fails.
     if (!result || result.suites.length === 0) {
       return reply.send({
-        ok: true,
-        score: 1,
+        ok: false,
+        score: 0,
         regressions: [],
         suites: [],
-        note: `repository ${id} has no suites; gate passes by default`,
+        note: `repository ${id} has no evaluation suites, so the gate has nothing to pass`,
       });
     }
     return reply.send(result);

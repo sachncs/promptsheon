@@ -136,7 +136,8 @@ describe('EvalSuiteService', () => {
     const deps = dependencies();
     const strict: EvalSuite = { ...suite, id: 'suite-2', name: 'Strict suite', passThreshold: 0.95 };
     vi.mocked(deps.store.listForRepositoryInOrg).mockReturnValue([suite, strict]);
-    vi.mocked(deps.store.findVersionInOrg).mockReturnValue(version);
+    // Each suite is graded against the threshold stored with its current version.
+    vi.mocked(deps.store.findVersionInOrg).mockImplementation((id) => (id === strict.id ? { ...version, id: 'version-2', suiteId: strict.id, passThreshold: 0.95 } : version));
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
     // Mean 0.925: clears 0.9, misses 0.95.
@@ -146,6 +147,32 @@ describe('EvalSuiteService', () => {
     expect(result.score).toBeCloseTo(0.925);
     expect(result.regressions.map((summary) => summary.suiteId)).toEqual(['suite-2']);
     expect(result.suites.map((summary) => summary.ok)).toEqual([true, false]);
+  });
+
+  it('grades a run and a gate at the threshold stored with the version, not a later suite setting', async () => {
+    const deps = dependencies();
+    // The suite was loosened after the version was cut; the version's 0.95 still decides.
+    vi.mocked(deps.store.findByIdInOrg).mockReturnValue({ ...suite, passThreshold: 0.1 });
+    vi.mocked(deps.store.listForRepositoryInOrg).mockReturnValue([{ ...suite, passThreshold: 0.1 }]);
+    vi.mocked(deps.store.findVersionInOrg).mockReturnValue({ ...version, passThreshold: 0.95 });
+    const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
+    const trials = [{ caseId: 'passing', output: 'ok' }, { caseId: 'borderline', output: 'meh' }];
+
+    const run = await service.run(suite.id, 'org-a', { trials });
+    expect(run).toMatchObject({ kind: 'success', value: { passed: false, passThreshold: 0.95 } });
+    expect(await service.gate('repo-1', 'org-a', trials)).toMatchObject({ ok: false, suites: [{ threshold: 0.95 }] });
+  });
+
+  it('fails a gate over no suites, and scores a gate by its weakest suite', async () => {
+    const deps = dependencies();
+    vi.mocked(deps.store.listForRepositoryInOrg).mockReturnValue([]);
+    const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
+    expect(await service.gate('repo-1', 'org-a', [{ caseId: 'passing', output: 'ok' }])).toMatchObject({ ok: false, score: 0 });
+
+    const missing: EvalSuite = { ...suite, id: 'suite-missing' };
+    vi.mocked(deps.store.listForRepositoryInOrg).mockReturnValue([suite, missing]);
+    vi.mocked(deps.store.findVersionInOrg).mockImplementation((id) => (id === missing.id ? null : version));
+    expect((await service.gate('repo-1', 'org-a', [{ caseId: 'passing', output: 'ok' }])).score).toBe(0);
   });
 
   it('fails the gate for a suite whose current version is missing instead of skipping it', async () => {
@@ -202,7 +229,7 @@ describe('EvalSuiteService', () => {
       'edge-high': { weightedScore: 1, passed: true },
     };
     vi.mocked(deps.grader.create).mockReturnValue({ run: async (trial) => ({ results: [{ evaluated: true }], ...scores[trial.caseId]! }) });
-    vi.mocked(deps.store.findByIdInOrg).mockReturnValue({ ...suite, passThreshold: 0.875, borderlineBand: 0.125 });
+    vi.mocked(deps.store.findVersionInOrg).mockReturnValue({ ...version, passThreshold: 0.875, borderlineBand: 0.125 });
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
     const result = await service.run(suite.id, 'org-a', {

@@ -165,7 +165,9 @@ export class GraderRunner {
       });
       if (found) matched++;
     }
-    const score = cfg.calls.length === 0 ? 1 : matched / cfg.calls.length;
+    // An assertion that names no call asserts nothing, so it cannot vouch for a trial.
+    if (cfg.calls.length === 0) return { passed: false, score: 0, evaluated: false, reason: `${name}: asserts no tool calls` };
+    const score = matched / cfg.calls.length;
     return {
       passed: matched === cfg.calls.length,
       score,
@@ -187,7 +189,8 @@ export class GraderRunner {
       total++;
       if (b.has(line)) same++;
     }
-    const score = total === 0 ? 1 : same / total;
+    if (total === 0) return { passed: false, score: 0, reason: `${name}: transcript has no content` };
+    const score = same / total;
     return {
       passed: score >= 0.92,
       score,

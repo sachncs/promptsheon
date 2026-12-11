@@ -184,7 +184,7 @@ export class EvalSuiteService {
     const successes = results.filter(({ result }) => result.passed).length;
     const rawScore = results.reduce((total, { result }) => total + result.weightedScore, 0) / Math.max(1, results.length);
     const borderline = results.filter(
-      ({ result }) => Math.abs(result.weightedScore - suite.passThreshold) <= suite.borderlineBand && !result.passed,
+      ({ result }) => Math.abs(result.weightedScore - version.passThreshold) <= version.borderlineBand && !result.passed,
     );
     results.forEach(({ trial, result }, seq) => {
       this.runStore?.addTrialResult({
@@ -199,7 +199,7 @@ export class EvalSuiteService {
     });
     const passAtKValue = passAtK(n, k, successes);
     const passHatKValue = passHatK(n, k, successes);
-    const passed = suitePasses(results.map(({ result }) => result), suite.passThreshold);
+    const passed = suitePasses(results.map(({ result }) => result), version.passThreshold);
     this.runStore?.finishRun({
       id: runId,
       passAtK: passAtKValue,
@@ -210,7 +210,7 @@ export class EvalSuiteService {
       finishedAt: new Date().toISOString(),
     });
     for (const { trial, result } of results) {
-      if (Math.abs(result.weightedScore - suite.passThreshold) <= suite.borderlineBand) {
+      if (Math.abs(result.weightedScore - version.passThreshold) <= version.borderlineBand) {
         this.reviews.enqueue(trial.caseId, suite.id, runId);
       }
     }
@@ -221,7 +221,7 @@ export class EvalSuiteService {
         runId,
         suiteId: suite.id,
         suiteVersionId: version.id,
-        passThreshold: suite.passThreshold,
+        passThreshold: version.passThreshold,
         passAtK: passAtKValue,
         passHatK: passHatKValue,
         rawScore,
@@ -234,9 +234,11 @@ export class EvalSuiteService {
   }
 
   /**
-   * Grades the trials against every suite of the repository. The gate passes
-   * only when every suite passes; a suite whose current version cannot be
-   * found counts as a regression with score 0.
+   * Grades the trials against every suite of the repository, each at the
+   * threshold stored with its current version. The gate passes only when
+   * there is a suite and every suite passes; a suite whose current version
+   * cannot be found counts as a regression with score 0, and the gate's
+   * score is its weakest suite's.
    */
   async gate(repositoryId: string, organizationId: string, trials: EvalTrial[]): Promise<EvalGateSummary> {
     const suites = this.store.listForRepositoryInOrg(repositoryId, organizationId);
@@ -252,11 +254,12 @@ export class EvalSuiteService {
       const graded: GraderResult[] = [];
       for (const trial of trials) graded.push(await runner.run(trial));
       const rawScore = graded.reduce((total, result) => total + result.weightedScore, 0) / Math.max(1, graded.length);
-      summaries.push({ suiteId: suite.id, suiteName: suite.name, ok: suitePasses(graded, suite.passThreshold), rawScore, threshold: suite.passThreshold });
+      summaries.push({ suiteId: suite.id, suiteName: suite.name, ok: suitePasses(graded, version.passThreshold), rawScore, threshold: version.passThreshold });
     }
     return {
-      ok: summaries.every((summary) => summary.ok),
-      score: summaries[0]?.rawScore ?? 1,
+      ok: summaries.length > 0 && summaries.every((summary) => summary.ok),
+      // The gate is as strong as its weakest suite; with none it has nothing to vouch for.
+      score: summaries.length === 0 ? 0 : Math.min(...summaries.map((summary) => summary.rawScore)),
       regressions: summaries.filter((summary) => !summary.ok),
       suites: summaries,
     };

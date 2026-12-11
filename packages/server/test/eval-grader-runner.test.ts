@@ -257,6 +257,23 @@ describe('grader runner (deterministic graders)', () => {
     });
   });
 
+  describe('graders that check nothing', () => {
+    it('does not count a tool-call assertion naming no calls as evaluated', async () => {
+      const result = await new GraderRunner([
+        { name: 'calls', kind: 'tool_call_assertion', weight: 1, config: { kind: 'tool_call_assertion', calls: [] } },
+      ]).run({ output: 'ok', toolCalls: [] });
+      expect(result.results[0]).toMatchObject({ passed: false, evaluated: false });
+      expect(result.passed).toBe(false);
+    });
+
+    it('fails a transcript with no content instead of calling it reference-aligned', async () => {
+      const result = await new GraderRunner([
+        { name: 'diff', kind: 'transcript_diff', weight: 1, config: { kind: 'transcript_diff', referenceTranscript: 'hello\nworld' } },
+      ]).run({ output: '', transcript: '  \n\n   ' });
+      expect(result.results[0]).toMatchObject({ passed: false, score: 0 });
+    });
+  });
+
   describe('hard grader veto', () => {
     it('fails the trial when a required tool call is missing despite a high weighted score', async () => {
       const result = await new GraderRunner([

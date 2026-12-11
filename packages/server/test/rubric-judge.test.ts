@@ -123,7 +123,7 @@ describe('a suite with a rubric grader', () => {
   const rubric: GraderSpec = { name: 'refund-policy', kind: 'llm_rubric', weight: 1, config: refundRubric };
   const store = {
     findByIdInOrg: () => suite,
-    findVersionInOrg: () => ({ id: 'v1', graderConfig: [rubric] } as unknown as EvalSuiteVersion),
+    findVersionInOrg: () => ({ id: 'v1', graderConfig: [rubric], passThreshold: 0.5, borderlineBand: 0 } as unknown as EvalSuiteVersion),
     findVersionByIdInOrg: () => null,
     listForRepositoryInOrg: () => [suite],
   };
