@@ -37,6 +37,7 @@ import { ManifestGraphExecutor } from './agents/executor/index.js';
 import { ExecutionService } from './application/execution-service.js';
 import { GoalEvolutionJobs } from './application/goal-evolution-jobs.js';
 import { selectByCanary } from './application/canary-routing.js';
+import { serverSecretMarkers } from './security/secret-markers.js';
 import { AutoEval } from './observability/auto-eval.js';
 import { SpendGate } from './hardening/cost-caps.js';
 import { EVAL_JUDGE_CAPABILITY } from './routes/eval.js';
@@ -254,7 +255,7 @@ async function main() {
   const knowledgeService = new KnowledgeService({ repo: repos.knowledge });
   for (const tool of [...createBuiltinToolAdapters(), ...createKnowledgeToolAdapters(knowledgeService)]) toolRegistry.register(tool);
   const chaosConfig = buildChaosConfig(config);
-  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy, evidence: evidenceSink, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
+  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy, evidence: evidenceSink, canaryStrings: serverSecretMarkers(config), spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider }, spend: spendGate });
   const durableExecution = new DurableExecutionService(
     repos.executionJob,
