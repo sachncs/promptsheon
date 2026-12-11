@@ -394,7 +394,7 @@ export default function LandingPage() {
               <div className="text-3xl font-semibold text-text-strong">Free</div>
               <p className="mt-1 text-sm text-text-muted">Apache-2.0. Run anywhere you can run Node.</p>
               <ul className="mt-5 space-y-2 text-sm">
-                {['All 76 REST endpoints', 'DAG editor, eval engine, audit chain', 'Multi-provider LLM', 'No telemetry'].map((f) => (
+                {['The full REST API', 'DAG editor, eval engine, audit chain', 'Multi-provider LLM', 'No telemetry'].map((f) => (
                   <li key={f} className="flex items-start gap-2">
                     <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
                     <span className="text-text-default">{f}</span>
