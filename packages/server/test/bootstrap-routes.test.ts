@@ -13,8 +13,76 @@ import { registerBootstrapRoutes } from '../src/routes/bootstrap.js';
 import { VaultRepo, LocalKms } from '../src/repos/vault.js';
 import { LlmSettingsService } from '../src/application/llm-settings-service.js';
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, type AppConfig } from '@promptsheon/shared';
+import { authMiddleware } from '../src/middleware/auth.js';
 
 describe('bootstrap routes', () => {
+  describe('provider setup after onboarding', () => {
+    const authConfig: AppConfig = {
+      server: { port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '.cas', frontendPath: './frontend/.next', corsOrigin: '', logLevel: 'info', nodeEnv: 'test', fipsMode: false },
+      llm: { defaultProvider: 'anthropic', defaultModel: DEFAULT_LLM_MODEL, apiKeyEnvVar: 'ANTHROPIC_API_KEY', maxRetries: 1, timeoutMs: 1000 },
+      auth: { enabled: true, jwtSecret: '' },
+      selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrent: 1 },
+    };
+
+    /** The real auth middleware in front of the bootstrap routes, with a probe that never leaves the process. */
+    async function onboardingServer() {
+      const db = new Database(':memory:');
+      db.pragma('foreign_keys = ON');
+      await runMigrations(db);
+      const users = new UserRepo(db);
+      const orgs = new OrgRepo(db);
+      const memberships = new MembershipRepo(db);
+      const apiKeys = new ApiKeyRepo(db);
+      const settings = new SettingsResolver({}, {}, new SystemConfigRepo(db));
+      const router = new LlmRouter();
+      const probe = vi.spyOn(router, 'probe').mockResolvedValue({ latencyMs: 1, model: DEFAULT_LLM_MODEL });
+      const app = Fastify({ logger: false });
+      app.addHook('onRequest', authMiddleware(authConfig, apiKeys));
+      registerBootstrapRoutes(app, {
+        userRepo: users, orgRepo: orgs, membershipRepo: memberships, llmRouter: router, outboundPolicy: {}, apiKeyRepo: apiKeys,
+        llmSettings: new LlmSettingsService(settings, new VaultRepo(db, new LocalKms(db)), users, memberships),
+      });
+      const keyFor = (userId: string, organizationId: string, role: 'admin' | 'editor') => {
+        const key = `pk_${role}_${userId}`;
+        apiKeys.create({ userId, organizationId, name: role, keyHash: createHash('sha256').update(key).digest('hex'), keyPrefix: key.slice(0, 12), role });
+        return key;
+      };
+      const close = async () => { await app.close(); db.close(); };
+      return { app, users, orgs, memberships, settings, probe, keyFor, close };
+    }
+
+    const provider = { provider: 'anthropic', model: DEFAULT_LLM_MODEL, apiKey: 'sk-ant-replacement' };
+
+    it('lets an anonymous caller probe a provider while no admin exists, as first-run onboarding needs', async () => {
+      const server = await onboardingServer();
+      const response = await server.app.inject({ method: 'POST', url: '/api/bootstrap/validate-llm', payload: provider });
+      expect(response.statusCode).toBe(200);
+      expect(server.probe).toHaveBeenCalledOnce();
+      await server.close();
+    });
+
+    it.each(['/api/bootstrap/llm', '/api/bootstrap/validate-llm'])('refuses %s to anonymous callers and non-admins once an admin exists', async (url) => {
+      const server = await onboardingServer();
+      const org = server.orgs.create({ name: 'Org', slug: 'org' });
+      const admin = server.users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
+      const editor = server.users.create({ email: 'editor@example.com', name: 'Editor', role: 'editor' });
+      server.memberships.addOrgMember(org.id, admin.id, 'admin');
+      server.memberships.addOrgMember(org.id, editor.id, 'editor');
+
+      const anonymous = await server.app.inject({ method: 'POST', url, payload: provider });
+      const forged = await server.app.inject({ method: 'POST', url, payload: provider, headers: { authorization: 'Bearer pk_not_a_key' } });
+      const asEditor = await server.app.inject({ method: 'POST', url, payload: provider, headers: { authorization: `Bearer ${server.keyFor(editor.id, org.id, 'editor')}` } });
+
+      expect([anonymous.statusCode, forged.statusCode, asEditor.statusCode]).toEqual([401, 401, 403]);
+      expect(server.probe).not.toHaveBeenCalled();
+      expect(await server.settings.get('llm.provider')).toBeUndefined();
+
+      const asAdmin = await server.app.inject({ method: 'POST', url, payload: provider, headers: { authorization: `Bearer ${server.keyFor(admin.id, org.id, 'admin')}` } });
+      expect(asAdmin.statusCode).toBe(200);
+      await server.close();
+    });
+  });
+
   it('issues a one-time admin API key for the browser session', async () => {
     const db = new Database(':memory:');
     db.pragma('foreign_keys = ON');
@@ -117,6 +185,8 @@ describe('bootstrap routes', () => {
     const router = new LlmRouter();
     const probe = vi.spyOn(router, 'probe');
     const app = Fastify({ logger: false });
+    // As the auth middleware identifies the signed-in admin.
+    app.addHook('onRequest', async (request) => { request.userRole = 'admin'; });
     registerBootstrapRoutes(app, {
       userRepo: users,
       orgRepo: orgs,

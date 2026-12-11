@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { LlmProviderSchema } from '@promptsheon/shared';
 import { allowCallerUrl, parseBody } from './validate.js';
@@ -197,7 +197,24 @@ export function registerBootstrapRoutes(
     });
   });
 
+  /**
+   * The provider settings are install-wide. Before an admin exists, setting
+   * them is part of onboarding and open; afterwards only an admin may probe or
+   * replace them, or anyone reaching the server could swap its model key.
+   */
+  const allowProviderSetup = (request: FastifyRequest, reply: FastifyReply): boolean => {
+    if (request.userRole === 'admin') return true;
+    if (!deps.userRepo.list().some((u) => u.role === 'admin')) return true;
+    void reply.code(request.principal ? 403 : 401).send({
+      error: request.principal
+        ? { code: 'FORBIDDEN', message: 'Only an admin can change the model provider once onboarding is complete.' }
+        : { code: 'UNAUTHORIZED', message: 'Onboarding is complete; sign in as an admin to change the model provider.' },
+    });
+    return false;
+  };
+
   app.post('/api/bootstrap/validate-llm', async (request, reply) => {
+    if (!allowProviderSetup(request, reply)) return;
     const parsed = parseBody(reply, ValidateLlmSchema, request.body);
     if (!parsed.ok) return;
     if (!(await allowCallerUrl(reply, parsed.data.baseUrl, deps.outboundPolicy))) return;
@@ -241,6 +258,7 @@ export function registerBootstrapRoutes(
   });
 
   app.post('/api/bootstrap/llm', async (request, reply) => {
+    if (!allowProviderSetup(request, reply)) return;
     const parsed = parseBody(reply, SaveLlmSchema, request.body);
     if (!parsed.ok) return;
     if (!(await allowCallerUrl(reply, parsed.data.baseUrl, deps.outboundPolicy))) return;

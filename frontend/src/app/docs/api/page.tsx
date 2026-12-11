@@ -21,6 +21,7 @@ export default function ApiDoc() {
       <DocCurl cmd="POST   /api/bootstrap/admin" />
       <DocCurl cmd="POST   /api/bootstrap/validate-llm" />
       <DocCurl cmd="POST   /api/bootstrap/llm" />
+      <p>The two provider routes are open only until the first admin exists; after that they need an admin&apos;s key.</p>
 
       <h2>Auth</h2>
       <DocCurl cmd="-H 'authorization: Bearer $PROMPTSHEON_API_KEY'" />

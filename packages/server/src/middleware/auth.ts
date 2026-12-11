@@ -1,6 +1,6 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { createHash } from 'node:crypto';
-import type { AppConfig } from '@promptsheon/shared';
+import type { ApiKey, AppConfig } from '@promptsheon/shared';
 import type { ApiKeyRepo } from '../repos/api-key.js';
 import { verifySVID } from '../identity/svid.js';
 import type { Principal } from '../policy/principal.js';
@@ -72,7 +72,9 @@ export interface AuthMiddlewareOptions {
  * Public paths (`/api/openapi.json`, `/api/health`, `/api/ready`,
  * `/api/audit/verify`, `/api/audit/state`, `/api/bootstrap/...`)
  * bypass the auth check and tag the request as `bootstrap` or
- * `public`. The SVID route (`/api/identity/...`) is registered
+ * `public`. A bootstrap request that carries a valid credential is
+ * still identified, so its routes can demand an admin once onboarding
+ * is over. The SVID route (`/api/identity/...`) is registered
  * AFTER this middleware and depends on the
  * startup config to be set.
  */
@@ -86,6 +88,15 @@ export function authMiddleware(
     if (request.url.startsWith(BOOTSTRAP_PREFIX)) {
       request.userId = 'bootstrap';
       request.orgContextBypass = true;
+      // Onboarding runs before any credential exists, so a missing or bad
+      // credential is not rejected here; routes that change an installed
+      // server check the identified caller themselves.
+      if (!config.auth.enabled) {
+        request.userRole = 'admin';
+        return;
+      }
+      const caller = await findApiKeyCaller(apiKeyRepo, sessionToken(request));
+      if (caller) stampUser(request, caller, apiKeyRepo);
       return;
     }
     // SCIM validates its own protocol bearer token in the route adapter.
@@ -154,38 +165,49 @@ export function authMiddleware(
       return;
     }
 
-    const token = authHeader === undefined
-      ? readBrowserSessionCookie(request.headers.cookie)
-      : authHeader.startsWith('Bearer ')
-        ? authHeader.slice(7)
-        : undefined;
+    const token = sessionToken(request);
     if (token) {
-      const keyHash = createHash('sha256').update(token).digest('hex');
-      const apiKey = await apiKeyRepo.findByKeyHash(keyHash);
-
-      if (!apiKey || apiKey.revoked) {
-        return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Invalid API key' } });
+      const caller = await checkApiKey(apiKeyRepo, token);
+      if (typeof caller === 'string') {
+        return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: caller } });
       }
-
-      if (apiKey.expiresAt && new Date(apiKey.expiresAt) < new Date()) {
-        return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'API key expired' } });
-      }
-
-      if (!apiKey.organizationId) {
-        return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'API key has no organization scope' } });
-      }
-      request.userId = apiKey.userId;
-      request.userRole = apiKey.role;
-      request.principal = {
-        type: 'User',
-        id: apiKey.userId,
-        orgId: apiKey.organizationId,
-        role: apiKey.role,
-      };
-      void apiKeyRepo.updateLastUsed(apiKey.id);
+      stampUser(request, caller, apiKeyRepo);
       return;
     }
 
     return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Missing authorization header' } });
   };
+}
+
+/** An API key that passed every check, with the organization it is scoped to. */
+type ApiKeyCaller = ApiKey & { organizationId: string };
+
+/** The bearer token, or the browser session cookie when no Authorization header is sent. */
+function sessionToken(request: FastifyRequest): string | undefined {
+  const authHeader = request.headers.authorization;
+  if (authHeader === undefined) return readBrowserSessionCookie(request.headers.cookie);
+  return authHeader.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+}
+
+/** Resolves a token to its API key, or to the reason it is refused. */
+async function checkApiKey(apiKeyRepo: ApiKeyRepo, token: string): Promise<ApiKeyCaller | string> {
+  const apiKey = await apiKeyRepo.findByKeyHash(createHash('sha256').update(token).digest('hex'));
+  if (!apiKey || apiKey.revoked) return 'Invalid API key';
+  if (apiKey.expiresAt && new Date(apiKey.expiresAt) < new Date()) return 'API key expired';
+  if (!apiKey.organizationId) return 'API key has no organization scope';
+  return { ...apiKey, organizationId: apiKey.organizationId };
+}
+
+/** The caller behind a valid token, or undefined when there is no token or it is refused. */
+async function findApiKeyCaller(apiKeyRepo: ApiKeyRepo, token: string | undefined): Promise<ApiKeyCaller | undefined> {
+  if (!token) return undefined;
+  const caller = await checkApiKey(apiKeyRepo, token);
+  return typeof caller === 'string' ? undefined : caller;
+}
+
+function stampUser(request: FastifyRequest, apiKey: ApiKeyCaller, apiKeyRepo: ApiKeyRepo): void {
+  request.userId = apiKey.userId;
+  request.userRole = apiKey.role;
+  request.principal = { type: 'User', id: apiKey.userId, orgId: apiKey.organizationId, role: apiKey.role };
+  apiKeyRepo.updateLastUsed(apiKey.id);
 }

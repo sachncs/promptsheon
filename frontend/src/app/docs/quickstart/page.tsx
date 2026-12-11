@@ -20,11 +20,13 @@ export default function Quickstart() {
   -H 'content-type: application/json' \\
   -d '{"adminName":"Ada","adminEmail":"ada@example.com","orgName":"Acme AI"}'`}
       />
+      <p>The response carries the admin&apos;s API key in <code>apiKey</code>. Keep it as <code>PROMPTSHEON_API_KEY</code>: once an admin exists, only an admin can set or test the model provider.</p>
 
       <h2>3. Choose a model provider</h2>
       <p>Promptsheon runs on Claude. Choose <code>Anthropic</code> during onboarding, paste your Anthropic API key, and keep the default model <code>claude-haiku-5-5</code>, the cheapest priced Claude model. <em>Test connection</em> sends one small request so you know the key works before it is saved.</p>
       <DocCurl
         cmd={`curl -X POST http://127.0.0.1:8080/api/bootstrap/llm \\
+  -H "authorization: Bearer $PROMPTSHEON_API_KEY" \\
   -H 'content-type: application/json' \\
   -d '{"provider":"anthropic","model":"claude-haiku-5-5","apiKey":"'"$ANTHROPIC_API_KEY"'"}'`}
       />

@@ -40,7 +40,8 @@ their secure portal and are not committed to this repo.
    443 (HTTPS) only.
 2. **Authentication** — probe the bootstrap path
    (`POST /api/bootstrap/admin` should refuse once an admin
-   exists), the bearer-token path
+   exists; `POST /api/bootstrap/llm` and `/validate-llm` should
+   answer 401 anonymously and 403 to a non-admin), the bearer-token path
    (`Authorization: Bearer ...`), the dev
    X-User-Id / X-Org-Id header path (production should reject
    unless explicitly enabled), the OIDC path (T2-2).

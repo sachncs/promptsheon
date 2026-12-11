@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- `POST /api/bootstrap/llm` and `/api/bootstrap/validate-llm` were open to
+  anyone after onboarding, so a caller who could reach the server could
+  replace its model provider and key, or make it probe arbitrary model
+  endpoints. Once an admin exists, both now require an admin's key
+  (401 anonymously, 403 for other roles); first-run onboarding is unchanged.
+
 ### Added
 - Score drift alerts on scheduled evaluations. A scheduled run scoring more
   than 0.1 below the median of the release's last five runs on the same
