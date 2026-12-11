@@ -89,6 +89,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- "One goal evolution per manifest" held only inside one server process,
+  so two replicas sharing a database could evolve the same manifest at once
+  and race on its evolution state and proposals. Runs now also take a
+  database lease (migration 084), renewed while the run lives and expiring a
+  minute after its process dies.
 - Conversation sessions (`/api/sessions`) were JSON files under the CAS
   path, rewritten in place on every change, so a crash mid-write corrupted
   a session and the next start skipped it silently. They also sat outside

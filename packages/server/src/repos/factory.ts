@@ -47,6 +47,7 @@ import type { AgentSpecificationRepo } from './agent-specification.js';
 import { ExecutionJobRepo } from './execution-job.js';
 import { ExecutionCheckpointRepo } from './execution-checkpoint.js';
 import { ConversationSessionRepo } from './conversation-session.js';
+import { EvolutionLeaseRepo } from './evolution-lease.js';
 import { EvidenceRepo } from './evidence.js';
 import { MutationProposalRepo } from './mutation-proposal.js';
 import { UserQuotaRepo } from './user-quota.js';
@@ -112,6 +113,7 @@ export interface Repos {
   executionJob: ExecutionJobRepo;
   executionCheckpoint: ExecutionCheckpointRepo;
   conversationSession: ConversationSessionRepo;
+  evolutionLease: EvolutionLeaseRepo;
   evidence: EvidenceRepo;
   mutationProposal: MutationProposalRepo;
   userQuota: UserQuotaRepo;
@@ -181,6 +183,7 @@ export function buildRepos(db: Database.Database): Repos {
     executionJob: new ExecutionJobRepo(db),
     executionCheckpoint: new ExecutionCheckpointRepo(db),
     conversationSession: new ConversationSessionRepo(db),
+    evolutionLease: new EvolutionLeaseRepo(db),
     evidence: new EvidenceRepo(db),
     mutationProposal: new MutationProposalRepo(db),
     userQuota: new UserQuotaRepo(db),

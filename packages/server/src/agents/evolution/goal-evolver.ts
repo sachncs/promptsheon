@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AppConfig, CasStore, Manifest, MutationProposal } from '@promptsheon/shared';
 import { Agent, BeforeModelCallEvent, DefaultModelRetryStrategy, ExponentialBackoff, StructuredOutputError, type Model } from '@strands-agents/sdk';
@@ -18,7 +19,7 @@ import type { GoalEvolutionRepo } from '../../repos/goal-evolution.js';
 import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
 import { BudgetExceededError, CostMeter } from './cost-meter.js';
 import { DEFAULT_HOLDOUT_FRACTION, splitCases } from './holdout.js';
-import { RunLock } from './run-lock.js';
+import { RunLock, type SharedRunLeases } from './run-lock.js';
 
 export { EvolutionCapacityError, EvolutionInProgressError } from './run-lock.js';
 
@@ -221,9 +222,14 @@ export class GoalBasedEvolutionAgent {
       spend?: SpendGate;
       /** Model used by the reviser; defaults to the configured provider's model. */
       reviserModel?: Model;
+      /** Database leases that keep one run per manifest across server processes. */
+      runLeases?: SharedRunLeases;
     },
   ) {
-    this.runLock = new RunLock(deps.config.selfEvolve.maxConcurrent);
+    this.runLock = new RunLock(
+      deps.config.selfEvolve.maxConcurrent,
+      deps.runLeases ? { leases: deps.runLeases, owner: `evolver-${randomUUID()}` } : undefined,
+    );
   }
 
   /**

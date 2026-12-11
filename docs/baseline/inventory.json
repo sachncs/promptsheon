@@ -1490,6 +1490,7 @@
     "packages/server/src/repos/eval-suite.ts",
     "packages/server/src/repos/eval.ts",
     "packages/server/src/repos/evidence.ts",
+    "packages/server/src/repos/evolution-lease.ts",
     "packages/server/src/repos/execution-checkpoint.ts",
     "packages/server/src/repos/execution-job.ts",
     "packages/server/src/repos/execution.ts",
@@ -1617,7 +1618,8 @@
     "packages/shared/db/migrations/080_retire_simulator.up.sql",
     "packages/shared/db/migrations/081_incoming_webhooks.up.sql",
     "packages/shared/db/migrations/082_self_evolve_heartbeat.up.sql",
-    "packages/shared/db/migrations/083_conversation_sessions.up.sql"
+    "packages/shared/db/migrations/083_conversation_sessions.up.sql",
+    "packages/shared/db/migrations/084_evolution_leases.up.sql"
   ],
   "frontendRoutes": [
     {

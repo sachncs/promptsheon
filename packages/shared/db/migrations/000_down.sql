@@ -1,4 +1,5 @@
 -- Down migration: drop all tables (for testing).
+DROP TABLE IF EXISTS evolution_leases;
 DROP TABLE IF EXISTS conversation_session_messages;
 DROP TABLE IF EXISTS conversation_sessions;
 DROP TABLE IF EXISTS incoming_webhook_deliveries;

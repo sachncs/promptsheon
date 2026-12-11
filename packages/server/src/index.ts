@@ -270,6 +270,7 @@ async function main() {
     evaluationAgent: evalAgent,
     goalEvolutionRepo: repos.goalEvolution,
     spend: spendGate,
+    runLeases: repos.evolutionLease,
   });
   // Cycles whose server stopped beating are failed now and then every
   // heartbeat period, so a crashed replica's cycle does not block its
