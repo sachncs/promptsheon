@@ -103,7 +103,29 @@ describe('IdeaPlannerAgent.plan against recorded Claude exchanges', () => {
     expect(feedback).toMatch(/nodes must be exactly one per sub-idea \(missing: step; unexpected: [a-z0-9_, -]+\)/);
     expect(plan.degraded).toBe(true);
     expect(plan.degradedReason).toContain('dagBuilder: no valid structured output after 3 attempts');
-    expect(plan.goal).toBe(IDEA);
+    // The goal stage validated before the DAG stage failed, so its goal is kept; the DAG falls back to one node.
+    expect(plan.goal).not.toBe(IDEA);
+    expect(plan.goal.length).toBeGreaterThan(0);
+    expect(plan.nodes.map((node) => node.id)).toEqual(['root']);
+    expect(PlannedDagSchema.safeParse(plan).success).toBe(true);
+  });
+
+  it('keeps the validated goal and DAG when only the eval stage fails', async () => {
+    // The fourth model, the eval synthesizer's, is cut off at the token limit.
+    let built = 0;
+    const config = buildTestConfig({ defaultProvider: 'anthropic', defaultModel: CLAUDE_MODEL_ID });
+    const planner = new IdeaPlannerAgent(config, {
+      modelFactory: () => claudeModel(replay, ++built === 4 ? TRUNCATING_MAX_TOKENS : PLANNER_MAX_TOKENS),
+    });
+    const plan = await planner.plan({ idea: IDEA, constraints: [BRIEF] });
+
+    expect(stageRequests(replay, 'DAG Builder').length).toBeGreaterThanOrEqual(1);
+    expect(plan.degraded).toBe(true);
+    expect(plan.degradedReason).toMatch(/unusable/);
+    expect(plan.goal).not.toBe(IDEA);
+    expect(plan.nodes.length).toBeGreaterThanOrEqual(2);
+    expect(plan.nodes.map((node) => node.id)).not.toContain('root');
+    expect(plan.syntheticCases).toEqual([]);
     expect(PlannedDagSchema.safeParse(plan).success).toBe(true);
   });
 

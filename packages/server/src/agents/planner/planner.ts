@@ -154,6 +154,12 @@ export interface PlanContext {
   organizationId?: string;
 }
 
+/** The stage outputs a pipeline validated before it stopped; a degraded plan keeps them. */
+interface PipelineProgress {
+  goalSpec?: z.infer<typeof GoalSpecSchema>;
+  dag?: z.infer<ReturnType<typeof dagStructureSchema>>;
+}
+
 /** Ledger capability planner spend is booked under. */
 export const PLANNER_CAPABILITY = 'planner';
 
@@ -166,8 +172,10 @@ export const PLANNER_CAPABILITY = 'planner';
  * dagBuilder -> evalSynthesizer. Each stage's result is read from the SDK's
  * structured output and validated before the next stage runs.
  *
- * Failure contract of plan(): unusable model output yields a single-node
- * plan marked `degraded` with the reason; an unreachable model throws
+ * Failure contract of plan(): unusable model output yields a plan marked
+ * `degraded` with the reason, keeping the stages that validated before it
+ * (the goal, then the DAG) and a single root node when the DAG was not
+ * reached; an unreachable model throws
  * {@link PlannerUnavailableError}; a model call refused by the cost caps
  * throws `CostCapExceededError`.
  */
@@ -197,19 +205,25 @@ export class IdeaPlannerAgent {
       spend: this.deps.spend,
       scope: { orgId: context.organizationId, capabilityId: PLANNER_CAPABILITY },
     });
+    const progress: PipelineProgress = {};
     try {
-      return await this.runPipeline(idea, input.constraints, modelFactory);
+      return await this.runPipeline(idea, input.constraints, modelFactory, progress);
     } catch (e) {
       const refusal = costCapRefusalOf(e);
       if (refusal) throw refusal;
       if (isUnusableOutput(e)) {
-        return this.buildDegradedPlan(idea, `the model output was unusable: ${truncate(describe(e))}`);
+        return this.buildDegradedPlan(idea, `the model output was unusable: ${truncate(describe(e))}`, progress);
       }
       throw new PlannerUnavailableError(`planner model call failed: ${truncate(describe(e))}`, { cause: e });
     }
   }
 
-  private async runPipeline(idea: string, constraints: string[] | undefined, modelFactory: () => Model): Promise<PlannedDAG> {
+  private async runPipeline(
+    idea: string,
+    constraints: string[] | undefined,
+    modelFactory: () => Model,
+    progress: PipelineProgress,
+  ): Promise<PlannedDAG> {
     const agents = buildPlannerAgents(modelFactory);
 
     const decomposition = await runStage(
@@ -220,11 +234,13 @@ export class IdeaPlannerAgent {
       agents.goalExtractor, 'goalExtractor', GoalSpecSchema,
       this.goalExtractorPrompt(decomposition.goalCandidate, decomposition.subIdeas.map((s) => s.name)),
     );
+    progress.goalSpec = goalSpec;
     const subIdeaIds = decomposition.subIdeas.map((s) => s.id);
     const dag = await runStage(
       agents.dagBuilder, 'dagBuilder', dagStructureSchema(subIdeaIds),
       this.dagBuilderPrompt(goalSpec, decomposition.subIdeas),
     );
+    progress.dag = dag;
     const evalSuite = await runStage(
       agents.evalSynthesizer, 'evalSynthesizer', EvalSuiteSchema,
       this.evalSynthesizerPrompt(goalSpec, dag.nodes),
@@ -280,7 +296,26 @@ export class IdeaPlannerAgent {
       .join('\n')}\n\n# Task\nProduce 3-10 synthetic test cases + passThreshold. Output JSON matching the schema.`;
   }
 
-  private buildDegradedPlan(idea: string, reason: string): PlannedDAG {
+  /**
+   * The plan returned when a stage's output is unusable. It keeps every stage
+   * that validated: the extracted goal and criteria once the goal stage
+   * succeeded, and the whole DAG once the DAG stage succeeded, so a failure in
+   * a later stage does not discard earlier work. Only what is missing falls
+   * back to a single root node or to no synthetic cases.
+   */
+  private buildDegradedPlan(idea: string, reason: string, progress: PipelineProgress = {}): PlannedDAG {
+    const fallback: PlannedDAG = { ...this.fallbackPlan(idea), degraded: true, degradedReason: reason };
+    const { goalSpec, dag } = progress;
+    const partial: PlannedDAG = {
+      ...fallback,
+      ...(goalSpec ? { goal: goalSpec.goal, acceptanceCriteria: goalSpec.acceptanceCriteria } : {}),
+      ...(dag ? { nodes: dag.nodes, edges: dag.edges } : {}),
+    };
+    // The partial plan must itself be valid; otherwise only the fallback is returned.
+    return PlannedDagSchema.safeParse(partial).success ? partial : fallback;
+  }
+
+  private fallbackPlan(idea: string): PlannedDAG {
     return {
       goal: idea || EMPTY_IDEA_GOAL,
       acceptanceCriteria: ['Produces a non-empty response'],
@@ -296,8 +331,6 @@ export class IdeaPlannerAgent {
       edges: [],
       syntheticCases: [],
       passThreshold: 0.5,
-      degraded: true,
-      degradedReason: reason,
     };
   }
 }

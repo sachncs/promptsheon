@@ -95,6 +95,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- When a later planner stage returned unusable output, `POST /api/ideas/plan`
+  dropped every earlier stage and answered with the raw idea as a one-node
+  plan. The degraded plan now keeps what validated: Claude's extracted goal and
+  acceptance criteria once that stage passed, and the full DAG once the DAG
+  stage passed. Only what is missing falls back.
 - A manifest's `runtime.nodeTimeoutMs` was never enforced, so one node could
   use the run's whole time budget. A node that outlives it now fails with
   "node timed out" and its model and tool calls are aborted, while the rest
