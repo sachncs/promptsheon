@@ -89,6 +89,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- Promoting an approved mutation proposal over a release that became active
+  in the target environment after the proposal was made silently reverted
+  that release's changes. Such a promotion is now refused unless the newer
+  release is the proposal's own base. Unexpected promotion and validation
+  errors are answered with a generic 500 instead of their internal message.
 - An upstream node's output reached the downstream node's prompt without
   that node's pre-guardrails or the red-team scan, which covered only the
   run's inputs, so a prompt injection or blocked value produced by one node

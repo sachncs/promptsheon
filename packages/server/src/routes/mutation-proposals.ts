@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import type { MutationProposalRepo } from '../repos/mutation-proposal.js';
-import type { MutationPromotionService } from '../application/mutation-promotion-service.js';
+import { MutationPromotionError, type MutationPromotionService } from '../application/mutation-promotion-service.js';
 import type { MutationEvaluationService } from '../application/mutation-evaluation-service.js';
 import { registerFallbackRouteDoc } from '../openapi.js';
 import { organizationIdOf } from '../middleware/org-context.js';
@@ -110,9 +110,9 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
       });
       return reply.send(proposal);
     } catch (error) {
+      if (!(error instanceof MutationPromotionError)) throw error;
       request.log.warn({ err: error }, 'mutation proposal validation rejected');
-      const message = error instanceof Error ? error.message : 'mutation proposal validation failed';
-      return reply.code(422).send({ error: { code: 'VALIDATION_REJECTED', message } });
+      return reply.code(422).send({ error: { code: 'VALIDATION_REJECTED', message: error.message } });
     }
   });
 
@@ -199,9 +199,11 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
       });
       return reply.code(201).send(result);
     } catch (error) {
+      // Only a deliberate refusal is described to the caller; anything else is
+      // an internal fault, answered by the app's error handler without detail.
+      if (!(error instanceof MutationPromotionError)) throw error;
       request.log.warn({ err: error }, 'mutation proposal promotion rejected');
-      const message = error instanceof Error ? error.message : 'mutation proposal promotion failed';
-      return reply.code(422).send({ error: { code: 'PROMOTION_REJECTED', message } });
+      return reply.code(422).send({ error: { code: 'PROMOTION_REJECTED', message: error.message } });
     }
   });
 }

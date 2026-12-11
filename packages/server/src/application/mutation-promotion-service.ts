@@ -1,7 +1,7 @@
 import { ManifestSchema, type MutationProposal, type Release } from '@promptsheon/shared';
 import { z } from 'zod';
 import type { CasStore } from '@promptsheon/shared';
-import type { ManifestRepo } from '../repos/manifest.js';
+import { computeManifestHashFromJson, type ManifestRepo } from '../repos/manifest.js';
 import type { MutationProposalRepo } from '../repos/mutation-proposal.js';
 import type { ReleaseRepo } from '../repos/release.js';
 
@@ -90,6 +90,7 @@ export class MutationPromotionService {
 
     const candidate = await this.readCandidate(proposal.candidateHash);
     const { manifestJson, capabilityId, manifest } = candidate;
+    this.assertBaseNotSuperseded(proposal, capabilityId, input.organizationId, input.environment);
 
     let release: Release | null;
     try {
@@ -120,6 +121,26 @@ export class MutationPromotionService {
     const updated = this.proposals.markPromoted(input.proposalId, input.organizationId, release.id);
     if (!updated) throw new MutationPromotionError('mutation proposal could not be marked as promoted');
     return { proposal: updated, release };
+  }
+
+  /**
+   * Refuses a proposal whose base was replaced after it was made. The
+   * candidate is the proposal's source plus its change, so promoting it over
+   * a release activated since then would silently revert that release's
+   * changes. A release that was already active when the proposal was made is
+   * not a conflict: promoting across environments starts from another base.
+   */
+  private assertBaseNotSuperseded(proposal: MutationProposal, capabilityId: string, organizationId: string, environment: string): void {
+    const superseding = this.releases.findByCapabilityIdInOrg(capabilityId, organizationId).find((release) =>
+      release.status === 'active' &&
+      release.environment === environment &&
+      (release.activatedAt ?? release.createdAt) > proposal.createdAt &&
+      manifestHashOf(release) !== proposal.sourceHash);
+    if (superseding) {
+      throw new MutationPromotionError(
+        `release ${superseding.id} became active in ${environment} after this proposal was made and is not its base; propose the change again against it`,
+      );
+    }
   }
 
   private async readCandidate(candidateHash: string): Promise<{
@@ -159,4 +180,13 @@ function decodeBlob(data: unknown): string | null {
   const bytes = record['data'];
   if (record['type'] !== 'Buffer' || !Array.isArray(bytes) || !bytes.every((byte) => typeof byte === 'number')) return null;
   return Buffer.from(bytes).toString('utf8');
+}
+
+/** The manifest hash of a release, or null when its stored manifest no longer parses. */
+function manifestHashOf(release: Release): string | null {
+  try {
+    return computeManifestHashFromJson(release.manifest);
+  } catch {
+    return null;
+  }
 }

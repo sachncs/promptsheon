@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MutationProposal } from '@promptsheon/shared';
 import { registerMutationProposalRoutes } from '../src/routes/mutation-proposals.js';
 import type { MutationProposalRepo } from '../src/repos/mutation-proposal.js';
-import type { MutationPromotionService } from '../src/application/mutation-promotion-service.js';
+import { MutationPromotionError, type MutationPromotionService } from '../src/application/mutation-promotion-service.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 import type { MutationEvaluationService } from '../src/application/mutation-evaluation-service.js';
 
 const proposal = {
@@ -35,6 +36,7 @@ const proposal = {
 
 function buildApp(): { app: FastifyInstance; repo: MutationProposalRepo; promotion: MutationPromotionService; evaluation: MutationEvaluationService } {
   const app = Fastify();
+  registerErrorHandler(app);
   app.addHook('onRequest', async (request) => {
     request.agentOrgId = 'org-1';
   });
@@ -61,6 +63,22 @@ describe('mutation proposal routes', () => {
   afterEach(async () => {
     await app?.close();
     app = undefined;
+  });
+
+  it('describes a deliberate promotion refusal but withholds the detail of an internal fault', async () => {
+    const context = buildApp();
+    app = context.app;
+    const promote = vi.mocked(context.promotion.promote);
+    promote.mockRejectedValueOnce(new MutationPromotionError('mutation proposal must be approved before promotion'));
+    const refused = await app.inject({ method: 'POST', url: '/api/mutation-proposals/proposal-1/promote', payload: { environment: 'dev' } });
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json()).toEqual({ error: { code: 'PROMOTION_REJECTED', message: 'mutation proposal must be approved before promotion' } });
+
+    promote.mockRejectedValueOnce(new Error('SQLITE_BUSY: database is locked at /var/lib/promptsheon/db.sqlite'));
+    const faulted = await app.inject({ method: 'POST', url: '/api/mutation-proposals/proposal-1/promote', payload: { environment: 'dev' } });
+    expect(faulted.statusCode).toBe(500);
+    expect(faulted.body).not.toContain('SQLITE');
+    expect(faulted.body).not.toContain('/var/lib');
   });
 
   it("refuses the retired 'simulator' author type", async () => {
