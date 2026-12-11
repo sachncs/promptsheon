@@ -1,3 +1,4 @@
+import { scanToolOutput } from '../firewall/tool-output.js';
 import {
   checkOntology,
   isStale,
@@ -31,6 +32,24 @@ export class KnowledgeBundleError extends Error {
   constructor(public readonly issues: OkfIssue[]) {
     super(`bundle is not OKF-conformant: ${issues.filter((issue) => issue.severity === 'error').map((issue) => `${issue.path}: ${issue.message}`).join('; ')}`);
     this.name = 'KnowledgeBundleError';
+  }
+}
+
+/** A concept refused at ingestion, with the injection rules its text tripped. */
+export interface PoisonedConcept {
+  conceptId: string;
+  rules: string[];
+}
+
+/**
+ * Raised when knowledge being written carries text aimed at the model that
+ * reads it. Knowledge reaches every agent in the organization, so nothing
+ * of the write is saved.
+ */
+export class KnowledgePoisoningError extends Error {
+  constructor(public readonly poisoned: PoisonedConcept[]) {
+    super(`knowledge refused: ${poisoned.map((entry) => `${entry.conceptId} (${entry.rules.join(', ')})`).join('; ')} looks like instructions aimed at an agent`);
+    this.name = 'KnowledgePoisoningError';
   }
 }
 
@@ -187,6 +206,7 @@ export class KnowledgeService {
       extensions: current?.extensions ?? {},
     };
     this.assertOntology(organizationId, [concept]);
+    screenForPoisoning([concept]);
     return this.repo.save(organizationId, concept, {
       action: current ? 'update' : 'create',
       actor,
@@ -225,6 +245,7 @@ export class KnowledgeService {
       extensions: {},
     }));
     this.assertOntology(organizationId, concepts);
+    screenForPoisoning(concepts);
     return this.repo.saveMany(organizationId, concepts.map((concept) => ({ concept, expectedRevision: 0 })), { action: 'create', actor });
   }
 
@@ -388,6 +409,7 @@ export class KnowledgeService {
       return { ...concept, verified };
     });
     this.assertOntology(organizationId, concepts);
+    screenForPoisoning(concepts);
     const saved = this.repo.saveMany(organizationId, concepts.map((concept) => ({ concept })), { action: 'import', actor });
     return { saved, issues };
   }
@@ -465,4 +487,19 @@ function reviewKey(review: TrustEvent): string {
 
 function round(value: number): number {
   return Math.round(value * 1000) / 1000;
+}
+
+/**
+ * Refuses concepts whose text looks like instructions aimed at a model: the
+ * same rules the executor applies to a tool result, which would mark every
+ * read of such a concept untrusted. Screening at ingestion turns a silent
+ * poisoning into an error the author sees, before any agent reads it.
+ */
+function screenForPoisoning(concepts: readonly KnowledgeConcept[]): void {
+  const poisoned = concepts.flatMap((concept) => {
+    const text = [concept.title, concept.description, ...concept.aliases, ...concept.tags, concept.body].join('\n');
+    const { findings } = scanToolOutput(text);
+    return findings.length === 0 ? [] : [{ conceptId: concept.id, rules: [...new Set(findings.map((finding) => finding.rule))] }];
+  });
+  if (poisoned.length > 0) throw new KnowledgePoisoningError(poisoned);
 }

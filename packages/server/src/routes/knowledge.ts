@@ -5,6 +5,7 @@ import {
   KnowledgeBundleError,
   KnowledgeNotFoundError,
   KnowledgeOntologyError,
+  KnowledgePoisoningError,
   MAX_SEARCH_RESULTS,
   type KnowledgeService,
 } from '../application/knowledge-service.js';
@@ -74,6 +75,9 @@ function sendKnowledgeError(reply: FastifyReply, error: unknown): FastifyReply {
   }
   if (error instanceof KnowledgeBundleError) {
     return reply.code(422).send({ error: { code: 'BUNDLE_NOT_CONFORMANT', message: error.message, issues: error.issues } });
+  }
+  if (error instanceof KnowledgePoisoningError) {
+    return reply.code(422).send({ error: { code: 'KNOWLEDGE_POISONED', message: error.message, poisoned: error.poisoned } });
   }
   if (error instanceof KnowledgeNotFoundError) {
     return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
