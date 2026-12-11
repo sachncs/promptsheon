@@ -23,6 +23,14 @@ function loadDotEnv(): void {
 
 loadDotEnv();
 
+/** Cost reconciliation settings, present only when an Anthropic Admin API key is configured. */
+function costReconciliationFromEnv(): Pick<AppConfig, 'costReconciliation'> {
+  const anthropicAdminApiKey = process.env['PROMPTSHEON_ANTHROPIC_ADMIN_KEY'];
+  if (!anthropicAdminApiKey) return {};
+  const anthropicApiKeyId = process.env['PROMPTSHEON_ANTHROPIC_API_KEY_ID'];
+  return { costReconciliation: { anthropicAdminApiKey, ...(anthropicApiKeyId ? { anthropicApiKeyId } : {}) } };
+}
+
 function envString(key: string, fallback: string): string {
   return process.env[key] || fallback;
 }
@@ -125,6 +133,7 @@ export function loadConfig(): AppConfig {
       judgeVotes: envInt('PROMPTSHEON_JUDGE_VOTES', 3),
       baseUrl: process.env['LLM_BASE_URL'] || process.env['ANTHROPIC_BASE_URL'] || process.env['OPENAI_BASE_URL'] || undefined,
     },
+    ...costReconciliationFromEnv(),
     costCaps: {
       perInvocationUsd: envFloat('PROMPTSHEON_COST_PER_INVOCATION_USD', DEFAULT_COST_CAPS.perInvocationUsd),
       orgDailyUsd: envFloat('PROMPTSHEON_COST_ORG_DAILY_USD', DEFAULT_COST_CAPS.orgDailyUsd),

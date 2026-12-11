@@ -1,4 +1,4 @@
-import Fastify, { type FastifyBaseLogger, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -36,7 +36,7 @@ import { AutoEval } from './observability/auto-eval.js';
 import { SpendGate } from './hardening/cost-caps.js';
 import { EVAL_JUDGE_CAPABILITY } from './routes/eval.js';
 import { CostForecastService } from './analysis/forecast.js';
-import { CasStore } from '@promptsheon/shared';
+import { CasStore, type AppConfig } from '@promptsheon/shared';
 import { setupObservability } from './observability/setup.js';
 import { importLegacySessionFiles } from './sessions/legacy-import.js';
 import { SnapshotStore } from './snapshots/store.js';
@@ -67,11 +67,16 @@ import { KnowledgeCuratorAgent } from './agents/knowledge/curator.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { LlmResponseCacheRepo } from './repos/llm-response-cache.js';
 import type Database from 'better-sqlite3';
+import { CostReconciliationService } from './application/cost-reconciliation-service.js';
+import { AnthropicCostReport } from './llm/anthropic-cost-report.js';
+import { SqliteCostLedger } from './repos/cost-ledger.js';
+import type { CostReconciliationRepo } from './repos/cost-reconciliation.js';
 
 /** Requests per minute per caller when `PROMPTSHEON_RATE_LIMIT_MAX` is unset. */
 const DEFAULT_RATE_LIMIT_PER_MINUTE = 100;
 /** How long a run's events stay readable for a stream that resumes or replays it. */
 const RUN_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const COST_RECONCILIATION_INTERVAL_MS = 60 * 60 * 1000;
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -292,6 +297,7 @@ async function main() {
   }, 60 * 60 * 1000);
   deliveryPruneTimer.unref();
   app.addHook('onClose', async () => { clearInterval(deliveryPruneTimer); });
+  scheduleCostReconciliation(app, config, db, repos.costReconciliation);
   durableWorker.start();
   const gateway = new Gateway({
     cache: new ResponseCache(2048, new LlmResponseCacheRepo(db), 86_400_000),
@@ -576,3 +582,31 @@ main().catch((err) => {
   console.error('Failed to start server:', err);
   process.exit(1);
 });
+
+/**
+ * Compares the cost ledger with Anthropic's bill once per settled UTC day,
+ * checked hourly so a missed run catches up. Off without an Admin API key.
+ */
+function scheduleCostReconciliation(app: FastifyInstance, config: AppConfig, db: Database.Database, repo: CostReconciliationRepo): void {
+  const settings = config.costReconciliation;
+  if (!settings) {
+    app.log.info('cost reconciliation is off: set PROMPTSHEON_ANTHROPIC_ADMIN_KEY to compare the cost ledger with the Anthropic bill');
+    return;
+  }
+  const reconciliation = new CostReconciliationService({
+    report: new AnthropicCostReport({
+      adminApiKey: settings.anthropicAdminApiKey,
+      ...(settings.anthropicApiKeyId ? { apiKeyId: settings.anthropicApiKeyId } : {}),
+    }),
+    ledger: new SqliteCostLedger(db),
+    repo,
+    log: app.log,
+  });
+  const run = (): void => {
+    reconciliation.reconcileDue().catch((error: unknown) => app.log.error({ err: error }, 'cost reconciliation failed'));
+  };
+  run();
+  const timer = setInterval(run, COST_RECONCILIATION_INTERVAL_MS);
+  timer.unref();
+  app.addHook('onClose', async () => { clearInterval(timer); });
+}

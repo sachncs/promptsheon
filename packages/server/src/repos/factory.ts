@@ -48,6 +48,7 @@ import { ExecutionJobRepo } from './execution-job.js';
 import { ExecutionCheckpointRepo } from './execution-checkpoint.js';
 import { ConversationSessionRepo } from './conversation-session.js';
 import { RunEventRepo } from './run-event.js';
+import { CostReconciliationRepo } from './cost-reconciliation.js';
 import { EvolutionLeaseRepo } from './evolution-lease.js';
 import { EvidenceRepo } from './evidence.js';
 import { MutationProposalRepo } from './mutation-proposal.js';
@@ -115,6 +116,7 @@ export interface Repos {
   executionCheckpoint: ExecutionCheckpointRepo;
   conversationSession: ConversationSessionRepo;
   runEvent: RunEventRepo;
+  costReconciliation: CostReconciliationRepo;
   evolutionLease: EvolutionLeaseRepo;
   evidence: EvidenceRepo;
   mutationProposal: MutationProposalRepo;
@@ -186,6 +188,7 @@ export function buildRepos(db: Database.Database): Repos {
     executionCheckpoint: new ExecutionCheckpointRepo(db),
     conversationSession: new ConversationSessionRepo(db),
     runEvent: new RunEventRepo(db),
+    costReconciliation: new CostReconciliationRepo(db),
     evolutionLease: new EvolutionLeaseRepo(db),
     evidence: new EvidenceRepo(db),
     mutationProposal: new MutationProposalRepo(db),

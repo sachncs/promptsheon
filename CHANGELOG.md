@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Daily reconciliation of the cost ledger with the Anthropic bill. With
+  `PROMPTSHEON_ANTHROPIC_ADMIN_KEY` set, the server reads each settled UTC
+  day's cost from Anthropic's Usage and Cost Analytics API, compares it with
+  the ledger, stores the result in `cost_reconciliations` (migration 090) and
+  logs a warning when they disagree by more than $0.01 or 1%.
 - LLM-judged evaluations vote. Each verdict combines
   `PROMPTSHEON_JUDGE_VOTES` independent judge calls (default 3) by majority,
   takes the median score of the majority, and reports how many calls agreed;

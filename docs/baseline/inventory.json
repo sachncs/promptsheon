@@ -1461,6 +1461,7 @@
     "packages/server/src/application/canary-rotation-service.ts",
     "packages/server/src/application/canary-routing.ts",
     "packages/server/src/application/capability-service.ts",
+    "packages/server/src/application/cost-reconciliation-service.ts",
     "packages/server/src/application/durable-execution-service.ts",
     "packages/server/src/application/durable-execution-worker.ts",
     "packages/server/src/application/eval-suite-service.ts",
@@ -1502,6 +1503,7 @@
     "packages/server/src/repos/commit.ts",
     "packages/server/src/repos/conversation-session.ts",
     "packages/server/src/repos/cost-ledger.ts",
+    "packages/server/src/repos/cost-reconciliation.ts",
     "packages/server/src/repos/dataset.ts",
     "packages/server/src/repos/eval-suite.ts",
     "packages/server/src/repos/eval.ts",
@@ -1641,7 +1643,8 @@
     "packages/shared/db/migrations/086_manifest_run_jobs.up.sql",
     "packages/shared/db/migrations/087_goal_evolution_jobs.up.sql",
     "packages/shared/db/migrations/088_run_events.up.sql",
-    "packages/shared/db/migrations/089_tool_call_intents.up.sql"
+    "packages/shared/db/migrations/089_tool_call_intents.up.sql",
+    "packages/shared/db/migrations/090_cost_reconciliations.up.sql"
   ],
   "frontendRoutes": [
     {
@@ -2000,6 +2003,7 @@
     "listTraceEvidence"
   ],
   "providerAndAgentModules": [
+    "packages/server/src/llm/anthropic-cost-report.ts",
     "packages/server/src/llm/completion-types.ts",
     "packages/server/src/llm/gateway.ts",
     "packages/server/src/llm/pricing.ts",

@@ -50,6 +50,29 @@ re-open an exhausted budget. Rows older than seven days are pruned on write.
 `GET /api/analytics/cost` reports spend per organization only; one tenant never
 sees another's totals.
 
+## Reconciliation with the Anthropic bill
+
+With `PROMPTSHEON_ANTHROPIC_ADMIN_KEY` set to an Anthropic Admin API key, the
+server compares its ledger with what Anthropic billed, once per UTC day. Each
+hour it looks at the day that ended at least a day earlier (Anthropic's
+figures take up to 24 hours to settle), skips it until Anthropic reports data
+refreshed past the end of that day, and reconciles it once. The provider's
+figure comes from the Usage and Cost Analytics API
+(`GET /v1/organizations/analytics/cost`), after discounts and before credits,
+restricted to `PROMPTSHEON_ANTHROPIC_API_KEY_ID` when set.
+
+A day matches when the two totals differ by at most $0.01 or 1% of the bill,
+whichever is larger. Each reconciled day is stored in the
+`cost_reconciliations` table; a mismatch is also logged as a warning,
+`cost ledger disagrees with the provider bill`, with both totals and the
+difference. A mismatch means a price in the server's table is wrong, a call
+path spends without booking, or the API key is used outside this server.
+
+The comparison sums every organization's spend, so it is operator data: it is
+not served to any organization. The check assumes Anthropic is the only
+provider the server bills; the ledger does not record which provider a cost
+came from.
+
 ## What a blocked call looks like
 
 The node fails with a reason beginning `cost-cap:` (for example

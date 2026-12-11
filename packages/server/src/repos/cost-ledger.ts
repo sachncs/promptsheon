@@ -18,6 +18,7 @@ export class SqliteCostLedger implements CostLedger {
   private readonly prune: Database.Statement<[number]>;
   private readonly sumOrg: Database.Statement<[string, number], SpendRow>;
   private readonly sumCapability: Database.Statement<[string, string, number], SpendRow>;
+  private readonly sumWindow: Database.Statement<[number, number], SpendRow>;
 
   /** @param now Clock in epoch milliseconds; injectable for deterministic tests. */
   constructor(db: Database.Database, private readonly now: () => number = Date.now) {
@@ -27,6 +28,17 @@ export class SqliteCostLedger implements CostLedger {
     this.sumCapability = db.prepare(
       'SELECT COALESCE(SUM(cost_usd), 0) AS total FROM cost_ledger WHERE org_id = ? AND capability_id = ? AND recorded_at > ?',
     );
+
+    this.sumWindow = db.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM cost_ledger WHERE recorded_at >= ? AND recorded_at < ?');
+  }
+
+  /**
+   * Spend booked by every organization in `[fromMs, toMs)`, for comparing
+   * the install's total with what the provider billed. Rows are kept for
+   * seven days, so older windows read as zero.
+   */
+  totalBetween(fromMs: number, toMs: number): number {
+    return this.sumWindow.get(fromMs, toMs)?.total ?? 0;
   }
 
   record(orgId: string, capabilityId: string, costUsd: number): void {

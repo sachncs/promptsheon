@@ -99,6 +99,16 @@ export interface AppConfig {
    * USD spend caps enforced by the executor. Optional so hand-built configs
    * stay valid; the server falls back to the documented defaults.
    */
+  /**
+   * Daily check of the ledger against what Anthropic billed. Off unless an
+   * Admin API key is configured; the key never leaves the cost-report client.
+   */
+  costReconciliation?: {
+    /** Anthropic Admin API key (`sk-ant-admin...`), read from `PROMPTSHEON_ANTHROPIC_ADMIN_KEY`. */
+    anthropicAdminApiKey: string;
+    /** Restricts the provider's figures to the API key this server bills with (`apikey_...`), when the organization uses others. */
+    anthropicApiKeyId?: string;
+  };
   costCaps?: {
     /** Hard limit on the estimated cost of a single model call. */
     perInvocationUsd: number;
