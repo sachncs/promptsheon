@@ -1,12 +1,16 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { readFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 
 describe('build-offline-installer.sh', () => {
   const repoRoot = resolve(__dirname, '..', '..', '..');
   const scriptPath = resolve(repoRoot, 'scripts', 'build-offline-installer.sh');
-  const outDir = '/tmp/promptsheon-installer-test';
+  // A payload copies the whole node_modules: each run writes to its own directory and removes it,
+  // so runs neither read an earlier run's payload nor fill the disk.
+  const outDir = mkdtempSync(join(tmpdir(), 'promptsheon-installer-'));
+  afterAll(() => rmSync(outDir, { recursive: true, force: true }));
 
   it('script exists and references the FIPS gate', () => {
     expect(existsSync(scriptPath)).toBe(true);
