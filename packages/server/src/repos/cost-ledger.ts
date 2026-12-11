@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { CostLedger } from '../hardening/cost-caps.js';
+import type { CostLedger, PromptTokenUsage } from '../hardening/cost-caps.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Rows older than this can never affect a daily cap and are removed on write. */
@@ -9,12 +9,33 @@ interface SpendRow {
   total: number;
 }
 
+/** How the prompt cache served one capability's calls over a window. */
+export interface CapabilityCacheUsage {
+  capabilityId: string;
+  /** Calls booked with a token split; spend booked without usage is not counted. */
+  calls: number;
+  promptTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Share of prompt tokens read from the cache, 0 to 1; 0 when no prompt tokens were booked. */
+  hitRate: number;
+}
+
+interface CacheUsageRow {
+  capability_id: string;
+  calls: number;
+  prompt_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+}
+
 /**
  * SQLite-backed {@link CostLedger}. Spend is persisted so a process restart
  * cannot reset a rolling 24-hour cap.
  */
 export class SqliteCostLedger implements CostLedger {
-  private readonly insert: Database.Statement<[string, string, number, number]>;
+  private readonly insert: Database.Statement<[string, string, number, number, number | null, number | null, number | null]>;
+  private readonly cacheByCapability: Database.Statement<[string, number], CacheUsageRow>;
   private readonly prune: Database.Statement<[number]>;
   private readonly sumOrg: Database.Statement<[string, number], SpendRow>;
   private readonly sumCapability: Database.Statement<[string, string, number], SpendRow>;
@@ -22,7 +43,12 @@ export class SqliteCostLedger implements CostLedger {
 
   /** @param now Clock in epoch milliseconds; injectable for deterministic tests. */
   constructor(db: Database.Database, private readonly now: () => number = Date.now) {
-    this.insert = db.prepare('INSERT INTO cost_ledger (org_id, capability_id, cost_usd, recorded_at) VALUES (?, ?, ?, ?)');
+    this.insert = db.prepare(`INSERT INTO cost_ledger (org_id, capability_id, cost_usd, recorded_at, prompt_tokens, cache_read_tokens, cache_write_tokens)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    this.cacheByCapability = db.prepare(`SELECT capability_id, COUNT(*) AS calls, SUM(prompt_tokens) AS prompt_tokens,
+        SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens
+      FROM cost_ledger WHERE org_id = ? AND recorded_at > ? AND prompt_tokens IS NOT NULL
+      GROUP BY capability_id ORDER BY prompt_tokens DESC, capability_id`);
     this.prune = db.prepare('DELETE FROM cost_ledger WHERE recorded_at <= ?');
     this.sumOrg = db.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM cost_ledger WHERE org_id = ? AND recorded_at > ?');
     this.sumCapability = db.prepare(
@@ -41,11 +67,27 @@ export class SqliteCostLedger implements CostLedger {
     return this.sumWindow.get(fromMs, toMs)?.total ?? 0;
   }
 
-  record(orgId: string, capabilityId: string, costUsd: number): void {
+  record(orgId: string, capabilityId: string, costUsd: number, prompt?: PromptTokenUsage): void {
     if (!Number.isFinite(costUsd) || costUsd < 0) throw new Error(`cost must be a finite non-negative number, got ${costUsd}`);
+    if (prompt && !isTokenSplit(prompt)) throw new Error(`prompt tokens must be non-negative integers with cached tokens within the prompt, got ${JSON.stringify(prompt)}`);
     const now = this.now();
     this.prune.run(now - RETENTION_MS);
-    this.insert.run(orgId, capabilityId, costUsd, now);
+    this.insert.run(orgId, capabilityId, costUsd, now, prompt?.promptTokens ?? null, prompt?.cacheReadTokens ?? null, prompt?.cacheWriteTokens ?? null);
+  }
+
+  /**
+   * How the prompt cache served each of the organization's capabilities over
+   * the last `windowMs` (at most the seven days rows are kept), busiest first.
+   */
+  cacheUsage(orgId: string, windowMs: number): CapabilityCacheUsage[] {
+    return this.cacheByCapability.all(orgId, this.now() - Math.min(windowMs, RETENTION_MS)).map((row) => ({
+      capabilityId: row.capability_id,
+      calls: row.calls,
+      promptTokens: row.prompt_tokens,
+      cacheReadTokens: row.cache_read_tokens,
+      cacheWriteTokens: row.cache_write_tokens,
+      hitRate: row.prompt_tokens > 0 ? row.cache_read_tokens / row.prompt_tokens : 0,
+    }));
   }
 
   todayUsed(orgId: string, capabilityId?: string): number {
@@ -55,4 +97,10 @@ export class SqliteCostLedger implements CostLedger {
       : this.sumCapability.get(orgId, capabilityId, since);
     return row?.total ?? 0;
   }
+}
+
+function isTokenSplit(prompt: PromptTokenUsage): boolean {
+  const counts = [prompt.promptTokens, prompt.cacheReadTokens, prompt.cacheWriteTokens];
+  return counts.every((count) => Number.isInteger(count) && count >= 0)
+    && prompt.cacheReadTokens + prompt.cacheWriteTokens <= prompt.promptTokens;
 }

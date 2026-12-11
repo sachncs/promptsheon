@@ -12,8 +12,13 @@ export interface ModelRequest {
 /** Provider-neutral model response with normalized accounting. */
 export interface ModelResponse {
   text: string;
+  /** Total prompt tokens, including prompt-cache reads and writes. */
   promptTokens: number;
   completionTokens: number;
+  /** Prompt tokens served from the prompt cache, when the provider reports them. */
+  cacheReadTokens?: number;
+  /** Prompt tokens written to the prompt cache, when the provider reports them. */
+  cacheWriteTokens?: number;
   costUsd: number;
   providerRequestId?: string;
 }

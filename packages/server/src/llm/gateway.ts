@@ -4,7 +4,7 @@ import { DEFAULT_MAX_TOKENS, LlmRouter, type LlmCompleteRequest } from '../llm/r
 import { isNormalStop, type LlmStopReason, type LlmStreamChunk } from './completion-types.js';
 import { ProviderError, countsAgainstCircuit, isRequestFault } from './provider-error.js';
 import { CircuitBreaker } from '../application/execution-resilience.js';
-import { admitModelCall, type SpendGate, type SpendHold } from '../hardening/cost-caps.js';
+import { admitModelCall, promptUsageOfCompletion, type PromptTokenUsage, type SpendGate, type SpendHold } from '../hardening/cost-caps.js';
 
 /**
  * ResponseCache — content-hash-keyed response cache for the
@@ -469,7 +469,7 @@ export class Gateway {
         const outcome = await this.guarded(provider, () => this.deps.router.completeWithEstimateFlag(this.providerRequest(request, target)));
         if (!outcome.ok) throw outcome.error;
         const result = outcome.value;
-        hold.settle(result.costUsd);
+        hold.settle(result.costUsd, result.usageEstimated ? undefined : promptUsageOfCompletion(result));
         // A truncated or paused answer is returned to the caller but never
         // replayed to later callers as if it were complete; nor is a fallback
         // model's answer, which the caller did not ask for.
@@ -520,6 +520,7 @@ export class Gateway {
       let final: LlmStreamChunk | undefined;
       // Left unset when the provider reported no usage for what it streamed; see the `finally` below.
       let spentUsd: number | undefined;
+      let prompt: PromptTokenUsage | undefined;
       const hold = this.admitAttempt(request, target, opts, lastError);
       try {
         // A provider is only eligible for fallback before its first emitted
@@ -547,6 +548,7 @@ export class Gateway {
         const completionTokens = final.completionTokens ?? LlmRouter.estimateTokens(content);
         const cacheRead = final.cacheReadTokens ?? 0;
         const cacheWrite = final.cacheWriteTokens ?? 0;
+        if (final.promptTokens !== undefined) prompt = { promptTokens: final.promptTokens, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite };
         spentUsd = computeCostUsd(model, {
           inputTokens: Math.max(0, promptTokens - cacheRead - cacheWrite),
           outputTokens: completionTokens,
@@ -569,7 +571,7 @@ export class Gateway {
         // Also runs when the consumer stops reading early, so the hold is never leaked. Text
         // already streamed without reported usage (no final chunk, an early stop, a mid-stream
         // failure) was produced and usually billed, so its estimated cost is booked.
-        hold.settle(spentUsd ?? estimatedCostUsd(model, request.prompt, content));
+        hold.settle(spentUsd ?? estimatedCostUsd(model, request.prompt, content), spentUsd === undefined ? undefined : prompt);
       }
     }
     throw lastError ?? new Error('all providers in fallback chain failed');

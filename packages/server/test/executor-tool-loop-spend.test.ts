@@ -175,7 +175,8 @@ describe('tool-loop spend control', () => {
         + `Reference text, which needs no action:\n${REFERENCE_TEXT}`,
     );
 
-    const { trace, calls } = await runLoop(node, ledgerCap(0.5));
+    const costCap = ledgerCap(0.5);
+    const { trace, calls } = await runLoop(node, costCap);
 
     expect(trace.status).toBe('completed');
     expect(calls).toHaveLength(2);
@@ -189,6 +190,15 @@ describe('tool-loop spend control', () => {
     const perCallUsd = sum(calls.map((call) => computeCostUsd(CLAUDE_MODEL_ID, call.usage) ?? Number.NaN));
     expect(trace.nodeResults['n1']?.costUsd).toBeCloseTo(perCallUsd, 12);
     expect(perCallUsd).toBeLessThan(computeCostUsd(CLAUDE_MODEL_ID, loopUsage) ?? 0);
+    // The ledger keeps the loop's prompt-token split, which the cache report is read from.
+    const promptTokens = sum(calls.map((call) => call.promptTokens));
+    expect((costCap.ledger as SqliteCostLedger).cacheUsage('org-1', 60_000)).toEqual([expect.objectContaining({
+      calls: 1,
+      promptTokens,
+      cacheReadTokens: loopUsage.cacheReadInputTokens,
+      cacheWriteTokens: loopUsage.cacheWriteInputTokens,
+      hitRate: loopUsage.cacheReadInputTokens / promptTokens,
+    })]);
   });
 
   it('lets a loop that stays within the caps finish', async () => {

@@ -1,6 +1,6 @@
 import type { AppConfig } from '@promptsheon/shared';
 import { Model, type BaseModelConfig, type Message, type ModelInfo, type ModelStreamEvent, type StreamOptions } from '@strands-agents/sdk';
-import { admitModelCall, type CallScope, type SpendGate } from '../hardening/cost-caps.js';
+import { admitModelCall, promptUsageOfStrands, type CallScope, type PromptTokenUsage, type SpendGate } from '../hardening/cost-caps.js';
 import { computeCostUsd } from '../llm/pricing.js';
 import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
 import { cacheConversation, createModel } from './model.js';
@@ -51,9 +51,11 @@ export class SpendGatedModel extends Model<BaseModelConfig> {
       maxOutputTokens: config.maxTokens ?? DEFAULT_MAX_TOKENS,
     });
     let spentUsd = 0;
+    let prompt: PromptTokenUsage | undefined;
     try {
       for await (const event of this.inner.stream(messages, options)) {
         if (event.type === 'modelMetadataEvent' && event.usage) {
+          prompt = promptUsageOfStrands(event.usage);
           spentUsd = computeCostUsd(modelId, {
             inputTokens: event.usage.inputTokens,
             outputTokens: event.usage.outputTokens,
@@ -64,7 +66,7 @@ export class SpendGatedModel extends Model<BaseModelConfig> {
         yield event;
       }
     } finally {
-      hold.settle(spentUsd);
+      hold.settle(spentUsd, prompt);
     }
   }
 }

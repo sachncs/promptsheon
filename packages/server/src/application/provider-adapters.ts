@@ -54,6 +54,8 @@ export class RouterModelAdapter implements ModelAdapter {
       text: response.content,
       promptTokens: response.promptTokens,
       completionTokens: response.completionTokens,
+      ...(response.cacheReadTokens === undefined ? {} : { cacheReadTokens: response.cacheReadTokens }),
+      ...(response.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: response.cacheWriteTokens }),
       costUsd: response.costUsd,
     };
   }

@@ -50,6 +50,20 @@ re-open an exhausted budget. Rows older than seven days are pruned on write.
 `GET /api/analytics/cost` reports spend per organization only; one tenant never
 sees another's totals.
 
+Each row also keeps the call's prompt tokens and how many of them were read
+from or written to the prompt cache (migration 091), when the provider reported
+usage. Spend booked from an estimate has no split.
+
+## Prompt-cache report
+
+`GET /api/analytics/prompt-cache?days=1..7` (default 1) lists, for the
+caller's organization, each capability's calls, prompt tokens, cache reads and
+writes, and `hitRate`, the share of prompt tokens read from the cache, busiest
+capability first. A capability whose hit rate stays near zero is re-sending a
+long prompt at the full input price, or its stable prefix is under Claude's
+minimum cacheable length. The ledger keeps seven days, so the report looks
+back at most a week.
+
 ## Reconciliation with the Anthropic bill
 
 With `PROMPTSHEON_ANTHROPIC_ADMIN_KEY` set to an Anthropic Admin API key, the
@@ -72,6 +86,16 @@ The comparison sums every organization's spend, so it is operator data: it is
 not served to any organization. The check assumes Anthropic is the only
 provider the server bills; the ledger does not record which provider a cost
 came from.
+
+Two Claude calls are not in the ledger by design, and add to the bill:
+
+- The onboarding connection test (`/api/bootstrap/validate-llm`) sends one
+  request of at most 16 output tokens with the key being tested, before it is
+  saved. It is far below the tolerance.
+- The firewall sidecar forwards another application's requests with that
+  application's own credentials. If it fronts an app using the same Anthropic
+  key, set `PROMPTSHEON_ANTHROPIC_API_KEY_ID` to the server's key so the
+  comparison counts only the server's own usage.
 
 ## What a blocked call looks like
 

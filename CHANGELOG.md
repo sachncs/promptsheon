@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (401 anonymously, 403 for other roles); first-run onboarding is unchanged.
 
 ### Added
+- Prompt-cache report per capability. The cost ledger now keeps each call's
+  prompt tokens and cache reads and writes (migration 091), and
+  `GET /api/analytics/prompt-cache?days=1..7` reports each capability's hit
+  rate for the caller's organization.
 - Score drift alerts on scheduled evaluations. A scheduled run scoring more
   than 0.1 below the median of the release's last five runs on the same
   dataset is logged as a warning and reported to the organization as a

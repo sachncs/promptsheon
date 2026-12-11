@@ -15,7 +15,7 @@ import { runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
 import { NotFoundError } from '@promptsheon/shared';
 import type { ManifestRepo } from '../../repos/manifest.js';
 import { ChaosConfig, ChaosFailureError } from '../../hardening/chaos.js';
-import { SpendGate, estimateCallCostUsd, type CostLimitConfig, type SpendHold } from '../../hardening/cost-caps.js';
+import { SpendGate, estimateCallCostUsd, promptUsageOfCompletion, promptUsageOfStrands, type CostLimitConfig, type PromptTokenUsage, type SpendHold } from '../../hardening/cost-caps.js';
 import { findRedTeamMatches } from '../../hardening/redteam.js';
 import { CircuitBreaker, ConcurrencyLimiter } from '../../application/execution-resilience.js';
 import type { CheckpointPort, ModelAdapter, ToolAuthorizer, ToolRegistry } from '../../application/execution-ports.js';
@@ -145,6 +145,13 @@ interface ToolCall {
 }
 
 /** Raised when the immutable execution wall-clock budget is exhausted. */
+/** What one node spent: its cost, every token it used, and its prompt-token split when usage was reported. */
+interface NodeSpend {
+  costUsd: number;
+  totalTokens: number;
+  prompt?: PromptTokenUsage;
+}
+
 export class ExecutionTimeoutError extends Error {
   constructor() {
     super('execution wall-clock budget exhausted');
@@ -378,14 +385,14 @@ export class ManifestGraphExecutor {
       `run budget $${options.maxCostUsd} exceeded ${where}: $${trace.totalCost.toFixed(6)} spent, $${runReservedUsd.toFixed(6)} in flight`;
 
     /** Adds a node's spend to the trace and settles it against the cost-cap ledger exactly once. */
-    const settleSpend = (node: Manifest['nodes'][number], spend: { costUsd: number; totalTokens: number }, hold: SpendHold | undefined): void => {
+    const settleSpend = (node: Manifest['nodes'][number], spend: NodeSpend, hold: SpendHold | undefined): void => {
       const result = trace.nodeResults[node.id]!;
       result.costUsd += spend.costUsd;
       result.totalTokens += spend.totalTokens;
       trace.totalCost += spend.costUsd;
       trace.totalTokens += spend.totalTokens;
       runReservedUsd -= hold?.heldUsd() ?? 0;
-      hold?.settle(spend.costUsd);
+      hold?.settle(spend.costUsd, spend.prompt);
     };
 
     const upstreamFor = (node: Manifest['nodes'][number]): UpstreamInput[] =>
@@ -434,7 +441,7 @@ export class ManifestGraphExecutor {
       let hold: SpendHold | undefined;
       let estimatedCostUsd = 0;
       let spendSettled = false;
-      const settleOnce = (spend: { costUsd: number; totalTokens: number }): void => {
+      const settleOnce = (spend: NodeSpend): void => {
         if (spendSettled) return;
         spendSettled = true;
         settleSpend(node, spend, hold);
@@ -574,7 +581,7 @@ export class ManifestGraphExecutor {
           }
           // Spend is booked as soon as the provider has answered, before any
           // check that can still fail the node.
-          settleOnce({ costUsd: response.costUsd, totalTokens: response.promptTokens + response.completionTokens });
+          settleOnce({ costUsd: response.costUsd, totalTokens: response.promptTokens + response.completionTokens, prompt: promptUsageOfCompletion(response) });
           this.recordEvidence(options, manifestHash, node.id, 'model.called', {
             provider,
             model: node.manifest.model.modelId,
@@ -646,7 +653,7 @@ export class ManifestGraphExecutor {
             this.liveAgents.delete(agentKey);
             // Usage accumulated over every completed turn is billed even when a later turn failed.
             const usage = agent.metrics?.accumulatedUsage;
-            settleOnce({ costUsd: costMeter.spentUsd(), totalTokens: usage?.totalTokens ?? 0 });
+            settleOnce({ costUsd: costMeter.spentUsd(), totalTokens: usage?.totalTokens ?? 0, ...(usage ? { prompt: promptUsageOfStrands(usage) } : {}) });
           }
           const blockedReason = spendGuard?.blockedReason();
           if (blockedReason !== undefined) throw new NodeBlockedError(`cost-cap: ${blockedReason}`);

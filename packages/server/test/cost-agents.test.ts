@@ -102,6 +102,10 @@ describe('compiler spend', () => {
 
     expect(compiled.prompt.systemPrompt.length).toBeGreaterThan(0);
     expect(caps.ledger.todayUsed(ORG, 'compiler')).toBeGreaterThan(0);
+    // The prompt-token split of the call is booked too, for the prompt-cache report.
+    const [usage] = (caps.ledger as SqliteCostLedger).cacheUsage(ORG, 60_000);
+    expect(usage).toMatchObject({ capabilityId: 'compiler', calls: 1 });
+    expect(usage?.promptTokens).toBeGreaterThan(0);
   });
 });
 

@@ -3,7 +3,7 @@ import type { TraceRepo } from '../repos/trace.js';
 import type { TraceScoreRepo } from '../repos/trace-score.js';
 import { DEFAULT_MAX_TOKENS, type LlmRouter } from '../llm/router.js';
 import { ProviderError } from '../llm/provider-error.js';
-import { admitModelCall, type SpendGate } from '../hardening/cost-caps.js';
+import { admitModelCall, promptUsageOfCompletion, type PromptTokenUsage, type SpendGate } from '../hardening/cost-caps.js';
 
 /**
  * EvalResult — the output of a single evaluator run against a
@@ -181,6 +181,7 @@ class LlmJudgeEvaluator implements Evaluator {
         { modelId: target.model, promptChars: prompt.length, maxOutputTokens: DEFAULT_MAX_TOKENS },
       );
       let spentUsd = 0;
+      let promptUsage: PromptTokenUsage | undefined;
       try {
         const reply = await deps.router.complete({
           prompt,
@@ -190,12 +191,13 @@ class LlmJudgeEvaluator implements Evaluator {
           temperature: 0,
         });
         spentUsd = reply.costUsd;
+        promptUsage = promptUsageOfCompletion(reply);
         return reply.content;
       } catch (error) {
         spentUsd = error instanceof ProviderError ? error.billed?.costUsd ?? 0 : 0;
         throw error;
       } finally {
-        hold.settle(spentUsd);
+        hold.settle(spentUsd, promptUsage);
       }
     });
   }

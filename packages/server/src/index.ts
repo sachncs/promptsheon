@@ -503,6 +503,7 @@ async function main() {
     },
     autoEval,
       userAnalyticsRepo: repos.userAnalytics,
+      promptCacheUsage: new SqliteCostLedger(db),
       userQuotaRepo: repos.userQuota,
     identityService,
     teamRepo: repos.team,

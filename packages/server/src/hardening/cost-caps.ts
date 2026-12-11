@@ -12,9 +12,32 @@ export interface CostLimitConfig {
   ledger: CostLedger;
 }
 
+/**
+ * Prompt tokens of one booked call, split by how the prompt cache served them.
+ * `promptTokens` counts every input token, cached or not.
+ */
+export interface PromptTokenUsage {
+  promptTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
+/** The prompt-token split of a Strands usage report, whose `inputTokens` excludes cached tokens. */
+export function promptUsageOfStrands(usage: { inputTokens: number; cacheReadInputTokens?: number; cacheWriteInputTokens?: number }): PromptTokenUsage {
+  const cacheReadTokens = usage.cacheReadInputTokens ?? 0;
+  const cacheWriteTokens = usage.cacheWriteInputTokens ?? 0;
+  return { promptTokens: usage.inputTokens + cacheReadTokens + cacheWriteTokens, cacheReadTokens, cacheWriteTokens };
+}
+
+/** The prompt-token split of a router completion, whose `promptTokens` already includes cached tokens. */
+export function promptUsageOfCompletion(completion: { promptTokens: number; cacheReadTokens?: number | undefined; cacheWriteTokens?: number | undefined }): PromptTokenUsage {
+  return { promptTokens: completion.promptTokens, cacheReadTokens: completion.cacheReadTokens ?? 0, cacheWriteTokens: completion.cacheWriteTokens ?? 0 };
+}
+
 /** Rolling 24-hour spend record consulted by {@link checkCostCap}. */
 export interface CostLedger {
-  record(orgId: string, capabilityId: string, costUsd: number): void;
+  /** Books a call's spend; `prompt` is its token split when the provider reported usage. */
+  record(orgId: string, capabilityId: string, costUsd: number, prompt?: PromptTokenUsage): void;
   todayUsed(orgId: string, capabilityId?: string): number;
 }
 
@@ -55,8 +78,8 @@ export function checkCostCap(input: CostCheckInput): CostCheckResult {
 }
 
 /** Record cost after an invocation in the configured ledger. */
-export function recordCost(orgId: string, capabilityId: string, costUsd: number, config: CostLimitConfig): void {
-  config.ledger.record(orgId, capabilityId, costUsd);
+export function recordCost(orgId: string, capabilityId: string, costUsd: number, config: CostLimitConfig, prompt?: PromptTokenUsage): void {
+  config.ledger.record(orgId, capabilityId, costUsd, prompt);
 }
 
 /** Rough characters-per-token ratio used only to estimate a call's cost before it is made. */
@@ -86,8 +109,11 @@ export interface SpendHold {
   heldUsd(): number;
   /** Holds `additionalUsd` more, or returns why the caps have no room for it. */
   extend(additionalUsd: number): string | undefined;
-  /** Frees the held headroom and books `actualUsd` in the ledger; later calls are ignored. */
-  settle(actualUsd: number): void;
+  /**
+   * Frees the held headroom and books `actualUsd` in the ledger, with the
+   * call's prompt-token split when usage was reported; later calls are ignored.
+   */
+  settle(actualUsd: number, prompt?: PromptTokenUsage): void;
 }
 
 /** Outcome of {@link SpendGate.reserve}. */
@@ -130,11 +156,11 @@ export class SpendGate {
           held += additionalUsd;
           return undefined;
         },
-        settle: (actualUsd) => {
+        settle: (actualUsd, prompt) => {
           if (settled) return;
           settled = true;
           this.adjust(scope.orgId, -held);
-          if (actualUsd > 0) recordCost(scope.orgId, scope.capabilityId, actualUsd, this.config);
+          if (actualUsd > 0) recordCost(scope.orgId, scope.capabilityId, actualUsd, this.config, prompt);
         },
       },
     };

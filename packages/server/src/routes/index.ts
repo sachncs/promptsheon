@@ -190,6 +190,8 @@ export interface AppDeps {
   mutationProposalDeps: MutationProposalDeps;
   autoEval: import('../observability/auto-eval.js').AutoEval;
   userAnalyticsRepo: import('../repos/user-analytics.js').UserAnalyticsRepo;
+  /** Per-capability prompt-cache usage, read from the cost ledger. */
+  promptCacheUsage: Pick<import('../repos/cost-ledger.js').SqliteCostLedger, 'cacheUsage'>;
   userQuotaRepo: import('../repos/user-quota.js').UserQuotaRepo;
   identityService: IdentityService;
   teamRepo: import('../repos/team.js').TeamRepo;
@@ -390,7 +392,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerMutationProposalRoutes(app, deps.mutationProposalDeps);
   registerPlaygroundRoutes(app, { gateway: deps.gateway, outboundPolicy: providerUrlPolicy });
   registerOpenAiGatewayRoutes(app, { gateway: deps.gateway });
-  registerAnalyticsRoutes(app, { repo: deps.userAnalyticsRepo });
+  registerAnalyticsRoutes(app, { repo: deps.userAnalyticsRepo, promptCache: deps.promptCacheUsage });
   registerUserQuotaRoutes(app, { quotaRepo: deps.userQuotaRepo });
   registerTeamRoutes(app, {
     teamRepo: deps.teamRepo,
