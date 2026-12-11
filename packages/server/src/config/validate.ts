@@ -7,6 +7,47 @@ const NODE_ENVIRONMENTS = new Set(['development', 'test', 'production']);
 /** Most judge calls one verdict may cost; beyond this, agreement barely moves and spend keeps growing. */
 const MAX_JUDGE_VOTES = 9;
 
+/** Hosts that are this machine; a credential sent to them never crosses the network. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Checks an operator-configured endpoint and returns it parsed. It must be an
+ * http(s) URL with no embedded username or password, since a URL is logged
+ * and echoed in errors. An endpoint the server sends a credential to (a
+ * provider key, an ingest token) must use https in production unless it is
+ * on this host, so the credential never crosses the network in cleartext.
+ * Throws naming `variable`, never echoing the URL.
+ */
+export function validateEndpointUrl(variable: string, raw: string, options: { production: boolean; carriesCredential: boolean }): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${variable} must be a valid HTTP(S) URL`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`${variable} must be a valid HTTP(S) URL`);
+  if (url.username || url.password) throw new Error(`${variable} must not embed a username or password; supply credentials separately`);
+  if (options.production && options.carriesCredential && url.protocol === 'http:' && !LOOPBACK_HOSTS.has(url.hostname)) {
+    throw new Error(`${variable} must use https in production: it receives a credential and is not on this host`);
+  }
+  return url;
+}
+
+/** Provider endpoint variables the router and the provider SDKs read directly from the environment. */
+const PROVIDER_BASE_URL_VARIABLES = ['LLM_BASE_URL', 'ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL'] as const;
+
+/**
+ * Checks every provider endpoint variable set in `env` by its own name: each
+ * receives a provider key, so each is held to {@link validateEndpointUrl}'s
+ * rule for credential-bearing endpoints.
+ */
+export function validateProviderEnvironment(env: Readonly<Record<string, string | undefined>>, production: boolean): void {
+  for (const variable of PROVIDER_BASE_URL_VARIABLES) {
+    const value = env[variable];
+    if (value) validateEndpointUrl(variable, value, { production, carriesCredential: true });
+  }
+}
+
 function validateOrigin(value: string): void {
   if (!value.trim()) return;
 
@@ -77,12 +118,11 @@ export function validateConfig(config: AppConfig): void {
   }
   validateOrigin(config.server.corsOrigin);
   if (config.llm.baseUrl !== undefined) {
-    try {
-      const baseUrl = new URL(config.llm.baseUrl);
-      if (!['http:', 'https:'].includes(baseUrl.protocol)) throw new Error('invalid protocol');
-    } catch {
-      throw new Error('LLM_BASE_URL must be a valid HTTP(S) URL');
-    }
+    validateEndpointUrl('LLM_BASE_URL', config.llm.baseUrl, { production: isProduction, carriesCredential: true });
+  }
+  if (config.server.otelEndpoint !== undefined) {
+    // Telemetry is redacted before export and the exporter sends no credential.
+    validateEndpointUrl('PROMPTSHEON_OTEL_ENDPOINT', config.server.otelEndpoint, { production: isProduction, carriesCredential: false });
   }
   if (config.server.port < 1 || config.server.port > 65535) {
     throw new Error('PROMPTSHEON_PORT must be between 1 and 65535');

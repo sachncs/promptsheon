@@ -15,6 +15,7 @@
  *   pnpm --filter @promptsheon/server firewall
  */
 import Fastify from 'fastify';
+import { validateEndpointUrl } from '../config/validate.js';
 import Database from 'better-sqlite3';
 import { runMigrations } from '../db/index.js';
 import { AuditChain } from '../audit/chain.js';
@@ -61,6 +62,8 @@ async function main(): Promise<void> {
     console.error('[firewall] PROMPTSHEON_FIREWALL_UPSTREAM_URL is required');
     process.exit(1);
   }
+  // The upstream receives the provider credentials the firewall forwards.
+  validateEndpointUrl('PROMPTSHEON_FIREWALL_UPSTREAM_URL', upstreamUrl, { production: process.env['NODE_ENV'] === 'production', carriesCredential: true });
   const dbPath = envString('PROMPTSHEON_FIREWALL_DB_PATH', './promptsheon.db');
 
   const db = new Database(dbPath);

@@ -21,9 +21,9 @@ const SIDE_EFFECT_KINDS = {
       'llm/router.ts': 'Bedrock SDK and the pinned dispatcher for caller-supplied base URLs',
       'agents/model.ts': 'Strands provider models; the only place a provider model is built',
       'llm/anthropic-cost-report.ts': 'the Anthropic Admin cost report, a fixed first-party endpoint',
-      'firewall/forwarder.ts': 'the firewall sidecar forwarding to its configured upstream',
-      'replication/targets.ts': 'audit-chain replication to its configured target',
-      'observability/setup.ts': 'OpenTelemetry export to the configured collector',
+      'firewall/forwarder.ts': 'the firewall sidecar forwarding to its configured upstream, checked at startup by validateEndpointUrl',
+      'replication/targets.ts': 'audit-chain replication to its configured target, checked by validateEndpointUrl before use',
+      'observability/setup.ts': 'OpenTelemetry export to the configured collector, checked at boot by validateEndpointUrl',
     },
   },
   /** Filesystem access outside the database. */

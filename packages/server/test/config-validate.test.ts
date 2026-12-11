@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateConfig } from '../src/config/validate.js';
+import { validateConfig, validateEndpointUrl, validateProviderEnvironment } from '../src/config/validate.js';
 import { loadConfig } from '../src/config/env.js';
 import { resolveScimBearerToken } from '../src/routes/index.js';
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, type AppConfig } from '@promptsheon/shared';
@@ -245,5 +245,51 @@ describe('loadConfig environment parsing', () => {
       if (previousFrontendPort === undefined) delete process.env['PROMPTSHEON_FRONTEND_PORT'];
       else process.env['PROMPTSHEON_FRONTEND_PORT'] = previousFrontendPort;
     }
+  });
+});
+
+describe('validateEndpointUrl', () => {
+  const production = { production: true, carriesCredential: true };
+
+  it('accepts https anywhere, and http to this host or for an endpoint that receives no credential', () => {
+    expect(validateEndpointUrl('X', 'https://llm.example.com/v1', production).hostname).toBe('llm.example.com');
+    for (const local of ['http://localhost:4000', 'http://127.0.0.1:4000', 'http://[::1]:4000']) {
+      expect(() => validateEndpointUrl('X', local, production)).not.toThrow();
+    }
+    expect(() => validateEndpointUrl('X', 'http://otel-collector:4318', { production: true, carriesCredential: false })).not.toThrow();
+    expect(() => validateEndpointUrl('X', 'http://llm.internal', { production: false, carriesCredential: true })).not.toThrow();
+  });
+
+  it('refuses cleartext to a remote endpoint that receives a credential in production', () => {
+    expect(() => validateEndpointUrl('LLM_BASE_URL', 'http://llm.internal/v1', production)).toThrow('LLM_BASE_URL must use https in production');
+  });
+
+  it('refuses embedded credentials and non-HTTP schemes without echoing the URL', () => {
+    const withPassword = 'https://admin:hunter2-secret@llm.example.com';
+    for (const raw of [withPassword, 'https://admin@llm.example.com', 'ftp://llm.example.com', 'file:///etc/passwd', 'not a url']) {
+      let message = '';
+      try {
+        validateEndpointUrl('X', raw, { production: false, carriesCredential: false });
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toMatch(/^X must/);
+      expect(message).not.toContain('hunter2');
+    }
+  });
+
+  it('is applied to the LLM base URL and the OTLP endpoint at boot', () => {
+    const productionConfig: AppConfig = { ...baseConfig, server: { ...baseConfig.server, nodeEnv: 'production', corsOrigin: 'https://app.example.com' }, auth: { enabled: true, jwtSecret: 'j'.repeat(32) } };
+    expect(() => validateConfig({ ...productionConfig, llm: { ...baseConfig.llm, baseUrl: 'http://llm.internal' } })).toThrow('LLM_BASE_URL must use https in production');
+    expect(() => validateConfig({ ...baseConfig, server: { ...baseConfig.server, otelEndpoint: 'https://u:p@collector' } })).toThrow('PROMPTSHEON_OTEL_ENDPOINT must not embed');
+    expect(() => validateConfig({ ...productionConfig, server: { ...productionConfig.server, otelEndpoint: 'http://otel-collector:4318' } })).not.toThrow();
+  });
+});
+
+describe('validateProviderEnvironment', () => {
+  it('checks each provider endpoint variable under its own name', () => {
+    expect(() => validateProviderEnvironment({ ANTHROPIC_BASE_URL: 'http://gateway.internal' }, true)).toThrow('ANTHROPIC_BASE_URL must use https in production');
+    expect(() => validateProviderEnvironment({ OPENAI_BASE_URL: 'https://k:secret@gateway' }, false)).toThrow('OPENAI_BASE_URL must not embed');
+    expect(() => validateProviderEnvironment({ LLM_BASE_URL: 'https://gateway.example.com', ANTHROPIC_BASE_URL: 'http://localhost:4000', OPENAI_BASE_URL: '' }, true)).not.toThrow();
   });
 });

@@ -23,6 +23,7 @@
  * single batch — useful for tests.
  */
 import Database from 'better-sqlite3';
+import { validateEndpointUrl } from '../config/validate.js';
 import { runMigrations } from '../db/index.js';
 import { FileTarget, HttpTarget, type AuditFrame, type ReplicationTarget } from './targets.js';
 
@@ -132,6 +133,8 @@ async function openTarget(spec: string, ingestToken: string): Promise<Replicatio
     if (!ingestToken) {
       throw new Error('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN is required for an HTTP replica target');
     }
+    // The target receives the ingest token on every request.
+    validateEndpointUrl('replication target', spec, { production: process.env['NODE_ENV'] === 'production', carriesCredential: true });
     return new HttpTarget(spec, ingestToken);
   }
   throw new Error(`unrecognised target spec: ${spec}`);
