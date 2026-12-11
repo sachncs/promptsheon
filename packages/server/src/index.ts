@@ -559,7 +559,8 @@ async function main() {
     scheduler.stop();
     canaryRollbackMonitor.stop();
     selfEvolveMonitor.stop();
-    await durableWorker.stop();
+    // Running cycles and jobs record their outcome before the database closes.
+    await Promise.all([selfEvolve.stop(), durableWorker.stop()]);
     retention.stop();
     sseHub.destroy();
     await app.close();

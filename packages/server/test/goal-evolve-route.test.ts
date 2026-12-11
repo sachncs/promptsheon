@@ -21,7 +21,11 @@ class StubGoalEvolver {
 
   async evolve(manifestHash: string, _manifest: unknown, options: EvolutionOptions): Promise<EvolutionResult> {
     this.calls.push({ manifestHash, options });
-    if (this.gate) await this.gate;
+    if (this.gate) {
+      // Like the real evolver, a run ends when its signal aborts.
+      const stopped = new Promise<void>((resolve) => options.signal?.addEventListener('abort', () => resolve(), { once: true }));
+      await Promise.race([this.gate, stopped]);
+    }
     if (this.error) throw this.error;
     return { passed: true, manifestHash, bestScore: 0.9, bestManifestHash: manifestHash, iterations: 1, totalCost: 0.01, history: [], pendingApproval: false, proposals: [] };
   }
@@ -166,6 +170,16 @@ describe('POST /api/manifests/:hash/evolve', () => {
     open();
     for (let attempt = 0; attempt < 200 && evolver.calls.length < 1; attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
     expect(evolver.calls).toHaveLength(1);
+  });
+
+  it('stops a running evolution when its worker stops, so the server shuts down without waiting on it', async () => {
+    evolver.gate = new Promise(() => undefined);
+    await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, headers: { prefer: 'respond-async' }, payload: {} });
+    for (let attempt = 0; attempt < 200 && evolver.calls.length < 1; attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
+
+    await worker.stop();
+
+    expect(evolver.calls[0]?.options.signal?.aborted).toBe(true);
   });
 
   it('defaults the cost budget to a small dollar amount and caps it', async () => {

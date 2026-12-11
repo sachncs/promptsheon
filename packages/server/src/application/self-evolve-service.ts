@@ -73,6 +73,9 @@ export const SELF_EVOLVE_HEARTBEAT_MS = 15_000;
  */
 export const SELF_EVOLVE_STALE_AFTER_MS = 4 * SELF_EVOLVE_HEARTBEAT_MS;
 
+/** The error of a cycle cut short because its server stopped. */
+export const SELF_EVOLVE_STOPPED_ERROR = 'interrupted: the server running it stopped';
+
 export interface SelfEvolveServiceDeps {
   config: Pick<AppConfig, 'selfEvolve'>;
   capabilities: { findByIdInOrg(id: string, organizationId: string): Capability | null };
@@ -102,6 +105,8 @@ export interface SelfEvolveServiceDeps {
  */
 export class SelfEvolveService {
   private readonly inFlight = new Set<Promise<void>>();
+  /** Aborts every running cycle when the service stops. */
+  private readonly stopping = new AbortController();
   private readonly now: () => number;
 
   constructor(private readonly deps: SelfEvolveServiceDeps) {
@@ -115,7 +120,7 @@ export class SelfEvolveService {
   start(capabilityId: string, organizationId: string, trigger: SelfEvolveTrigger): SelfEvolveStartResult {
     const capability = this.deps.capabilities.findByIdInOrg(capabilityId, organizationId);
     if (!capability) return refuse({ kind: 'not_found' });
-    if (!this.deps.config.selfEvolve.enabled) {
+    if (!this.deps.config.selfEvolve.enabled || this.stopping.signal.aborted) {
       return refuse({ kind: 'disabled', reason: 'Self-evolve is switched off on this server; set PROMPTSHEON_SELF_EVOLVE_ENABLED=true to allow cycles' });
     }
     if (!capability.selfEvolveEnabled) {
@@ -161,6 +166,7 @@ export class SelfEvolveService {
       organizationId,
       passThreshold: capability.selfEvolveMinScore,
       ...(datasetId ? { datasetIds: [datasetId] } : {}),
+      signal: this.stopping.signal,
     };
     this.track(this.run(cycle, prepared.hash, prepared.manifest, options));
     return { ok: true, cycle };
@@ -191,9 +197,19 @@ export class SelfEvolveService {
     return this.deps.cycles.list(capabilityId, organizationId, limit);
   }
 
-  /** Resolves once every cycle started so far has finished. Used by shutdown and tests. */
+  /** Resolves once every cycle started so far has finished. Used by tests. */
   async idle(): Promise<void> {
     while (this.inFlight.size > 0) await Promise.allSettled([...this.inFlight]);
+  }
+
+  /**
+   * Stops the service before its database closes: refuses new cycles, aborts
+   * running ones, and resolves once each has recorded its outcome (an
+   * interrupted cycle is recorded as failed).
+   */
+  async stop(): Promise<void> {
+    this.stopping.abort();
+    await this.idle();
   }
 
   private nextEligibleAt(capability: Capability, latest: SelfEvolveCycle | null): number | undefined {
@@ -223,6 +239,8 @@ export class SelfEvolveService {
     } finally {
       clearInterval(heartbeat);
     }
+    // A cycle the stop cut short says so, whatever its last execution failed with.
+    if (outcome.status === 'failed' && this.stopping.signal.aborted) outcome = { ...outcome, error: SELF_EVOLVE_STOPPED_ERROR };
     try {
       this.deps.cycles.finish(cycle.id, outcome);
       const details = { cycleId: cycle.id, capabilityId: cycle.capabilityId, organizationId: cycle.organizationId, trigger: cycle.trigger, ...outcome };

@@ -3,7 +3,7 @@ import type { EvolutionOptions, EvolutionResult } from '../agents/evolution/goal
 import { EvolutionCapacityError, EvolutionInProgressError } from '../agents/evolution/run-lock.js';
 import type { GoalEvolutionJob } from '../repos/execution-job.js';
 import type { GoalEvolutionHandler } from './durable-execution-service.js';
-import { ExecutionWorkError } from './durable-execution-worker.js';
+import { ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
 
 /** Port for evolving a manifest toward its goal. */
 export interface GoalEvolver {
@@ -38,7 +38,7 @@ export class GoalEvolutionJobs implements GoalEvolutionHandler {
    *   holds it or the evolution capacity; the job then fails with
    *   {@link EVOLUTION_IN_PROGRESS_JOB_ERROR} or {@link EVOLUTION_CAPACITY_JOB_ERROR}.
    */
-  async run(job: GoalEvolutionJob): Promise<EvolutionResult> {
+  async run(job: GoalEvolutionJob, context?: Pick<ExecutionWorkContext, 'signal'>): Promise<EvolutionResult> {
     const { manifestHash, maxIterations, cooldownMs, costBudget } = job.goalEvolution;
     const manifest = this.manifests.findByHashInOrg(manifestHash, job.organizationId);
     if (!manifest) throw new ExecutionWorkError('manifest not found');
@@ -48,6 +48,7 @@ export class GoalEvolutionJobs implements GoalEvolutionHandler {
         cooldownMs,
         costBudget,
         organizationId: job.organizationId,
+        ...(context ? { signal: context.signal } : {}),
       });
     } catch (error) {
       if (error instanceof EvolutionInProgressError) throw new ExecutionWorkError(EVOLUTION_IN_PROGRESS_JOB_ERROR);

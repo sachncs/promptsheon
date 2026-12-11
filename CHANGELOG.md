@@ -103,6 +103,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- Shutting down closed the database under running evolutions: self-evolve
+  cycles were never awaited, and goal-evolution jobs ignored the worker's stop
+  signal, so their outcome and spend were lost. An evolution can now be stopped
+  through its signal: the execution in progress is aborted, no further
+  iteration starts, and finished iterations stay saved. On shutdown the server
+  stops self-evolve cycles and the job worker and waits for both before closing
+  the database; an interrupted cycle is recorded as failed with its spend.
 - A run's live events (node started, completed or failed, and the run
   completing) reached only subscribers in the server process that ran it. Since
   runs became durable jobs, any server can claim one, so a streaming

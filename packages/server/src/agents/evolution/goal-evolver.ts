@@ -75,7 +75,16 @@ export interface EvolutionOptions {
   passThreshold?: number;
   /** Datasets to score against instead of the manifest's `evaluation.datasets`. */
   datasetIds?: string[];
+  /**
+   * Stops the run: executions in progress are aborted, no further iteration
+   * starts, and the result carries {@link EVOLUTION_CANCELLED_ERROR}. Progress
+   * up to that point is saved.
+   */
+  signal?: AbortSignal;
 }
+
+/** The `error` of an evolution result whose run was stopped through its signal. */
+export const EVOLUTION_CANCELLED_ERROR = 'cancelled';
 
 /** One assessed manifest within an evolution run. */
 interface IterationRecord {
@@ -296,6 +305,10 @@ export class GoalBasedEvolutionAgent {
     };
 
     for (let i = 0; i < options.maxIterations; i++) {
+      if (options.signal?.aborted) {
+        lastError = EVOLUTION_CANCELLED_ERROR;
+        break;
+      }
       const spentBefore = context.meter.spentUsd;
       const executionId = `${context.executionIdBase}-${i + 1}`;
       let candidate: { manifest: Manifest; hash: string; nodeId: string; revision: Revision } | null = null;
@@ -308,7 +321,11 @@ export class GoalBasedEvolutionAgent {
           baseline = scored;
         } else {
           if (!baseline) break;
-          if (options.cooldownMs > 0) await new Promise((resolve) => setTimeout(resolve, options.cooldownMs));
+          if (options.cooldownMs > 0) await cooldown(options.cooldownMs, options.signal);
+          if (options.signal?.aborted) {
+            lastError = EVOLUTION_CANCELLED_ERROR;
+            break;
+          }
           if (!baseline.weakestNode) {
             lastError = 'no weakest node identified';
             break;
@@ -321,7 +338,8 @@ export class GoalBasedEvolutionAgent {
           scored = await this.assess(context, nextManifest, candidateHash, executionId, 'candidate');
         }
       } catch (error) {
-        lastError = i > 0 && !(error instanceof BudgetExceededError) ? `revision failed: ${errorMessage(error)}` : errorMessage(error);
+        if (options.signal?.aborted) lastError = EVOLUTION_CANCELLED_ERROR;
+        else lastError = i > 0 && !(error instanceof BudgetExceededError) ? `revision failed: ${errorMessage(error)}` : errorMessage(error);
         break;
       }
 
@@ -473,6 +491,7 @@ export class GoalBasedEvolutionAgent {
         environment: 'dev',
         ...(context.options.organizationId ? { organizationId: context.options.organizationId } : {}),
         ...(traceRun ? { traceRunId: traceRun.id } : {}),
+        ...(context.options.signal ? { signal: context.options.signal } : {}),
       });
       context.meter.record(trace.totalCost);
       if (traceRun) {
@@ -607,6 +626,7 @@ export class GoalBasedEvolutionAgent {
       inputs: testCase.inputs,
       environment: 'dev',
       ...(context.options.organizationId ? { organizationId: context.options.organizationId } : {}),
+      ...(context.options.signal ? { signal: context.options.signal } : {}),
     });
     context.meter.record(trace.totalCost);
     return trace;
@@ -926,4 +946,18 @@ interface GoalEvolutionState {
   totalCost: number;
   /** Per-iteration snapshots (cap to last 50 to bound memory). */
   snapshots: EvolutionSnapshot[];
+}
+
+/** Waits `ms` between iterations, or less when `signal` aborts. */
+function cooldown(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+    function done(): void {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    }
+  });
 }

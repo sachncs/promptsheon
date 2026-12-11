@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type Database from 'better-sqlite3';
 import type { AppConfig, Manifest } from '@promptsheon/shared';
-import { GOAL_EVOLVER_CAPABILITY, GoalBasedEvolutionAgent, EvolutionCapacityError, EvolutionInProgressError } from '../src/agents/evolution/goal-evolver.js';
+import { GOAL_EVOLVER_CAPABILITY, GoalBasedEvolutionAgent, EvolutionCapacityError, EvolutionInProgressError, EVOLUTION_CANCELLED_ERROR } from '../src/agents/evolution/goal-evolver.js';
 import { SpendGate } from '../src/hardening/cost-caps.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import type { EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
@@ -59,9 +59,13 @@ class FakeExecutor {
   hangFromCall = Number.POSITIVE_INFINITY;
   nodeStatus: 'completed' | 'failed' = 'failed';
 
-  async execute(hash: string, manifest: Manifest, options: { executionId: string; inputs: Record<string, unknown>; organizationId?: string }): Promise<ExecutionTrace> {
+  async execute(hash: string, manifest: Manifest, options: { executionId: string; inputs: Record<string, unknown>; organizationId?: string; signal?: AbortSignal }): Promise<ExecutionTrace> {
     this.calls.push({ hash, executionId: options.executionId, inputs: options.inputs, ...(options.organizationId ? { organizationId: options.organizationId } : {}) });
-    if (this.calls.length > this.hangFromCall) await new Promise(() => undefined);
+    if (this.calls.length > this.hangFromCall) {
+      // Stuck until the run's signal aborts it, as a real execution's model call would be.
+      await new Promise<void>((resolve) => options.signal?.addEventListener('abort', () => resolve(), { once: true }));
+      throw new Error('execution aborted');
+    }
     if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     const output = manifest.nodes[0]?.manifest.prompt.systemPrompt ?? '';
     return {
@@ -309,6 +313,27 @@ describe('GoalBasedEvolutionAgent', { timeout: TEST_TIMEOUT_MS }, () => {
       expect(saved?.bestScore).toBeCloseTo(0.3);
       // The baseline's executions were charged; the stuck candidate's are not yet.
       expect(saved?.totalCost).toBeGreaterThan(0);
+    });
+
+    it('stops a run through its signal: aborts the execution in progress and keeps the finished iterations', async () => {
+      const repo = new GoalEvolutionRepo(db);
+      executor.hangFromCall = 3;
+      const { agent } = datasetAgent((prompt) => (prompt === 'v1' ? 0.3 : 1), {
+        reviserModel: reviser(),
+        config: liveConfig(),
+        goalEvolutionRepo: repo,
+      });
+      const controller = new AbortController();
+      const run = agent.evolve('h', datasetManifest(), { ...scoped, signal: controller.signal });
+      const deadline = Date.now() + 5_000;
+      while (executor.calls.length < 4 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+
+      controller.abort();
+      const result = await Promise.race([run, new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000))]);
+
+      expect(result).toMatchObject({ error: EVOLUTION_CANCELLED_ERROR, iterations: 1, pendingApproval: false });
+      expect(executor.calls).toHaveLength(4);
+      expect(repo.findByManifestHash('org-1', 'h')?.state.history).toHaveLength(1);
     });
 
     it('returns the best scored manifest, never the last unscored or worse revision', async () => {

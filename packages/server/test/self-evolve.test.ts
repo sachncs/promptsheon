@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import type { AppConfig, Manifest, MutationProposal } from '@promptsheon/shared';
-import type { EvolutionOptions, EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
-import { SELF_EVOLVE_STALE_AFTER_MS, SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
+import { EVOLUTION_CANCELLED_ERROR, type EvolutionOptions, type EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
+import { SELF_EVOLVE_STALE_AFTER_MS, SELF_EVOLVE_STOPPED_ERROR, SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
 import { CapabilityRepo } from '../src/repos/capability.js';
 import { DatasetRepo } from '../src/repos/dataset.js';
 import { ReleaseRepo } from '../src/repos/release.js';
@@ -44,7 +44,11 @@ class StubEvolver implements CycleEvolver {
 
   async evolve(hash: string, manifest: Manifest, options: EvolutionOptions): Promise<EvolutionResult> {
     this.calls.push({ hash, manifest, options });
-    if (this.gate) await this.gate;
+    if (this.gate) {
+      const stopped = new Promise<void>((resolve) => options.signal?.addEventListener('abort', () => resolve(), { once: true }));
+      await Promise.race([this.gate, stopped]);
+      if (options.signal?.aborted) return evolution({ passed: false, scores: [0.4], error: EVOLUTION_CANCELLED_ERROR, cost: 0.03 });
+    }
     if (this.error) throw this.error;
     return this.result;
   }
@@ -187,6 +191,17 @@ describe('self-evolve', () => {
     it('hides capabilities of other organizations', () => {
       expect(service.start(CAP, 'org-b', 'manual')).toEqual({ ok: false, refusal: { kind: 'not_found' } });
       expect(service.state(CAP, 'org-b')).toBeNull();
+    });
+
+    it('stops: aborts a running cycle, records it as interrupted with its spend, and refuses new cycles', async () => {
+      evolver.hold();
+      expect(service.start(CAP, ORG, 'manual').ok).toBe(true);
+
+      await service.stop();
+
+      expect(evolver.calls[0]?.options.signal?.aborted).toBe(true);
+      expect(service.state(CAP, ORG)?.lastCycle).toMatchObject({ status: 'failed', error: SELF_EVOLVE_STOPPED_ERROR, costUsd: 0.03 });
+      expect(service.start(CAP, ORG, 'manual')).toMatchObject({ ok: false, refusal: { kind: 'disabled' } });
     });
 
     it('runs one cycle per capability at a time', async () => {
