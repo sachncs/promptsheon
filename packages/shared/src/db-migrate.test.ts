@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -282,5 +282,33 @@ describe('schemaVersion', () => {
 
     expect(schemaVersion(db)).toBe(4);
     db.close();
+  });
+});
+
+describe('shipped migrations', () => {
+  /**
+   * Rebuilds that predate this rule and are recorded, with their checksums, in
+   * deployed databases, so they cannot change. 068 rebuilds evidence_records,
+   * which no table references, so foreign keys left on could not cascade.
+   */
+  const GRANDFATHERED_REBUILDS = new Set(['068_evidence_polymorphic_execution.up.sql']);
+
+  it('turn foreign keys off in every migration that rebuilds a table', () => {
+    const offenders = readdirSync(MIGRATIONS_DIR)
+      .filter((name) => name.endsWith('.up.sql') && !GRANDFATHERED_REBUILDS.has(name))
+      .filter((name) => {
+        const sql = readFileSync(join(MIGRATIONS_DIR, name), 'utf8');
+        return /\bRENAME\s+TO\b/i.test(sql) && !/^\s*PRAGMA\s+foreign_keys\s*=\s*(?:off|0|false|no)\s*;/im.test(sql);
+      });
+    // A rebuild with foreign keys on lets DROP TABLE cascade into, or fail on, rows that
+    // reference the table; with them off, applyMigrations runs foreign_key_check after.
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps the grandfathered rebuilds unreferenced', () => {
+    const referencing = readdirSync(MIGRATIONS_DIR)
+      .filter((name) => name.endsWith('.up.sql'))
+      .filter((name) => /REFERENCES\s+evidence_records\b/i.test(readFileSync(join(MIGRATIONS_DIR, name), 'utf8')));
+    expect(referencing).toEqual([]);
   });
 });
