@@ -615,11 +615,14 @@ export class ManifestGraphExecutor {
           const callOrdinals = new Map<string, number>();
           const watchdog: ToolCall['watchdog'] = { loopReason: undefined };
           // Information the node loses is reported, never dropped silently.
-          const publishLoss = (kind: 'context_reduced' | 'model_retried' | 'tool_output_truncated', detail: Record<string, unknown>): void => publish({
-            type: 'alert',
-            data: { kind, executionId: options.executionId, nodeId: node.id, ...detail },
-            timestamp: new Date().toISOString(),
-          });
+          const publishLoss = (kind: 'context_reduced' | 'model_retried' | 'tool_output_truncated', detail: Record<string, unknown>): void => {
+            publish({
+              type: 'alert',
+              data: { kind, executionId: options.executionId, nodeId: node.id, ...detail },
+              timestamp: new Date().toISOString(),
+            });
+            this.recordEvidence(options, manifestHash, node.id, 'context.lost', { kind, ...detail });
+          };
           const agent = await buildHarnessNodeAgent(node, this.deps.config, {
             ...(this.deps.modelFactory ? { model: this.deps.modelFactory(node) } : {}),
             ...(perNodeHookCtx ? { metricsHookCtx: perNodeHookCtx } : {}),
@@ -904,6 +907,7 @@ export class ManifestGraphExecutor {
           data: { kind: 'loop_detected', executionId: options.executionId, nodeId: node.id, tool: name, repeats },
           timestamp: new Date().toISOString(),
         }, options.organizationId);
+        this.recordEvidence(options, manifestHash, node.id, 'watchdog.tripped', { kind: 'loop', tool: name, repeats, inputHash });
       }
       this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, reason: 'watchdog:loop', inputHash });
       return Promise.reject(new Error(`watchdog refused the call: ${reason}`));
@@ -1044,7 +1048,7 @@ export class ManifestGraphExecutor {
     options: ExecuteOptions,
     agentHash: string,
     stepId: string,
-    eventType: 'model.called' | 'tool.called' | 'guardrail.decided',
+    eventType: 'model.called' | 'tool.called' | 'guardrail.decided' | 'context.lost' | 'watchdog.tripped',
     payload: Record<string, unknown>,
   ): void {
     try {

@@ -135,7 +135,8 @@ describe('ManifestGraphExecutor tool loop', () => {
   it('stops a node that repeats the same tool call, before it spends more turns', async () => {
     const tool = buildTool('lookup', () => ({ found: 'nothing yet' }), Q_SCHEMA);
     const { registry, authorizer } = buildToolRegistry([tool]);
-    const { executor, kinds, events } = buildExecutorHarness(claudeDeps(replay));
+    const evidence = new RecordingEvidence();
+    const { executor, kinds, events } = buildExecutorHarness({ ...claudeDeps(replay), evidence });
 
     const trace = await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_LOOP)]), {
       executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
@@ -145,8 +146,26 @@ describe('ManifestGraphExecutor tool loop', () => {
     expect(tool.calls).toHaveLength(MAX_IDENTICAL_TOOL_CALLS);
     expect(kinds()).toContain('loop_detected');
     expect(events.find((event) => (event.data as { kind?: string }).kind === 'loop_detected')?.data).toMatchObject({ nodeId: 'n1', tool: 'lookup', repeats: MAX_IDENTICAL_TOOL_CALLS + 1 });
+    expect(evidence.payloads('watchdog.tripped')).toEqual([expect.objectContaining({ kind: 'loop', tool: 'lookup', repeats: MAX_IDENTICAL_TOOL_CALLS + 1 })]);
     // The refused call ends the loop: no model call follows it.
     expect(replay.requests).toHaveLength(MAX_IDENTICAL_TOOL_CALLS + 1);
+  });
+
+  it('reports a tool result cut to fit the context window as an alert and as evidence', async () => {
+    const tool = buildTool('lookup', () => 'z'.repeat(MAX_TOOL_OUTPUT_CHARS + 500), Q_SCHEMA);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const evidence = new RecordingEvidence();
+    const { executor, events } = buildExecutorHarness({ ...claudeDeps(replay), evidence });
+
+    const trace = await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
+    });
+
+    expect(trace.status).toBe('completed');
+    // The serialized string carries two quote characters beyond the raw output.
+    const lost = { kind: 'tool_output_truncated', tool: 'lookup', omittedCharacters: 502 };
+    expect(events.map((event) => event.data)).toContainEqual(expect.objectContaining({ ...lost, nodeId: 'n1' }));
+    expect(evidence.payloads('context.lost')).toEqual([lost]);
   });
 
   it('never invokes a tool when no authorizer or organization is available', async () => {

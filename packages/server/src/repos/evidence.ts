@@ -14,6 +14,10 @@ export const EVIDENCE_EVENT_TYPES = [
   'permission.decided',
   'resource.consumed',
   'error.observed',
+  /** A node lost information the model would otherwise have seen: dropped context, a retried call or a truncated tool result. */
+  'context.lost',
+  /** A watchdog ended part of a run, such as a node repeating the same tool call. */
+  'watchdog.tripped',
 ] as const;
 
 /** An event type from {@link EVIDENCE_EVENT_TYPES}. */
