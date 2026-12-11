@@ -25,6 +25,7 @@ const proposal = {
   evaluationStatus: 'pending',
   status: 'proposed',
   evaluationRunId: null,
+  baselineRunId: null,
   decisionReason: null,
   reviewedBy: null,
   reviewedAt: null,
@@ -134,7 +135,7 @@ describe('mutation proposal routes', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/mutation-proposals/proposal-1/evaluation',
-      payload: { evaluationRunId: 'run-1', baselineScore: 0.7 },
+      payload: { evaluationRunId: 'run-1', baselineRunId: 'run-0' },
     });
 
     expect(response.statusCode).toBe(200);
@@ -143,8 +144,21 @@ describe('mutation proposal routes', () => {
       proposalId: 'proposal-1',
       organizationId: 'org-1',
       evaluationRunId: 'run-1',
-      baselineScore: 0.7,
+      baselineRunId: 'run-0',
     });
+  });
+
+  it('refuses a caller-stated baseline score: the baseline is always a measured run', async () => {
+    const context = buildApp();
+    app = context.app;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/mutation-proposals/proposal-1/evaluation',
+      payload: { evaluationRunId: 'run-1', baselineRunId: 'run-0', baselineScore: 0 },
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(context.evaluation.attach).not.toHaveBeenCalled();
   });
 
   it('blocks approval when validation exists but evaluation has not passed', async () => {

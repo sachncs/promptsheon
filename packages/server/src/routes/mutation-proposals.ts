@@ -37,8 +37,8 @@ const DecideSchema = z.object({
 const PromoteSchema = z.object({ environment: z.enum(['dev', 'staging', 'prod']).default('dev') });
 const EvaluationSchema = z.object({
   evaluationRunId: z.string().trim().min(1).max(255),
-  baselineScore: z.number().min(0).max(1),
-});
+  baselineRunId: z.string().trim().min(1).max(255),
+}).strict();
 
 interface OrgRequest {
   orgContext?: { orgId?: string };
@@ -136,6 +136,9 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
       'run-not-found': { code: 'EVIDENCE_NOT_FOUND', message: 'the evaluation run was not found in this organisation', status: 404 },
       'run-not-complete': { code: 'EVIDENCE_INCOMPLETE', message: 'the evaluation run must be completed before it can support approval', status: 422 },
       'run-failed': { code: 'EVALUATION_FAILED', message: 'the evaluation run did not pass its suite threshold', status: 422 },
+      'run-not-candidate': { code: 'EVIDENCE_NOT_CANDIDATE', message: 'the evaluation run was not executed on this proposal\'s candidate', status: 422 },
+      'baseline-not-source': { code: 'BASELINE_NOT_SOURCE', message: 'the baseline run was not executed on this proposal\'s source', status: 422 },
+      'runs-not-comparable': { code: 'EVIDENCE_NOT_COMPARABLE', message: 'the candidate and baseline runs must use the same suite version and dataset', status: 422 },
       'version-not-found': { code: 'EVIDENCE_INVALID', message: 'the evaluation run references an unavailable suite version', status: 422 },
     };
     const error = errors[result.kind];

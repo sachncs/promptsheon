@@ -148,29 +148,41 @@ export class MutationPromotionService {
     capabilityId: string;
     manifest: z.infer<typeof ManifestSchema>;
   }> {
-    let object;
-    try {
-      object = await this.cas.readObject(candidateHash);
-    } catch {
-      throw new MutationPromotionError('candidate manifest could not be read from content-addressed storage');
-    }
-    if (object.type !== 'blob') throw new MutationPromotionError('candidate manifest is not a blob');
-    const manifestJson = decodeBlob(object.data);
-    if (!manifestJson) throw new MutationPromotionError('candidate manifest blob is malformed');
-    let rawManifest: unknown;
-    try {
-      rawManifest = JSON.parse(manifestJson);
-    } catch {
-      throw new MutationPromotionError('candidate manifest is not valid JSON');
-    }
-    const parsed = ManifestSchema.safeParse(rawManifest);
-    if (!parsed.success) throw new MutationPromotionError('candidate manifest failed validation');
-    const capabilityId = parsed.data.metadata['capabilityId'];
+    const read = await readCasManifest(this.cas, candidateHash);
+    if (!read.ok) throw new MutationPromotionError(`candidate ${read.reason}`);
+    const capabilityId = read.manifest.metadata['capabilityId'];
     if (typeof capabilityId !== 'string' || capabilityId.length === 0) {
       throw new MutationPromotionError('candidate manifest is missing metadata.capabilityId');
     }
-    return { manifestJson, capabilityId, manifest: parsed.data };
+    return { manifestJson: read.manifestJson, capabilityId, manifest: read.manifest };
   }
+}
+
+/** A manifest read from content-addressed storage, or why it could not be. */
+export type CasManifestRead =
+  | { ok: true; manifestJson: string; manifest: z.infer<typeof ManifestSchema> }
+  | { ok: false; reason: string };
+
+/** Reads and validates the manifest stored as a blob under `hash`. */
+export async function readCasManifest(cas: Pick<CasStore, 'readObject'>, hash: string): Promise<CasManifestRead> {
+  let object;
+  try {
+    object = await cas.readObject(hash);
+  } catch {
+    return { ok: false, reason: 'manifest could not be read from content-addressed storage' };
+  }
+  if (object.type !== 'blob') return { ok: false, reason: 'manifest is not a blob' };
+  const manifestJson = decodeBlob(object.data);
+  if (!manifestJson) return { ok: false, reason: 'manifest blob is malformed' };
+  let rawManifest: unknown;
+  try {
+    rawManifest = JSON.parse(manifestJson);
+  } catch {
+    return { ok: false, reason: 'manifest is not valid JSON' };
+  }
+  const parsed = ManifestSchema.safeParse(rawManifest);
+  if (!parsed.success) return { ok: false, reason: 'manifest failed validation' };
+  return { ok: true, manifestJson, manifest: parsed.data };
 }
 
 function decodeBlob(data: unknown): string | null {

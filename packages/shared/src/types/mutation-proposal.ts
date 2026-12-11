@@ -43,6 +43,8 @@ export interface MutationProposal {
   evaluationStatus: MutationEvaluationStatus;
   status: MutationProposalStatus;
   evaluationRunId: string | null;
+  /** The executed suite run of the source manifest the candidate was measured against, when one was. */
+  baselineRunId: string | null;
   decisionReason: string | null;
   reviewedBy: string | null;
   reviewedAt: string | null;

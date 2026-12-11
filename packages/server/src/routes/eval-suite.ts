@@ -14,7 +14,8 @@ import {
 import type { EvalSuiteRunStore, EvalSuiteService } from '../application/eval-suite-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
-import { requireOrganizationId } from '../middleware/org-context.js';
+import { requireOrganizationId, requireRole } from '../middleware/org-context.js';
+import { MAX_EXECUTED_CASES, type SubjectRunResult, type SuiteSubjectRunner } from '../application/suite-subject-runner.js';
 
 function actorOf(request: FastifyRequest): string {
   return request.userId ?? 'system';
@@ -190,7 +191,34 @@ export interface EvalSuiteRouteDeps {
   runStore?: EvalSuiteRunStore;
   /** The grader of `llm_rubric` graders, billed to the organization; without it rubrics are not evaluated. */
   rubricGraderFor?: (organizationId: string) => RubricGrader;
+  /** Executes a proposal's candidate or source on a dataset and grades it; without it executed runs are unavailable. */
+  subjectRunner?: SuiteSubjectRunner;
 }
+
+/** Zod schema for the body that executes one side of a mutation proposal and grades it with a suite. */
+export const ExecuteSuiteSchema = z.object({
+  proposalId: z.string().trim().min(1).max(255),
+  subject: z.enum(['candidate', 'source']),
+  datasetId: z.string().trim().min(1).max(255),
+  suiteVersionId: z.string().trim().min(1).max(255).optional(),
+  k: z.number().int().min(1).max(10).optional(),
+}).strict();
+
+/** Members who may spend on executing agents for evidence. */
+const EXECUTORS = requireRole(['admin', 'editor']);
+
+const SUBJECT_RUN_ERRORS: Record<Exclude<SubjectRunResult['kind'], 'success'>, { status: number; code: string; message: string }> = {
+  'suite-not-found': { status: 404, code: 'NOT_FOUND', message: 'suite not found' },
+  'version-not-found': { status: 404, code: 'NOT_VERSION', message: 'suite has no versioned graders' },
+  'proposal-not-found': { status: 404, code: 'PROPOSAL_NOT_FOUND', message: 'mutation proposal not found' },
+  'candidate-required': { status: 422, code: 'CANDIDATE_REQUIRED', message: 'the proposal has no materialised candidate to execute' },
+  'manifest-unavailable': { status: 422, code: 'MANIFEST_UNAVAILABLE', message: 'the manifest to execute could not be read' },
+  'dataset-not-found': { status: 404, code: 'DATASET_NOT_FOUND', message: 'dataset not found' },
+  'dataset-mismatch': { status: 422, code: 'DATASET_MISMATCH', message: 'the dataset belongs to a different capability than the manifest' },
+  'suite-mismatch': { status: 422, code: 'SUITE_MISMATCH', message: 'the suite belongs to a different capability than the manifest' },
+  'no-cases': { status: 422, code: 'NO_CASES', message: 'the dataset has no cases to execute' },
+  'too-many-cases': { status: 422, code: 'TOO_MANY_CASES', message: `an executed run may run at most ${MAX_EXECUTED_CASES} cases` },
+};
 
 /**
  * Registers the eval suite HTTP routes on the Fastify app. Serves `GET /api/eval-suites`, `POST
@@ -307,6 +335,30 @@ export function registerEvalSuiteRoutes(
       return reply.code(404).send({ error: { code: 'NOT_VERSION', message: 'suite has no versioned graders' } });
     }
     return reply.code(201).send(result.value);
+  });
+
+  app.post('/api/eval-suites/:id/execute', { preHandler: EXECUTORS }, async (request, reply) => {
+    const parsedParams = parseParams(reply, SuiteIdParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const parsed = parseBody(reply, ExecuteSuiteSchema, request.body ?? {});
+    if (!parsed.ok) return;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    if (!deps.subjectRunner) {
+      return reply.code(503).send({ error: { code: 'EXECUTION_UNAVAILABLE', message: 'executed suite runs are not configured' } });
+    }
+    const { proposalId, subject, datasetId, suiteVersionId, k } = parsed.data;
+    const result = await deps.subjectRunner.run({
+      suiteId: parsedParams.data.id,
+      proposalId,
+      subject,
+      datasetId,
+      ...(suiteVersionId ? { suiteVersionId } : {}),
+      ...(k !== undefined ? { k } : {}),
+    }, organizationId);
+    if (result.kind === 'success') return reply.code(201).send(result.value);
+    const error = SUBJECT_RUN_ERRORS[result.kind];
+    return reply.code(error.status).send({ error: { code: error.code, message: error.message } });
   });
 
   /**

@@ -372,6 +372,11 @@
     {
       "file": "packages/server/src/routes/eval-suite.ts",
       "method": "POST",
+      "path": "/api/eval-suites/:id/execute"
+    },
+    {
+      "file": "packages/server/src/routes/eval-suite.ts",
+      "method": "POST",
       "path": "/api/repos/:id/eval-gate"
     },
     {
@@ -1591,6 +1596,7 @@
     "packages/server/src/application/schedule-service.ts",
     "packages/server/src/application/self-evolve-service.ts",
     "packages/server/src/application/specification-guardrails.ts",
+    "packages/server/src/application/suite-subject-runner.ts",
     "packages/server/src/application/trace-service.ts",
     "packages/server/src/application/workspace-service.ts"
   ],
@@ -1761,7 +1767,8 @@
     "packages/shared/db/migrations/097_agent_memory.up.sql",
     "packages/shared/db/migrations/098_grant_limits.up.sql",
     "packages/shared/db/migrations/099_suite_pass_hat_k.up.sql",
-    "packages/shared/db/migrations/100_eval_run_source.up.sql"
+    "packages/shared/db/migrations/100_eval_run_source.up.sql",
+    "packages/shared/db/migrations/101_suite_run_subject.up.sql"
   ],
   "frontendRoutes": [
     {

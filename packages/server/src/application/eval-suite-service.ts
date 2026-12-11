@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { passAtK, passHatK, type EvalSuite, type EvalSuiteVersion, type GraderSpec } from '@promptsheon/shared';
+import { passAtK, passHatK, type EvalSuite, type EvalSuiteVersion, type GraderSpec, type SuiteRunSubject } from '@promptsheon/shared';
 import type { ToolCallRecord } from '../evaluation/evaluators.js';
 
 /** A single externally supplied trial evaluated by a suite. */
@@ -21,7 +21,14 @@ export interface EvalSuiteRunInput {
   k?: number;
   /** The trials to grade; a run grades only what it is given. */
   trials: EvalTrial[];
+  /**
+   * The manifest the product executed to produce `trials`. Set only by the
+   * product's own executor, never from a request, so a run with a subject is
+   * evidence about that manifest.
+   */
+  subject?: SuiteRunSubject;
 }
+
 
 /** Minimal grader result required by the suite use cases. */
 interface GraderResult {
@@ -68,7 +75,7 @@ export interface HumanReviewQueue {
 
 /** Durable persistence port for suite runs and per-trial grader results. */
 export interface EvalSuiteRunStore {
-  createRun(input: { id: string; suiteId: string; suiteVersionId: string; n: number; k: number; startedAt: string }): void;
+  createRun(input: { id: string; suiteId: string; suiteVersionId: string; n: number; k: number; startedAt: string; subject?: SuiteRunSubject }): void;
   addTrialResult(input: {
     runId: string;
     seq: number;
@@ -171,6 +178,7 @@ export class EvalSuiteService {
       n,
       k,
       startedAt: new Date().toISOString(),
+      ...(input.subject ? { subject: input.subject } : {}),
     });
     let results: Array<{ trial: EvalTrial; result: GraderResult }>;
     try {

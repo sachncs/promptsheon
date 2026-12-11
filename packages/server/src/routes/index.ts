@@ -88,6 +88,7 @@ import { SqliteHealthProbe } from '../infrastructure/sqlite-health-probe.js';
 import type { IdentityService } from '../application/identity-service.js';
 import { createTraceService } from '../application/trace-service.js';
 import { EvalSuiteService } from '../application/eval-suite-service.js';
+import { SuiteSubjectRunner, type SubjectExecutor, type SuiteSubjectStore } from '../application/suite-subject-runner.js';
 import { GraderRunner } from '../agents/evaluation/grader-runner.js';
 import { ExecutionReplayService } from '../application/execution-replay-service.js';
 import type { ExecutionService } from '../application/execution-service.js';
@@ -194,6 +195,11 @@ export interface AppDeps {
   /** Building confirmed intent plans and deciding the access they ask for. */
   intentBuildService: IntentBuildService;
   evalSuiteDeps: EvalSuiteRouteDeps;
+  /**
+   * What executed suite runs read and run on; without it a suite can only
+   * grade trials a caller supplies.
+   */
+  suiteSubjectDeps?: { store: SuiteSubjectStore; executor: SubjectExecutor };
   vaultDeps: VaultRouteDeps;
   retentionDeps: RetentionRouteDeps;
   redteamDeps: RedteamDeps;
@@ -390,7 +396,9 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     deps.evalSuiteDeps.humanReviewRepo,
     deps.evalSuiteDeps.runStore ?? deps.evalSuiteDeps.suiteRepo,
   );
-  registerEvalSuiteRoutes(app, { ...deps.evalSuiteDeps, suiteExecution });
+  const subjectRunner = deps.evalSuiteDeps.subjectRunner
+    ?? (deps.suiteSubjectDeps ? new SuiteSubjectRunner(deps.suiteSubjectDeps.store, deps.suiteSubjectDeps.executor, suiteExecution) : undefined);
+  registerEvalSuiteRoutes(app, { ...deps.evalSuiteDeps, suiteExecution, ...(subjectRunner ? { subjectRunner } : {}) });
   registerVaultRoutes(app, deps.vaultDeps);
   registerOpenApiRoutes(app);
   registerRetentionRoutes(app, deps.retentionDeps);

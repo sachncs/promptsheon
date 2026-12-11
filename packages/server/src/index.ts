@@ -17,7 +17,7 @@ import { AuditChain } from './audit/chain.js';
 import { Scheduler } from './scheduler/scheduler.js';
 import { EvaluationAgent } from './agents/evaluation/evaluation.js';
 import { GoalBasedEvolutionAgent } from './agents/evolution/goal-evolver.js';
-import { MutationPromotionService } from './application/mutation-promotion-service.js';
+import { MutationPromotionService, readCasManifest } from './application/mutation-promotion-service.js';
 import { MutationEvaluationService } from './application/mutation-evaluation-service.js';
 import { CanaryRollbackService } from './application/canary-rollback-service.js';
 import { CanaryRollbackMonitor } from './scheduler/canary-rollback-monitor.js';
@@ -546,6 +546,20 @@ async function main() {
       commitRepo: repos.commit,
       signingKeyRepo: repos.signingKey,
       adminOnly,
+    },
+    suiteSubjectDeps: {
+      store: {
+        findProposalInOrg: (id, organizationId) => repos.mutationProposal.findInOrg(id, organizationId),
+        findSuiteInOrg: (id, organizationId) => repos.evalSuite.findByIdInOrg(id, organizationId),
+        findDatasetInOrg: (id, organizationId) => repos.dataset.findByIdInOrg(id, organizationId),
+        findCasesInOrg: (datasetId, organizationId) => repos.dataset.findCasesInOrg(datasetId, organizationId),
+        // A candidate lives in content-addressed storage; a source may be a stored manifest of the organization.
+        resolveManifest: async (hash, organizationId) => {
+          const read = await readCasManifest(casStore, hash);
+          return read.ok ? read.manifest : repos.manifest.findByHashInOrg(hash, organizationId);
+        },
+      },
+      executor,
     },
     evalSuiteDeps: {
       suiteRepo: repos.evalSuite,

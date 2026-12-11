@@ -269,6 +269,24 @@ export interface EvalSuiteRun {
   startedAt: string;
   finishedAt: string | null;
   error: string | null;
+  /** Hash of the manifest the server executed for this run, or null when a caller supplied the trials. */
+  subjectHash: string | null;
+  /** Dataset whose cases the subject ran on, or null with no subject. */
+  datasetId: string | null;
+}
+
+/** The graded outcome of a suite run as the run endpoints return it. */
+export interface EvalSuiteRunOutcome {
+  runId: string;
+  suiteId: string;
+  suiteVersionId: string;
+  passThreshold: number;
+  passAtK: number;
+  passHatK: number;
+  rawScore: number;
+  passed: boolean;
+  borderlineCount: number;
+  gradedAt: string;
 }
 
 export interface MutationProposal {
@@ -290,6 +308,8 @@ export interface MutationProposal {
   evaluationStatus: 'pending' | 'passed' | 'failed';
   status: 'proposed' | 'validated' | 'approved' | 'rejected' | 'abandoned';
   evaluationRunId: string | null;
+  /** The executed run of the source the candidate was measured against. */
+  baselineRunId: string | null;
   decisionReason: string | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
@@ -669,6 +689,21 @@ const EvalSuiteRunSchema = z.object({
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
   error: z.string().nullable(),
+  subjectHash: z.string().nullable(),
+  datasetId: z.string().nullable(),
+});
+
+const EvalSuiteRunOutcomeSchema = z.object({
+  runId: z.string(),
+  suiteId: z.string(),
+  suiteVersionId: z.string(),
+  passThreshold: z.number().min(0).max(1),
+  passAtK: z.number().min(0).max(1),
+  passHatK: z.number().min(0).max(1),
+  rawScore: z.number().min(0).max(1),
+  passed: z.boolean(),
+  borderlineCount: z.number().int().nonnegative(),
+  gradedAt: z.string(),
 });
 
 const EvalSuiteTrialResultSchema = z.object({
@@ -716,6 +751,7 @@ const MutationProposalSchema = z.object({
   evaluationStatus: z.enum(['pending', 'passed', 'failed']),
   status: z.enum(['proposed', 'validated', 'approved', 'rejected', 'abandoned']),
   evaluationRunId: z.string().nullable(),
+  baselineRunId: z.string().nullable(),
   decisionReason: z.string().nullable(),
   reviewedBy: z.string().nullable(),
   reviewedAt: z.string().nullable(),
@@ -2772,9 +2808,19 @@ export const evalSuiteApi = {
     if (!parsed.success) throw new ApiError('The server returned an invalid evaluation suite.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
-  run: async (suiteId: string, trials: unknown): Promise<{ data: EvalSuiteRun }> => {
+  run: async (suiteId: string, trials: unknown): Promise<{ data: EvalSuiteRunOutcome }> => {
     const r = await client.post<unknown>(`/eval-suites/${suiteId}/run`, trials);
-    const parsed = EvalSuiteRunSchema.safeParse(r.data);
+    const parsed = EvalSuiteRunOutcomeSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid evaluation suite run.', { code: 'INVALID_RESPONSE' });
+    return { data: parsed.data };
+  },
+  /** Executes a proposal's candidate or source on a dataset's cases and grades the traces with the suite. */
+  execute: async (
+    suiteId: string,
+    input: { proposalId: string; subject: 'candidate' | 'source'; datasetId: string },
+  ): Promise<{ data: EvalSuiteRunOutcome }> => {
+    const r = await client.post<unknown>(`/eval-suites/${suiteId}/execute`, input);
+    const parsed = EvalSuiteRunOutcomeSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned an invalid evaluation suite run.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
@@ -2801,7 +2847,8 @@ export const mutationProposalApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid mutation proposal data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
   },
-  attachEvaluation: async (id: string, input: { evaluationRunId: string; baselineScore: number }): Promise<MutationProposal> => {
+  /** Attaches a passing executed run of the candidate and an executed run of the source on the same cases. */
+  attachEvaluation: async (id: string, input: { evaluationRunId: string; baselineRunId: string }): Promise<MutationProposal> => {
     const r = await client.post<unknown>(`/mutation-proposals/${id}/evaluation`, input);
     const parsed = MutationProposalSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid mutation proposal data.', { code: 'INVALID_RESPONSE' });

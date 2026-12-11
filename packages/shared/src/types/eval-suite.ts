@@ -129,6 +129,20 @@ export interface EvalSuiteRun {
   startedAt: string;
   finishedAt: string | null;
   error: string | null;
+  /**
+   * Hash of the manifest the product executed to produce the run's trials,
+   * or null when a caller supplied them. Only a run with a subject is
+   * evidence about a particular agent.
+   */
+  subjectHash: string | null;
+  /** The dataset whose cases the subject was executed on, or null with no subject. */
+  datasetId: string | null;
+}
+
+/** The manifest a suite run's trials came from, and the dataset whose cases it ran. */
+export interface SuiteRunSubject {
+  hash: string;
+  datasetId: string;
 }
 
 /** Persisted result for one trial in a suite run. */

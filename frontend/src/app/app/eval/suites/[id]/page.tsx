@@ -50,7 +50,7 @@ export default function EvalSuiteDetailPage() {
     },
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ['eval-suite-runs', id] });
-      setSelectedRunId(result.data.id);
+      setSelectedRunId(result.data.runId);
     },
   });
 

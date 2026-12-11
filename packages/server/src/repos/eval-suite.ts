@@ -7,6 +7,7 @@ import type {
   EvalSuiteRunStatus,
   EvalSuiteTrialResult,
   GraderSpec,
+  SuiteRunSubject,
 } from '@promptsheon/shared';
 import { SQL_NOW } from './sql-time.js';
 
@@ -53,6 +54,8 @@ interface SuiteRunRow {
   started_at: string;
   finished_at: string | null;
   error: string | null;
+  subject_hash: string | null;
+  dataset_id: string | null;
 }
 
 interface SuiteTrialResultRow {
@@ -82,6 +85,8 @@ function toRun(row: SuiteRunRow): EvalSuiteRun {
     startedAt: row.started_at,
     finishedAt: row.finished_at,
     error: row.error,
+    subjectHash: row.subject_hash,
+    datasetId: row.dataset_id,
   };
 }
 
@@ -321,12 +326,12 @@ export class EvalSuiteRepo {
     return row ? toVersion(row) : null;
   }
 
-  createRun(input: { id: string; suiteId: string; suiteVersionId: string; n: number; k: number; startedAt: string }): void {
+  createRun(input: { id: string; suiteId: string; suiteVersionId: string; n: number; k: number; startedAt: string; subject?: SuiteRunSubject }): void {
     this.db.prepare(`
       INSERT INTO eval_suite_runs
-        (id, suite_id, suite_version_id, n, k, status, started_at)
-      VALUES (?, ?, ?, ?, ?, 'running', ?)
-    `).run(input.id, input.suiteId, input.suiteVersionId, input.n, input.k, input.startedAt);
+        (id, suite_id, suite_version_id, n, k, status, started_at, subject_hash, dataset_id)
+      VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)
+    `).run(input.id, input.suiteId, input.suiteVersionId, input.n, input.k, input.startedAt, input.subject?.hash ?? null, input.subject?.datasetId ?? null);
   }
 
   addTrialResult(input: {

@@ -28,6 +28,7 @@ interface MutationProposalRow {
   evaluation_status: MutationEvaluationStatus;
   status: MutationProposalStatus;
   evaluation_run_id: string | null;
+  baseline_run_id: string | null;
   decision_reason: string | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
@@ -56,6 +57,7 @@ function toProposal(row: MutationProposalRow): MutationProposal {
     evaluationStatus: row.evaluation_status,
     status: row.status,
     evaluationRunId: row.evaluation_run_id,
+    baselineRunId: row.baseline_run_id,
     decisionReason: row.decision_reason,
     reviewedBy: row.reviewed_by,
     reviewedAt: row.reviewed_at,
@@ -143,6 +145,7 @@ export class MutationProposalRepo {
     candidateScore: number;
     passThreshold: number;
     evaluationRunId?: string;
+    baselineRunId?: string;
   }): MutationProposal | null {
     const status: MutationEvaluationStatus = input.evaluationRunId
       && input.candidateScore >= input.baselineScore
@@ -151,13 +154,15 @@ export class MutationProposalRepo {
       : 'failed';
     this.db.prepare(
       `UPDATE mutation_proposals
-       SET baseline_score = ?, candidate_score = ?, evaluation_status = ?, evaluation_run_id = COALESCE(?, evaluation_run_id), updated_at = ${SQL_NOW}
+       SET baseline_score = ?, candidate_score = ?, evaluation_status = ?, evaluation_run_id = COALESCE(?, evaluation_run_id),
+           baseline_run_id = COALESCE(?, baseline_run_id), updated_at = ${SQL_NOW}
        WHERE id = ? AND organization_id = ? AND status = 'proposed'`,
     ).run(
       input.baselineScore,
       input.candidateScore,
       status,
       input.evaluationRunId ?? null,
+      input.baselineRunId ?? null,
       input.id,
       input.organizationId,
     );
