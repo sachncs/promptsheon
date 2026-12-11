@@ -1,0 +1,150 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2 } from 'lucide-react';
+import { useRequireSession } from '@/hooks/use-session';
+import { ApiError, intentApi, type IntentExampleReview, type IntentGap, type IntentView } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
+import { PageHeader } from '@/components/brand/page-header';
+import { Surface, SurfaceHeader } from '@/components/brand/surface';
+import { QueryError } from '@/components/brand/query-error';
+import { Button } from '@/components/ui/button';
+import { IntentQuestions } from '@/components/intent/intent-questions';
+import { IntentExamples } from '@/components/intent/intent-examples';
+import { intentStatusOf } from '@/components/intent/intent-status';
+
+function describeGap(gap: IntentGap): string {
+  switch (gap.kind) {
+    case 'open-assumption': return `Answer the ${gap.impact}-impact question about “${gap.id}”.`;
+    case 'unreviewed-example': return `Review example “${gap.id}”.`;
+    case 'no-accepted-example': return 'Accept or correct at least one example.';
+    case 'no-criteria': return 'The intent has no acceptance criteria yet; answer the questions so they can be written.';
+  }
+}
+
+/** A conflict means someone changed the intent since this page loaded. */
+function isConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
+}
+
+export default function IntentPage() {
+  const session = useRequireSession();
+  const qc = useQueryClient();
+  const { intentId } = useParams<{ intentId: string }>();
+  const queryKey = ['intents', 'detail', intentId];
+  const intent = useQuery({ queryKey, queryFn: () => intentApi.get(intentId), enabled: Boolean(session && intentId) });
+
+  const settle = {
+    onSuccess: (updated: IntentView) => {
+      qc.setQueryData(queryKey, updated);
+      void qc.invalidateQueries({ queryKey: ['intents'], exact: false, refetchType: 'none' });
+    },
+    onError: (error: unknown) => {
+      if (isConflict(error)) void intent.refetch();
+    },
+  };
+  const answer = useMutation({
+    mutationFn: (answers: Array<{ assumptionId: string; answer: string }>) => intentApi.answer(intentId, intent.data?.head.seq ?? 0, answers),
+    ...settle,
+  });
+  const review = useMutation({
+    mutationFn: ({ exampleId, decision }: { exampleId: string; decision: IntentExampleReview }) => intentApi.reviewExample(intentId, intent.data?.head.seq ?? 0, exampleId, decision),
+    ...settle,
+  });
+  const confirm = useMutation({
+    mutationFn: () => intentApi.confirm(intentId, intent.data?.head.seq ?? 0),
+    ...settle,
+  });
+
+  if (!session) return null;
+  if (intent.isError) return <QueryError message={intent.error} onRetry={() => void intent.refetch()} />;
+  if (!intent.data) return <p className="text-sm text-text-muted" aria-busy="true">Loading intent…</p>;
+  const view = intent.data;
+  const { spec } = view.head;
+  const status = intentStatusOf(view);
+  const pending = answer.isPending || review.isPending || confirm.isPending;
+  const failure = [answer.error, review.error, confirm.error].find(Boolean);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Intent"
+        title={spec.goal}
+        subtitle={`Version ${view.head.seq}${view.confirmedSeq ? ` · confirmed version ${view.confirmedSeq}` : ''}`}
+        actions={(
+          <>
+            <span className={status.className}>{status.label}</span>
+            <Link href="/app/intents" className="text-sm text-text-muted hover:underline">All intents</Link>
+          </>
+        )}
+      />
+      {failure ? (
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          {isConflict(failure) ? 'Someone changed this intent while you were looking at it. It has been reloaded; check it and try again.' : getErrorMessage(failure)}
+        </p>
+      ) : null}
+
+      <Surface>
+        <SurfaceHeader title="What we understood" description="If this is wrong, answer the questions below to correct it." />
+        <p className="text-sm text-text-strong">{view.head.restatement}</p>
+        <details className="mt-3 text-xs text-text-muted">
+          <summary className="cursor-pointer">Your original request</summary>
+          <p className="mt-2 whitespace-pre-wrap">{view.request}</p>
+        </details>
+      </Surface>
+
+      {view.head.questions.length > 0 ? (
+        <Surface>
+          <SurfaceHeader title="Questions that would change what gets built" description="Most important first. Answer any you can; the rest stay open." />
+          <IntentQuestions key={view.head.seq} intent={view} pending={pending} onAnswer={(answers) => answer.mutate(answers)} />
+        </Surface>
+      ) : null}
+
+      <Surface>
+        <SurfaceHeader title="Examples" description="Accept the ones that are right, correct the ones that are close, reject the ones that are wrong." />
+        <IntentExamples intent={view} pending={pending} onReview={(exampleId, decision) => review.mutate({ exampleId, decision })} />
+      </Surface>
+
+      <Surface>
+        <SurfaceHeader title="Acceptance criteria" />
+        {spec.criteria.length === 0 ? <p className="text-sm text-text-muted">None yet.</p> : (
+          <ul className="space-y-2 text-sm">
+            {spec.criteria.map((criterion) => (
+              <li key={criterion.id}><span className="text-text-subtle">Given</span> {criterion.given}, <span className="text-text-subtle">when</span> {criterion.when}, <span className="text-text-subtle">then</span> {criterion.then}.</li>
+            ))}
+          </ul>
+        )}
+        {spec.permissions.length > 0 ? (
+          <>
+            <h3 className="mt-4 text-sm font-medium text-text-strong">Access it will ask for</h3>
+            <ul className="mt-1 space-y-1 text-sm">
+              {spec.permissions.map((permission) => <li key={`${permission.resource}:${permission.access}`}><span className="font-mono">{permission.access}</span> {permission.resource}: <span className="text-text-muted">{permission.reason}</span></li>)}
+            </ul>
+          </>
+        ) : null}
+        {spec.nonGoals.length > 0 ? (
+          <>
+            <h3 className="mt-4 text-sm font-medium text-text-strong">It will not</h3>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">{spec.nonGoals.map((nonGoal) => <li key={nonGoal}>{nonGoal}</li>)}</ul>
+          </>
+        ) : null}
+      </Surface>
+
+      <Surface>
+        <SurfaceHeader title="Confirm" description="Confirming this version is what the agent is built and tested against." />
+        {view.gaps.length > 0 ? (
+          <ul className="mb-3 list-disc space-y-1 pl-5 text-sm text-text-muted">{view.gaps.map((gap) => <li key={'id' in gap ? `${gap.kind}:${gap.id}` : gap.kind}>{describeGap(gap)}</li>)}</ul>
+        ) : null}
+        {view.confirmedSeq === view.head.seq ? (
+          <p className="flex items-center gap-2 text-sm text-success"><CheckCircle2 className="size-4" aria-hidden="true" /> This version is confirmed.</p>
+        ) : (
+          <Button type="button" disabled={pending || view.gaps.length > 0} onClick={() => confirm.mutate()}>
+            {confirm.isPending ? 'Confirming…' : `Confirm version ${view.head.seq}`}
+          </Button>
+        )}
+      </Surface>
+    </div>
+  );
+}

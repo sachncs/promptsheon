@@ -2,6 +2,7 @@ import axios from 'axios';
 import { z } from 'zod';
 import { ManifestSchema, PlannedDagSchema, type KnowledgeConceptInput } from '@promptsheon/shared/validation';
 import type { Manifest } from '@promptsheon/shared';
+import { IntentSpecSchema } from '@promptsheon/shared/intent-spec';
 import type { LlmProvider } from '@promptsheon/shared/config';
 import type { Execution } from '@promptsheon/shared';
 import type { Schedule } from '@promptsheon/shared';
@@ -3667,4 +3668,71 @@ export const knowledgeApi = {
     parseKnowledge(SavedConceptSchema, (await client.post<unknown>('/knowledge/concept/deprecate', { id, expectedRevision, ...(supersededBy ? { supersededBy } : {}) })).data),
   curate: async (document: { title: string; text: string; resource?: string }): Promise<{ drafts: Array<z.infer<typeof SavedConceptSchema>>; producer: string }> =>
     parseKnowledge(z.object({ drafts: z.array(SavedConceptSchema), producer: z.string() }), (await client.post<unknown>('/knowledge/curate', document)).data),
+};
+
+const IntentQuestionSchema = z.object({
+  assumptionId: z.string(),
+  impact: z.enum(['high', 'medium', 'low']),
+  question: z.string(),
+});
+const IntentVersionSchema = z.object({
+  seq: z.number().int(),
+  hash: z.string(),
+  spec: IntentSpecSchema,
+  restatement: z.string(),
+  questions: z.array(IntentQuestionSchema),
+  cause: z.enum(['elicited', 'answered', 'example-reviewed']),
+  createdBy: z.string(),
+  createdAt: z.string(),
+});
+const IntentGapSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('open-assumption'), id: z.string(), impact: z.enum(['high', 'medium', 'low']) }),
+  z.object({ kind: z.literal('unreviewed-example'), id: z.string() }),
+  z.object({ kind: z.literal('no-accepted-example') }),
+  z.object({ kind: z.literal('no-criteria') }),
+]);
+const IntentViewSchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  workspaceId: z.string(),
+  request: z.string(),
+  createdBy: z.string(),
+  confirmedSeq: z.number().int().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  head: IntentVersionSchema,
+  gaps: z.array(IntentGapSchema),
+});
+
+/** An intent with its current version and what still blocks confirming it. */
+export type IntentView = z.infer<typeof IntentViewSchema>;
+/** One version of an intent. */
+export type IntentVersionView = z.infer<typeof IntentVersionSchema>;
+/** Why an intent cannot be confirmed yet. */
+export type IntentGap = z.infer<typeof IntentGapSchema>;
+/** How the user judged one example. */
+export type IntentExampleReview = { decision: 'accept' } | { decision: 'reject' } | { decision: 'correct'; correction: string };
+
+function parseIntent<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.infer<S> {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new ApiError('The server returned invalid intent data.', { code: 'INVALID_RESPONSE' });
+  return parsed.data;
+}
+
+/** Intents: drafting what an agent is for, answering its questions, reviewing examples and confirming. */
+export const intentApi = {
+  list: async (workspaceId: string): Promise<IntentView[]> =>
+    parseIntent(z.object({ items: z.array(IntentViewSchema) }), (await client.get<unknown>('/intents', { params: { workspaceId } })).data).items,
+  get: async (id: string): Promise<IntentView> =>
+    parseIntent(IntentViewSchema, (await client.get<unknown>(`/intents/${encodeURIComponent(id)}`)).data),
+  versions: async (id: string): Promise<IntentVersionView[]> =>
+    parseIntent(z.object({ items: z.array(IntentVersionSchema) }), (await client.get<unknown>(`/intents/${encodeURIComponent(id)}/versions`)).data).items,
+  create: async (workspaceId: string, request: string): Promise<IntentView> =>
+    parseIntent(IntentViewSchema, (await client.post<unknown>('/intents', { workspaceId, request }, modelCall)).data),
+  answer: async (id: string, fromSeq: number, answers: Array<{ assumptionId: string; answer: string }>): Promise<IntentView> =>
+    parseIntent(IntentViewSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/answers`, { fromSeq, answers }, modelCall)).data),
+  reviewExample: async (id: string, fromSeq: number, exampleId: string, review: IntentExampleReview): Promise<IntentView> =>
+    parseIntent(IntentViewSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/examples/${encodeURIComponent(exampleId)}`, { fromSeq, ...review })).data),
+  confirm: async (id: string, seq: number): Promise<IntentView> =>
+    parseIntent(IntentViewSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/confirm`, { seq })).data),
 };

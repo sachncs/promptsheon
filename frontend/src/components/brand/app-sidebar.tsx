@@ -8,7 +8,7 @@ import {
   LayoutDashboard, FolderOpen, Boxes, Workflow, BookOpen, Compass, Flag, Bot, Gauge,
   GitBranch, Target, Activity, CalendarClock, FlaskConical, Beaker,
   ShieldCheck, ScrollText, Users, KeyRound, Webhook, Cog, Search, GitMerge, ListChecks, GitPullRequest, FileSearch,
-  ChevronDown, ChevronRight, ChevronUp, LogOut, Monitor, Moon, Sun,
+  ChevronDown, ChevronRight, ChevronUp, Lightbulb, LogOut, Monitor, Moon, Sun,
 } from 'lucide-react';
 import { Logo } from '@/brand/logo';
 import { ThemedSelect } from '@/components/brand/themed-select';
@@ -49,6 +49,7 @@ const groups: NavGroup[] = [
   {
     label: 'Build',
     items: [
+      { href: '/app/intents', label: 'Intents', icon: Lightbulb },
       { href: '/app/agents', label: 'Agents', icon: Bot },
       { href: '/app/capabilities', label: 'Registry', icon: Boxes },
       { href: '/app/editor', label: 'DAG editor', icon: Workflow },
