@@ -11,6 +11,12 @@ import {
   IntentNotFoundError,
   type IntentService,
 } from '../application/intent-service.js';
+import {
+  BuildBlockedError,
+  GrantSelfDecisionError,
+  IntentNotPlannedError,
+  type IntentBuildService,
+} from '../application/intent-build-service.js';
 import { requireOrgMember, requireRole } from '../middleware/org-context.js';
 import { registerRouteDoc } from '../openapi.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
@@ -45,9 +51,17 @@ const ReviewSchema = z.discriminatedUnion('decision', [
 ]);
 const ConfirmSchema = z.strictObject({ seq: FromVersion });
 const PlanSchema = z.strictObject({ seq: FromVersion });
+const BuildSchema = z.union([
+  z.strictObject({ seq: FromVersion, projectId: z.string().uuid(), capabilityId: z.string().uuid() }),
+  z.strictObject({ seq: FromVersion, projectId: z.string().uuid(), capabilityName: z.string().trim().min(1).max(200) }),
+]);
+const GrantParamsSchema = IdParamsSchema.extend({ grantId: z.string().uuid() });
+const GrantDecisionSchema = z.strictObject({ decision: z.enum(['granted', 'denied']) });
 
 /** Roles that may draft and change intents; any member may read them. */
 const WRITERS = requireRole(['admin', 'editor']);
+/** Roles that may grant or deny the access a build asks for. */
+const GRANTERS = requireRole(['admin', 'approver']);
 
 /** Map intent failures to the standard error shape; anything else propagates. */
 function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -69,6 +83,15 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
     reply.log.error({ err: error }, 'intent planner unavailable');
     return reply.code(503).send({ error: { code: 'PLANNER_UNAVAILABLE', message: 'The planner could not reach its model; try again later.' } });
   }
+  if (error instanceof IntentNotPlannedError) {
+    return reply.code(409).send({ error: { code: 'INTENT_NOT_PLANNED', message: error.message } });
+  }
+  if (error instanceof BuildBlockedError) {
+    return reply.code(422).send({ error: { code: 'PROMPT_SECURITY_BLOCKED', message: error.message, findings: error.findings } });
+  }
+  if (error instanceof GrantSelfDecisionError) {
+    return reply.code(403).send({ error: { code: 'SELF_DECISION', message: error.message } });
+  }
   if (error instanceof ElicitationFailedError) {
     reply.log.warn({ err: error }, 'intent elicitation failed');
     return reply.code(422).send({ error: { code: 'ELICITATION_FAILED', message: error.message } });
@@ -82,11 +105,12 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
 
 /**
  * Intent routes: draft an intent from a request, answer its questions, review
- * its examples, confirm it, plan its agents, and read it with its history. Everything is
+ * its examples, confirm it, plan and build its agents, decide the access the
+ * builds ask for, and read it with its history. Everything is
  * scoped to the caller's organization; another organization's intent or
  * workspace answers 404.
  */
-export function registerIntentRoutes(app: FastifyInstance, intents: IntentService): void {
+export function registerIntentRoutes(app: FastifyInstance, intents: IntentService, builds: IntentBuildService): void {
   app.get('/api/intents', async (request, reply) => {
     const member = requireOrgMember(request, reply);
     if (!member) return;
@@ -208,4 +232,47 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
     }
   });
   registerRouteDoc({ method: 'get', path: '/api/intents/{id}/plan', summary: 'The newest plan of an intent, and whether it matches the confirmed version', tags: ['intents'], params: IdParamsSchema });
+
+  app.post('/api/intents/:id/builds', { preHandler: WRITERS }, async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const params = parseParams(reply, IdParamsSchema, request.params);
+    if (!params.ok) return;
+    const parsed = parseBody(reply, BuildSchema, request.body);
+    if (!parsed.ok) return;
+    try {
+      return reply.code(201).send(builds.build(member.orgId, params.data.id, member.userId, parsed.data));
+    } catch (error) {
+      return sendIntentError(reply, error);
+    }
+  });
+  registerRouteDoc({ method: 'post', path: '/api/intents/{id}/builds', summary: 'Build the plan of an intent\'s confirmed version into a capability version', tags: ['intents'], params: IdParamsSchema, body: BuildSchema });
+
+  app.get('/api/intents/:id/builds', async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const params = parseParams(reply, IdParamsSchema, request.params);
+    if (!params.ok) return;
+    try {
+      return reply.send({ items: builds.builds(member.orgId, params.data.id) });
+    } catch (error) {
+      return sendIntentError(reply, error);
+    }
+  });
+  registerRouteDoc({ method: 'get', path: '/api/intents/{id}/builds', summary: 'What was built from an intent, with its access requests and releases, and whether it is out of date', tags: ['intents'], params: IdParamsSchema });
+
+  app.post('/api/intents/:id/grants/:grantId', { preHandler: GRANTERS }, async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const params = parseParams(reply, GrantParamsSchema, request.params);
+    if (!params.ok) return;
+    const parsed = parseBody(reply, GrantDecisionSchema, request.body);
+    if (!parsed.ok) return;
+    try {
+      return reply.send({ items: builds.decideGrant(member.orgId, params.data.id, params.data.grantId, member.userId, parsed.data.decision) });
+    } catch (error) {
+      return sendIntentError(reply, error);
+    }
+  });
+  registerRouteDoc({ method: 'post', path: '/api/intents/{id}/grants/{grantId}', summary: 'Grant or deny access a build asked for; not by the person who made the build', tags: ['intents'], params: GrantParamsSchema, body: GrantDecisionSchema });
 }

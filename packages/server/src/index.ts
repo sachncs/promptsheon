@@ -66,6 +66,7 @@ import { KnowledgeService } from './application/knowledge-service.js';
 import { KnowledgeCuratorAgent } from './agents/knowledge/curator.js';
 import { IntentElicitationAgent } from './agents/intent/elicitation.js';
 import { IntentPlanner } from './agents/planner/intent-planner.js';
+import { IntentBuildService } from './application/intent-build-service.js';
 import { IntentService } from './application/intent-service.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { LlmResponseCacheRepo } from './repos/llm-response-cache.js';
@@ -473,6 +474,16 @@ async function main() {
       elicitor: new IntentElicitationAgent(config, { spend: spendGate }),
       planner: new IntentPlanner(config, { spend: spendGate }),
       workspaceInOrg: (workspaceId, organizationId) => repos.workspace.findByIdInOrg(workspaceId, organizationId) !== null,
+    }),
+    intentBuildService: new IntentBuildService({
+      intents: repos.intent,
+      projects: repos.project,
+      capabilities: repos.capability,
+      versions: repos.version,
+      manifests: repos.manifest,
+      datasets: repos.dataset,
+      promptScans: repos.promptScan,
+      atomically: (work) => db.transaction(work)(),
     }),
     knowledgeDeps: {
       knowledge: knowledgeService,

@@ -7,6 +7,12 @@ import { IntentService, type IntentPlanView, type IntentView } from '../src/appl
 import { ELICITATION_MAX_OUTPUT_TOKENS, IntentElicitationAgent } from '../src/agents/intent/elicitation.js';
 import { INTENT_PLANNER_MAX_OUTPUT_TOKENS, IntentPlanner } from '../src/agents/planner/intent-planner.js';
 import { IntentRepo } from '../src/repos/intent.js';
+import { IntentBuildService } from '../src/application/intent-build-service.js';
+import { ProjectRepo } from '../src/repos/project.js';
+import { CapabilityRepo } from '../src/repos/capability.js';
+import { VersionRepo } from '../src/repos/version.js';
+import { ManifestRepo } from '../src/repos/manifest.js';
+import { DatasetRepo } from '../src/repos/dataset.js';
 import { hashIntentSpec, IntentSpecSchema } from '@promptsheon/shared';
 import { WorkspaceRepo } from '../src/repos/workspace.js';
 import { SpendGate } from '../src/hardening/cost-caps.js';
@@ -48,7 +54,15 @@ describe('intent routes', () => {
     app.addHook('preHandler', async (request) => {
       if (caller) request.orgContext = caller;
     });
-    registerIntentRoutes(app, service);
+    registerIntentRoutes(app, service, new IntentBuildService({
+      intents: new IntentRepo(db),
+      projects: new ProjectRepo(db),
+      capabilities: new CapabilityRepo(db),
+      versions: new VersionRepo(db),
+      manifests: new ManifestRepo(db),
+      datasets: new DatasetRepo(db),
+      atomically: (work) => db.transaction(work)(),
+    }));
     await app.ready();
     caller = testOrgContext(a.orgId, 'editor', a.userId);
   });

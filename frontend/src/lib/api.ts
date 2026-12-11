@@ -1177,7 +1177,7 @@ const ScheduleSchema = z.object({
 });
 
 const DatasetSchema = z.object({
-  id: z.string(), capabilityId: z.string(), name: z.string(), description: z.string(),
+  id: z.string(), capabilityId: z.string(), name: z.string(), description: z.string(), sealed: z.boolean(),
   createdAt: z.string(), updatedAt: z.string(),
 });
 const DatasetCaseSchema = z.object({
@@ -3712,6 +3712,35 @@ const IntentPlanViewSchema = z.object({
   current: z.boolean(),
 });
 
+const IntentBuildSchema = z.object({
+  id: z.string(),
+  seq: z.number().int(),
+  capabilityId: z.string(),
+  capabilityVersionId: z.string(),
+  version: z.number().int(),
+  manifestHash: z.string(),
+  devDatasetId: z.string().nullable(),
+  sealedDatasetId: z.string().nullable(),
+  createdBy: z.string(),
+  createdAt: z.string(),
+  current: z.boolean(),
+  grants: z.array(z.object({
+    id: z.string(),
+    resource: z.string(),
+    access: z.enum(['read', 'write', 'execute']),
+    reason: z.string(),
+    status: z.enum(['pending', 'granted', 'denied']),
+    decidedBy: z.string().nullable(),
+    decidedAt: z.string().nullable(),
+  })),
+  releases: z.array(z.object({ id: z.string(), environment: z.string(), status: z.string() })),
+});
+
+/** A capability version built from an intent; `current` is false once a later intent version was confirmed. */
+export type IntentBuildView = z.infer<typeof IntentBuildSchema>;
+/** Where to build: a project of the intent's workspace and an existing capability or a new one's name. */
+export type IntentBuildTarget = { seq: number; projectId: string } & ({ capabilityId: string } | { capabilityName: string });
+
 /** The newest plan of an intent; `current` is false once a later version was confirmed. */
 export type IntentPlanView = z.infer<typeof IntentPlanViewSchema>;
 /** An intent with its current version and what still blocks confirming it. */
@@ -3749,4 +3778,10 @@ export const intentApi = {
     parseIntent(z.object({ plan: IntentPlanViewSchema.nullable() }), (await client.get<unknown>(`/intents/${encodeURIComponent(id)}/plan`)).data).plan,
   makePlan: async (id: string, seq: number): Promise<IntentPlanView> =>
     parseIntent(IntentPlanViewSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/plan`, { seq }, modelCall)).data),
+  builds: async (id: string): Promise<IntentBuildView[]> =>
+    parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.get<unknown>(`/intents/${encodeURIComponent(id)}/builds`)).data).items,
+  build: async (id: string, target: IntentBuildTarget): Promise<IntentBuildView> =>
+    parseIntent(IntentBuildSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/builds`, target)).data),
+  decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied'): Promise<IntentBuildView[]> =>
+    parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision })).data).items,
 };

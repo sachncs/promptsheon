@@ -46,6 +46,7 @@ import { registerSigningRoutes, type SigningDeps } from './signing.js';
 import { registerKnowledgeRoutes, type KnowledgeDeps } from './knowledge.js';
 import { registerIntentRoutes } from './intent.js';
 import type { IntentService } from '../application/intent-service.js';
+import type { IntentBuildService } from '../application/intent-build-service.js';
 import { registerEvalSuiteRoutes, type EvalSuiteRouteDeps } from './eval-suite.js';
 import { registerVaultRoutes, type VaultRouteDeps } from './vault.js';
 import { registerFallbackRouteDoc, registerOpenApiRoutes } from '../openapi.js';
@@ -179,8 +180,10 @@ export interface AppDeps {
   mrDeps: Omit<MRDeps, 'repositoryService'>;
   signingDeps: SigningDeps;
   knowledgeDeps: KnowledgeDeps;
-  /** Drafting, answering, reviewing and confirming intents. */
+  /** Drafting, answering, reviewing, confirming and planning intents. */
   intentService: IntentService;
+  /** Building confirmed intent plans and deciding the access they ask for. */
+  intentBuildService: IntentBuildService;
   evalSuiteDeps: EvalSuiteRouteDeps;
   vaultDeps: VaultRouteDeps;
   retentionDeps: RetentionRouteDeps;
@@ -358,7 +361,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   });
   registerSigningRoutes(app, deps.signingDeps);
   registerKnowledgeRoutes(app, deps.knowledgeDeps);
-  registerIntentRoutes(app, deps.intentService);
+  registerIntentRoutes(app, deps.intentService, deps.intentBuildService);
   const suiteExecution = deps.evalSuiteDeps.suiteExecution ?? new EvalSuiteService(
     deps.evalSuiteDeps.suiteRepo,
     {

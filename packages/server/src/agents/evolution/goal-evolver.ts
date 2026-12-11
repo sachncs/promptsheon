@@ -650,6 +650,8 @@ export class GoalBasedEvolutionAgent {
     for (const datasetId of datasetIds) {
       const dataset = this.deps.datasetRepo.findByIdInOrg(datasetId, organizationId);
       if (!dataset) throw new Error(`evaluation dataset not found: ${datasetId}`);
+      // Sealed cases test a build; evolving against them would turn the test into training data.
+      if (dataset.sealed) throw new Error(`evaluation dataset is sealed for testing and cannot guide evolution: ${datasetId}`);
       const datasetCases = this.deps.datasetRepo.findCasesInOrg(datasetId, organizationId);
       if (!datasetCases || datasetCases.length === 0) throw new Error(`evaluation dataset has no cases: ${datasetId}`);
       cases.push(...datasetCases.map(parseCase));

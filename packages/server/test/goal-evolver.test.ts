@@ -584,6 +584,17 @@ describe('GoalBasedEvolutionAgent', { timeout: TEST_TIMEOUT_MS }, () => {
       expect(result.passed).toBe(true);
     });
 
+    it('refuses to evolve against a sealed dataset, so its held-back test cases never guide a build', async () => {
+      let casesRead = false;
+      const repo = { findByIdInOrg: (id: string) => ({ id, sealed: true }), findCasesInOrg: () => { casesRead = true; return makeCases(2); } };
+      const agent = build({ datasetRepo: repo as never, evaluationAgent: fixedScoreEvaluator(() => 1).agent as never });
+      const manifest = manifestWithPrompt('p', { evaluation: { datasets: [], scorers: ['correctness'], passThreshold: 0.7 } });
+      const result = await agent.evolve('h', manifest, { ...opts, organizationId: 'org-1', datasetIds: ['sealed-ds'] });
+      expect(result.passed).toBe(false);
+      expect(result.error).toMatch(/sealed for testing/);
+      expect(casesRead).toBe(false);
+    });
+
     it('ends as passing against the caller threshold, not the manifest one', async () => {
       const manifest = manifestWithPrompt('p', { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: 0.9 } });
       const deps = { datasetRepo: datasetRepo(makeCases(2)) as never, evaluationAgent: fixedScoreEvaluator(() => 0.6).agent as never };

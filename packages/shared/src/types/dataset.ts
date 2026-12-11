@@ -4,6 +4,8 @@ export interface Dataset {
   capabilityId: string;
   name: string;
   description: string;
+  /** Cases that test a build but must not be read while building it. */
+  sealed: boolean;
   createdAt: string;
   updatedAt: string;
 }

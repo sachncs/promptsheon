@@ -47,6 +47,82 @@ export interface StoredIntentPlan {
 
 const PlanRowSchema = z.object({ plan_json: z.string(), created_by: z.string(), created_at: z.string() });
 
+/** Whether access a build asked for has been granted. */
+export type GrantStatus = 'pending' | 'granted' | 'denied';
+
+/** One access request of a build, and its decision once made. */
+export interface IntentGrantRequest {
+  id: string;
+  resource: string;
+  access: 'read' | 'write' | 'execute';
+  reason: string;
+  status: GrantStatus;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
+/** A release made from a built capability version. */
+export interface IntentBuildRelease {
+  id: string;
+  environment: string;
+  status: string;
+}
+
+/** A capability version built from an intent plan, with what came from and after it. */
+export interface IntentBuild {
+  id: string;
+  /** The intent version whose plan was built. */
+  seq: number;
+  capabilityId: string;
+  capabilityVersionId: string;
+  version: number;
+  manifestHash: string;
+  devDatasetId: string | null;
+  sealedDatasetId: string | null;
+  createdBy: string;
+  createdAt: string;
+  grants: IntentGrantRequest[];
+  releases: IntentBuildRelease[];
+}
+
+/** A build to record; the capability version and datasets already exist. */
+export interface NewIntentBuild {
+  id: string;
+  intentId: string;
+  seq: number;
+  capabilityVersionId: string;
+  devDatasetId: string | null;
+  sealedDatasetId: string | null;
+  createdBy: string;
+  createdAt: string;
+  grants: Array<{ resource: string; access: IntentGrantRequest['access']; reason: string }>;
+}
+
+const BuildRowSchema = z.object({
+  id: z.string(),
+  seq: z.number().int(),
+  capability_id: z.string(),
+  capability_version_id: z.string(),
+  version: z.number().int(),
+  manifest_hash: z.string(),
+  dev_dataset_id: z.string().nullable(),
+  sealed_dataset_id: z.string().nullable(),
+  created_by: z.string(),
+  created_at: z.string(),
+});
+
+const GrantRowSchema = z.object({
+  id: z.string(),
+  resource: z.string(),
+  access: z.enum(['read', 'write', 'execute']),
+  reason: z.string(),
+  status: z.enum(['pending', 'granted', 'denied']),
+  decided_by: z.string().nullable(),
+  decided_at: z.string().nullable(),
+});
+
+const ReleaseRowSchema = z.object({ id: z.string(), environment: z.string(), status: z.string() });
+
 /** A version to append, with its content address already computed. */
 export type NewIntentVersion = Omit<IntentVersion, 'seq'>;
 
@@ -175,6 +251,61 @@ export class IntentRepo {
     if (row === undefined) return null;
     const parsed = PlanRowSchema.parse(row);
     return { plan: IntentPlanSchema.parse(JSON.parse(parsed.plan_json)), createdBy: parsed.created_by, createdAt: parsed.created_at };
+  }
+
+  /** Record a build of the intent's plan for version `build.seq`, with its access requests pending. */
+  recordBuild(build: NewIntentBuild): void {
+    this.db.prepare(`INSERT INTO intent_builds (id, intent_id, seq, capability_version_id, dev_dataset_id, sealed_dataset_id, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(build.id, build.intentId, build.seq, build.capabilityVersionId, build.devDatasetId, build.sealedDatasetId, build.createdBy, build.createdAt);
+    const grant = this.db.prepare(`INSERT INTO intent_grant_requests (id, build_id, resource, access, reason) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (build_id, resource, access) DO NOTHING`);
+    for (const request of build.grants) grant.run(crypto.randomUUID(), build.id, request.resource, request.access, request.reason);
+  }
+
+  /** Every build of the organization's intent `id`, newest first, with its access requests and releases. */
+  buildsInOrg(id: string, orgId: string): IntentBuild[] {
+    const rows = this.db.prepare(`SELECT b.id, b.seq, cv.capability_id, b.capability_version_id, cv.version, cv.manifest_hash,
+        b.dev_dataset_id, b.sealed_dataset_id, b.created_by, b.created_at
+      FROM intent_builds b JOIN intents i ON i.id = b.intent_id JOIN capability_versions cv ON cv.id = b.capability_version_id
+      WHERE b.intent_id = ? AND i.org_id = ? ORDER BY b.created_at DESC, b.id`).all(id, orgId);
+    const grants = this.db.prepare(`SELECT id, resource, access, reason, status, decided_by, decided_at FROM intent_grant_requests
+      WHERE build_id = ? ORDER BY resource, access`);
+    const releases = this.db.prepare(`SELECT r.id, r.environment, r.status FROM releases r
+      WHERE r.capability_version_id = ? OR (r.capability_version_id IS NULL AND r.capability_id = ? AND r.capability_version = ?)
+      ORDER BY r.created_at DESC, r.id`);
+    return rows.map((raw) => {
+      const row = BuildRowSchema.parse(raw);
+      return {
+        id: row.id,
+        seq: row.seq,
+        capabilityId: row.capability_id,
+        capabilityVersionId: row.capability_version_id,
+        version: row.version,
+        manifestHash: row.manifest_hash,
+        devDatasetId: row.dev_dataset_id,
+        sealedDatasetId: row.sealed_dataset_id,
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+        grants: grants.all(row.id).map((grantRow) => {
+          const g = GrantRowSchema.parse(grantRow);
+          return { id: g.id, resource: g.resource, access: g.access, reason: g.reason, status: g.status, decidedBy: g.decided_by, decidedAt: g.decided_at };
+        }),
+        releases: releases.all(row.capability_version_id, row.capability_id, row.version).map((release) => ReleaseRowSchema.parse(release)),
+      };
+    });
+  }
+
+  /**
+   * Grant or deny a pending access request of one of the organization's
+   * intent builds. Returns false, and changes nothing, when there is no such
+   * pending request.
+   */
+  decideGrant(intentId: string, orgId: string, grantId: string, status: Exclude<GrantStatus, 'pending'>, userId: string, at: string): boolean {
+    return this.db.prepare(`UPDATE intent_grant_requests SET status = ?, decided_by = ?, decided_at = ?
+      WHERE id = ? AND status = 'pending' AND build_id IN (
+        SELECT b.id FROM intent_builds b JOIN intents i ON i.id = b.intent_id WHERE b.intent_id = ? AND i.org_id = ?)`)
+      .run(status, userId, at, grantId, intentId, orgId).changes === 1;
   }
 
   private insertVersion(id: string, seq: number, version: NewIntentVersion): void {

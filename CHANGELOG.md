@@ -57,8 +57,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of them sealed so the planner never sees them, and the intent's permissions
   become grant requests. A design Claude cannot repair fails with 422
   `PLAN_FAILED` and its reason rather than a made-up plan.
+- Intent builds: `POST /api/intents/:id/builds` turns the plan of an intent's
+  confirmed version into a capability version in a project of the intent's
+  workspace (migration 094), in one transaction that the prompt scanner can
+  stop. The manifest records the intent version in its metadata; the plan's
+  dev cases become a dataset the manifest evaluates on, and its sealed cases a
+  separate dataset marked `sealed`, which the goal evolver refuses to read.
+  `GET /api/intents/:id/builds` lists each build with its releases and marks
+  builds of an older version out of date. The intent's permissions become
+  access requests that an admin or approver other than the builder grants or
+  denies (`POST /api/intents/:id/grants/:grantId`).
 - The Intents page (under Build) takes a request through drafting, questions,
-  example review, confirmation and planning in the browser.
+  example review, confirmation, planning and building in the browser.
 - `GET /api/admin/schema` reports, to admins only, the database's schema
   version, the version the running server serves, and whether they match.
 - Prompt-cache report per capability. The cost ledger now keeps each call's
