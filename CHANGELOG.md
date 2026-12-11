@@ -89,6 +89,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- Conversation sessions (`/api/sessions`) were JSON files under the CAS
+  path, rewritten in place on every change, so a crash mid-write corrupted
+  a session and the next start skipped it silently. They also sat outside
+  database backups, and a session or append had no size limit. Sessions now
+  live in the database (migration 083), appends are transactional, and a
+  session is capped at 1,000 messages (100 per append, 32,000 characters
+  per text block); a full session answers 409 `SESSION_FULL`. Existing
+  session files are moved into the database at startup and renamed
+  `*.imported`; a file that cannot be moved is left in place and logged.
 - A resumed execution replayed a tool result journaled by its earlier
   attempt without authorizing the call again, so a tool whose permission had
   been revoked in between kept feeding its output to the model. A replayed

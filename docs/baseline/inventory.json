@@ -1484,6 +1484,7 @@
     "packages/server/src/repos/budget.ts",
     "packages/server/src/repos/capability.ts",
     "packages/server/src/repos/commit.ts",
+    "packages/server/src/repos/conversation-session.ts",
     "packages/server/src/repos/cost-ledger.ts",
     "packages/server/src/repos/dataset.ts",
     "packages/server/src/repos/eval-suite.ts",
@@ -1615,7 +1616,8 @@
     "packages/shared/db/migrations/079_manifest_organization.up.sql",
     "packages/shared/db/migrations/080_retire_simulator.up.sql",
     "packages/shared/db/migrations/081_incoming_webhooks.up.sql",
-    "packages/shared/db/migrations/082_self_evolve_heartbeat.up.sql"
+    "packages/shared/db/migrations/082_self_evolve_heartbeat.up.sql",
+    "packages/shared/db/migrations/083_conversation_sessions.up.sql"
   ],
   "frontendRoutes": [
     {

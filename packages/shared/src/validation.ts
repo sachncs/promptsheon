@@ -615,3 +615,31 @@ export type KnowledgeConceptInput = z.output<typeof KnowledgeConceptInputSchema>
 
 export * from './dag-graph.js';
 export * from './planned-dag.js';
+
+/** Size limits of a conversation session, so one tenant cannot grow a session without bound. */
+export const SESSION_LIMITS = {
+  /** Messages one append request may add. */
+  maxMessagesPerAppend: 100,
+  /** Messages one session may hold. */
+  maxMessagesPerSession: 1_000,
+  /** Text blocks of one message. */
+  maxBlocksPerMessage: 16,
+  /** Characters of one text block. */
+  maxTextChars: 32_000,
+} as const;
+
+/** One conversation message: a role and its text blocks. */
+export const SessionMessageSchema = z.strictObject({
+  role: z.enum(['user', 'assistant']),
+  content: z.array(z.strictObject({ text: z.string().max(SESSION_LIMITS.maxTextChars) }))
+    .min(1)
+    .max(SESSION_LIMITS.maxBlocksPerMessage),
+});
+
+/** Body of `POST /api/sessions`: no fields. */
+export const CreateSessionSchema = z.strictObject({});
+
+/** Body of `POST /api/sessions/:id/messages`. */
+export const AppendSessionMessagesSchema = z.strictObject({
+  messages: z.array(SessionMessageSchema).min(1).max(SESSION_LIMITS.maxMessagesPerAppend),
+});

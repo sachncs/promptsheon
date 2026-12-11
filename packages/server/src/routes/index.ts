@@ -152,12 +152,12 @@ export interface AppDeps {
   goalEvolver: GoalBasedEvolutionAgent;
   selfEvolve: SelfEvolveService;
   getActiveGoals: (organizationId: string) => Array<{ manifestHash: string; bestScore: number; iterations: number; lastUpdated: string }>;
-  sessionStore: import('../sessions/store.js').SessionStore;
   snapshotStore: import('../snapshots/store.js').SnapshotStore;
   getAgent: LiveAgentLookup;
   membershipRepo: import('../repos/org.js').MembershipRepo;
   /** Incoming webhooks: configuration and the signed public receive path. */
   incomingWebhooks: IncomingWebhookService;
+  conversationSessions: import('../repos/conversation-session.js').ConversationSessionRepo;
   chaosConfig?: ChaosConfig;
   budgetDeps?: BudgetDeps;
   auditChain: AuditChain;
@@ -295,7 +295,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     getActiveGoals: deps.getActiveGoals,
     manifests: deps.manifestRepo,
   });
-  registerSessionRoutes(app, { store: deps.sessionStore });
+  registerSessionRoutes(app, { sessions: deps.conversationSessions });
   registerSnapshotRoutes(app, { store: deps.snapshotStore, getAgent: deps.getAgent });
   registerManifestHashRoutes(app, { manifestRepo: deps.manifestRepo, promptScanRepo: deps.promptScanRepo });
   registerOrgTeamRoutes(app, {

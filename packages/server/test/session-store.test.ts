@@ -1,188 +1,198 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import type Database from 'better-sqlite3';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { SessionStore } from '../src/sessions/store.js';
+import { SESSION_LIMITS } from '@promptsheon/shared';
+import { ConversationSessionRepo, SessionFullError } from '../src/repos/conversation-session.js';
+import { IMPORTED_SESSION_SUFFIX, importLegacySessionFiles } from '../src/sessions/legacy-import.js';
 import { registerSessionRoutes } from '../src/routes/sessions.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { buildTestDb } from './helpers/db.js';
 import { testOrgContext } from './helpers/org-context.js';
 
 const ORG = 'org-1';
+const OTHER = 'org-2';
+const HELLO = { role: 'user' as const, content: [{ text: 'hello' }] };
 
-describe('SessionStore (in-memory)', () => {
-  let store: SessionStore;
+function seedOrgs(db: Database.Database): void {
+  for (const id of [ORG, OTHER]) {
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, '2026-01-01', '2026-01-01')").run(id, id, id);
+  }
+}
+
+describe('ConversationSessionRepo', () => {
+  let db: Database.Database;
+  let sessions: ConversationSessionRepo;
   beforeEach(() => {
-    store = new SessionStore({});
+    db = buildTestDb();
+    seedOrgs(db);
+    sessions = new ConversationSessionRepo(db);
   });
+  afterEach(() => db.close());
 
-  it('creates a new session with empty state', async () => {
-    const session = await store.create(ORG);
+  it('creates an empty session and reads it back', () => {
+    const session = sessions.create(ORG);
     expect(session.sessionId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(session.messages).toEqual([]);
-    expect(session.appState).toEqual({});
+    expect(session).toMatchObject({ organizationId: ORG, messages: [], appState: {} });
+    expect(sessions.get(session.sessionId, ORG)).toEqual(session);
   });
 
-  it('retrieves created session', async () => {
-    const created = await store.create(ORG);
-    const fetched = store.get(created.sessionId, ORG);
-    expect(fetched).toEqual(created);
+  it('appends messages in order and survives a new repo on the same database', () => {
+    const session = sessions.create(ORG);
+    sessions.appendMessages(session.sessionId, ORG, [HELLO, { role: 'assistant', content: [{ text: 'hi' }] }]);
+    sessions.appendMessages(session.sessionId, ORG, [{ role: 'user', content: [{ text: 'again' }] }]);
+    const reread = new ConversationSessionRepo(db).get(session.sessionId, ORG);
+    expect(reread?.messages.map((message) => message.content[0]?.text)).toEqual(['hello', 'hi', 'again']);
   });
 
-  it('appends messages to session', async () => {
-    const session = await store.create(ORG);
-    const messages = [
-      { role: 'user' as const, content: [{ text: 'hello' }] },
-      { role: 'assistant' as const, content: [{ text: 'hi' }] },
-    ];
-    const updated = await store.appendMessages(session.sessionId, ORG, messages);
-    expect(updated).not.toBeNull();
-    expect(updated!.messages).toHaveLength(2);
+  it('treats another organization\'s session as missing', () => {
+    const session = sessions.create(ORG);
+    expect(sessions.get(session.sessionId, OTHER)).toBeNull();
+    expect(sessions.appendMessages(session.sessionId, OTHER, [HELLO])).toBeNull();
+    expect(sessions.delete(session.sessionId, OTHER)).toBe(false);
+    expect(sessions.list(OTHER)).toEqual([]);
+    expect(sessions.get(session.sessionId, ORG)?.messages).toEqual([]);
   });
 
-  it('returns null for missing session', async () => {
-    expect(store.get('nonexistent', ORG)).toBeNull();
-    expect(await store.appendMessages('nonexistent', ORG, [])).toBeNull();
+  it('deletes a session with its messages', () => {
+    const session = sessions.create(ORG);
+    sessions.appendMessages(session.sessionId, ORG, [HELLO]);
+    expect(sessions.delete(session.sessionId, ORG)).toBe(true);
+    expect(sessions.get(session.sessionId, ORG)).toBeNull();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM conversation_session_messages').get()).toEqual({ n: 0 });
   });
 
-  it('deletes session', async () => {
-    const session = await store.create(ORG);
-    const ok = await store.delete(session.sessionId, ORG);
-    expect(ok).toBe(true);
-    expect(store.get(session.sessionId, ORG)).toBeNull();
+  it('refuses an append past the session limit and keeps none of it', () => {
+    const session = sessions.create(ORG);
+    db.prepare('UPDATE conversation_sessions SET message_count = ? WHERE id = ?').run(SESSION_LIMITS.maxMessagesPerSession - 1, session.sessionId);
+    expect(() => sessions.appendMessages(session.sessionId, ORG, [HELLO, HELLO])).toThrow(SessionFullError);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM conversation_session_messages').get()).toEqual({ n: 0 });
+    expect(sessions.appendMessages(session.sessionId, ORG, [HELLO])?.messages).toHaveLength(1);
   });
 
-  it('list returns all sessions', async () => {
-    await store.create(ORG);
-    await store.create(ORG);
-    expect(store.list(ORG)).toHaveLength(2);
+  it('removes an organization\'s sessions with the organization', () => {
+    const session = sessions.create(ORG);
+    db.pragma('foreign_keys = ON');
+    db.prepare('DELETE FROM orgs WHERE id = ?').run(ORG);
+    expect(sessions.get(session.sessionId, ORG)).toBeNull();
   });
 });
 
-describe('SessionStore (disk persistence)', () => {
-  let store: SessionStore;
+describe('importLegacySessionFiles', () => {
+  let db: Database.Database;
+  let sessions: ConversationSessionRepo;
   let dir: string;
+  const id = '00000000-0000-4000-8000-000000000001';
+  const file = (sessionId: string, extra: Record<string, unknown> = {}) => JSON.stringify({
+    sessionId, messages: [HELLO], appState: { k: 1 }, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', ...extra,
+  });
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'session-test-'));
-    store = new SessionStore({ storageDir: dir, persist: true });
+    db = buildTestDb();
+    seedOrgs(db);
+    sessions = new ConversationSessionRepo(db);
+    dir = mkdtempSync(join(tmpdir(), 'legacy-sessions-'));
   });
   afterEach(() => {
+    db.close();
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('persists session to disk', async () => {
-    const session = await store.create(ORG);
-    const path = join(dir, `${session.sessionId}.json`);
-    const { existsSync } = await import('node:fs');
-    expect(existsSync(path)).toBe(true);
-    const loaded = JSON.parse(readFileSync(path, 'utf-8')) as { sessionId: string; organizationId: string };
-    expect(loaded.sessionId).toBe(session.sessionId);
-    expect(loaded.organizationId).toBe(ORG);
+  it('moves a file\'s session into its organization once and marks the file imported', async () => {
+    writeFileSync(join(dir, `${id}.json`), file(id, { organizationId: ORG }));
+    expect(await importLegacySessionFiles(dir, sessions, null)).toEqual({ imported: 1, skipped: [] });
+    expect(sessions.get(id, ORG)).toMatchObject({ messages: [HELLO], appState: { k: 1 }, createdAt: '2026-01-01T00:00:00Z' });
+    expect(sessions.get(id, OTHER)).toBeNull();
+    expect(existsSync(join(dir, `${id}.json${IMPORTED_SESSION_SUFFIX}`))).toBe(true);
+    expect(await importLegacySessionFiles(dir, sessions, null)).toEqual({ imported: 0, skipped: [] });
   });
 
-  it('loads existing sessions on init', async () => {
-    const a = await store.create(ORG);
-    await store.appendMessages(a.sessionId, ORG, [{ role: 'user' as const, content: [{ text: 'hi' }] }]);
-    const store2 = new SessionStore({ storageDir: dir, persist: true });
-    await store2.init();
-    const loaded = store2.get(a.sessionId, ORG);
-    expect(loaded).not.toBeNull();
-    expect(loaded!.messages).toHaveLength(1);
+  it('gives a file without an organization to the sole organization, and otherwise leaves it in place', async () => {
+    writeFileSync(join(dir, `${id}.json`), file(id));
+    const unowned = await importLegacySessionFiles(dir, sessions, null);
+    expect(unowned.imported).toBe(0);
+    expect(unowned.skipped).toEqual([{ file: `${id}.json`, reason: expect.stringContaining('names no organization') }]);
+    expect(existsSync(join(dir, `${id}.json`))).toBe(true);
+
+    expect((await importLegacySessionFiles(dir, sessions, ORG)).imported).toBe(1);
+    expect(sessions.get(id, ORG)?.messages).toEqual([HELLO]);
   });
 
-  /** Writes a session file as stored before sessions named their organization. */
-  function writeLegacySession(sessionId: string): void {
-    writeFileSync(join(dir, `${sessionId}.json`), JSON.stringify({
-      sessionId,
-      messages: [{ role: 'user', content: [{ text: 'from before' }] }],
-      appState: {},
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    }), 'utf-8');
-  }
-
-  it('assigns a session stored without an organization to the legacy owner and saves it', async () => {
-    const sessionId = '00000000-0000-4000-8000-000000000001';
-    writeLegacySession(sessionId);
-
-    const adopting = new SessionStore({ storageDir: dir, persist: true, legacyOrganizationId: ORG });
-    await adopting.init();
-
-    expect(adopting.get(sessionId, ORG)?.messages).toHaveLength(1);
-    expect(adopting.get(sessionId, 'org-2')).toBeNull();
-    const stored = JSON.parse(readFileSync(join(dir, `${sessionId}.json`), 'utf-8')) as { organizationId: string };
-    expect(stored.organizationId).toBe(ORG);
+  it('reports a malformed file instead of dropping it silently', async () => {
+    writeFileSync(join(dir, 'broken.json'), '{not json');
+    const result = await importLegacySessionFiles(dir, sessions, ORG);
+    expect(result.skipped).toEqual([{ file: 'broken.json', reason: expect.any(String) }]);
+    expect(existsSync(join(dir, 'broken.json'))).toBe(true);
   });
 
-  it('keeps a session stored without an organization invisible when there is no legacy owner', async () => {
-    const sessionId = '00000000-0000-4000-8000-000000000002';
-    writeLegacySession(sessionId);
-
-    const strict = new SessionStore({ storageDir: dir, persist: true });
-    await strict.init();
-
-    expect(strict.list(ORG)).toEqual([]);
-  });
-
-  it('skips stored sessions whose shape is invalid', async () => {
-    writeFileSync(join(dir, 'broken.json'), JSON.stringify({ sessionId: 'x', organizationId: ORG, messages: 'nope' }), 'utf-8');
-
-    const reloaded = new SessionStore({ storageDir: dir, persist: true });
-    await reloaded.init();
-
-    expect(reloaded.list(ORG)).toEqual([]);
+  it('does nothing when the directory does not exist', async () => {
+    expect(await importLegacySessionFiles(join(dir, 'missing'), sessions, ORG)).toEqual({ imported: 0, skipped: [] });
   });
 });
 
-describe('POST /api/sessions', () => {
+describe('session routes', () => {
   let app: FastifyInstance;
-  let store: SessionStore;
+  let db: Database.Database;
+  let caller: string | undefined;
   beforeEach(async () => {
-    store = new SessionStore({});
+    db = buildTestDb();
+    seedOrgs(db);
+    caller = ORG;
     app = Fastify();
+    registerErrorHandler(app);
     app.addHook('preHandler', async (request) => {
-      request.orgContext = testOrgContext(ORG);
+      if (caller) request.orgContext = testOrgContext(caller, 'editor', `user-${caller}`);
     });
-    registerSessionRoutes(app, { store });
+    registerSessionRoutes(app, { sessions: new ConversationSessionRepo(db) });
     await app.ready();
   });
   afterEach(async () => {
     await app.close();
+    db.close();
   });
 
-  it('creates a session', async () => {
+  const create = async (): Promise<string> => {
     const response = await app.inject({ method: 'POST', url: '/api/sessions', payload: {} });
     expect(response.statusCode).toBe(201);
-    const body = response.json() as { sessionId: string };
-    expect(body.sessionId).toBeTruthy();
+    return (response.json() as { sessionId: string }).sessionId;
+  };
+
+  it('creates, reads, appends to and deletes a session', async () => {
+    const id = await create();
+    const appended = await app.inject({ method: 'POST', url: `/api/sessions/${id}/messages`, payload: { messages: [HELLO] } });
+    expect(appended.json()).toMatchObject({ sessionId: id, organizationId: ORG, messages: [HELLO] });
+    expect((await app.inject({ method: 'GET', url: `/api/sessions/${id}` })).json()).toMatchObject({ messages: [HELLO] });
+    expect((await app.inject({ method: 'DELETE', url: `/api/sessions/${id}` })).statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: `/api/sessions/${id}` })).statusCode).toBe(404);
   });
 
-  it('GET /api/sessions/:id returns session', async () => {
-    const created = (await app.inject({ method: 'POST', url: '/api/sessions', payload: {} })).json() as { sessionId: string };
-    const response = await app.inject({ method: 'GET', url: `/api/sessions/${created.sessionId}` });
-    expect(response.statusCode).toBe(200);
+  it('answers 404 to another organization and 401 without one', async () => {
+    const id = await create();
+    caller = OTHER;
+    expect((await app.inject({ method: 'GET', url: `/api/sessions/${id}` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: `/api/sessions/${id}/messages`, payload: { messages: [HELLO] } })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'DELETE', url: `/api/sessions/${id}` })).statusCode).toBe(404);
+    caller = undefined;
+    expect((await app.inject({ method: 'POST', url: '/api/sessions', payload: {} })).statusCode).toBe(401);
   });
 
-  it('rejects malformed session identifiers before lookup', async () => {
-    const response = await app.inject({ method: 'GET', url: '/api/sessions/nope' });
-    expect(response.statusCode).toBe(422);
+  it('rejects malformed identifiers, unknown fields and oversized or non-text messages', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/sessions/nope' })).statusCode).toBe(422);
+    expect((await app.inject({ method: 'POST', url: '/api/sessions', payload: { capabilityVersionId: 'legacy' } })).statusCode).toBe(422);
+    const id = await create();
+    const post = (messages: unknown) => app.inject({ method: 'POST', url: `/api/sessions/${id}/messages`, payload: { messages } });
+    expect((await post([{ role: 'user', content: [{ type: 'image' }] }])).statusCode).toBe(422);
+    expect((await post([])).statusCode).toBe(422);
+    expect((await post([{ role: 'user', content: [{ text: 'x'.repeat(SESSION_LIMITS.maxTextChars + 1) }] }])).statusCode).toBe(422);
+    expect((await post(Array.from({ length: SESSION_LIMITS.maxMessagesPerAppend + 1 }, () => HELLO))).statusCode).toBe(422);
   });
 
-  it('DELETE /api/sessions/:id removes session', async () => {
-    const created = (await app.inject({ method: 'POST', url: '/api/sessions', payload: {} })).json() as { sessionId: string };
-    const response = await app.inject({ method: 'DELETE', url: `/api/sessions/${created.sessionId}` });
-    expect(response.statusCode).toBe(204);
-  });
-
-  it('rejects malformed session creation and message payloads', async () => {
-    const invalidCreate = await app.inject({ method: 'POST', url: '/api/sessions', payload: { capabilityVersionId: 'legacy' } });
-    expect(invalidCreate.statusCode).toBe(422);
-
-    const created = (await app.inject({ method: 'POST', url: '/api/sessions', payload: {} })).json() as { sessionId: string };
-    const invalidMessages = await app.inject({
-      method: 'POST',
-      url: `/api/sessions/${created.sessionId}/messages`,
-      payload: { messages: [{ role: 'user', content: [{ type: 'image' }] }] },
-    });
-    expect(invalidMessages.statusCode).toBe(422);
+  it('answers 409 SESSION_FULL when the session is at its limit', async () => {
+    const id = await create();
+    db.prepare('UPDATE conversation_sessions SET message_count = ? WHERE id = ?').run(SESSION_LIMITS.maxMessagesPerSession, id);
+    const response = await app.inject({ method: 'POST', url: `/api/sessions/${id}/messages`, payload: { messages: [HELLO] } });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ error: { code: 'SESSION_FULL' } });
   });
 });

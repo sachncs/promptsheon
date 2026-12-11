@@ -35,7 +35,7 @@ import { EVAL_JUDGE_CAPABILITY } from './routes/eval.js';
 import { CostForecastService } from './analysis/forecast.js';
 import { CasStore } from '@promptsheon/shared';
 import { setupObservability } from './observability/setup.js';
-import { SessionStore } from './sessions/store.js';
+import { importLegacySessionFiles } from './sessions/legacy-import.js';
 import { SnapshotStore } from './snapshots/store.js';
 import { liveAgentLookup } from './routes/snapshots.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
@@ -312,12 +312,9 @@ async function main() {
   // Sessions and snapshots stored before they named an organization go to the
   // only organization, when there is exactly one; otherwise they stay hidden.
   const legacyOrganizationId = repos.org.findSoleOrganizationId();
-  const sessionStore = new SessionStore({
-    storageDir: `${config.server.casPath}/sessions`,
-    persist: true,
-    ...(legacyOrganizationId === null ? {} : { legacyOrganizationId }),
-  });
-  await sessionStore.init();
+  const sessionImport = await importLegacySessionFiles(`${config.server.casPath}/sessions`, repos.conversationSession, legacyOrganizationId);
+  if (sessionImport.imported > 0) app.log.info({ imported: sessionImport.imported }, 'session files moved into the database');
+  if (sessionImport.skipped.length > 0) app.log.warn({ skipped: sessionImport.skipped }, 'session files that could not be moved into the database were left in place');
 
   const snapshotStore = new SnapshotStore({
     storageDir: `${config.server.casPath}/snapshots`,
@@ -399,7 +396,7 @@ async function main() {
     manifestRepo: repos.manifest,
     releaseService,
     getActiveGoals: (organizationId) => goalEvolver.listSummaries(organizationId),
-    sessionStore,
+    conversationSessions: repos.conversationSession,
     snapshotStore,
     getAgent: liveAgentLookup(executor),
     membershipRepo: repos.membership,
