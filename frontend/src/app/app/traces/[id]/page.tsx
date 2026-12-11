@@ -9,7 +9,7 @@ import { traceApi, traceScoreApi, type EvidenceRecord, type TraceScore, type Tra
 import { Button } from '@/components/ui/button';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { HashChip } from '@/components/brand/hash-chip';
-import { StatusPill } from '@/components/brand/status-pill';
+import { StatusPill, type StatusKind } from '@/components/brand/status-pill';
 import { EmptyState } from '@/components/brand/empty-state';
 import { QueryError } from '@/components/brand/query-error';
 import { formatUsd } from '@/lib/utils';
@@ -184,11 +184,19 @@ export default function TraceDetailPage() {
   );
 }
 
+/** Events that mean a run lost information or was stopped by a watchdog, shown as warnings. */
+const WARNING_EVIDENCE = new Set(['context.lost', 'watchdog.tripped', 'error.observed']);
+
+function evidenceStatus(eventType: string): StatusKind {
+  if (eventType.endsWith('failed')) return 'error';
+  return WARNING_EVIDENCE.has(eventType) ? 'warning' : 'active';
+}
+
 function EvidenceRow({ item }: { item: EvidenceRecord }) {
   return (
     <li className="px-5 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <StatusPill kind={item.eventType.endsWith('failed') ? 'error' : 'active'} label={item.eventType} />
+        <StatusPill kind={evidenceStatus(item.eventType)} label={item.eventType} />
         {item.stepId && <span className="font-mono text-xs text-text-muted">step:{item.stepId}</span>}
         <time className="ml-auto text-xs text-text-subtle" dateTime={item.occurredAt}>
           {new Date(item.occurredAt).toLocaleTimeString()}
