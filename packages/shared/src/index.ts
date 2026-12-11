@@ -5,6 +5,7 @@ export * from './sse.js';
 export * from './errors.js';
 export * from './canonical-json.js';
 export * from './agent-specification.js';
+export * from './intent-spec.js';
 export * from './execution-state.js';
 export * from './db-migrate.js';
 export * from './eval/pass-at-k.js';
