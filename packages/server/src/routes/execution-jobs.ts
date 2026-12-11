@@ -56,6 +56,19 @@ export function registerExecutionJobRoutes(app: FastifyInstance, deps: { service
     }
   });
 
+  app.get('/api/workspaces/:workspaceId/execution-jobs/:id/attempts', async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const parsed = parseParams(reply, WorkspaceJobParamsSchema, request.params);
+    if (!parsed.ok) return;
+    try {
+      return reply.send({ attempts: deps.service.attempts(organizationId, parsed.data.workspaceId, parsed.data.id) });
+    } catch (error) {
+      if (error instanceof ExecutionWorkspaceScopeError) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'execution job not found' } });
+      throw error;
+    }
+  });
+
   app.post('/api/workspaces/:workspaceId/execution-jobs/:id/cancel', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;

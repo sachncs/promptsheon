@@ -48,6 +48,45 @@ describe('ExecutionJobRepo', () => {
     expect(repo.cancel('org1', queued.id).state).toBe('completed');
   });
 
+  it('keeps every attempt with its worker, outcome and error instead of overwriting them', () => {
+    const job = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: 'history', maxAttempts: 5 });
+    const lease = (owner: string) => ({ owner, attempt: repo.get('org1', job.id).attempts });
+
+    // Attempt 1 fails and is retried.
+    repo.claimNext('worker-a', 60_000);
+    repo.transition('org1', job.id, 'running', 'queued', { error: 'provider overloaded', lease: lease('worker-a'), availableAt: new Date(0).toISOString() });
+    // Attempt 2 is released without counting (organization saturated), then claimed again as attempt 2.
+    repo.claimNext('worker-b', 60_000);
+    repo.releaseClaim('org1', job.id, lease('worker-b'), new Date(0).toISOString());
+    repo.claimNext('worker-b', 1);
+    // Its lease expires and worker-c takes the job over as attempt 3, which completes.
+    db.prepare("UPDATE execution_jobs SET lease_expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(job.id);
+    repo.claimNext('worker-c', 60_000);
+    repo.transition('org1', job.id, 'running', 'completed', { resultJson: '{}', lease: lease('worker-c') });
+
+    const attempts = repo.listAttempts('org1', job.id);
+    expect(attempts.map(({ attempt, workerId, outcome, error }) => ({ attempt, workerId, outcome, error }))).toEqual([
+      { attempt: 1, workerId: 'worker-a', outcome: 'retried', error: 'provider overloaded' },
+      { attempt: 2, workerId: 'worker-b', outcome: 'lease-expired', error: 'worker lease expired' },
+      { attempt: 3, workerId: 'worker-c', outcome: 'completed', error: null },
+    ]);
+    expect(attempts.every((attempt) => attempt.endedAt !== null)).toBe(true);
+    expect(repo.listAttempts('org-other', job.id)).toEqual([]);
+  });
+
+  it('records a cancelled attempt and an attempt ended by the expiry sweep', () => {
+    const cancelled = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'c'.repeat(64), inputJson: '{}', idempotencyKey: 'cancel' });
+    repo.claimNext('worker-a', 60_000);
+    repo.cancel('org1', cancelled.id);
+    expect(repo.listAttempts('org1', cancelled.id)).toMatchObject([{ attempt: 1, outcome: 'cancelled' }]);
+
+    const expired = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'e'.repeat(64), inputJson: '{}', idempotencyKey: 'expire' });
+    repo.claimNext('worker-a', 1);
+    db.prepare("UPDATE execution_jobs SET lease_expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(expired.id);
+    repo.requeueExpired(new Date('2026-01-01T00:00:00.000Z'));
+    expect(repo.listAttempts('org1', expired.id)).toMatchObject([{ attempt: 1, outcome: 'lease-expired', endedAt: '2026-01-01T00:00:00.000Z' }]);
+  });
+
   it('requeues expired leases and fails exhausted jobs', () => {
     const retryable = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: 'request-3', maxAttempts: 2 });
     const exhausted = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'b'.repeat(64), inputHash: 'j'.repeat(64), inputJson: '{}', idempotencyKey: 'request-4', maxAttempts: 1 });

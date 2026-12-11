@@ -51,6 +51,28 @@ export class ExecutionLeaseLostError extends Error {
   }
 }
 
+/** How an attempt ended; `retried` means it failed and the job went back to the queue. */
+export type ExecutionAttemptOutcome = 'completed' | 'failed' | 'timed-out' | 'retried' | 'cancelled' | 'lease-expired';
+
+/** One claimed attempt of a job: the worker that ran it, when, and how it ended (null while running). */
+export interface ExecutionAttempt {
+  attempt: number;
+  workerId: string;
+  startedAt: string;
+  endedAt: string | null;
+  outcome: ExecutionAttemptOutcome | null;
+  error: string | null;
+}
+
+/** The attempt outcome a job transition out of `running` records. */
+const ATTEMPT_OUTCOME_OF: Partial<Record<ExecutionState, ExecutionAttemptOutcome>> = {
+  completed: 'completed',
+  failed: 'failed',
+  'timed-out': 'timed-out',
+  queued: 'retried',
+  cancelled: 'cancelled',
+};
+
 /** Job counts per state and the age of the oldest queued job. */
 export interface ExecutionQueueMetrics {
   queued: number;
@@ -213,7 +235,18 @@ export class ExecutionJobRepo {
         SET state = 'running', attempts = attempts + 1, lease_owner = ?, lease_expires_at = ?, started_at = COALESCE(started_at, ?), error = NULL
         WHERE id = ? AND state = ?
       `).run(workerId, leaseUntil, nowIso, row.id, row.state);
-      return result.changes === 1 ? this.get(row.organization_id, row.id) : null;
+      if (result.changes !== 1) return null;
+      const claimed = this.get(row.organization_id, row.id);
+      // Taking over an expired lease ends the attempt that held it.
+      this.db.prepare(`
+        UPDATE execution_attempts SET ended_at = ?, outcome = 'lease-expired', error = 'worker lease expired'
+        WHERE job_id = ? AND ended_at IS NULL
+      `).run(nowIso, claimed.id);
+      // A released claim gives its attempt number back, so the next claim may reuse it.
+      this.db.prepare(`
+        INSERT OR REPLACE INTO execution_attempts (job_id, attempt, worker_id, started_at) VALUES (?, ?, ?, ?)
+      `).run(claimed.id, claimed.attempts, workerId, nowIso);
+      return claimed;
     })();
   }
 
@@ -229,19 +262,28 @@ export class ExecutionJobRepo {
     assertExecutionTransition(from, to);
     const now = new Date().toISOString();
     const fence = fields.lease ? ' AND lease_owner = ? AND attempts = ?' : '';
-    const result = this.db.prepare(`
-      UPDATE execution_jobs
-      SET state = ?, result_json = COALESCE(?, result_json), error = ?, available_at = COALESCE(?, available_at),
-          lease_owner = ?, lease_expires_at = ?, completed_at = CASE WHEN ? IN ('completed', 'failed', 'cancelled', 'timed-out') THEN ? ELSE completed_at END
-      WHERE organization_id = ? AND id = ? AND state = ?${fence}
-    `).run(to, fields.resultJson ?? null, fields.error ?? null, fields.availableAt ?? null,
-      fields.leaseOwner ?? null, fields.leaseExpiresAt ?? null, to, now, organizationId, id, from,
-      ...(fields.lease ? [fields.lease.owner, fields.lease.attempt] : []));
-    if (result.changes === 0) {
-      if (fields.lease) throw new ExecutionLeaseLostError(id);
-      throw new Error(`execution ${id} was not in expected state ${from}`);
-    }
-    return this.get(organizationId, id);
+    return this.db.transaction(() => {
+      const result = this.db.prepare(`
+        UPDATE execution_jobs
+        SET state = ?, result_json = COALESCE(?, result_json), error = ?, available_at = COALESCE(?, available_at),
+            lease_owner = ?, lease_expires_at = ?, completed_at = CASE WHEN ? IN ('completed', 'failed', 'cancelled', 'timed-out') THEN ? ELSE completed_at END
+        WHERE organization_id = ? AND id = ? AND state = ?${fence}
+      `).run(to, fields.resultJson ?? null, fields.error ?? null, fields.availableAt ?? null,
+        fields.leaseOwner ?? null, fields.leaseExpiresAt ?? null, to, now, organizationId, id, from,
+        ...(fields.lease ? [fields.lease.owner, fields.lease.attempt] : []));
+      if (result.changes === 0) {
+        if (fields.lease) throw new ExecutionLeaseLostError(id);
+        throw new Error(`execution ${id} was not in expected state ${from}`);
+      }
+      const outcome = from === 'running' ? ATTEMPT_OUTCOME_OF[to] : undefined;
+      if (outcome) {
+        this.db.prepare(`
+          UPDATE execution_attempts SET ended_at = ?, outcome = ?, error = ?
+          WHERE job_id = ? AND ended_at IS NULL
+        `).run(now, outcome, fields.error ?? null, id);
+      }
+      return this.get(organizationId, id);
+    })();
   }
 
   /** Hands a claimed job back to the queue without counting the attempt. */
@@ -252,6 +294,7 @@ export class ExecutionJobRepo {
       WHERE organization_id = ? AND id = ? AND state = 'running' AND lease_owner = ? AND attempts = ?
     `).run(availableAt, organizationId, id, lease.owner, lease.attempt);
     if (result.changes === 0) throw new ExecutionLeaseLostError(id);
+    this.db.prepare('DELETE FROM execution_attempts WHERE job_id = ? AND attempt = ?').run(id, lease.attempt);
     return this.get(organizationId, id);
   }
 
@@ -274,6 +317,21 @@ export class ExecutionJobRepo {
     `).get(organizationId, id, lease.owner, lease.attempt) !== undefined;
   }
 
+  /** The organization's job's attempts, oldest first; empty for a job of another organization. */
+  listAttempts(organizationId: string, id: string): ExecutionAttempt[] {
+    const rows = this.db.prepare(`
+      SELECT a.attempt, a.worker_id, a.started_at, a.ended_at, a.outcome, a.error
+      FROM execution_attempts a JOIN execution_jobs j ON j.id = a.job_id
+      WHERE j.organization_id = ? AND a.job_id = ?
+      ORDER BY a.attempt
+    `).all(organizationId, id) as Array<{
+      attempt: number; worker_id: string; started_at: string; ended_at: string | null; outcome: ExecutionAttemptOutcome | null; error: string | null;
+    }>;
+    return rows.map((row) => ({
+      attempt: row.attempt, workerId: row.worker_id, startedAt: row.started_at, endedAt: row.ended_at, outcome: row.outcome, error: row.error,
+    }));
+  }
+
   cancel(organizationId: string, id: string): ExecutionJob {
     const current = this.get(organizationId, id);
     if (['cancelled', 'completed', 'failed', 'timed-out'].includes(current.state)) return current;
@@ -281,17 +339,27 @@ export class ExecutionJobRepo {
   }
 
   requeueExpired(now = new Date()): number {
-    const requeued = this.db.prepare(`
-      UPDATE execution_jobs
-      SET state = 'queued', available_at = ?, lease_owner = NULL, lease_expires_at = NULL, error = 'worker lease expired'
-      WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? AND attempts < max_attempts
-    `).run(now.toISOString(), now.toISOString()).changes;
-    this.db.prepare(`
-      UPDATE execution_jobs
-      SET state = 'failed', completed_at = ?, lease_owner = NULL, lease_expires_at = NULL, error = 'worker lease expired after maximum attempts'
-      WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? AND attempts >= max_attempts
-    `).run(now.toISOString(), now.toISOString());
-    return requeued;
+    return this.db.transaction(() => {
+      this.db.prepare(`
+        UPDATE execution_attempts SET ended_at = ?, outcome = 'lease-expired', error = 'worker lease expired'
+        WHERE ended_at IS NULL AND EXISTS (
+          SELECT 1 FROM execution_jobs j
+          WHERE j.id = execution_attempts.job_id AND j.attempts = execution_attempts.attempt
+            AND j.state = 'running' AND j.lease_expires_at IS NOT NULL AND j.lease_expires_at <= ?
+        )
+      `).run(now.toISOString(), now.toISOString());
+      const requeued = this.db.prepare(`
+        UPDATE execution_jobs
+        SET state = 'queued', available_at = ?, lease_owner = NULL, lease_expires_at = NULL, error = 'worker lease expired'
+        WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? AND attempts < max_attempts
+      `).run(now.toISOString(), now.toISOString()).changes;
+      this.db.prepare(`
+        UPDATE execution_jobs
+        SET state = 'failed', completed_at = ?, lease_owner = NULL, lease_expires_at = NULL, error = 'worker lease expired after maximum attempts'
+        WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? AND attempts >= max_attempts
+      `).run(now.toISOString(), now.toISOString());
+      return requeued;
+    })();
   }
 }
 

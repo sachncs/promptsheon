@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Attempt history for durable execution jobs:
+  `GET /api/workspaces/:workspaceId/execution-jobs/:id/attempts` lists each
+  attempt with the worker that ran it, when it started and ended, and how it
+  ended (`completed`, `failed`, `timed-out`, `retried`, `cancelled`,
+  `lease-expired`) with its error. A retry used to overwrite the job's only
+  error field, so why earlier attempts failed was lost (migration 085).
 - Incoming webhooks per organization. An admin creates one for an agent in
   a workspace (`/api/incoming-webhooks`, and the Webhooks page) and gets a
   signing secret once; it is kept in the organization's vault and can be

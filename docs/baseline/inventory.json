@@ -451,6 +451,11 @@
     },
     {
       "file": "packages/server/src/routes/execution-jobs.ts",
+      "method": "GET",
+      "path": "/api/workspaces/:workspaceId/execution-jobs/:id/attempts"
+    },
+    {
+      "file": "packages/server/src/routes/execution-jobs.ts",
       "method": "POST",
       "path": "/api/workspaces/:workspaceId/execution-jobs/:id/cancel"
     },
@@ -1619,7 +1624,8 @@
     "packages/shared/db/migrations/081_incoming_webhooks.up.sql",
     "packages/shared/db/migrations/082_self_evolve_heartbeat.up.sql",
     "packages/shared/db/migrations/083_conversation_sessions.up.sql",
-    "packages/shared/db/migrations/084_evolution_leases.up.sql"
+    "packages/shared/db/migrations/084_evolution_leases.up.sql",
+    "packages/shared/db/migrations/085_execution_attempts.up.sql"
   ],
   "frontendRoutes": [
     {

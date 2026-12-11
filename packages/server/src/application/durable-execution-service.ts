@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Manifest } from '@promptsheon/shared';
 import { guardrailPhases } from './specification-guardrails.js';
 import type { AgentSpecificationRecord } from '../repos/agent-specification.js';
-import type { ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics } from '../repos/execution-job.js';
+import type { ExecutionAttempt, ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics } from '../repos/execution-job.js';
 import { DurableExecutionWorker, type ExecutionWorkerOptions } from './durable-execution-worker.js';
 import { z } from 'zod';
 import type { ExecutionCheckpointRepo } from '../repos/execution-checkpoint.js';
@@ -117,6 +117,12 @@ export class DurableExecutionService {
     const job = this.jobs.get(organizationId, id);
     if (job.workspaceId !== workspaceId) throw new ExecutionWorkspaceScopeError(id, workspaceId);
     return job;
+  }
+
+  /** The attempts of a job in `workspaceId`, oldest first. */
+  attempts(organizationId: string, workspaceId: string, id: string): ExecutionAttempt[] {
+    this.get(organizationId, workspaceId, id);
+    return this.jobs.listAttempts(organizationId, id);
   }
 
   metrics(organizationId: string): ExecutionQueueMetrics {

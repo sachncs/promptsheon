@@ -110,4 +110,22 @@ describe('execution job routes', () => {
     });
     expect(response.statusCode).toBe(404);
   });
+
+  it('lists a job\'s attempts in its workspace and hides them through another', async () => {
+    const workspace = '11111111-1111-4111-8111-111111111111';
+    const create = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspace}/execution-jobs`,
+      payload: { agentHash: 'a'.repeat(64), inputs: {}, idempotencyKey: 'attempts' },
+    });
+    const jobId = create.json().id as string;
+    new ExecutionJobRepo(db).claimNext('worker-1', 60_000);
+
+    const listed = await app.inject({ method: 'GET', url: `/api/workspaces/${workspace}/execution-jobs/${jobId}/attempts` });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json()).toMatchObject({ attempts: [{ attempt: 1, workerId: 'worker-1', outcome: null, endedAt: null }] });
+
+    const foreign = await app.inject({ method: 'GET', url: `/api/workspaces/22222222-2222-4222-8222-222222222222/execution-jobs/${jobId}/attempts` });
+    expect(foreign.statusCode).toBe(404);
+  });
 });
