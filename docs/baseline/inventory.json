@@ -1546,6 +1546,7 @@
     }
   ],
   "applicationServices": [
+    "packages/server/src/application/agent-memory-service.ts",
     "packages/server/src/application/alert-evaluator.ts",
     "packages/server/src/application/audit-replication-service.ts",
     "packages/server/src/application/canary-rollback-service.ts",
@@ -1589,6 +1590,7 @@
   ],
   "repositories": [
     "packages/server/src/repos/agent-identity.ts",
+    "packages/server/src/repos/agent-memory.ts",
     "packages/server/src/repos/agent-specification.ts",
     "packages/server/src/repos/alert-signal.ts",
     "packages/server/src/repos/alert.ts",
@@ -1749,7 +1751,8 @@
     "packages/shared/db/migrations/093_intent_plans.up.sql",
     "packages/shared/db/migrations/094_intent_builds.up.sql",
     "packages/shared/db/migrations/095_execution_pause.up.sql",
-    "packages/shared/db/migrations/096_grant_expiry.up.sql"
+    "packages/shared/db/migrations/096_grant_expiry.up.sql",
+    "packages/shared/db/migrations/097_agent_memory.up.sql"
   ],
   "frontendRoutes": [
     {
