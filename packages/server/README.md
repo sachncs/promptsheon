@@ -36,7 +36,6 @@ pnpm --filter @promptsheon/server build
 | `PROMPTSHEON_SELF_EVOLVE_COOLDOWN_SEC` | 900 | Default cooldown between cycles |
 | `PROMPTSHEON_SELF_EVOLVE_MAX_CONCURRENT` | 3 | Max concurrent cycles |
 | `PROMPTSHEON_FIPS_MODE` | false | Enforce FIPS-validated crypto for the audit chain |
-| `PROMPTSHEON_WEBHOOK_SECRET` | (empty → dev fallback) | HMAC secret for incoming webhooks — required in production |
 | `PROMPTSHEON_ALLOW_SYSTEM_ACTOR` | (dev-only default true) | Enable `X-User-Id: api` bypass in dev/test only |
 
 The single source of truth for these defaults is

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Incoming webhooks per organization. An admin creates one for an agent in
+  a workspace (`/api/incoming-webhooks`, and the Webhooks page) and gets a
+  signing secret once; it is kept in the organization's vault and can be
+  rotated. A signed delivery to `POST /api/webhooks/incoming/:id` needs no
+  API key, enqueues the agent as a durable execution job with the mapped
+  payload as inputs, and is recorded; a replayed signature is refused across
+  restarts. Deliveries are kept for 30 days (migration 081).
 - Organization knowledge: revisioned concepts stored as Open Knowledge Format
   bundles with a typed ontology (aliases, relations), trust tiers, review and
   freshness rules. Drafts stay hidden from agents until reviewed; authoring is
@@ -136,6 +143,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spend; they are now scoped to the requesting organization.
 
 ### Removed
+- The in-memory webhook receiver with its built-in example endpoint, the
+  unused `webhook_endpoints` table, and `PROMPTSHEON_WEBHOOK_SECRET`. The
+  receiver ran nothing (its route named no organization), lost its replay
+  state on restart, and replaced the JSON parser of every route; incoming
+  webhooks replace it.
 - The `simulated` LLM provider and its canned-output model. Every model call
   now reaches a real provider. A stored or configured `simulated` provider is
   read as unconfigured (migration 080 clears it, and maps mutation proposals

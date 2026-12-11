@@ -5,6 +5,7 @@ import type { ApiKeyRepo } from '../repos/api-key.js';
 import { verifySVID } from '../identity/svid.js';
 import type { Principal } from '../policy/principal.js';
 import { readBrowserSessionCookie } from '../auth/session-cookie.js';
+import { INCOMING_WEBHOOK_RECEIVE_PREFIX } from '../routes/webhooks-incoming.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -95,8 +96,16 @@ export function authMiddleware(
       request.orgContextBypass = true;
       return;
     }
-    if (PUBLIC_PATHS.has(request.url.split('?')[0] ?? '')) {
+    const path = request.url.split('?')[0] ?? '';
+    if (PUBLIC_PATHS.has(path)) {
       request.userId = 'public';
+      request.orgContextBypass = true;
+      return;
+    }
+    // A webhook delivery proves itself with its HMAC signature, verified by
+    // the receive route against the webhook's own secret; it has no API key.
+    if (request.method === 'POST' && path.startsWith(INCOMING_WEBHOOK_RECEIVE_PREFIX)) {
+      request.userId = 'webhook';
       request.orgContextBypass = true;
       return;
     }

@@ -238,7 +238,6 @@ jobs:
             -e PROMPTSHEON_AUTH=true \
             -e PROMPTSHEON_JWT_SECRET=ci-only-secret-with-at-least-32-characters \
             -e PROMPTSHEON_CORS_ORIGIN=http://127.0.0.1:3000 \
-            -e PROMPTSHEON_WEBHOOK_SECRET=ci-only-webhook-secret \
             -e PROMPTSHEON_SCIM_TOKEN=ci-only-scim-token \
             -e PROMPTSHEON_SCIM_ORG_ID=ci-only-org \
             -e PROMPTSHEON_RATE_LIMIT_MAX=10000 \

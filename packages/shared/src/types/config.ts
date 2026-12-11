@@ -54,8 +54,6 @@ export interface AppConfig {
     e2eSessionEnabled?: boolean;
     /** Optional Cedar policy file loaded during startup. */
     policyFile?: string;
-    /** Webhook signing secret resolved during startup. */
-    webhookSecret?: string;
     /** Maximum requests per minute per rate-limit key. */
     rateLimitMax?: number;
     /** Optional OpenTelemetry exporter endpoint. */

@@ -1,198 +1,182 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { WebhookReceiver } from '../webhooks/receiver.js';
-import type { ManifestGraphExecutor } from '../agents/executor/index.js';
-import type { ManifestRepo } from '../repos/manifest.js';
-import { parseParams } from './validate.js';
+import { CreateIncomingWebhookSchema, UpdateIncomingWebhookSchema } from '@promptsheon/shared';
+import type { AuditChain } from '../audit/chain.js';
+import {
+  IncomingWebhookTargetError,
+  type DeliveryRefusal,
+  type IncomingWebhookService,
+} from '../application/incoming-webhook-service.js';
+import { UserQuotaExceededError } from '../application/durable-execution-service.js';
+import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
+import { requireAdmin } from '../middleware/admin.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
+import { parseBody, parseParams, parseQuery } from './validate.js';
 
-declare module 'fastify' {
-  interface FastifyRequest {
-    rawBody?: Buffer;
-  }
+/** Largest delivery body accepted, in bytes. */
+export const MAX_DELIVERY_BYTES = 1_048_576;
+
+/** Path prefix of the public receive route; the auth middleware lets POSTs under it through. */
+export const INCOMING_WEBHOOK_RECEIVE_PREFIX = '/api/webhooks/incoming/';
+
+const IdParamsSchema = z.strictObject({ id: z.string().uuid() });
+const DeliveriesQuerySchema = z.strictObject({ limit: z.coerce.number().int().min(1).max(200).default(50) });
+
+const REFUSALS: Record<DeliveryRefusal, { status: number; code: string; message: string }> = {
+  not_found: { status: 404, code: 'NOT_FOUND', message: 'webhook not found' },
+  invalid_signature: { status: 401, code: 'INVALID_SIGNATURE', message: 'signature verification failed' },
+  unavailable: { status: 503, code: 'WEBHOOK_UNAVAILABLE', message: 'webhook cannot verify deliveries' },
+  event_not_subscribed: { status: 422, code: 'EVENT_NOT_SUBSCRIBED', message: 'webhook does not accept this event type' },
+  invalid_payload: { status: 400, code: 'INVALID_PAYLOAD', message: 'payload must be a JSON object' },
+  replay: { status: 409, code: 'REPLAY_DETECTED', message: 'delivery already received' },
+};
+
+function headerOf(request: FastifyRequest, name: string): string | null {
+  const value = request.headers[name];
+  return typeof value === 'string' && value !== '' ? value : null;
 }
 
-const MAX_BODY_SIZE = 1_048_576; // 1 MiB
-const REPLAY_CACHE_TTL_MS = 5 * 60 * 1000;
-const MAX_REPLAY_ENTRIES = 10_000;
+function notFound(reply: FastifyReply): FastifyReply {
+  return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'incoming webhook not found' } });
+}
 
-const IncomingWebhookParamsSchema = z.object({
-  id: z.string().trim().min(1).max(255),
-});
-
-interface ReplayEntry {
-  id: string;
-  endpointId: string;
-  expiresAt: number;
+function refuse(reply: FastifyReply, refusal: DeliveryRefusal): FastifyReply {
+  const { status, code, message } = REFUSALS[refusal];
+  return reply.code(status).send({ error: { code, message } });
 }
 
 /**
- * In-memory replay-protection cache. Stores the (endpointId, eventId)
- * pair for `REPLAY_CACHE_TTL_MS` so a captured (timestamp, signature,
- * body) tuple can't be re-delivered within the tolerance window.
- *
- * Production v2 would back this with Redis or a dedicated
- * `webhook_replay_nonces` table; the TTL semantics are identical.
+ * Registers incoming webhooks: admin management under `/api/incoming-webhooks`
+ * (list, create, update, delete, rotate-secret, deliveries), and the public
+ * receive route `POST /api/webhooks/incoming/:id`, authenticated by the
+ * delivery's HMAC signature instead of a session or API key.
  */
-class ReplayCache {
-  private map = new Map<string, ReplayEntry>();
-
-  remember(entry: ReplayEntry): void {
-    this.prune();
-    if (this.map.size >= MAX_REPLAY_ENTRIES) {
-      const oldestKey = this.map.keys().next().value;
-      if (oldestKey !== undefined) this.map.delete(oldestKey);
-    }
-    this.map.set(`${entry.endpointId}:${entry.id}`, entry);
-  }
-
-  seen(endpointId: string, id: string): boolean {
-    const key = `${endpointId}:${id}`;
-    const entry = this.map.get(key);
-    if (!entry) return false;
-    if (entry.expiresAt < Date.now()) {
-      this.map.delete(key);
-      return false;
-    }
-    return true;
-  }
-
-  prune(): void {
-    const now = Date.now();
-    for (const [k, v] of this.map) {
-      if (v.expiresAt < now) this.map.delete(k);
-    }
-  }
-}
-
-function mapPayloadToInputs(mapping: Record<string, string>, payload: unknown): Record<string, unknown> {
-  const inputs: Record<string, unknown> = {};
-  const obj = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
-  for (const [targetKey, sourcePath] of Object.entries(mapping)) {
-    const value = sourcePath.split('.').reduce<unknown>((acc, segment) => {
-      if (acc && typeof acc === 'object') {
-        return (acc as Record<string, unknown>)[segment];
-      }
-      return undefined;
-    }, obj);
-    if (value !== undefined) inputs[targetKey] = value;
-  }
-  return inputs;
-}
-
-/** Registers the webhook HTTP routes on the Fastify app. Serves `POST /api/webhooks/incoming/:id`. */
-export function registerWebhookRoutes(
+export async function registerIncomingWebhookRoutes(
   app: FastifyInstance,
-  deps: {
-    receiver: WebhookReceiver;
-    executor?: Pick<ManifestGraphExecutor, 'execute'>;
-    manifestRepo?: Pick<ManifestRepo, 'findByHashInOrg'>;
-  },
-) {
-  const replayCache = new ReplayCache();
-  const replayPruneTimer = setInterval(() => replayCache.prune(), 60_000);
-  replayPruneTimer.unref();
-  app.addHook('onClose', (_instance, done) => {
-    clearInterval(replayPruneTimer);
-    done();
+  deps: { service: IncomingWebhookService; auditChain: AuditChain },
+): Promise<void> {
+  const { service, auditChain } = deps;
+  const audit = (request: FastifyRequest, action: string, id: string, details: Record<string, unknown> = {}): void => {
+    auditChain.append({
+      userId: request.userId ?? 'system',
+      action: `incoming_webhook.${action}`,
+      resource: 'incoming_webhook',
+      details: JSON.stringify({ id, ...details }),
+      resourceKind: 'incoming_webhook',
+      resourceId: id,
+    });
+  };
+
+  app.get('/api/incoming-webhooks', { preHandler: requireAdmin() }, async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    return reply.send({ webhooks: service.list(organizationId) });
   });
 
-  app.removeContentTypeParser(['application/json']);
-  app.addContentTypeParser(
-    'application/json',
-    { parseAs: 'buffer' },
-    (req, body, done) => {
-      if (body.length > MAX_BODY_SIZE) {
-        done(new Error('body too large'));
-        return;
-      }
-      try {
-        const json = body.length === 0 ? {} : JSON.parse(body.toString());
-        req.rawBody = typeof body === 'string' ? Buffer.from(body) : body;
-        done(null, json);
-      } catch (e) {
-        done(e instanceof Error ? e : new Error(String(e)));
-      }
-    },
-  );
+  app.post('/api/incoming-webhooks', { preHandler: requireAdmin() }, async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const parsed = parseBody(reply, CreateIncomingWebhookSchema, request.body);
+    if (!parsed.ok) return;
+    try {
+      const { webhook, secret } = await service.create(organizationId, request.userId ?? 'system', parsed.data);
+      audit(request, 'create', webhook.id, { workspaceId: webhook.workspaceId, agentHash: webhook.agentHash, events: webhook.events });
+      return reply.code(201).send({ webhook, secret, url: `${INCOMING_WEBHOOK_RECEIVE_PREFIX}${webhook.id}` });
+    } catch (error) {
+      if (error instanceof IncomingWebhookTargetError) return reply.code(422).send({ error: { code: 'INVALID_TARGET', message: error.message } });
+      throw error;
+    }
+  });
 
-  app.post('/api/webhooks/incoming/:id', async (request: FastifyRequest, reply) => {
-    const parsedParams = parseParams(reply, IncomingWebhookParamsSchema, request.params);
-    if (!parsedParams.ok) return;
-    const { id } = parsedParams.data;
-    const sigHeader = request.headers['x-webhook-signature'];
-    if (typeof sigHeader !== 'string' || sigHeader === '') {
-      return reply.code(401).send({ error: { code: 'MISSING_SIGNATURE', message: 'X-Webhook-Signature header required' } });
+  app.put('/api/incoming-webhooks/:id', { preHandler: requireAdmin() }, async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const params = parseParams(reply, IdParamsSchema, request.params);
+    if (!params.ok) return;
+    const parsed = parseBody(reply, UpdateIncomingWebhookSchema, request.body);
+    if (!parsed.ok) return;
+    try {
+      const updated = await service.update(organizationId, params.data.id, parsed.data);
+      if (!updated) return notFound(reply);
+      audit(request, 'update', updated.id, parsed.data);
+      return reply.send(updated);
+    } catch (error) {
+      if (error instanceof IncomingWebhookTargetError) return reply.code(422).send({ error: { code: 'INVALID_TARGET', message: error.message } });
+      throw error;
     }
-    if (!request.headers['content-type']?.startsWith('application/json')) {
-      return reply.code(415).send({ error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: 'application/json required' } });
-    }
-    const body = request.rawBody;
-    if (!body || body.length === 0) {
-      return reply.code(400).send({ error: { code: 'EMPTY_BODY', message: 'Webhook body required' } });
-    }
-    if (body.length > MAX_BODY_SIZE) {
-      return reply.code(413).send({ error: { code: 'BODY_TOO_LARGE', message: 'Webhook body exceeds 1 MiB' } });
-    }
+  });
 
-    const eventTypeHeader = request.headers['x-webhook-event'];
-    const eventType = typeof eventTypeHeader === 'string' && eventTypeHeader !== '' ? eventTypeHeader : 'unknown';
+  app.delete('/api/incoming-webhooks/:id', { preHandler: requireAdmin() }, async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const params = parseParams(reply, IdParamsSchema, request.params);
+    if (!params.ok) return;
+    if (!service.delete(organizationId, params.data.id)) return notFound(reply);
+    audit(request, 'delete', params.data.id);
+    return reply.code(204).send();
+  });
 
-    const eventIdHeader = request.headers['x-webhook-event-id'];
-    const eventId = typeof eventIdHeader === 'string' && eventIdHeader !== '' ? eventIdHeader : null;
-    if (eventId && replayCache.seen(id, eventId)) {
-      return reply.code(409).send({ error: { code: 'REPLAY_DETECTED', message: 'Duplicate event id within tolerance window' } });
-    }
+  app.post('/api/incoming-webhooks/:id/rotate-secret', { preHandler: requireAdmin() }, async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const params = parseParams(reply, IdParamsSchema, request.params);
+    if (!params.ok) return;
+    const secret = service.rotateSecret(organizationId, params.data.id, request.userId ?? 'system');
+    if (secret === null) return notFound(reply);
+    audit(request, 'rotate_secret', params.data.id);
+    return reply.send({ secret });
+  });
 
-    const result = deps.receiver.ingest({
-      endpointId: id,
-      eventType,
-      body,
-      signatureHeader: sigHeader,
+  app.get('/api/incoming-webhooks/:id/deliveries', { preHandler: requireAdmin() }, async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const params = parseParams(reply, IdParamsSchema, request.params);
+    if (!params.ok) return;
+    const query = parseQuery(reply, DeliveriesQuerySchema, request.query);
+    if (!query.ok) return;
+    const deliveries = service.deliveries(organizationId, params.data.id, query.data.limit);
+    if (deliveries === null) return notFound(reply);
+    return reply.send({ deliveries });
+  });
+
+  // The receive route keeps the exact bytes the sender signed, so it gets its
+  // own JSON parser; the scope stops that parser reaching any other route.
+  await app.register(async (scope) => {
+    scope.removeContentTypeParser(['application/json']);
+    scope.addContentTypeParser('application/json', { parseAs: 'buffer', bodyLimit: MAX_DELIVERY_BYTES }, (_request, body, done) => {
+      done(null, body);
     });
 
-    if (!result.ok) {
-      const code = result.reason === 'signature verification failed' || result.reason === 'invalid signature header'
-        ? 401
-        : result.reason === 'unknown endpoint' || result.reason === 'event type not subscribed'
-          ? 404
-          : 400;
-      return reply.code(code).send({ error: { code: 'WEBHOOK_REJECTED', message: result.reason ?? 'unknown' } });
-    }
-
-    if (eventId) {
-      replayCache.remember({ id: eventId, endpointId: id, expiresAt: Date.now() + REPLAY_CACHE_TTL_MS });
-    }
-
-    const matched = deps.receiver.findRoute(id, eventType);
-    let executionId: string | null = null;
-    const routedOrganizationId = matched?.organizationId;
-    if (matched?.manifestHash && routedOrganizationId && deps.executor && deps.manifestRepo) {
-      const manifest = deps.manifestRepo.findByHashInOrg(matched.manifestHash, routedOrganizationId);
-      if (manifest) {
-        const inputs = mapPayloadToInputs(matched.inputMapping, result.event.payload);
-        executionId = randomUUID();
-        // Fire-and-forget; the route returns 202 immediately.
-        deps.executor
-          .execute(matched.manifestHash, manifest, {
-            executionId,
-            inputs,
-            organizationId: routedOrganizationId,
-            environment: 'webhook',
-          })
-          .then((trace) => {
-            deps.receiver.markRoutedToExecution(result.event.id, trace.executionId);
-          })
-          .catch(() => {
-            // Swallow execution errors; webhook is fire-and-forget.
-          });
+    scope.post(`${INCOMING_WEBHOOK_RECEIVE_PREFIX}:id`, async (request, reply) => {
+      const params = IdParamsSchema.safeParse(request.params);
+      if (!params.success) return refuse(reply, 'not_found');
+      const signatureHeader = headerOf(request, 'x-webhook-signature');
+      if (!signatureHeader) {
+        return reply.code(401).send({ error: { code: 'MISSING_SIGNATURE', message: 'X-Webhook-Signature header required' } });
       }
-    }
+      const eventType = headerOf(request, 'x-webhook-event');
+      if (!eventType) return reply.code(400).send({ error: { code: 'MISSING_EVENT_TYPE', message: 'X-Webhook-Event header required' } });
+      if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+        return reply.code(400).send({ error: { code: 'EMPTY_BODY', message: 'webhook body required' } });
+      }
 
-    return reply.code(202).send({
-      id: result.event.id,
-      manifestHash: result.event.routedToManifestHash,
-      executionId,
+      try {
+        const result = service.receive({
+          webhookId: params.data.id,
+          body: request.body,
+          signatureHeader,
+          eventType,
+          eventId: headerOf(request, 'x-webhook-event-id'),
+        });
+        if (result.ok) return reply.code(202).send({ deliveryId: result.delivery.id, executionJobId: result.executionJobId });
+        if (result.refusal === 'unavailable') request.log.error({ webhookId: params.data.id }, 'incoming webhook has no signing secret');
+        return refuse(reply, result.refusal);
+      } catch (error) {
+        if (error instanceof ExecutionQueueCapacityError || error instanceof UserQuotaExceededError) {
+          return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: 'execution queue is full; retry later' } });
+        }
+        throw error;
+      }
     });
   });
 }

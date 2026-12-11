@@ -89,12 +89,11 @@ Sourced from `frontend/src/app/`, `packages/server/src/routes/`, and `packages/s
 - Cost rollups by capability / by day.
 
 ### Security + ops
-- Webhook receiver with HMAC + replay protection.
+- Incoming webhooks per organization: HMAC-signed with a per-webhook secret kept in the vault, durable replay protection, and each delivery enqueued as a durable execution.
 - AES-256-GCM vault with KMS abstraction (the `Kms` interface; no cloud adapters ship).
 - Per-org residency (`local | us | eu | ap | sa | me | af`).
 - Chaos engineering hooks.
 - Admin gates on 14 management routes; role-escalation cap.
-- Production refuses to boot without `PROMPTSHEON_WEBHOOK_SECRET`.
 
 ### Stack
 - Fastify 5 + better-sqlite3 + Zod + 41+ SQLite migrations.

@@ -23,7 +23,7 @@ describe('buildRepos (issue #64 — composition-root refactor)', () => {
       'experiment', 'incident', 'orgSettings', 'featureFlag', 'capability',
       'version', 'release', 'execution', 'dataset', 'eval', 'precondition',
       'alert', 'schedule', 'apiKey', 'user', 'systemConfig',
-      'manifest', 'membership', 'webhook', 'idempotency',
+      'manifest', 'membership', 'incomingWebhook', 'idempotency',
     ];
     for (const key of expectedKeys) {
       expect(repos, `repos.${key} should be defined`).toHaveProperty(key);

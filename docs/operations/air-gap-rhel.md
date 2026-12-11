@@ -95,8 +95,7 @@ sudo /opt/promptsheon/bin/bootstrap.sh
 `bootstrap.sh` will (in order):
 1. Copy the payload to `PROMPTSHEON_ROOT` (default `/opt/promptsheon`).
 2. Generate a `0600`-permissioned `.env` with safe production defaults
-   (port `8080`, host `127.0.0.1`, env `production`). **Replace
-   `PROMPTSHEON_WEBHOOK_SECRET`** before any traffic.
+   (port `8080`, host `127.0.0.1`, env `production`).
 3. If invoked with `--fips`, append `PROMPTSHEON_FIPS_MODE=true` to
    `.env` and write the FIPS-mode warnings to the install log.
 4. Install a `promptsheon.service` systemd unit pointing at
@@ -259,20 +258,17 @@ sudo systemctl start promptsheon
    at a self-hosted inference endpoint (vLLM, TGI) that lives
    inside the perimeter — the gateway supports any
    OpenAI-compatible URL via `LLM_BASE_URL`.
-4. **The webhook receiver is the only ingress.** All external
-   traffic that needs to reach promptsheon must come through a
-   webhook signed with `PROMPTSHEON_WEBHOOK_SECRET`. There is no
-   anonymous ingress.
+4. **Incoming webhooks are the only unauthenticated ingress.** A
+   delivery to `POST /api/webhooks/incoming/:id` must carry an HMAC
+   signature made with that webhook's own secret, which an
+   organization admin creates and rotates; every other request needs
+   a session or API key.
 5. **Backups are your DR story.** A self-hosted install that loses
    its DB loses every audit entry, every release, every prompt.
    Schedule daily `sqlite3 ... ".backup ..."` to a separate volume
    and copy the resulting file off-host regularly.
 
 ## 10. Troubleshooting
-
-**`PROMPTSHEON_WEBHOOK_SECRET` missing.** The server refuses to
-boot without a webhook secret in production. Edit `.env` and
-restart: `sudo systemctl restart promptsheon.service`.
 
 **`FOREIGN KEY constraint failed` on startup.** A migration
 applied a partial schema change. The fastest recovery is the

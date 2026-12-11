@@ -90,8 +90,20 @@ GET  /api/capabilities/:id/self-evolve/cycles?limit=N</code></pre>
     </table>
   </div>
 
+  <h2>Incoming webhooks</h2>
+  <p>An incoming webhook lets another system start one of your agents. An organization admin creates it for an agent in one of the organization's workspaces and receives a signing secret once; the secret is kept in the organization's vault and can be rotated.</p>
+  <pre><code>GET    /api/incoming-webhooks                      # list (admin)
+POST   /api/incoming-webhooks                      # 201 {'{ webhook, secret, url }'}
+PUT    /api/incoming-webhooks/:id                  # label, agentHash, events, inputMapping, active
+DELETE /api/incoming-webhooks/:id                  # also deletes the secret
+POST   /api/incoming-webhooks/:id/rotate-secret    # {'{ secret }'}
+GET    /api/incoming-webhooks/:id/deliveries?limit=N
+POST   /api/webhooks/incoming/:id                  # public: the delivery</code></pre>
+  <p>A delivery needs no API key. It is a JSON object of at most 1 MiB with <code>X-Webhook-Event</code> naming one of the webhook's event types and <code>X-Webhook-Signature: t=&lt;unix seconds&gt;,v1=&lt;hex HMAC-SHA256 of "&lt;t&gt;.&lt;body&gt;"&gt;</code>, within five minutes of the server clock. <code>X-Webhook-Event-Id</code> is optional and recorded. An accepted delivery answers 202 with <code>deliveryId</code> and <code>executionJobId</code>: the agent runs as a durable execution job whose inputs are the mapped payload fields, or the whole payload when the webhook maps none. A signature is accepted once, so a replayed request answers 409 <code>REPLAY_DETECTED</code>. Other refusals: 401 <code>MISSING_SIGNATURE</code> or <code>INVALID_SIGNATURE</code>, 404 for an unknown or paused webhook, 422 <code>EVENT_NOT_SUBSCRIBED</code>, 400 <code>INVALID_PAYLOAD</code>, 413 for a larger body, and 429 <code>QUEUE_CAPACITY_EXCEEDED</code>, after which the same request may be retried.</p>
+
   <h2>Recent changes</h2>
   <ul>
+    <li>Incoming webhooks are stored per organization and run an agent as a durable execution job; the built-in example endpoint and <code>PROMPTSHEON_WEBHOOK_SECRET</code> are gone.</li>
     <li>Manifests belong to the organization that stores them. <code>GET /api/manifests/:hash</code>, approvals and executions see only the caller's organization's manifests, and <code>POST /api/manifests</code> answers 404 for a capability of another organization.</li>
     <li>Cost rollups (<code>/api/analytics/cost</code> and the budget forecast) are scoped to the requesting organization. Earlier builds could include other tenants' spend.</li>
     <li>Failed schedule fires advance to the next cron slot instead of retrying immediately. Only <code>self-evolve</code> schedules have a handler; eval and release-rotation schedules are disabled on their first fire.</li>

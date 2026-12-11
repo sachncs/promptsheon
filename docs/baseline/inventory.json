@@ -1386,8 +1386,33 @@
     },
     {
       "file": "packages/server/src/routes/webhooks-incoming.ts",
+      "method": "GET",
+      "path": "/api/incoming-webhooks"
+    },
+    {
+      "file": "packages/server/src/routes/webhooks-incoming.ts",
       "method": "POST",
-      "path": "/api/webhooks/incoming/:id"
+      "path": "/api/incoming-webhooks"
+    },
+    {
+      "file": "packages/server/src/routes/webhooks-incoming.ts",
+      "method": "PUT",
+      "path": "/api/incoming-webhooks/:id"
+    },
+    {
+      "file": "packages/server/src/routes/webhooks-incoming.ts",
+      "method": "DELETE",
+      "path": "/api/incoming-webhooks/:id"
+    },
+    {
+      "file": "packages/server/src/routes/webhooks-incoming.ts",
+      "method": "POST",
+      "path": "/api/incoming-webhooks/:id/rotate-secret"
+    },
+    {
+      "file": "packages/server/src/routes/webhooks-incoming.ts",
+      "method": "GET",
+      "path": "/api/incoming-webhooks/:id/deliveries"
     },
     {
       "file": "packages/server/src/routes/workspace.ts",
@@ -1430,6 +1455,7 @@
     "packages/server/src/application/execution-service.ts",
     "packages/server/src/application/health-service.ts",
     "packages/server/src/application/identity-service.ts",
+    "packages/server/src/application/incoming-webhook-service.ts",
     "packages/server/src/application/knowledge-service.ts",
     "packages/server/src/application/llm-settings-service.ts",
     "packages/server/src/application/manifest-approval-service.ts",
@@ -1472,6 +1498,7 @@
     "packages/server/src/repos/goal-evolution.ts",
     "packages/server/src/repos/idempotency.ts",
     "packages/server/src/repos/incident.ts",
+    "packages/server/src/repos/incoming-webhook.ts",
     "packages/server/src/repos/knowledge.ts",
     "packages/server/src/repos/llm-response-cache.ts",
     "packages/server/src/repos/manifest.ts",
@@ -1504,7 +1531,6 @@
     "packages/server/src/repos/vault-extras.ts",
     "packages/server/src/repos/vault.ts",
     "packages/server/src/repos/version.ts",
-    "packages/server/src/repos/webhook.ts",
     "packages/server/src/repos/workspace.ts"
   ],
   "migrations": [
@@ -1587,7 +1613,8 @@
     "packages/shared/db/migrations/077_execution_job_claim_order.up.sql",
     "packages/shared/db/migrations/078_alert_organization.up.sql",
     "packages/shared/db/migrations/079_manifest_organization.up.sql",
-    "packages/shared/db/migrations/080_retire_simulator.up.sql"
+    "packages/shared/db/migrations/080_retire_simulator.up.sql",
+    "packages/shared/db/migrations/081_incoming_webhooks.up.sql"
   ],
   "frontendRoutes": [
     {

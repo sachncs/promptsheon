@@ -84,7 +84,6 @@ export type { ProviderKey } from './provider-key.js';
 export type { AuditEntry } from './audit.js';
 export type { Recommendation, Decision } from './recommendation.js';
 export type { LineageEdge, LineageSource } from './lineage.js';
-export type { WebhookEndpoint } from './webhook.js';
 export type { FeatureFlag } from './feature-flag.js';
 export type { SystemConfig } from './system-config.js';
 export type { AppConfig, LlmCredentials, LlmProvider } from './config.js';

@@ -38,7 +38,7 @@ import { UserRepo } from './user.js';
 import { SystemConfigRepo } from './system-config.js';
 import { ManifestRepo } from './manifest.js';
 import { OrgRepo, TeamRepo as OrgTeamRepo, MembershipRepo } from './org.js';
-import { WebhookRepo } from './webhook.js';
+import { IncomingWebhookRepo } from './incoming-webhook.js';
 import { OutgoingWebhookRepo } from './outgoing-webhook.js';
 import { IdempotencyRepo } from './idempotency.js';
 import { ReleaseOverlayRepo } from './release-overlay.js';
@@ -101,7 +101,7 @@ export interface Repos {
   manifest: ManifestRepo;
   membership: MembershipRepo;
   org: OrgRepo;
-  webhook: WebhookRepo;
+  incomingWebhook: IncomingWebhookRepo;
   outgoingWebhook: OutgoingWebhookRepo;
   releaseOverlay: ReleaseOverlayRepo;
   idempotency: IdempotencyRepo;
@@ -171,7 +171,7 @@ export function buildRepos(db: Database.Database): Repos {
     manifest: new ManifestRepo(db),
     membership: new MembershipRepo(db),
     org: new OrgRepo(db),
-    webhook: new WebhookRepo(db),
+    incomingWebhook: new IncomingWebhookRepo(db),
     outgoingWebhook: new OutgoingWebhookRepo(db),
     releaseOverlay: new ReleaseOverlayRepo(db),
     idempotency: new IdempotencyRepo(db),

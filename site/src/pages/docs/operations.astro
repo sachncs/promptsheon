@@ -4,12 +4,11 @@ import DocsLayout from '@components/DocsLayout.astro';
 
 <DocsLayout title="Operations" description="Run Promptsheon responsibly: configure production, verify readiness, observe behaviour, and recover from failure.">
   <h2>Production baseline</h2>
-  <p>Run the API behind TLS termination and keep the database, CAS directory, and deployment secrets on persistent storage. Production refuses unsafe defaults for authentication, CORS, webhook signing, and SCIM.</p>
+  <p>Run the API behind TLS termination and keep the database, CAS directory, and deployment secrets on persistent storage. Production refuses unsafe defaults for authentication, CORS and SCIM.</p>
   <pre><code>PROMPTSHEON_NODE_ENV=production
 PROMPTSHEON_AUTH=true
 PROMPTSHEON_JWT_SECRET=&lt;at-least-32-characters&gt;
 PROMPTSHEON_CORS_ORIGIN=https://console.example.com
-PROMPTSHEON_WEBHOOK_SECRET=&lt;random-secret&gt;
 PROMPTSHEON_SCIM_TOKEN=&lt;random-secret&gt;
 PROMPTSHEON_DB_PATH=/var/lib/promptsheon/promptsheon.db
 PROMPTSHEON_CAS_PATH=/var/lib/promptsheon/cas</code></pre>

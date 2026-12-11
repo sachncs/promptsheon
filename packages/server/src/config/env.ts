@@ -110,7 +110,6 @@ export function loadConfig(): AppConfig {
       allowPrivateNetworks: envString('PROMPTSHEON_NODE_ENV', envString('NODE_ENV', 'development')) !== 'production',
       e2eSessionEnabled: envBool('PROMPTSHEON_E2E', false),
       policyFile: process.env['PROMPTSHEON_POLICY_FILE'] || undefined,
-      webhookSecret: process.env['PROMPTSHEON_WEBHOOK_SECRET'] || undefined,
       rateLimitMax: envInt('PROMPTSHEON_RATE_LIMIT_MAX', 100),
       otelEndpoint: process.env['PROMPTSHEON_OTEL_ENDPOINT'] || undefined,
       autoEvalSampleRate: envFloat('PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE', 0),

@@ -39,7 +39,7 @@ import { SessionStore } from './sessions/store.js';
 import { SnapshotStore } from './snapshots/store.js';
 import { liveAgentLookup } from './routes/snapshots.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
-import { WebhookReceiver } from './webhooks/receiver.js';
+import { IncomingWebhookService } from './application/incoming-webhook-service.js';
 import {
   buildChaosConfig,
   buildCostCap,
@@ -85,19 +85,6 @@ async function setupPolicy(policyPath?: string): Promise<void> {
   const authorizer = new CedarAuthorizer({ ...(policyPath ? { policyPath } : {}) });
   authorizer.load();
   installDefaultAuthorizer(authorizer);
-}
-
-/**
- * Resolve the webhook secret. Refuses to boot in production
- * with the dev fallback.
- */
-function resolveWebhookSecret(nodeEnv: string, configuredSecret?: string): string {
-  const fromEnv = configuredSecret;
-  if (fromEnv && fromEnv.length > 0) return fromEnv;
-  if (nodeEnv !== 'production') return 'dev-secret';
-  throw new Error(
-    'PROMPTSHEON_WEBHOOK_SECRET is required in production. Refusing to boot with the dev fallback.',
-  );
 }
 
 /**
@@ -247,6 +234,23 @@ async function main() {
     app.log,
   );
   const durableWorker = durableExecution.createWorker();
+  const incomingWebhooks = new IncomingWebhookService({
+    repo: repos.incomingWebhook,
+    vault: repos.vault,
+    workspaces: repos.workspace,
+    agents: repos.agentSpecification!,
+    executions: durableExecution,
+  });
+  // Deliveries are kept for the deliveries view well past the replay window; prune hourly.
+  const deliveryPruneTimer = setInterval(() => {
+    try {
+      incomingWebhooks.pruneDeliveries();
+    } catch (error) {
+      app.log.error({ err: error }, 'incoming webhook delivery pruning failed');
+    }
+  }, 60 * 60 * 1000);
+  deliveryPruneTimer.unref();
+  app.addHook('onClose', async () => { clearInterval(deliveryPruneTimer); });
   durableWorker.start();
   const gateway = new Gateway({
     cache: new ResponseCache(2048, new LlmResponseCacheRepo(db), 86_400_000),
@@ -307,26 +311,6 @@ async function main() {
     ...(legacyOrganizationId === null ? {} : { legacyOrganizationId }),
   });
   await snapshotStore.init();
-
-  const webhookReceiver = new WebhookReceiver(
-    [
-      {
-        id: 'github-push',
-        url: 'https://example.com/github',
-        events: ['push', 'pull_request'],
-        active: true,
-        secret: resolveWebhookSecret(config.server.nodeEnv, config.server.webhookSecret),
-      },
-    ],
-    [
-      {
-        endpointId: 'github-push',
-        eventType: 'push',
-        manifestHash: '',
-        inputMapping: { ref: 'ref' },
-      },
-    ],
-  );
 
   app.addHook(
     'preHandler',
@@ -407,7 +391,7 @@ async function main() {
     getAgent: liveAgentLookup(executor),
     membershipRepo: repos.membership,
     orgRepo: repos.org,
-    webhookReceiver,
+    incomingWebhooks,
     ...(chaosConfig ? { chaosConfig } : {}),
     auditChain,
     apiKeyRepo: repos.apiKey,

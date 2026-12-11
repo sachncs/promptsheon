@@ -184,6 +184,11 @@ export class VaultRepo {
     return decrypt(row.ciphertext, this.requireKeyByFingerprint(row.fingerprint));
   }
 
+  /** Deletes an organization's secret; returns whether it existed. */
+  delete(orgId: string, name: string): boolean {
+    return this.db.prepare('DELETE FROM vault_secrets WHERE organization_id = ? AND name = ?').run(orgId, name).changes === 1;
+  }
+
   resolveReference(orgId: string, ref: string): string | null {
     const m = /^vault:\/\/([^/]+)\/(.+)$/.exec(ref);
     if (!m) return null;

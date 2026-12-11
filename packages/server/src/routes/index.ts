@@ -27,10 +27,10 @@ import { registerSessionRoutes } from './sessions.js';
 import { registerSnapshotRoutes, type LiveAgentLookup } from './snapshots.js';
 import { registerManifestHashRoutes } from './manifest-hash.js';
 import { registerOrgTeamRoutes } from './org-team.js';
-import { registerWebhookRoutes } from './webhooks-incoming.js';
+import { registerIncomingWebhookRoutes } from './webhooks-incoming.js';
 import { registerWebhookCrudRoutes } from './webhooks-crud.js';
 import { registerFeatureFlagRoutes } from './feature-flag.js';
-import { WebhookReceiver } from '../webhooks/receiver.js';
+import type { IncomingWebhookService } from '../application/incoming-webhook-service.js';
 import { registerChaosRoutes } from './chaos.js';
 import { AuditChain } from '../audit/chain.js';
 import { registerAuditRoutes } from './audit.js';
@@ -156,7 +156,8 @@ export interface AppDeps {
   snapshotStore: import('../snapshots/store.js').SnapshotStore;
   getAgent: LiveAgentLookup;
   membershipRepo: import('../repos/org.js').MembershipRepo;
-  webhookReceiver: WebhookReceiver;
+  /** Incoming webhooks: configuration and the signed public receive path. */
+  incomingWebhooks: IncomingWebhookService;
   chaosConfig?: ChaosConfig;
   budgetDeps?: BudgetDeps;
   auditChain: AuditChain;
@@ -302,7 +303,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     teamRepo: deps.orgTeamRepo,
     membershipRepo: deps.membershipRepo,
   });
-  registerWebhookRoutes(app, { receiver: deps.webhookReceiver, executor: deps.executor, manifestRepo: deps.manifestRepo });
+  await registerIncomingWebhookRoutes(app, { service: deps.incomingWebhooks, auditChain: deps.auditChain });
   registerWebhookCrudRoutes(app, { auditChain: deps.auditChain, repo: deps.outgoingWebhookRepo });
   registerFeatureFlagRoutes(app, { repo: deps.featureFlagRepo, auditChain: deps.auditChain });
   registerAuditRoutes(app, {

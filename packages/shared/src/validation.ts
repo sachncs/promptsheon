@@ -388,12 +388,61 @@ export const CreateProviderKeySchema = z.object({
   encryptedKey: z.string().min(1),
 });
 
-/** Zod schema validating the request body that creates a webhook. */
-export const CreateWebhookSchema = z.object({
-  url: z.string().url(),
-  events: z.string().min(1),
-  active: z.boolean().default(true),
+/** Bounds on an incoming webhook's configuration. */
+export const INCOMING_WEBHOOK_LIMITS = {
+  maxLabelLength: 120,
+  maxEvents: 64,
+  maxMappingEntries: 50,
+} as const;
+
+/** Names an inbound event type, as senders put it in `X-Webhook-Event`. */
+const IncomingWebhookEventSchema = z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/, 'event types use letters, digits, _ . : -');
+
+/** Names that would reach an object's prototype when used as a key. */
+const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Agent input name to dotted path into the delivery's JSON payload, such as
+ * `{ "ref": "head_commit.id" }`. Empty means the payload object is the inputs.
+ */
+const IncomingWebhookInputMappingSchema = z
+  .record(
+    z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/, 'input names are identifiers').refine((key) => !PROTOTYPE_KEYS.has(key), 'reserved input name'),
+    z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}(\.[A-Za-z0-9_-]{1,64}){0,15}$/, 'paths are up to 16 dotted segments of letters, digits, _ and -')
+      .refine((path) => !path.split('.').some((segment) => PROTOTYPE_KEYS.has(segment)), 'reserved path segment'),
+  )
+  .refine((mapping) => Object.keys(mapping).length <= INCOMING_WEBHOOK_LIMITS.maxMappingEntries, `at most ${INCOMING_WEBHOOK_LIMITS.maxMappingEntries} mapped inputs`);
+
+const IncomingWebhookEventsSchema = z
+  .array(IncomingWebhookEventSchema)
+  .min(1)
+  .max(INCOMING_WEBHOOK_LIMITS.maxEvents)
+  .refine((events) => new Set(events).size === events.length, 'event types must be unique');
+
+const AgentHashSchema = z.string().regex(/^[0-9a-f]{64}$/, 'agentHash is a SHA-256 hex digest');
+
+/** Zod schema validating the request body that creates an incoming webhook. */
+export const CreateIncomingWebhookSchema = z.strictObject({
+  workspaceId: z.string().uuid(),
+  label: z.string().trim().min(1).max(INCOMING_WEBHOOK_LIMITS.maxLabelLength),
+  agentHash: AgentHashSchema,
+  events: IncomingWebhookEventsSchema,
+  inputMapping: IncomingWebhookInputMappingSchema.default({}),
 });
+
+/** Zod schema validating the request body that updates an incoming webhook. */
+export const UpdateIncomingWebhookSchema = z
+  .strictObject({
+    label: z.string().trim().min(1).max(INCOMING_WEBHOOK_LIMITS.maxLabelLength),
+    agentHash: AgentHashSchema,
+    events: IncomingWebhookEventsSchema,
+    inputMapping: IncomingWebhookInputMappingSchema,
+    active: z.boolean(),
+  })
+  .partial()
+  .refine((update) => Object.keys(update).length > 0, 'nothing to update');
 
 /** Zod schema validating the request body that creates a notification group. */
 export const CreateNotificationGroupSchema = z.object({
