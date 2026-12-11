@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
 import { useToast } from '@/components/brand/toast';
+import { IncomingWebhooksSection } from './incoming-webhooks';
 
 const EVENT_PRESETS = [
   'release.created',
@@ -86,7 +87,7 @@ export default function WebhooksPage() {
       <PageHeader
         eyebrow="Admin"
         title="Webhooks"
-        subtitle="Outbound webhooks for capability lifecycle events. Each delivery is signed with HMAC and recorded for replay."
+        subtitle="Outgoing webhooks send capability lifecycle events to your systems. Incoming webhooks let your systems start an agent with a signed request."
       />
 
       <Surface>
@@ -200,6 +201,8 @@ export default function WebhooksPage() {
           />
         )}
       </Surface>
+
+      <IncomingWebhooksSection />
     </div>
   );
 }

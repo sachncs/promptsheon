@@ -2285,6 +2285,72 @@ export const webhookApi = {
   delete: (id: string) => client.delete(`/webhooks/${id}`),
 };
 
+const IncomingWebhookSchema = z.object({
+  id: z.string().uuid(),
+  organizationId: z.string().min(1),
+  workspaceId: z.string().uuid(),
+  label: z.string().min(1),
+  agentHash: z.string().regex(/^[0-9a-f]{64}$/),
+  events: z.array(z.string().min(1)),
+  inputMapping: z.record(z.string(), z.string()),
+  active: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  createdBy: z.string().min(1),
+});
+
+/** An organization's incoming webhook: a signed endpoint that runs one agent. */
+export type IncomingWebhook = z.infer<typeof IncomingWebhookSchema>;
+
+const IncomingWebhookDeliverySchema = z.object({
+  id: z.string().uuid(),
+  webhookId: z.string().uuid(),
+  eventType: z.string(),
+  eventId: z.string().nullable(),
+  executionJobId: z.string().nullable(),
+  receivedAt: z.string(),
+});
+
+/** A verified delivery to an incoming webhook and the execution job it started. */
+export type IncomingWebhookDelivery = z.infer<typeof IncomingWebhookDeliverySchema>;
+
+const CreatedIncomingWebhookSchema = z.object({ webhook: IncomingWebhookSchema, secret: z.string().min(1), url: z.string().min(1) });
+
+function parseIncoming<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new ApiError('The server returned invalid incoming-webhook data.', { code: 'INVALID_RESPONSE' });
+  return parsed.data;
+}
+
+/**
+ * Incoming webhooks. The signing secret is returned only by `create` and
+ * `rotateSecret`; the server never sends it again.
+ */
+export const incomingWebhookApi = {
+  list: async (): Promise<IncomingWebhook[]> =>
+    parseIncoming(z.object({ webhooks: z.array(IncomingWebhookSchema) }), (await client.get<unknown>('/incoming-webhooks')).data).webhooks,
+  create: async (data: {
+    workspaceId: string;
+    label: string;
+    agentHash: string;
+    events: string[];
+    inputMapping: Record<string, string>;
+  }): Promise<z.infer<typeof CreatedIncomingWebhookSchema>> =>
+    parseIncoming(CreatedIncomingWebhookSchema, (await client.post<unknown>('/incoming-webhooks', data)).data),
+  update: async (id: string, data: { active?: boolean }): Promise<IncomingWebhook> =>
+    parseIncoming(IncomingWebhookSchema, (await client.put<unknown>(`/incoming-webhooks/${encodeURIComponent(id)}`, data)).data),
+  rotateSecret: async (id: string): Promise<string> =>
+    parseIncoming(z.object({ secret: z.string().min(1) }), (await client.post<unknown>(`/incoming-webhooks/${encodeURIComponent(id)}/rotate-secret`)).data).secret,
+  deliveries: async (id: string): Promise<IncomingWebhookDelivery[]> =>
+    parseIncoming(
+      z.object({ deliveries: z.array(IncomingWebhookDeliverySchema) }),
+      (await client.get<unknown>(`/incoming-webhooks/${encodeURIComponent(id)}/deliveries`, { params: { limit: 20 } })).data,
+    ).deliveries,
+  delete: async (id: string): Promise<void> => {
+    await client.delete(`/incoming-webhooks/${encodeURIComponent(id)}`);
+  },
+};
+
 export const apiKeyApi = {
   list: async (): Promise<{ data: { keys: ApiKeySummary[] } }> => {
     const r = await client.get<unknown>('/api-keys');
