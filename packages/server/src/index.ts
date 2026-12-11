@@ -147,6 +147,8 @@ async function main() {
   // factory lives in src/repos/factory.ts and replaces the 41
   // manual `new XRepo(db)` calls this function used to carry.
   const repos = buildRepos(db);
+  // Concepts saved before chunked retrieval existed have no chunks until chunked here.
+  const conceptsChunked = repos.knowledge.chunks.backfill();
   const repositoryService = new RepositoryService(repos.repo);
   const agentIdentities = new AgentIdentityRepo(db);
   const identityService = new IdentityService(agentIdentities);
@@ -171,6 +173,7 @@ async function main() {
   }
 
   app.log.info({ corsOrigin: config.server.corsOrigin }, 'CORS configuration');
+  if (conceptsChunked > 0) app.log.info({ conceptsChunked }, 'chunked existing knowledge for retrieval');
 
   await app.register(cors, {
     origin: config.server.corsOrigin,

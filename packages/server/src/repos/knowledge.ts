@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import {
+  searchTokens,
   serializeConcept,
   type KnowledgeConcept,
   type KnowledgeRelation,
@@ -8,6 +9,7 @@ import {
   type KnowledgeStatus,
   type TrustEvent,
 } from '@promptsheon/shared';
+import { KnowledgeChunkStore } from './knowledge-chunks.js';
 import { SQL_NOW } from './sql-time.js';
 
 /** A concept as stored for one organization, with its revision identity. */
@@ -128,17 +130,9 @@ export function toFtsQuery(query: string): string | null {
   return terms.length === 0 ? null : terms.map((term) => `"${term}"*`).join(' OR ');
 }
 
-/**
- * Lower-cased, diacritic-free words of `text`, matching how the FTS index
- * (unicode61, remove_diacritics 2) tokenizes it.
- */
-function tokens(text: string): string[] {
-  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-}
-
 /** Distinct search terms of a query, in order, at most {@link MAX_QUERY_TERMS}. */
-function searchTerms(query: string): string[] {
-  return [...new Set(tokens(query))].slice(0, MAX_QUERY_TERMS);
+export function searchTerms(query: string): string[] {
+  return [...new Set(searchTokens(query))].slice(0, MAX_QUERY_TERMS);
 }
 
 /**
@@ -154,7 +148,7 @@ export function relevance(
   documentFrequency: ReadonlyMap<string, number>,
   corpusSize: number,
 ): number {
-  const fieldTokens = SEARCH_FIELDS.map((field) => [FIELD_WEIGHTS[field], tokens(fields[field])] as const);
+  const fieldTokens = SEARCH_FIELDS.map((field) => [FIELD_WEIGHTS[field], searchTokens(fields[field])] as const);
   let score = 0;
   for (const term of terms) {
     const weightedFrequency = fieldTokens.reduce(
@@ -177,7 +171,12 @@ export interface SaveConceptOptions {
 
 /** Persists organization knowledge concepts, their search index and change log. */
 export class KnowledgeRepo {
-  constructor(private readonly db: Database.Database) {}
+  /** The chunks of the organization's concepts, rewritten with every save. */
+  readonly chunks: KnowledgeChunkStore;
+
+  constructor(private readonly db: Database.Database) {
+    this.chunks = new KnowledgeChunkStore(db);
+  }
 
   /** One concept, or null when the organization has none with this ID. */
   get(organizationId: string, conceptId: string): StoredConcept | null {
@@ -256,6 +255,7 @@ export class KnowledgeRepo {
       }
       this.db.prepare(`INSERT INTO knowledge_log (organization_id, concept_id, action, actor, revision, created_at)
         VALUES (?, ?, ?, ?, ?, ${SQL_NOW})`).run(organizationId, concept.id, options.action, options.actor, revision);
+      this.chunks.replace(organizationId, concept);
       const saved = this.get(organizationId, concept.id);
       if (!saved) throw new Error(`concept ${concept.id} vanished during save`);
       return saved;

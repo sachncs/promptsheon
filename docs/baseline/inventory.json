@@ -1642,6 +1642,7 @@
     "packages/server/src/repos/incoming-webhook.ts",
     "packages/server/src/repos/install-metrics.ts",
     "packages/server/src/repos/intent.ts",
+    "packages/server/src/repos/knowledge-chunks.ts",
     "packages/server/src/repos/knowledge.ts",
     "packages/server/src/repos/llm-response-cache.ts",
     "packages/server/src/repos/manifest.ts",
@@ -1778,7 +1779,8 @@
     "packages/shared/db/migrations/098_grant_limits.up.sql",
     "packages/shared/db/migrations/099_suite_pass_hat_k.up.sql",
     "packages/shared/db/migrations/100_eval_run_source.up.sql",
-    "packages/shared/db/migrations/101_suite_run_subject.up.sql"
+    "packages/shared/db/migrations/101_suite_run_subject.up.sql",
+    "packages/shared/db/migrations/102_knowledge_chunks.up.sql"
   ],
   "frontendRoutes": [
     {
