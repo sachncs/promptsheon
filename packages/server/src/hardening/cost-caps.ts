@@ -134,8 +134,9 @@ export class SpendGate {
   /**
    * @param options.allowUnpricedModels admit models without a verified price,
    *   counting their spend as zero; off by default because such spend cannot be capped.
+   * @param options.observer told of every call {@link admitModelCall} refuses or settles.
    */
-  constructor(readonly config: CostLimitConfig, readonly options: { allowUnpricedModels?: boolean } = {}) {}
+  constructor(readonly config: CostLimitConfig, readonly options: { allowUnpricedModels?: boolean; observer?: ModelCallObserver } = {}) {}
 
   /** Holds `estimateUsd` for `scope`, or returns which cap refused it. */
   reserve(scope: SpendScope, estimateUsd: number): SpendReservation {
@@ -244,10 +245,61 @@ export interface CallScope {
  */
 export function admitModelCall(gate: SpendGate | undefined, scope: CallScope, call: ModelCallEstimate): SpendHold {
   if (!gate) throw new CostCapExceededError('no spend gate is configured for billable model calls');
-  if (scope.orgId === undefined) throw new CostCapExceededError('no organization to bill the model call to');
-  if (!gate.options.allowUnpricedModels && !isPriced(call.modelId)) throw new CostCapExceededError(unpricedModelMessage(call.modelId));
+  const observer = gate.options.observer;
+  const refuse = (reason: string): never => {
+    observer?.observe({ scope, modelId: call.modelId, outcome: 'refused', usageReported: false, costUsd: 0, latencyMs: 0, reason });
+    throw new CostCapExceededError(reason);
+  };
+  if (scope.orgId === undefined) return refuse('no organization to bill the model call to');
+  if (!gate.options.allowUnpricedModels && !isPriced(call.modelId)) return refuse(unpricedModelMessage(call.modelId));
   const estimateUsd = estimateCallCostUsd(call.modelId, call.promptChars, call.maxOutputTokens);
   const reservation = gate.reserve({ orgId: scope.orgId, capabilityId: scope.capabilityId }, estimateUsd);
-  if (!reservation.ok) throw new CostCapExceededError(reservation.reason);
-  return reservation.hold;
+  if (!reservation.ok) return refuse(reservation.reason);
+  if (!observer) return reservation.hold;
+  const { hold } = reservation;
+  const startedAt = Date.now();
+  let observed = false;
+  return {
+    heldUsd: () => hold.heldUsd(),
+    extend: (additionalUsd) => hold.extend(additionalUsd),
+    settle: (actualUsd, prompt) => {
+      hold.settle(actualUsd, prompt);
+      if (observed) return;
+      observed = true;
+      observer.observe({
+        scope,
+        modelId: call.modelId,
+        outcome: 'settled',
+        // Without a usage report the cost is an estimate, or zero when the call failed before the provider answered.
+        usageReported: prompt !== undefined,
+        costUsd: actualUsd,
+        latencyMs: Date.now() - startedAt,
+        ...(prompt ? { prompt } : {}),
+      });
+    },
+  };
+}
+
+/** One model call as {@link admitModelCall} saw it end. */
+export interface ObservedModelCall {
+  scope: CallScope;
+  modelId: string;
+  /** `refused` calls never reached the provider; `settled` calls did, and were booked. */
+  outcome: 'settled' | 'refused';
+  /** Whether the provider reported the call's usage; when not, `costUsd` is an estimate or zero. */
+  usageReported: boolean;
+  costUsd: number;
+  latencyMs: number;
+  /** Prompt-token split, when the provider reported usage. */
+  prompt?: PromptTokenUsage;
+  /** Why the call was refused. */
+  reason?: string;
+}
+
+/**
+ * Told of every model call admitted through {@link admitModelCall}, so no
+ * call outside an execution goes unrecorded. Must not throw.
+ */
+export interface ModelCallObserver {
+  observe(call: ObservedModelCall): void;
 }

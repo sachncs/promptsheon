@@ -69,6 +69,7 @@ import { IntentPlanner } from './agents/planner/intent-planner.js';
 import { IntentBuildService } from './application/intent-build-service.js';
 import { IntentService } from './application/intent-service.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
+import { evidenceModelCallObserver } from './observability/model-call-observer.js';
 import { LlmResponseCacheRepo } from './repos/llm-response-cache.js';
 import type Database from 'better-sqlite3';
 import { CostReconciliationService } from './application/cost-reconciliation-service.js';
@@ -223,7 +224,13 @@ async function main() {
 
   // One gate for every model-call path, so concurrent calls of any kind share
   // the same caps; a path without it refuses billable calls.
-  const spendGate = new SpendGate(buildCostCap(config, db), { allowUnpricedModels: config.llm.allowUnpricedModels ?? false });
+  const evidenceSink = new AsyncEvidenceSink(repos.evidence);
+  app.addHook('onClose', async () => { await evidenceSink.flush(); });
+  const spendGate = new SpendGate(buildCostCap(config, db), {
+    allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
+    // Calls outside an execution are recorded here; the executor records its own.
+    observer: evidenceModelCallObserver(evidenceSink),
+  });
   const evalAgent = new EvaluationAgent(config);
   const compiler = new ReasoningCompiler(config, { spend: spendGate });
   const planner = new IdeaPlannerAgent(config, { spend: spendGate });
@@ -231,8 +238,6 @@ async function main() {
   const toolRegistry = new ToolRegistry();
   const knowledgeService = new KnowledgeService({ repo: repos.knowledge });
   for (const tool of [...createBuiltinToolAdapters(), ...createKnowledgeToolAdapters(knowledgeService)]) toolRegistry.register(tool);
-  const evidenceSink = new AsyncEvidenceSink(repos.evidence);
-  app.addHook('onClose', async () => { await evidenceSink.flush(); });
   const chaosConfig = buildChaosConfig(config);
   const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider }, spend: spendGate });
