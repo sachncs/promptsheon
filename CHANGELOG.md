@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `POST /api/manifests/:hash/evolve` with `Prefer: respond-async` answers
+  202 with the evolution's job id and a `Location`, and
+  `GET /api/manifests/:hash/evolutions/:jobId` reads its state and, once it
+  ends, its result. Another organization's evolution reads as missing.
 - Attempt history for durable execution jobs:
   `GET /api/workspaces/:workspaceId/execution-jobs/:id/attempts` lists each
   attempt with the worker that ran it, when it started and ended, and how it
@@ -95,6 +99,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- Goal evolution (`POST /api/manifests/:hash/evolve`) ran inside the HTTP
+  request, so a request that timed out lost its result. It is now a durable
+  job (migration 087) that outlives the request. The route still answers with
+  the result when the evolution ends. A unique index on the job table admits
+  one unfinished evolution of a manifest per organization across every
+  server process; a second request gets 409 `EVOLUTION_IN_PROGRESS` without
+  running. An evolution runs once: if a crash interrupts it, the job fails
+  and keeps the progress it saved, instead of spending its budget again from
+  the start.
 - Goal evolution saved its state only when a run ended, so a crash mid-run
   lost every finished iteration's history and score, and the spend they cost.
   The state is now saved after every iteration, so a crash keeps the finished

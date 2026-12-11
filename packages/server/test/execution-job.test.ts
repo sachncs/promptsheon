@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { applyMigrations, type MigrationSql } from '@promptsheon/shared';
-import { ExecutionJobRepo, ExecutionQueueCapacityError } from '../src/repos/execution-job.js';
+import { ExclusiveJobConflictError, ExecutionJobRepo, ExecutionQueueCapacityError } from '../src/repos/execution-job.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,6 +72,27 @@ describe('ExecutionJobRepo', () => {
     ]);
     expect(attempts.every((attempt) => attempt.endedAt !== null)).toBe(true);
     expect(repo.listAttempts('org-other', job.id)).toEqual([]);
+  });
+
+  it('admits one unfinished job per exclusive key and organization, and frees the key when the job ends', () => {
+    db.prepare("INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org2', 'Two', 'two', '2026-01-01', '2026-01-01')").run();
+    const evolution = (organizationId: string, key: string) => repo.enqueue({
+      organizationId,
+      goalEvolution: { manifestHash: 'h', maxIterations: 1, cooldownMs: 0, costBudget: 1 },
+      exclusiveKey: 'goal-evolution:h',
+      inputHash: 'e'.repeat(64),
+      inputJson: '{}',
+      idempotencyKey: key,
+      maxAttempts: 1,
+    });
+    const first = evolution('org1', 'first');
+    expect(first).toMatchObject({ kind: 'goal-evolution', goalEvolution: { manifestHash: 'h' }, workspaceId: null });
+    expect(() => evolution('org1', 'second')).toThrow(ExclusiveJobConflictError);
+    // The key is per organization: another organization's evolution of the same content runs.
+    expect(evolution('org2', 'other-org').state).toBe('queued');
+
+    repo.cancel('org1', first.id);
+    expect(evolution('org1', 'after-cancel').state).toBe('queued');
   });
 
   it('records a cancelled attempt and an attempt ended by the expiry sweep', () => {

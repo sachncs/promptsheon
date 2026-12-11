@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { registerGoalEvolveRoutes } from '../src/routes/goal-evolve.js';
-import { EvolutionCapacityError, EvolutionInProgressError, type GoalBasedEvolutionAgent, type EvolutionOptions, type EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
+import { EvolutionCapacityError, EvolutionInProgressError, type EvolutionOptions, type EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
+import { DurableExecutionService } from '../src/application/durable-execution-service.js';
+import type { DurableExecutionWorker } from '../src/application/durable-execution-worker.js';
+import { GoalEvolutionJobs } from '../src/application/goal-evolution-jobs.js';
+import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
+import { ExecutionJobRepo } from '../src/repos/execution-job.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
@@ -11,9 +16,12 @@ import { registerErrorHandler } from '../src/routes/error-handler.js';
 class StubGoalEvolver {
   calls: Array<{ manifestHash: string; options: EvolutionOptions }> = [];
   error: Error | null = null;
+  /** While set, an evolution waits for it before answering. */
+  gate: Promise<void> | null = null;
 
   async evolve(manifestHash: string, _manifest: unknown, options: EvolutionOptions): Promise<EvolutionResult> {
     this.calls.push({ manifestHash, options });
+    if (this.gate) await this.gate;
     if (this.error) throw this.error;
     return { passed: true, manifestHash, bestScore: 0.9, bestManifestHash: manifestHash, iterations: 1, totalCost: 0.01, history: [], pendingApproval: false, proposals: [] };
   }
@@ -34,24 +42,35 @@ describe('POST /api/manifests/:hash/evolve', () => {
   let db: Database.Database;
   let orgAHash: string;
   let callerOrg: string | undefined;
+  let worker: DurableExecutionWorker;
 
   beforeEach(async () => {
     db = buildTestDb();
     const manifestRepo = new ManifestRepo(db);
     orgAHash = seedManifest(db, manifestRepo, 'org-a', 'cap-a');
+    seedManifest(db, manifestRepo, 'org-b', 'cap-b');
     callerOrg = 'org-a';
     evolver = new StubGoalEvolver();
+    const evolutions = new DurableExecutionService(
+      new ExecutionJobRepo(db),
+      { get: async () => { throw new Error('not used'); } },
+      { execute: async () => { throw new Error('not used'); } },
+      new ExecutionCheckpointRepo(db),
+    );
+    worker = evolutions.createWorker({ pollMs: 5, goalEvolutions: new GoalEvolutionJobs(evolver, manifestRepo) });
+    worker.start();
     app = Fastify();
     app.addHook('onRequest', async (request) => {
       if (callerOrg) (request as unknown as { agentOrgId: string }).agentOrgId = callerOrg;
     });
     registerErrorHandler(app);
-    registerGoalEvolveRoutes(app, { goalEvolver: evolver as unknown as GoalBasedEvolutionAgent, manifestRepo });
+    registerGoalEvolveRoutes(app, { evolutions, manifestRepo });
     await app.ready();
   });
 
   afterEach(async () => {
     await app.close();
+    await worker.stop();
     db.close();
   });
 
@@ -102,6 +121,51 @@ describe('POST /api/manifests/:hash/evolve', () => {
     evolver.error = new EvolutionCapacityError(3);
     const response = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
     expect(response.statusCode).toBe(429);
+  });
+
+  it('answers 202 at once with Prefer: respond-async, and the evolution\'s result is read later', async () => {
+    let open = (): void => undefined;
+    evolver.gate = new Promise((resolve) => { open = resolve; });
+    const queued = await app.inject({
+      method: 'POST',
+      url: `/api/manifests/${orgAHash}/evolve`,
+      headers: { prefer: 'respond-async' },
+      payload: {},
+    });
+    expect(queued.statusCode).toBe(202);
+    const { jobId } = queued.json() as { jobId: string };
+    expect(queued.headers['location']).toBe(`/api/manifests/${orgAHash}/evolutions/${jobId}`);
+
+    const pending = await app.inject({ method: 'GET', url: `/api/manifests/${orgAHash}/evolutions/${jobId}` });
+    expect(pending.json()).toMatchObject({ jobId, result: null });
+    expect(['queued', 'running']).toContain((pending.json() as { state: string }).state);
+
+    open();
+    let read = pending;
+    for (let attempt = 0; attempt < 200 && (read.json() as { state: string }).state !== 'completed'; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      read = await app.inject({ method: 'GET', url: `/api/manifests/${orgAHash}/evolutions/${jobId}` });
+    }
+    expect(read.json()).toMatchObject({ state: 'completed', error: null, result: { passed: true, bestScore: 0.9 } });
+
+    // Another organization cannot read it, even knowing the manifest hash and job id.
+    callerOrg = 'org-b';
+    const foreign = await app.inject({ method: 'GET', url: `/api/manifests/${orgAHash}/evolutions/${jobId}` });
+    expect(foreign.statusCode).toBe(404);
+  });
+
+  it('admits one unfinished evolution of a manifest: a second request is refused without running', async () => {
+    let open = (): void => undefined;
+    evolver.gate = new Promise((resolve) => { open = resolve; });
+    const first = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, headers: { prefer: 'respond-async' }, payload: {} });
+    expect(first.statusCode).toBe(202);
+
+    const second = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
+    expect(second.statusCode).toBe(409);
+    expect((second.json() as { error: { code: string } }).error.code).toBe('EVOLUTION_IN_PROGRESS');
+    open();
+    for (let attempt = 0; attempt < 200 && evolver.calls.length < 1; attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(evolver.calls).toHaveLength(1);
   });
 
   it('defaults the cost budget to a small dollar amount and caps it', async () => {

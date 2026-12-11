@@ -525,6 +525,11 @@
       "path": "/api/manifests/:hash/evolve"
     },
     {
+      "file": "packages/server/src/routes/goal-evolve.ts",
+      "method": "GET",
+      "path": "/api/manifests/:hash/evolutions/:jobId"
+    },
+    {
       "file": "packages/server/src/routes/goals.ts",
       "method": "GET",
       "path": "/api/goals"
@@ -1458,6 +1463,7 @@
     "packages/server/src/application/execution-replay-service.ts",
     "packages/server/src/application/execution-resilience.ts",
     "packages/server/src/application/execution-service.ts",
+    "packages/server/src/application/goal-evolution-jobs.ts",
     "packages/server/src/application/health-service.ts",
     "packages/server/src/application/identity-service.ts",
     "packages/server/src/application/incoming-webhook-service.ts",
@@ -1626,7 +1632,8 @@
     "packages/shared/db/migrations/083_conversation_sessions.up.sql",
     "packages/shared/db/migrations/084_evolution_leases.up.sql",
     "packages/shared/db/migrations/085_execution_attempts.up.sql",
-    "packages/shared/db/migrations/086_manifest_run_jobs.up.sql"
+    "packages/shared/db/migrations/086_manifest_run_jobs.up.sql",
+    "packages/shared/db/migrations/087_goal_evolution_jobs.up.sql"
   ],
   "frontendRoutes": [
     {

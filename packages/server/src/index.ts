@@ -30,6 +30,7 @@ import { ReasoningCompiler } from './agents/compiler/compiler.js';
 import { IdeaPlannerAgent } from './agents/planner/index.js';
 import { ManifestGraphExecutor } from './agents/executor/index.js';
 import { ExecutionService } from './application/execution-service.js';
+import { GoalEvolutionJobs } from './application/goal-evolution-jobs.js';
 import { selectByCanary } from './application/canary-routing.js';
 import { AutoEval } from './observability/auto-eval.js';
 import { SpendGate } from './hardening/cost-caps.js';
@@ -235,6 +236,19 @@ async function main() {
     Math.random,
     app.log,
   );
+  const goalEvolver = new GoalBasedEvolutionAgent({
+    config,
+    hub: sseHub,
+    executor,
+    cas: casStore,
+    traceRepo: repos.trace,
+    mutationProposalRepo: repos.mutationProposal,
+    datasetRepo: repos.dataset,
+    evaluationAgent: evalAgent,
+    goalEvolutionRepo: repos.goalEvolution,
+    spend: spendGate,
+    runLeases: repos.evolutionLease,
+  });
   const executionService = new ExecutionService(
     repos.manifest,
     repos.release,
@@ -247,6 +261,8 @@ async function main() {
   // Manifest runs are durable jobs too: a crash or deploy resumes them on another worker.
   const durableWorker = durableExecution.createWorker({
     manifestRuns: { run: (job, context) => executionService.runAttempt(job, context) },
+    // Goal evolutions are jobs too, so they outlive the request and one per manifest runs across servers.
+    goalEvolutions: new GoalEvolutionJobs(goalEvolver, repos.manifest),
   });
   const incomingWebhooks = new IncomingWebhookService({
     repo: repos.incomingWebhook,
@@ -272,19 +288,6 @@ async function main() {
     rateLimiter: new RateLimiter({ capacity: 60, refillPerSecond: 1 }),
     router: llmRouter,
     spend: spendGate,
-  });
-  const goalEvolver = new GoalBasedEvolutionAgent({
-    config,
-    hub: sseHub,
-    executor,
-    cas: casStore,
-    traceRepo: repos.trace,
-    mutationProposalRepo: repos.mutationProposal,
-    datasetRepo: repos.dataset,
-    evaluationAgent: evalAgent,
-    goalEvolutionRepo: repos.goalEvolution,
-    spend: spendGate,
-    runLeases: repos.evolutionLease,
   });
   // Cycles whose server stopped beating are failed now and then every
   // heartbeat period, so a crashed replica's cycle does not block its

@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { isTerminalExecutionState, type Manifest } from '@promptsheon/shared';
+import { isTerminalExecutionState, NotFoundError, type Manifest } from '@promptsheon/shared';
 import { guardrailPhases } from './specification-guardrails.js';
 import type { AgentSpecificationRecord } from '../repos/agent-specification.js';
-import type { AgentSpecificationJob, ExecutionAttempt, ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
+import type { AgentSpecificationJob, ExecutionAttempt, ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics, GoalEvolutionJob, GoalEvolutionRun, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
 import { DurableExecutionWorker, type ExecutionWorkerOptions } from './durable-execution-worker.js';
 import { z } from 'zod';
 import type { ExecutionCheckpointRepo } from '../repos/execution-checkpoint.js';
@@ -62,6 +62,11 @@ const MANIFEST_RUN_POLL_MS = 100;
 /** Runs one attempt of a manifest-run job; returns the run's trace or throws an {@link ExecutionWorkError}. */
 export interface ManifestRunHandler {
   run(job: ManifestRunJob, context: ExecutionWorkContext): Promise<unknown>;
+}
+
+/** Runs a goal-evolution job; returns the evolution's result or throws an {@link ExecutionWorkError}. */
+export interface GoalEvolutionHandler {
+  run(job: GoalEvolutionJob, context: ExecutionWorkContext): Promise<unknown>;
 }
 
 interface ExecutionAutoEvaluator {
@@ -147,6 +152,42 @@ export class DurableExecutionService {
   }
 
   /**
+   * Queue an evolution of the organization's manifest. Only one evolution of
+   * a manifest may be unfinished at a time, across every server process. It
+   * runs once: an evolution interrupted by a crash fails, keeping the
+   * progress it saved, rather than spending its budget again from the start.
+   *
+   * @throws ExclusiveJobConflictError when an evolution of the manifest is queued or running.
+   * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   */
+  submitGoalEvolution(input: { organizationId: string; actorId?: string; goalEvolution: GoalEvolutionRun }): GoalEvolutionJob {
+    const id = randomUUID();
+    const job = this.jobs.enqueue({
+      id,
+      organizationId: input.organizationId,
+      ...(input.actorId === undefined ? {} : { actorId: input.actorId }),
+      goalEvolution: input.goalEvolution,
+      exclusiveKey: `goal-evolution:${input.goalEvolution.manifestHash}`,
+      inputHash: createHash('sha256').update(stableJson(input.goalEvolution), 'utf8').digest('hex'),
+      inputJson: '{}',
+      idempotencyKey: `goal-evolution:${id}`,
+      maxAttempts: 1,
+    });
+    if (job.kind !== 'goal-evolution') throw new Error(`execution job ${job.id} is not a goal evolution`);
+    return job;
+  }
+
+  /** The organization's job, or null when it has none with this id. */
+  findJob(organizationId: string, id: string): ExecutionJob | null {
+    try {
+      return this.jobs.get(organizationId, id);
+    } catch (error) {
+      if (error instanceof NotFoundError) return null;
+      throw error;
+    }
+  }
+
+  /**
    * Wait until the organization's job reaches a final state, reading it
    * every `pollMs` so a job run by another process is seen too. When
    * `signal` aborts first the job is cancelled, and the job as it then
@@ -201,16 +242,27 @@ export class DurableExecutionService {
 
   /**
    * Build the worker that runs this service's queue. Agent-specification jobs
-   * run here; manifest-run jobs run through `options.manifestRuns`, and fail
-   * without it.
+   * run here; manifest-run jobs run through `options.manifestRuns` and
+   * goal-evolution jobs through `options.goalEvolutions`, and a job whose
+   * handler is missing fails.
    */
-  createWorker(options: Partial<ExecutionWorkerOptions> & { manifestRuns?: ManifestRunHandler } = {}): DurableExecutionWorker {
-    const manifestRuns = options.manifestRuns;
+  createWorker(options: Partial<ExecutionWorkerOptions> & {
+    manifestRuns?: ManifestRunHandler;
+    goalEvolutions?: GoalEvolutionHandler;
+  } = {}): DurableExecutionWorker {
+    const { manifestRuns, goalEvolutions } = options;
     this.worker = new DurableExecutionWorker(this.jobs, {
       run: async (job, context) => {
-        if (job.kind === 'agent-specification') return this.runSpecification(job, context);
-        if (!manifestRuns) throw new ExecutionWorkError('this worker does not run manifests');
-        return manifestRuns.run(job, context);
+        switch (job.kind) {
+          case 'agent-specification':
+            return this.runSpecification(job, context);
+          case 'manifest-run':
+            if (!manifestRuns) throw new ExecutionWorkError('this worker does not run manifests');
+            return manifestRuns.run(job, context);
+          case 'goal-evolution':
+            if (!goalEvolutions) throw new ExecutionWorkError('this worker does not run goal evolutions');
+            return goalEvolutions.run(job, context);
+        }
       },
     }, {
       workerId: options.workerId ?? `worker-${randomUUID()}`,

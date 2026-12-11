@@ -279,7 +279,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     new HealthService(new SqliteHealthProbe(deps.db), deps.isAcceptingTraffic),
   );
   registerIdeaRoutes(app, { planner: deps.planner });
-  registerGoalEvolveRoutes(app, { goalEvolver: deps.goalEvolver, manifestRepo: deps.manifestRepo });
+  registerGoalEvolveRoutes(app, { evolutions: deps.durableExecutionService, manifestRepo: deps.manifestRepo });
   registerManifestApprovalRoutes(app, {
     service: new ManifestApprovalService(deps.manifestRepo, deps.auditChain),
     manifests: deps.manifestRepo,
