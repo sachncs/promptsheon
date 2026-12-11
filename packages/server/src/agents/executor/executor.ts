@@ -9,7 +9,7 @@ import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node
 import { ProviderError } from '../../llm/provider-error.js';
 import { isTransientProviderError } from './error-classification.js';
 import { buildNodePrompt, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
-import { validateDag } from './dag-validator.js';
+import { orderingEdges, validateDag } from './dag-validator.js';
 import { runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
 import { NotFoundError } from '@promptsheon/shared';
 import type { ManifestRepo } from '../../repos/manifest.js';
@@ -724,6 +724,7 @@ export class ManifestGraphExecutor {
     };
 
     const pending = new Map(manifest.nodes.map((node) => [node.id, node]));
+    const ordering = orderingEdges(manifest);
     const completed = new Set<string>();
     for (const spend of failedAttemptSpend.values()) {
       trace.totalCost += spend.costUsd;
@@ -750,7 +751,7 @@ export class ManifestGraphExecutor {
           break;
         }
         const ready = [...pending.values()].filter((node) =>
-          manifest.edges.filter((edge) => edge.to === node.id).every((edge) => completed.has(edge.from)),
+          ordering.filter((edge) => edge.to === node.id).every((edge) => completed.has(edge.from)),
         );
         if (ready.length === 0) {
           trace.status = 'failed';

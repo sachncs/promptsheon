@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { validateDag } from '../src/agents/executor/dag-validator.js';
 import { buildHarnessNodeAgent, buildNodeAgent, buildGraph, buildInvocationLimits } from '../src/agents/executor/node-builder.js';
-import { FunctionTool, type ToolContext } from '@strands-agents/sdk';
+import { FunctionTool, SummarizingConversationManager, type ToolContext } from '@strands-agents/sdk';
 import { ToolRegistry, type ToolAdapter } from '../src/application/execution-ports.js';
 import type { AppConfig, Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 import { buildTestConfig } from './helpers/config.js';
@@ -156,6 +156,32 @@ describe('validateDag', () => {
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.includes('missing target'))).toBe(true);
   });
+
+  it('checks dependsOn entries like edges: a missing node or a cycle is an error', () => {
+    const dangling = buildTopManifest({ nodes: [{ ...buildLeafManifest('a'), dependsOn: ['ghost'] }] });
+    expect(validateDag(dangling).valid).toBe(false);
+    expect(validateDag(dangling).errors.join(' ')).toContain('ghost');
+
+    const cycle = buildTopManifest({
+      nodes: [{ ...buildLeafManifest('a'), dependsOn: ['b'] }, buildLeafManifest('b')],
+      edges: [{ from: 'a', to: 'b', mapping: {} }],
+    });
+    expect(validateDag(cycle).valid).toBe(false);
+
+    const ordered = buildTopManifest({ nodes: [buildLeafManifest('a'), { ...buildLeafManifest('b'), dependsOn: ['a'] }] });
+    expect(validateDag(ordered)).toEqual({ valid: true, errors: [] });
+  });
+
+  it('refuses memory or state the runtime does not provide instead of running stateless', () => {
+    const memory = buildTopManifest({ memory: { enabled: true, type: 'persistent' }, nodes: [buildLeafManifest('a')] });
+    expect(validateDag(memory).errors).toEqual(["memory type 'persistent' is not supported; use 'stateless'"]);
+
+    const state = buildTopManifest({ nodes: [{ ...buildLeafManifest('a'), state: { enabled: true, type: 'session' } }] });
+    expect(validateDag(state).errors).toEqual(["node a: state type 'session' is not supported; use 'stateless'"]);
+
+    const disabled = buildTopManifest({ memory: { enabled: false, type: 'persistent' }, nodes: [buildLeafManifest('a')] });
+    expect(validateDag(disabled).valid).toBe(true);
+  });
 });
 
 describe('buildNodeAgent', () => {
@@ -214,6 +240,16 @@ describe('buildNodeAgent', () => {
     const result = await tool.invoke({ query: 'hello' }, context);
     expect(result).toBe(JSON.stringify({ result: 'hello' }));
     expect(calls).toEqual([{ organizationId: 'org-1', executionId: 'run-1' }]);
+  });
+});
+
+describe('buildNodeAgent conversation manager', () => {
+  it('gives a summarizing node a summarizing manager that keeps the window of recent messages', () => {
+    const node = { ...buildLeafManifest('a'), conversationManager: { kind: 'summarizing' as const, windowSize: 6, summaryRatio: 0.5 } };
+    const agent = buildNodeAgent(node, buildConfig());
+    const manager = (agent as unknown as { _conversationManager: unknown })._conversationManager;
+    expect(manager).toBeInstanceOf(SummarizingConversationManager);
+    expect(manager).toMatchObject({ _preserveRecentMessages: 6, _summaryRatio: 0.5 });
   });
 });
 

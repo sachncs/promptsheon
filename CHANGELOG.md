@@ -89,6 +89,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- Manifest fields the runtime accepted and then ignored now take effect or
+  are refused. A node's `dependsOn` orders it after the named nodes (and is
+  checked for missing nodes and cycles like an edge); a `summarizing`
+  conversation manager summarizes old messages with the node's model instead
+  of keeping the whole history; and a manifest or node asking for `session`
+  or `persistent` memory or state, which the runtime does not provide, fails
+  validation instead of silently running stateless.
 - "One goal evolution per manifest" held only inside one server process,
   so two replicas sharing a database could evolve the same manifest at once
   and race on its evolution state and proposals. Runs now also take a

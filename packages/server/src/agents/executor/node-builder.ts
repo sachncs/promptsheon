@@ -10,12 +10,13 @@ import {
   Graph,
   LinearBackoff,
   SlidingWindowConversationManager,
+  SummarizingConversationManager,
 } from '@strands-agents/sdk';
 import type { BaseModelConfig, Graph as GraphType, HookCallback, Model } from '@strands-agents/sdk';
 import { createHarness } from '@strands-agents/harness';
 import type { AppConfig, Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 import { createModel } from '../model.js';
-import { validateDag } from './dag-validator.js';
+import { orderingEdges, validateDag } from './dag-validator.js';
 import { NotFoundError, truncateUtf16 } from '@promptsheon/shared';
 import { createMetricsHook, type MetricsHookContext } from '../../observability/metrics-hooks.js';
 import type { ToolAdapter } from '../../application/execution-ports.js';
@@ -191,11 +192,20 @@ export function buildInvocationLimits(config: { turns?: number; outputTokens?: n
   };
 }
 
-function buildConversationManager(config: { kind: 'sliding-window' | 'summarizing'; windowSize?: number }) {
+/**
+ * The node's conversation manager. A summarizing manager summarizes the
+ * oldest messages with the node's own model, so the summary call is billed
+ * and capped like every other call of the node; `windowSize` is how many
+ * recent messages it always keeps.
+ */
+function buildConversationManager(config: { kind: 'sliding-window' | 'summarizing'; windowSize?: number; summaryRatio?: number }) {
   if (config.kind === 'sliding-window') {
     return new SlidingWindowConversationManager({ windowSize: config.windowSize ?? 20 });
   }
-  return undefined;
+  return new SummarizingConversationManager({
+    ...(config.summaryRatio === undefined ? {} : { summaryRatio: config.summaryRatio }),
+    ...(config.windowSize === undefined ? {} : { preserveRecentMessages: config.windowSize }),
+  });
 }
 
 /**
@@ -233,7 +243,7 @@ export function buildGraph(
 
   const agents = manifest.nodes.map((node) => buildNodeAgent(node, config, options));
 
-  const edges: [string, string][] = manifest.edges.map((e) => [e.from, e.to]);
+  const edges: [string, string][] = orderingEdges(manifest).map((e) => [e.from, e.to]);
 
   const sources = findRootNodes(manifest);
 
@@ -249,7 +259,7 @@ export function buildGraph(
 
 function findRootNodes(manifest: Manifest): string[] {
   const incoming = new Set<string>();
-  for (const edge of manifest.edges) {
+  for (const edge of orderingEdges(manifest)) {
     incoming.add(edge.to);
   }
   return manifest.nodes.filter((n) => !incoming.has(n.id)).map((n) => n.id);
