@@ -6,7 +6,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { GitBranch, Search, Lock } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
-import { workspaceApi, repoApi, type RepositorySummary, type WorkspaceRow } from '@/lib/api';
+import { repoApi, type RepositorySummary } from '@/lib/api';
+import { useActiveWorkspace } from '@/lib/active-workspace';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface } from '@/components/brand/surface';
 import { DataTable } from '@/components/brand/data-table';
@@ -23,27 +24,18 @@ type RepoRow = RepositorySummary;
 export default function RepositoriesPage() {
   const session = useRequireSession();
   const router = useRouter();
-  const workspaces = useQuery<WorkspaceRow[]>({
-    queryKey: ['workspaces'],
-    queryFn: async () => {
-      const r = await workspaceApi.list(1);
-      return r.data;
-    },
-    enabled: Boolean(session),
-  });
-  const wsList = workspaces.data ?? [];
-  const wsFirst = wsList[0];
+  const { workspaces, workspace: activeWorkspace } = useActiveWorkspace({ enabled: Boolean(session) });
 
   const [query, setQuery] = useState('');
 
   const repos = useQuery<RepoRow[]>({
-    queryKey: ['repos', wsFirst?.id ?? ''],
+    queryKey: ['repos', activeWorkspace?.id ?? ''],
     queryFn: async () => {
-      if (!wsFirst) return [] as RepoRow[];
-      const list = await repoApi.list(wsFirst.id);
+      if (!activeWorkspace) return [] as RepoRow[];
+      const list = await repoApi.list(activeWorkspace.id);
       return list;
     },
-    enabled: Boolean(wsFirst),
+    enabled: Boolean(activeWorkspace),
   });
 
   const filtered = useMemo(() => {
@@ -65,7 +57,7 @@ export default function RepositoriesPage() {
     return <QueryError message={repos.error} onRetry={() => void repos.refetch()} />;
   }
 
-  if (!wsFirst && workspaces.isFetched) {
+  if (!activeWorkspace && workspaces.isFetched) {
     return (
       <EmptyState
         icon={Lock}
@@ -96,10 +88,10 @@ export default function RepositoriesPage() {
               aria-label="Filter repositories"
             />
           </div>
-          {wsFirst && (
+          {activeWorkspace && (
             <NewRepositoryDialog
-              workspaceId={wsFirst.id}
-              workspaces={wsList}
+              workspaceId={activeWorkspace.id}
+              workspaces={workspaces.data ?? []}
               disabled={repos.isLoading}
             />
           )}

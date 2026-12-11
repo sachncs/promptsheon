@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Boxes, Plus, Trash2 } from 'lucide-react';
-import { projectApi, workspaceApi, type Project, type WorkspaceRow } from '@/lib/api';
+import { projectApi, type Project } from '@/lib/api';
+import { useActiveWorkspace } from '@/lib/active-workspace';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -24,12 +25,8 @@ export default function ProjectsPage() {
   const router = useRouter();
   const qc = useQueryClient();
 
-  const workspaces = useQuery({
-    queryKey: ['workspaces'],
-    queryFn: () => workspaceApi.list(1, 100).then((r) => r.data),
-  });
-  const wsFirst: WorkspaceRow | undefined = workspaces.data?.[0];
-  const wsId = wsFirst?.id;
+  const { workspaces, workspace: activeWorkspace } = useActiveWorkspace();
+  const wsId = activeWorkspace?.id;
 
   const projects = useQuery({
     queryKey: ['projects', wsId],

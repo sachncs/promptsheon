@@ -241,6 +241,53 @@ test.describe('tier 3: app shell after onboarding', () => {
     await expect(workspaceSelect).toContainText(secondName);
   });
 
+  test('shows the workspace chosen in the sidebar on workspace-scoped pages', async ({ page, request, baseURL }) => {
+    if (!baseURL) throw new Error('E2E base URL is required');
+    const session = await bootstrapAdminViaApi(baseURL, {
+      orgName: `Active Workspace Org ${Date.now()}`,
+      adminEmail: `active-workspace-${Date.now()}@promptsheon.test`,
+    });
+    const headers = { Authorization: `Bearer ${session.apiKey}` };
+    const workspaces: Array<{ id: string; name: string }> = [];
+    for (const label of ['Alpha', 'Beta']) {
+      const name = `${label} ${Date.now()}`;
+      const response = await request.post(`${baseURL}/api/workspaces`, { headers, data: { name, organization: session.orgName } });
+      expect(response.ok(), await response.text()).toBeTruthy();
+      workspaces.push({ id: ((await response.json()) as { id: string }).id, name });
+    }
+    const addProject = async (workspaceId: string, name: string) => {
+      const response = await request.post(`${baseURL}/api/projects`, { headers, data: { workspaceId, name, description: '' } });
+      expect(response.ok(), await response.text()).toBeTruthy();
+    };
+
+    await seedSession(page, session);
+    await page.goto('/app/projects');
+    const activeWorkspace = page.getByRole('combobox', { name: 'Active workspace' });
+    await expect(activeWorkspace).toBeVisible();
+    const shownName = (await activeWorkspace.textContent()) ?? '';
+    const shown = workspaces.find((w) => shownName.includes(w.name));
+    const other = workspaces.find((w) => w !== shown);
+    if (!shown || !other) throw new Error(`sidebar shows an unknown workspace: ${shownName}`);
+    const shownProject = `In ${shown.name}`;
+    const otherProject = `In ${other.name}`;
+    await addProject(shown.id, shownProject);
+    await addProject(other.id, otherProject);
+
+    await page.reload();
+    await expect(page.getByText(shownProject)).toBeVisible();
+    await expect(page.getByText(otherProject)).toHaveCount(0);
+
+    await activeWorkspace.click();
+    await page.getByRole('option', { name: other.name }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/workspaces/${other.id}`));
+
+    await page.goto('/app/projects');
+    await expect(page.getByText(otherProject)).toBeVisible();
+    await expect(page.getByText(shownProject)).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText(otherProject)).toBeVisible();
+  });
+
   test('runs an agent specification on replayed Claude and renders evidence', async ({ page, request, baseURL }) => {
     if (!baseURL) throw new Error('E2E base URL is required');
     const session = await bootstrapAdminViaApi(baseURL, {

@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { GitMerge, ArrowRight } from 'lucide-react';
-import { workspaceApi, repoApi, type MergeRequest } from '@/lib/api';
+import { repoApi, type MergeRequest } from '@/lib/api';
+import { useActiveWorkspace } from '@/lib/active-workspace';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -23,12 +24,8 @@ export default function MergeRequestsIndex() {
   const session = useRequireSession();
   const router = useRouter();
 
-  const workspaces = useQuery({
-    queryKey: ['workspaces'],
-    queryFn: () => workspaceApi.list(1).then((r) => r.data),
-  });
-  const wsFirst = Array.isArray(workspaces.data) ? workspaces.data[0] as { id?: string } : undefined;
-  const wsId = wsFirst?.id;
+  const { workspaces, workspace: activeWorkspace } = useActiveWorkspace();
+  const wsId = activeWorkspace?.id;
 
   const repos = useQuery({
     queryKey: ['repos-for-mrs', wsId],

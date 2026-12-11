@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
 import {
   LayoutDashboard, FolderOpen, Boxes, Workflow, BookOpen, Compass, Flag, Bot, Gauge,
@@ -16,7 +15,7 @@ import { ThemedSelect } from '@/components/brand/themed-select';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { workspaceApi } from '@/lib/api';
+import { chooseWorkspace, useActiveWorkspace } from '@/lib/active-workspace';
 import { clearSession } from '@/lib/session';
 import { authApi } from '@/lib/api';
 import { useSession } from '@/hooks/use-session';
@@ -107,13 +106,6 @@ const groups: NavGroup[] = [
   },
 ];
 
-const WORKSPACE_ROUTE = /^\/app\/workspaces\/([^/]+)/;
-
-/** The workspace a /app/workspaces/:id/... route is showing, if any. */
-function workspaceIdFromPath(pathname: string): string | undefined {
-  return WORKSPACE_ROUTE.exec(pathname)?.[1];
-}
-
 function matchesNavHref(pathname: string, href: string): boolean {
   if (href === '/app') return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -201,15 +193,9 @@ export function AppSidebar({
   const { theme, setTheme } = useTheme();
   const userMenuRef = React.useRef<HTMLDivElement | null>(null);
 
-  const workspaces = useQuery({
-    queryKey: ['workspaces'],
-    queryFn: () => workspaceApi.list(1).then((r) => r.data),
-    enabled: Boolean(session),
-  });
+  const { workspaces, workspace: currentWs } = useActiveWorkspace({ enabled: Boolean(session) });
   const workspaceList = workspaces.data ?? [];
-  const routeWsId = workspaceIdFromPath(pathname);
-  const currentWsId = workspaceList.some((w) => w.id === routeWsId) ? routeWsId : workspaceList[0]?.id;
-  const currentWs = workspaceList.find((w) => w.id === currentWsId);
+  const currentWsId = currentWs?.id;
 
   React.useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -272,6 +258,7 @@ export function AppSidebar({
             <ThemedSelect
               value={currentWsId}
               onValueChange={(id) => {
+                chooseWorkspace(id);
                 router.push(`/app/workspaces/${id}`);
               }}
               options={workspaceList.map((w) => ({ value: w.id, label: w.name ?? w.id.slice(0, 8) }))}

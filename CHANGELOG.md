@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The projects, capabilities, releases, repositories, merge requests and
+  schedules pages always showed the organization's first workspace, whatever
+  was chosen in the sidebar. They now show the workspace chosen there (or the
+  one last opened), and the choice is kept across reloads.
 - An audit replica never served `/api/audit/ingest`: the server did not pass
   `PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN` to its routes, and the auth
   middleware would have rejected the replicator's token as an unknown API key.

@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useMemo } from 'react';
 import { Boxes, Workflow, Plus } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
-import { workspaceApi, projectApi, capabilityApi, versionApi, type Capability } from '@/lib/api';
+import { projectApi, capabilityApi, versionApi, type Capability } from '@/lib/api';
+import { useActiveWorkspace } from '@/lib/active-workspace';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { DataTable } from '@/components/brand/data-table';
@@ -18,12 +19,11 @@ import { QueryError } from '@/components/brand/query-error';
 export default function CapabilitiesRegistryPage() {
   const session = useRequireSession();
   const router = useRouter();
-  const workspaces = useQuery({ queryKey: ['workspaces'], queryFn: () => workspaceApi.list(1, 100).then((r) => r.data) });
-  const wsFirst = workspaces.data?.[0];
+  const { workspaces, workspace: activeWorkspace } = useActiveWorkspace();
   const projects = useQuery({
-    queryKey: ['projects', wsFirst?.id],
-    queryFn: () => projectApi.list(wsFirst!.id).then((r) => r.data),
-    enabled: Boolean(wsFirst?.id),
+    queryKey: ['projects', activeWorkspace?.id],
+    queryFn: () => projectApi.list(activeWorkspace!.id).then((r) => r.data),
+    enabled: Boolean(activeWorkspace?.id),
   });
 
   const allProjects = projects.data ?? [];

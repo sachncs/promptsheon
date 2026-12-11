@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { GitBranch, ArrowUpRight } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
-import { workspaceApi, projectApi, capabilityApi, releaseApi, type Release } from '@/lib/api';
+import { projectApi, capabilityApi, releaseApi, type Release } from '@/lib/api';
+import { useActiveWorkspace } from '@/lib/active-workspace';
 import { PageHeader } from '@/components/brand/page-header';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
 import { HashChip } from '@/components/brand/hash-chip';
@@ -26,13 +27,12 @@ export default function ReleasesPage() {
   const [filter, setFilter] = useState<FilterState>('all');
   const [search, setSearch] = useState('');
 
-  const workspaces = useQuery({ queryKey: ['workspaces'], queryFn: () => workspaceApi.list(1).then((r) => r.data) });
-  const wsFirst = workspaces.data?.[0];
+  const { workspaces, workspace: activeWorkspace } = useActiveWorkspace();
 
   const projects = useQuery({
-    queryKey: ['projects', wsFirst?.id],
-    queryFn: () => projectApi.list(wsFirst!.id).then((r) => r.data),
-    enabled: Boolean(wsFirst?.id),
+    queryKey: ['projects', activeWorkspace?.id],
+    queryFn: () => projectApi.list(activeWorkspace!.id).then((r) => r.data),
+    enabled: Boolean(activeWorkspace?.id),
   });
   const allProjects = projects.data ?? [];
 

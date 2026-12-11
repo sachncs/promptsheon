@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Plus, Trash2 } from 'lucide-react';
-import { getErrorMessage, scheduleApi, workspaceApi, releaseApi, type Release, type Schedule } from '@/lib/api';
+import { getErrorMessage, scheduleApi, releaseApi, type Release, type Schedule } from '@/lib/api';
+import { useActiveWorkspace } from '@/lib/active-workspace';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -43,12 +44,8 @@ export default function SchedulesPage() {
   const session = useRequireSession();
   const qc = useQueryClient();
 
-  const workspaces = useQuery({
-    queryKey: ['workspaces'],
-    queryFn: () => workspaceApi.list(1).then((r) => r.data),
-  });
-  const wsFirst = workspaces.data?.[0];
-  const wsId = wsFirst?.id;
+  const { workspaces, workspace: activeWorkspace } = useActiveWorkspace();
+  const wsId = activeWorkspace?.id;
 
   const allReleases = useQuery({
     queryKey: ['releases-for-schedules'],
@@ -108,7 +105,7 @@ export default function SchedulesPage() {
       <Surface>
         <SurfaceHeader
           title="New schedule"
-          description={wsId ? `In workspace ${wsFirst?.name ?? wsId.slice(0, 8)}` : 'Create a workspace before scheduling a release.'}
+          description={wsId ? `In workspace ${activeWorkspace?.name ?? wsId.slice(0, 8)}` : 'Create a workspace before scheduling a release.'}
         />
         <div className="grid gap-3 sm:grid-cols-4">
           <div>
