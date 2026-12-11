@@ -134,6 +134,8 @@ interface ToolCall {
   toolAuthorizer: ToolAuthorizer;
   /** Serialized results of tool calls already completed in an earlier attempt, by journal step id. */
   toolJournal: ReadonlyMap<string, string>;
+  /** Journal step ids of tool calls an earlier attempt started but never finished. */
+  unfinishedToolCalls: ReadonlySet<string>;
   /** How many calls with each name and input this node attempt has made so far; see {@link toolCallKey}. */
   callOrdinals: Map<string, number>;
   /** The node's trajectory, appended as each call finishes. */
@@ -325,6 +327,7 @@ export class ManifestGraphExecutor {
       }]));
     const recovered = new Map(completedSteps.filter((step) => !step.stepId.startsWith(TOOL_JOURNAL_PREFIX)).map((step) => [step.stepId, step]));
     const toolJournal = new Map(completedSteps.filter((step) => step.stepId.startsWith(TOOL_JOURNAL_PREFIX)).map((step) => [step.stepId, step.output]));
+    const unfinishedToolCalls = new Set(journal.filter((step) => step.state === 'started').map((step) => step.stepId));
     const ledgerScope = {
       // The executor is shared by every tenant, so the run's organization
       // owns the spend; a static deps.costOrgId would pool all tenants.
@@ -587,7 +590,7 @@ export class ManifestGraphExecutor {
             toolAdapters,
             ...(toolRegistry && toolAuthorizer && options.organizationId ? {
               invokeTool: (name, input, signal) => this.invokeTool({
-                name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal, callOrdinals, trajectory,
+                name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal, unfinishedToolCalls, callOrdinals, trajectory,
               }),
             } : {}),
           });
@@ -816,6 +819,13 @@ export class ManifestGraphExecutor {
     this.toolLimiters.set(toolKey, toolLimiter);
     return toolLimiter.run(
       async () => {
+        const idempotencyKey = `${options.executionId}:${node.id}:${callKey}`;
+        // An intent the journal cannot record would leave a side effect a resume cannot see: do not call.
+        await this.journalToolIntent(options, journalStep, name, idempotencyKey);
+        const resumed = call.unfinishedToolCalls.has(journalStep);
+        if (resumed) {
+          this.deps.logger?.warn({ executionId: options.executionId, nodeId: node.id, tool: name }, 'tool call started by an earlier attempt and never finished is sent again with its idempotency key');
+        }
         const toolStartedAt = Date.now();
         const toolSpan = this.openSpan(options, node.id, 'tool', { name });
         try {
@@ -823,7 +833,7 @@ export class ManifestGraphExecutor {
             organizationId,
             executionId: options.executionId,
             signal,
-            idempotencyKey: `${options.executionId}:${node.id}:${callKey}`,
+            idempotencyKey,
           }, call.toolAuthorizer));
           const serialized = JSON.stringify(result) ?? 'null';
           call.trajectory.push({ tool: name, args: input, result });
@@ -831,6 +841,7 @@ export class ManifestGraphExecutor {
           this.recordEvidence(options, manifestHash, node.id, 'tool.called', {
             name, success: true, inputHash, outputHash: hashTelemetry(result), outputLength: serialized.length,
             journaled: journalWritten, latencyMs: Date.now() - toolStartedAt,
+            ...(resumed ? { resumedUnfinished: true } : {}),
           });
           this.closeSpan(toolSpan, 'ok');
           return this.screenToolResult(call, result, serialized);
@@ -881,16 +892,27 @@ export class ManifestGraphExecutor {
   }
 
   /**
+   * Journals that a tool call is about to run, with the key it is sent with.
+   * Throws when the journal cannot record it, so no tool runs unjournaled.
+   */
+  private async journalToolIntent(options: ExecuteOptions, step: string, toolName: string, idempotencyKey: string): Promise<void> {
+    if (!options.checkpoints) return;
+    await options.checkpoints.save({ executionId: options.executionId, stepId: step, state: 'started', output: '', metadata: { tool: toolName, idempotencyKey } });
+  }
+
+  /**
    * Journals a finished tool call. The call already happened, so a journal
-   * write failure must not discard its result; it is reported to the caller
-   * (and evidence) so the lost replay protection is visible.
+   * write failure must not discard its result; it is logged and reported to
+   * the caller (and evidence) so the lost replay protection is visible. The
+   * call's intent stays journaled, so a resume re-sends it with its key.
    */
   private async journalToolResult(options: ExecuteOptions, step: string, toolName: string, serialized: string): Promise<boolean> {
     if (!options.checkpoints) return false;
     try {
       await options.checkpoints.save({ executionId: options.executionId, stepId: step, state: 'completed', output: serialized, metadata: { tool: toolName } });
       return true;
-    } catch {
+    } catch (error) {
+      this.deps.logger?.warn({ executionId: options.executionId, step, tool: toolName, err: error }, 'tool result could not be journaled; a resume sends the call again');
       return false;
     }
   }

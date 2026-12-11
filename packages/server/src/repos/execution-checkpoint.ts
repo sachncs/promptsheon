@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
+import type { CheckpointState } from '../application/execution-ports.js';
 import { ExecutionLeaseLostError, type ExecutionLease } from './execution-job.js';
 
 /**
@@ -9,7 +10,7 @@ import { ExecutionLeaseLostError, type ExecutionLease } from './execution-job.js
 export interface ExecutionCheckpoint {
   executionId: string;
   stepId: string;
-  state: 'completed' | 'failed';
+  state: CheckpointState;
   output: string;
   metadata: Record<string, unknown>;
   createdAt: string;
@@ -18,7 +19,7 @@ export interface ExecutionCheckpoint {
 interface CheckpointRow {
   execution_id: string;
   step_id: string;
-  state: 'completed' | 'failed';
+  state: CheckpointState;
   output: string;
   metadata: string;
   created_at: string;

@@ -464,7 +464,10 @@ describe('ManifestGraphExecutor tool calls', () => {
 
     expect(tool.calls).toHaveLength(1);
     expect(tool.calls[0]?.idempotencyKey).toMatch(/^e1:n1:lookup:[0-9a-f]{32}:0$/);
-    expect(checkpoints.saved.map((entry) => entry.stepId)).toEqual([`tool:n1:${tool.calls[0]?.idempotencyKey?.slice('e1:n1:'.length)}`, 'n1']);
+    const toolStep = `tool:n1:${tool.calls[0]?.idempotencyKey?.slice('e1:n1:'.length)}`;
+    // The intent is journaled before the tool runs, then replaced by its result.
+    expect(checkpoints.saved.map((entry) => [entry.stepId, entry.state])).toEqual([[toolStep, 'started'], [toolStep, 'completed'], ['n1', 'completed']]);
+    expect(checkpoints.saved[0]?.metadata).toEqual({ tool: 'lookup', idempotencyKey: tool.calls[0]?.idempotencyKey });
   });
 
   it('records each tool call and its result on the node, for judges to score', async () => {
@@ -487,7 +490,8 @@ describe('ManifestGraphExecutor tool calls', () => {
     const tool = buildTool('lookup', () => ({ sent: true }), TO_SCHEMA);
     const { registry, authorizer } = buildToolRegistry([tool]);
     const checkpoints = new MemoryCheckpoints();
-    checkpoints.failSaveAfter = 1;
+    // The tool's intent and result are journaled; the node checkpoint is not.
+    checkpoints.failSaveAfter = 2;
     const options = { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
 
     const crashed = await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', buildManifest([lookupNode('n1', SEND_ONCE)]), options);
@@ -522,7 +526,8 @@ describe('ManifestGraphExecutor tool calls', () => {
     const tool = buildTool('lookup', () => ({ sent: true }), TO_SCHEMA);
     const { registry, authorizer } = buildToolRegistry([tool]);
     const checkpoints = new MemoryCheckpoints();
-    checkpoints.failSaveAfter = 1;
+    // The tool's intent and result are journaled; the node checkpoint is not.
+    checkpoints.failSaveAfter = 2;
     const options = { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
     const manifest = buildManifest([lookupNode('n1', SEND_ONCE)]);
 
@@ -540,11 +545,50 @@ describe('ManifestGraphExecutor tool calls', () => {
     expect(JSON.stringify(replay.requests[crashedRequests + 1]?.body.messages)).toContain('sent');
   });
 
+  it('re-sends a call whose result never reached the journal with the same idempotency key, so the tool can deduplicate', async () => {
+    const tool = buildTool('lookup', () => ({ sent: true }), TO_SCHEMA);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+    // The intent is journaled; the crash hits after the tool ran, before its result was journaled.
+    checkpoints.failSaveAfter = 1;
+    const options = { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
+    const manifest = buildManifest([lookupNode('n1', SEND_ONCE)]);
+
+    const crashed = await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', manifest, options);
+    expect(crashed.status).toBe('failed');
+    expect(checkpoints.list('e1').map((entry) => entry.state)).toEqual(['started']);
+
+    checkpoints.failSaveAfter = Number.POSITIVE_INFINITY;
+    const evidence = new RecordingEvidence();
+    const resumed = await buildExecutorHarness({ ...claudeDeps(replay), evidence }).executor.execute('hash', manifest, options);
+
+    expect(resumed.status).toBe('completed');
+    // Sent again with the same key: a tool with side effects deduplicates on it.
+    expect(tool.calls).toHaveLength(2);
+    expect(tool.calls[1]?.idempotencyKey).toBe(tool.calls[0]?.idempotencyKey);
+    expect(evidence.payloads('tool.called')[0]).toMatchObject({ success: true, resumedUnfinished: true });
+  });
+
+  it('does not run a tool whose intent the journal cannot record', async () => {
+    const tool = buildTool('lookup', () => ({ sent: true }), TO_SCHEMA);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+    checkpoints.failSaveAfter = 0;
+
+    const trace = await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', buildManifest([lookupNode('n1', SEND_ONCE)]), {
+      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints,
+    });
+
+    expect(tool.calls).toHaveLength(0);
+    expect(trace.status).toBe('failed');
+  });
+
   it('does not replay a journaled tool result once the tool\'s permission has been revoked', async () => {
     const tool = buildTool('lookup', () => ({ sent: true }), TO_SCHEMA);
     const { registry, authorizer } = buildToolRegistry([tool]);
     const checkpoints = new MemoryCheckpoints();
-    checkpoints.failSaveAfter = 1;
+    // The tool's intent and result are journaled; the node checkpoint is not.
+    checkpoints.failSaveAfter = 2;
     const manifest = buildManifest([lookupNode('n1', SEND_ONCE)]);
     const options = { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
 

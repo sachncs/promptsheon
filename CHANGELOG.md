@@ -103,6 +103,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A tool call was journaled only after the tool returned, so a crash between
+  a tool's side effect and that write left no trace and a resumed run repeated
+  the call unknowingly. The executor now journals each call's intent, with its
+  idempotency key, before invoking the tool (migration 089 adds the `started`
+  checkpoint state), and does not run a tool whose intent cannot be recorded.
+  A resumed run re-sends an unfinished call with the same key, so a tool with
+  side effects can deduplicate it, and evidence marks the call
+  `resumedUnfinished`. A tool result that cannot be journaled is now logged
+  instead of silently ignored.
 - Shutting down closed the database under running evolutions: self-evolve
   cycles were never awaited, and goal-evolution jobs ignored the worker's stop
   signal, so their outcome and spend were lost. An evolution can now be stopped

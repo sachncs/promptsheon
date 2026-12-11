@@ -1640,7 +1640,8 @@
     "packages/shared/db/migrations/085_execution_attempts.up.sql",
     "packages/shared/db/migrations/086_manifest_run_jobs.up.sql",
     "packages/shared/db/migrations/087_goal_evolution_jobs.up.sql",
-    "packages/shared/db/migrations/088_run_events.up.sql"
+    "packages/shared/db/migrations/088_run_events.up.sql",
+    "packages/shared/db/migrations/089_tool_call_intents.up.sql"
   ],
   "frontendRoutes": [
     {

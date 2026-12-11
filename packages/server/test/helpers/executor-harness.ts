@@ -1,3 +1,4 @@
+import type { CheckpointState } from '../../src/application/execution-ports.js';
 import type { AppConfig, Manifest, SubCapabilityManifest, SseEvent } from '@promptsheon/shared';
 import type { Model, BaseModelConfig } from '@strands-agents/sdk';
 import { ManifestGraphExecutor, type ExecuteOptions, type ExecutionTrace } from '../../src/agents/executor/executor.js';
@@ -17,7 +18,7 @@ export class MemoryCheckpoints {
   readonly saved: Array<Parameters<NonNullable<ExecuteOptions['checkpoints']>['save']>[0]> = [];
   failSaveAfter = Number.POSITIVE_INFINITY;
 
-  list(executionId: string): Array<{ stepId: string; state: 'completed' | 'failed'; output: string; metadata: Record<string, unknown> }> {
+  list(executionId: string): Array<{ stepId: string; state: CheckpointState; output: string; metadata: Record<string, unknown> }> {
     const latest = new Map<string, (typeof this.saved)[number]>();
     for (const entry of this.saved) if (entry.executionId === executionId) latest.set(entry.stepId, entry);
     return [...latest.values()].map((entry) => ({ stepId: entry.stepId, state: entry.state, output: entry.output, metadata: entry.metadata }));

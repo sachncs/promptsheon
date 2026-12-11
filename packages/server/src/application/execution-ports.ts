@@ -31,9 +31,11 @@ export interface ToolInvocationContext {
   signal: AbortSignal;
   /**
    * Stable key (`executionId:nodeId:name:inputHash:ordinal`) identifying one
-   * model tool call. It does not change when a resumed node re-runs its model,
-   * so side-effecting tools can use it to deduplicate a call repeated after a
-   * crash.
+   * model tool call. It does not change when a resumed node re-runs its model.
+   * The executor journals the call's intent before invoking the tool, so a
+   * crash after the tool's side effect but before its result was journaled
+   * re-sends the call with the same key. A tool with side effects must
+   * deduplicate on it.
    */
   idempotencyKey?: string;
 }
@@ -78,10 +80,16 @@ export class ToolRegistry {
   }
 }
 
+/**
+ * State of a journaled step: `started` marks a tool call recorded before it
+ * ran and not yet finished; `completed` and `failed` are final for the attempt.
+ */
+export type CheckpointState = 'started' | 'completed' | 'failed';
+
 /** One persisted execution step, as returned by a {@link CheckpointPort}. */
 export interface CheckpointEntry {
   stepId: string;
-  state: 'completed' | 'failed';
+  state: CheckpointState;
   output: string;
   /** Step accounting (`totalTokens`, `costUsd`, ...) saved with the checkpoint. */
   metadata?: Record<string, unknown>;
@@ -91,7 +99,7 @@ export interface CheckpointEntry {
 export interface CheckpointSaveInput {
   executionId: string;
   stepId: string;
-  state: 'completed' | 'failed';
+  state: CheckpointState;
   output: string;
   metadata: Record<string, unknown>;
 }
