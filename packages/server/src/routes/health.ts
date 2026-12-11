@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { HealthService } from '../application/health-service.js';
+import { requireAdmin } from '../middleware/admin.js';
 
 /**
  * Registers the health HTTP routes on the Fastify app. Serves `GET /api/health`, `GET /api/ready`.
  *
  * Both paths are public, so they report only whether the server can serve: never gateway, cache
- * or rate-limiter internals.
+ * or rate-limiter internals. Admins read the schema version from `GET /api/admin/schema`.
  */
 export function registerHealthRoutes(app: FastifyInstance, service: HealthService) {
   app.get('/api/health', async (_request, reply) => {
@@ -31,6 +32,8 @@ export function registerHealthRoutes(app: FastifyInstance, service: HealthServic
       });
     }
   });
+
+  app.get('/api/admin/schema', { preHandler: requireAdmin() }, async (_request, reply) => reply.send(service.schema()));
 
   app.get('/api/ready', async (_request, reply) => {
     try {

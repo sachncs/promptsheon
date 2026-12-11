@@ -28,6 +28,11 @@ export class SqliteHealthProbe implements HealthProbe {
     return typeof row === 'object' && row !== null && 'ok' in row && row.ok === 1;
   }
 
+  /** The schema version this process serves. */
+  servedSchemaVersion(): number {
+    return this.expectedSchemaVersion;
+  }
+
   /** The highest migration version applied to the database; 0 when none is. */
   schemaVersion(): number {
     return schemaVersion(this.db);

@@ -73,3 +73,40 @@ describe('GET /api/health', () => {
     expect(Object.keys(res.json<Record<string, unknown>>()).sort()).toEqual(['db', 'status', 'timestamp']);
   });
 });
+
+describe('GET /api/admin/schema', () => {
+  let db: Database.Database;
+  let app: FastifyInstance;
+
+  beforeEach(async () => {
+    db = new Database(':memory:');
+    await runMigrations(db);
+    app = Fastify({ logger: false });
+    app.addHook('onRequest', async (request) => {
+      const role = request.headers['x-test-role'];
+      if (role === 'admin' || role === 'editor') request.orgContext = { userId: 'u1', orgId: 'org-1', role };
+    });
+    registerHealthRoutes(app, new HealthService(new SqliteHealthProbe(db)));
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    await app.close();
+    db.close();
+  });
+
+  it('tells an admin the database schema version and whether it is the one served', async () => {
+    const { schemaVersion } = await runMigrations(db);
+    const current = await app.inject({ method: 'GET', url: '/api/admin/schema', headers: { 'x-test-role': 'admin' } });
+    expect(current.json()).toEqual({ schemaVersion, servedSchemaVersion: schemaVersion, current: true });
+
+    db.prepare("INSERT INTO _migrations (version, name, applied_at) VALUES (9999, '9999_future.up.sql', 'now')").run();
+    const changed = await app.inject({ method: 'GET', url: '/api/admin/schema', headers: { 'x-test-role': 'admin' } });
+    expect(changed.json()).toEqual({ schemaVersion: 9999, servedSchemaVersion: schemaVersion, current: false });
+  });
+
+  it('is not served to other roles or anonymous callers', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/admin/schema', headers: { 'x-test-role': 'editor' } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/admin/schema' })).statusCode).toBe(401);
+  });
+});

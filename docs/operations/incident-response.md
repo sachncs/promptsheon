@@ -108,6 +108,10 @@ or raw prompts into an incident ticket.
    beside the database, where `<N>` is the schema version it was taken at.
    The server refuses to start on a database whose schema is newer than its
    own migrations, so roll the release back together with the database.
+   An admin can read the running server's schema with `GET /api/admin/schema`:
+   `schemaVersion` is the database's, `servedSchemaVersion` the one the
+   process started on, and `current` is false when they differ (`/api/ready`
+   then reports not ready).
 
 4. Run the relevant server, evidence, queue, backup, and CAS tests. Repeat
    `/api/health` and `/api/ready` checks, then run the browser suite, which

@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (401 anonymously, 403 for other roles); first-run onboarding is unchanged.
 
 ### Added
+- `GET /api/admin/schema` reports, to admins only, the database's schema
+  version, the version the running server serves, and whether they match.
 - Prompt-cache report per capability. The cost ledger now keeps each call's
   prompt tokens and cache reads and writes (migration 091), and
   `GET /api/analytics/prompt-cache?days=1..7` reports each capability's hit

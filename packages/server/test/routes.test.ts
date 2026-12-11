@@ -53,7 +53,7 @@ describe('Fastify routes', () => {
     const unhealthyApp = Fastify({ logger: false });
     registerHealthRoutes(
       unhealthyApp,
-      new HealthService({ ping: () => false, quickCheck: () => false }),
+      new HealthService({ ping: () => false, quickCheck: () => false, schemaVersion: () => 1, servedSchemaVersion: () => 1 }),
     );
     await unhealthyApp.ready();
 
@@ -72,7 +72,7 @@ describe('Fastify routes', () => {
     const notReadyApp = Fastify({ logger: false });
     registerHealthRoutes(
       notReadyApp,
-      new HealthService({ ping: () => true, quickCheck: () => false }),
+      new HealthService({ ping: () => true, quickCheck: () => false, schemaVersion: () => 1, servedSchemaVersion: () => 1 }),
     );
     await notReadyApp.ready();
 
@@ -90,7 +90,7 @@ describe('Fastify routes', () => {
     const drainingApp = Fastify({ logger: false });
     registerHealthRoutes(
       drainingApp,
-      new HealthService({ ping: () => true, quickCheck: () => true }, () => false),
+      new HealthService({ ping: () => true, quickCheck: () => true, schemaVersion: () => 1, servedSchemaVersion: () => 1 }, () => false),
     );
     await drainingApp.ready();
 

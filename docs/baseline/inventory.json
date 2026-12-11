@@ -557,6 +557,11 @@
     {
       "file": "packages/server/src/routes/health.ts",
       "method": "GET",
+      "path": "/api/admin/schema"
+    },
+    {
+      "file": "packages/server/src/routes/health.ts",
+      "method": "GET",
       "path": "/api/ready"
     },
     {
