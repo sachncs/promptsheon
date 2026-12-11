@@ -332,16 +332,25 @@ export class LlmRouter {
           headers: { Authorization: `Bearer ${req.apiKey}` },
         }, req.baseUrl);
         return { latencyMs: Date.now() - started, model: req.model };
-      case 'anthropic':
+      case 'anthropic': {
         // baseUrl lets operators point at any Anthropic-compatible endpoint
         // (LiteLLM, MiniMax, custom proxy); then ANTHROPIC_BASE_URL, then the API.
-        await this.probeHttp(this.anthropicProbe(
-          'anthropic',
-          'Anthropic',
-          `${(req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? 'https://api.anthropic.com').replace(/\/$/, '')}/v1/messages`,
-          req,
-        ), req.baseUrl);
+        const compatibleBase = req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'];
+        if (compatibleBase === undefined) {
+          // The API's model lookup checks the key and the model without billing a message.
+          await this.probeHttp({
+            provider: 'anthropic',
+            label: 'Anthropic',
+            url: `${ANTHROPIC_API_BASE}/v1/models/${encodeURIComponent(req.model)}`,
+            method: 'GET',
+            headers: anthropicHeaders(req.apiKey ?? ''),
+          }, undefined);
+        } else {
+          // Compatible endpoints may not serve the model lookup, so they get a one-message probe.
+          await this.probeHttp(this.anthropicProbe('anthropic', 'Anthropic', `${compatibleBase.replace(/\/$/, '')}/v1/messages`, req), req.baseUrl);
+        }
         return { latencyMs: Date.now() - started, model: req.model };
+      }
       case 'bedrock':
         return this.probeBedrock(req, started);
       case 'custom':
@@ -494,7 +503,7 @@ export class LlmRouter {
         return { provider: 'openai', format: 'openai', label: 'OpenAI', url: `${base}/v1/chat/completions`, headers: openAiHeaders(apiKey) };
       }
       case 'anthropic': {
-        const base = (req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? 'https://api.anthropic.com').replace(/\/$/, '');
+        const base = (req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? ANTHROPIC_API_BASE).replace(/\/$/, '');
         const apiKey = req.apiKey ?? this.liveCredentials?.anthropicApiKey ?? process.env['ANTHROPIC_API_KEY'] ?? '';
         if (!apiKey) throw configurationError('anthropic', 'Anthropic API key missing');
         return { provider: 'anthropic', format: 'anthropic', label: 'Anthropic', url: `${base}/v1/messages`, headers: anthropicHeaders(apiKey) };
@@ -656,6 +665,9 @@ export class LlmRouter {
     return { latencyMs: Date.now() - started, model: req.model };
   }
 }
+
+/** Anthropic's own API, used when no compatible endpoint is configured. */
+const ANTHROPIC_API_BASE = 'https://api.anthropic.com';
 
 function openAiHeaders(apiKey: string): Record<string, string> {
   return { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' };

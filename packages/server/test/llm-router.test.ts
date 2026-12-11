@@ -60,6 +60,31 @@ describe('LlmRouter', () => {
     fetchMock.mockRestore();
   });
 
+  it('checks an Anthropic key and model with the free model lookup, not a billed message', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ id: 'claude-haiku-5-5' }), { status: 200 }));
+    vi.stubEnv('ANTHROPIC_BASE_URL', undefined);
+    const router = new LlmRouter(undefined, undefined, undefined, { allowUnpricedModels: true });
+    try {
+      await expect(router.probe({ provider: 'anthropic', apiKey: 'test-key', model: 'claude-haiku-5-5' })).resolves.toMatchObject({ model: 'claude-haiku-5-5' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith('https://api.anthropic.com/v1/models/claude-haiku-5-5', expect.objectContaining({ method: 'GET' }));
+    } finally {
+      fetchMock.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('probes an Anthropic-compatible endpoint with one message, since it may not serve the model lookup', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ content: [] }), { status: 200 }));
+    const router = new LlmRouter(undefined, undefined, undefined, { allowUnpricedModels: true });
+    try {
+      await router.probe({ provider: 'anthropic', apiKey: 'test-key', model: 'proxy-model', baseUrl: 'https://proxy.example' });
+      expect(fetchMock).toHaveBeenCalledWith('https://proxy.example/v1/messages', expect.objectContaining({ method: 'POST' }));
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it('uses provider-reported token usage when completion metadata is available', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({
