@@ -15,6 +15,7 @@ import { IntentQuestions } from '@/components/intent/intent-questions';
 import { IntentExamples } from '@/components/intent/intent-examples';
 import { intentStatusOf } from '@/components/intent/intent-status';
 import { IntentPlan } from '@/components/intent/intent-plan';
+import { IntentBuilds } from '@/components/intent/intent-builds';
 
 function describeGap(gap: IntentGap): string {
   switch (gap.kind) {
@@ -165,6 +166,13 @@ export default function IntentPage() {
               {makePlan.isPending ? 'Planning…' : plan.data ? `Plan version ${confirmedSeq} again` : `Plan version ${confirmedSeq}`}
             </Button>
           )}
+        </Surface>
+      ) : null}
+
+      {confirmedSeq !== null ? (
+        <Surface>
+          <SurfaceHeader title="Builds" description="Capability versions built from this intent. A build of an older version is out of date and must be rebuilt." />
+          <IntentBuilds intentId={intentId} workspaceId={view.workspaceId} confirmedSeq={confirmedSeq} canBuild={planIsCurrent} />
         </Surface>
       ) : null}
     </div>

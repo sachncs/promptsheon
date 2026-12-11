@@ -7,7 +7,7 @@ const REQUEST = 'An agent that reads each new customer review of our app and tag
 const ANSWER = 'Yes, assume that.';
 
 test.describe('tier 14: intents', () => {
-  test('drafts an intent from a request, answers its questions, reviews its examples, confirms it and plans its agents', async ({ page, baseURL }) => {
+  test('drafts an intent from a request, answers its questions, reviews its examples, confirms it, plans its agents and builds them', async ({ page, baseURL }) => {
     test.setTimeout(claudeTimeout(90_000) * 4);
     if (!baseURL) throw new Error('baseURL not provided');
     const admin = await bootstrapAdminViaApi(baseURL, {
@@ -21,6 +21,11 @@ test.describe('tier 14: intents', () => {
       data: { name: `Tier 14 workspace ${Date.now()}`, organization: admin.orgName },
     });
     expect(workspace.ok(), await workspace.text()).toBeTruthy();
+    const project = await api.post('/api/projects', {
+      headers: { Authorization: `Bearer ${admin.apiKey}` },
+      data: { workspaceId: ((await workspace.json()) as { id: string }).id, name: 'Reviews', description: '' },
+    });
+    expect(project.ok(), await project.text()).toBeTruthy();
     await api.dispose();
 
     await clearClientState(page);
@@ -68,6 +73,16 @@ test.describe('tier 14: intents', () => {
     await expect(page.getByRole('listitem', { name: /^Agent / }).first()).toBeVisible({ timeout: claudeTimeout(30_000) });
     await expect(page.getByText(/held back to test the result/)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Plan version/ })).toHaveCount(0);
+
+    // Build the plan: the build names the intent version it came from.
+    await expect(page.getByText('Nothing has been built from this intent yet.')).toBeVisible();
+    await page.getByLabel('New capability name').fill('Review tagger');
+    await page.getByRole('button', { name: /^Build version \d+$/ }).click();
+    const built = page.getByRole('listitem', { name: /^Build of version \d+$/ });
+    await expect(built).toContainText('Capability version 1');
+    // The person who made a build cannot grant the access it asks for.
+    await built.getByRole('button', { name: 'Grant' }).first().click();
+    await expect(page.getByRole('alert').filter({ hasText: 'maker-checker' })).toBeVisible();
 
     await page.getByRole('link', { name: 'All intents' }).click();
     await expect(page.getByText(REQUEST)).toBeVisible();

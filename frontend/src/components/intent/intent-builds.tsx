@@ -1,0 +1,117 @@
+'use client';
+
+import * as React from 'react';
+import Link from 'next/link';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { intentApi, projectApi, type IntentBuildView } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { QueryError } from '@/components/brand/query-error';
+import { ThemedSelect } from '@/components/brand/themed-select';
+
+const GRANT_LABEL = { pending: 'Waiting for a decision', granted: 'Granted', denied: 'Denied' } as const;
+
+/**
+ * What was built from an intent and building it again: each build names the
+ * intent version it came from and is flagged once a later version is
+ * confirmed, with the access it asked for and the releases made from it.
+ */
+export function IntentBuilds({ intentId, workspaceId, confirmedSeq, canBuild }: {
+  intentId: string;
+  workspaceId: string;
+  confirmedSeq: number;
+  /** Whether the confirmed version has a current plan to build. */
+  canBuild: boolean;
+}) {
+  const qc = useQueryClient();
+  const key = ['intents', 'builds', intentId];
+  const builds = useQuery({ queryKey: key, queryFn: () => intentApi.builds(intentId) });
+  const projects = useQuery({ queryKey: ['projects', 'intent', workspaceId], queryFn: () => projectApi.list(workspaceId).then((r) => r.data) });
+  const [projectId, setProjectId] = React.useState('');
+  const [name, setName] = React.useState('');
+  const chosenProject = projectId || projects.data?.[0]?.id || '';
+
+  const build = useMutation({
+    mutationFn: () => intentApi.build(intentId, { seq: confirmedSeq, projectId: chosenProject, capabilityName: name.trim() }),
+    onSuccess: () => {
+      setName('');
+      void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+  const decide = useMutation({
+    mutationFn: ({ grantId, decision }: { grantId: string; decision: 'granted' | 'denied' }) => intentApi.decideGrant(intentId, grantId, decision),
+    onSuccess: (updated) => qc.setQueryData(key, updated),
+  });
+  const failure = build.error ?? decide.error;
+
+  return (
+    <div className="space-y-4 text-sm">
+      {failure ? <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-destructive">{getErrorMessage(failure)}</p> : null}
+      {builds.isError ? <QueryError message={builds.error} onRetry={() => void builds.refetch()} /> : null}
+      {builds.data?.length === 0 ? <p className="text-text-muted">Nothing has been built from this intent yet.</p> : null}
+      <ul className="space-y-3">
+        {builds.data?.map((item) => <BuildItem key={item.id} build={item} pending={decide.isPending} onDecide={(grantId, decision) => decide.mutate({ grantId, decision })} />)}
+      </ul>
+
+      {canBuild ? (
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            build.mutate();
+          }}
+        >
+          <div className="space-y-1">
+            <span className="block text-xs text-text-muted">Project</span>
+            <ThemedSelect
+              ariaLabel="Project"
+              value={chosenProject}
+              onValueChange={setProjectId}
+              options={(projects.data ?? []).map((project) => ({ value: project.id, label: project.name }))}
+              placeholder={projects.isLoading ? 'Loading projects…' : 'No projects in this workspace'}
+            />
+          </div>
+          <label className="space-y-1">
+            <span className="block text-xs text-text-muted">New capability name</span>
+            <Input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} />
+          </label>
+          <Button type="submit" disabled={build.isPending || !chosenProject || !name.trim()}>
+            {build.isPending ? 'Building…' : `Build version ${confirmedSeq}`}
+          </Button>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+
+function BuildItem({ build, pending, onDecide }: { build: IntentBuildView; pending: boolean; onDecide: (grantId: string, decision: 'granted' | 'denied') => void }) {
+  return (
+    <li aria-label={`Build of version ${build.seq}`} className="space-y-2 rounded-lg border border-border-subtle p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href={`/app/editor/${build.manifestHash}`} className="font-medium text-text-strong hover:underline">Capability version {build.version}</Link>
+        <span className="text-text-muted">from intent version {build.seq}</span>
+        {build.current ? null : <span className="rounded bg-warning/10 px-2 py-0.5 text-xs text-warning">Out of date: rebuild from the confirmed version</span>}
+      </div>
+      {build.releases.length > 0 ? (
+        <p className="text-text-muted">Released to {build.releases.map((release) => `${release.environment} (${release.status})`).join(', ')}</p>
+      ) : null}
+      {build.grants.length > 0 ? (
+        <ul className="space-y-1">
+          {build.grants.map((grant) => (
+            <li key={grant.id} className="flex flex-wrap items-center gap-2">
+              <span><span className="font-mono">{grant.access}</span> {grant.resource}</span>
+              <span className="text-text-muted">{GRANT_LABEL[grant.status]}</span>
+              {grant.status === 'pending' ? (
+                <>
+                  <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => onDecide(grant.id, 'granted')}>Grant</Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => onDecide(grant.id, 'denied')}>Deny</Button>
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
