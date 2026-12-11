@@ -55,10 +55,13 @@ class FakeExecutor {
   calls: Array<{ hash: string; executionId: string; inputs: Record<string, unknown>; organizationId?: string }> = [];
   costPerCall = 0;
   delayMs = 0;
+  /** Calls after this many never return, standing in for a process that died mid-run. */
+  hangFromCall = Number.POSITIVE_INFINITY;
   nodeStatus: 'completed' | 'failed' = 'failed';
 
   async execute(hash: string, manifest: Manifest, options: { executionId: string; inputs: Record<string, unknown>; organizationId?: string }): Promise<ExecutionTrace> {
     this.calls.push({ hash, executionId: options.executionId, inputs: options.inputs, ...(options.organizationId ? { organizationId: options.organizationId } : {}) });
+    if (this.calls.length > this.hangFromCall) await new Promise(() => undefined);
     if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     const output = manifest.nodes[0]?.manifest.prompt.systemPrompt ?? '';
     return {
@@ -281,6 +284,31 @@ describe('GoalBasedEvolutionAgent', { timeout: TEST_TIMEOUT_MS }, () => {
       expect(result.proposals).toHaveLength(1);
       expect(result.iterations).toBe(2);
       expect(replay.requests).toHaveLength(1);
+    });
+
+    it('saves the finished iterations and their spend before the run ends, so a crash mid-run keeps them', async () => {
+      const repo = new GoalEvolutionRepo(db);
+      executor.costPerCall = 0.25;
+      // An iteration makes three executions (the run, then one per case). The
+      // candidate's never return: the run is stuck in iteration 2, as if its process had died.
+      executor.hangFromCall = 3;
+      const { agent } = datasetAgent((prompt) => (prompt === 'v1' ? 0.3 : 1), {
+        reviserModel: reviser(),
+        config: liveConfig(),
+        mutationProposalRepo: new MutationProposalRepo(db),
+        goalEvolutionRepo: repo,
+      });
+      void agent.evolve('h', datasetManifest(), scoped);
+      const deadline = Date.now() + 5_000;
+      while (executor.calls.length < 4 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(executor.calls.length).toBe(4);
+
+      const saved = repo.findByManifestHash('org-1', 'h')?.state;
+      expect(saved?.history).toHaveLength(1);
+      expect(saved?.iteration).toBe(1);
+      expect(saved?.bestScore).toBeCloseTo(0.3);
+      // The baseline's executions were charged; the stuck candidate's are not yet.
+      expect(saved?.totalCost).toBeGreaterThan(0);
     });
 
     it('returns the best scored manifest, never the last unscored or worse revision', async () => {

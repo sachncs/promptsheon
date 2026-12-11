@@ -279,6 +279,21 @@ export class GoalBasedEvolutionAgent {
     let baseline: ScoredManifest | null = null;
     let lastError: string | undefined;
     let passed = false;
+    // Saved after every iteration, not only when the run ends, so a crash
+    // keeps the iterations that finished and the spend they cost.
+    const saveProgress = (): void => {
+      const resultHash = baseline?.hash ?? manifestHash;
+      this.saveState(options.organizationId, manifestHash, {
+        currentHash: resultHash,
+        bestHash: resultHash,
+        bestScore: baseline?.score ?? 0,
+        iteration: history.length,
+        history: history.map((entry) => ({ iteration: entry.iteration, score: entry.score, manifestHash: entry.manifestHash, at: entry.timestamp })),
+        ...(baseline ? { bestManifest: baseline.manifest } : {}),
+        totalCost: context.meter.spentUsd,
+        snapshots: snapshots.slice(-MAX_SNAPSHOTS),
+      });
+    };
 
     for (let i = 0; i < options.maxIterations; i++) {
       const spentBefore = context.meter.spentUsd;
@@ -321,6 +336,7 @@ export class GoalBasedEvolutionAgent {
       };
       history.push(record);
       snapshots.push({ iteration: i + 1, manifestHash: scored.hash, manifest: scored.manifest, score: scored.score, timestamp: record.timestamp });
+      saveProgress();
 
       const threshold = passThresholdOf(options, manifest);
       if (!candidate) {
@@ -346,16 +362,8 @@ export class GoalBasedEvolutionAgent {
     if (passed && best) this.broadcast(options.organizationId, 'evolution_passed', { iteration: history.length, score: best.score });
 
     const resultHash = best?.hash ?? manifestHash;
-    this.saveState(options.organizationId, manifestHash, {
-      currentHash: resultHash,
-      bestHash: resultHash,
-      bestScore: best?.score ?? 0,
-      iteration: history.length,
-      history: history.map((entry) => ({ iteration: entry.iteration, score: entry.score, manifestHash: entry.manifestHash, at: entry.timestamp })),
-      ...(best ? { bestManifest: best.manifest } : {}),
-      totalCost: context.meter.spentUsd,
-      snapshots: snapshots.slice(-MAX_SNAPSHOTS),
-    });
+    // A run that stopped mid-iteration (an error, the budget) spent money its last save missed.
+    saveProgress();
     return {
       passed,
       manifestHash: resultHash,

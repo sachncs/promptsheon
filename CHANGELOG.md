@@ -95,6 +95,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- Goal evolution saved its state only when a run ended, so a crash mid-run
+  lost every finished iteration's history and score, and the spend they cost.
+  The state is now saved after every iteration, so a crash keeps the finished
+  iterations and their spend.
 - A manifest run (`POST /api/executions`) ran its whole DAG inside the HTTP
   request, so a crash or deploy lost every completed node's output and spend
   and left no record. Each run is now a durable job (migration 086): its
