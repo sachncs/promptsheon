@@ -492,7 +492,7 @@ async function main() {
     }),
     knowledgeDeps: {
       knowledge: knowledgeService,
-      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate }),
+      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink }),
       adminOnly,
     },
     signingDeps: {

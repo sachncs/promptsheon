@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Agent, BeforeModelCallEvent, FunctionTool, StructuredOutputError, type Model } from '@strands-agents/sdk';
 import { invokeAgent, ModelRefusedError, ModelTruncatedError } from '../model-call.js';
 import { z } from 'zod';
@@ -11,6 +11,9 @@ import {
 import type { KnowledgeService } from '../../application/knowledge-service.js';
 import type { StoredConcept } from '../../repos/knowledge.js';
 import { createKnowledgeToolAdapters } from '../../tools/knowledge.js';
+import { ToolRegistry, type ToolAuthorizer } from '../../application/execution-ports.js';
+import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
+import { hashTelemetry } from '../../observability/redaction.js';
 import { modelToolName } from '../../tools/model-tool-name.js';
 import { costCapRefusalOf, type SpendGate } from '../../hardening/cost-caps.js';
 import { meteredModelFactory } from '../spend-gated-model.js';
@@ -119,6 +122,8 @@ export interface CuratorDeps {
   modelFactory?: () => Model;
   /** Caps and books the curator's model spend; share the process-wide gate. */
   spend?: SpendGate;
+  /** Receives one `tool.called` evidence event per knowledge tool call. */
+  evidence?: Pick<EvidenceRecorder, 'record'>;
 }
 
 /** Ledger capability curator spend is booked under. */
@@ -161,17 +166,41 @@ export class KnowledgeCuratorAgent {
   private async modelProposals(organizationId: string, title: string, text: string, producer: string): Promise<KnowledgeConceptInput[]> {
     const knowledge = this.deps.knowledge;
     const existingIds = new Set(knowledge.catalog(organizationId).map((entry) => entry.id));
-    const tools = createKnowledgeToolAdapters(knowledge).map((adapter) => new FunctionTool({
+    const adapters = createKnowledgeToolAdapters(knowledge);
+    const registry = new ToolRegistry();
+    for (const adapter of adapters) registry.register(adapter);
+    const curatorTools = new Set(adapters.map((adapter) => adapter.name));
+    // The curator reads only its own organization's knowledge, through the same registry as every other tool call.
+    const authorizer: ToolAuthorizer = { authorize: (name, toolOrganization) => curatorTools.has(name) && toolOrganization === organizationId };
+    const correlationId = randomUUID();
+    const tools = adapters.map((adapter) => new FunctionTool({
       name: modelToolName(adapter.name),
       description: adapter.description,
       inputSchema: adapter.inputSchema,
       callback: async (input, context) => {
         const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
-        return JSON.stringify(await adapter.invoke(record, {
+        const inputHash = hashTelemetry(record);
+        const startedAt = Date.now();
+        const recordCall = (payload: Record<string, unknown>): void => this.deps.evidence?.record({
+          eventType: 'tool.called',
           organizationId,
-          executionId: `curation:${context.toolUse.toolUseId}`,
-          signal: context.cancelSignal ?? new AbortController().signal,
-        }));
+          correlationId,
+          stepId: CURATOR_CAPABILITY,
+          payload: { name: adapter.name, inputHash, latencyMs: Date.now() - startedAt, ...payload },
+        });
+        try {
+          const result = await registry.invoke(adapter.name, record, {
+            organizationId,
+            executionId: `curation:${context.toolUse.toolUseId}`,
+            signal: context.cancelSignal ?? new AbortController().signal,
+          }, authorizer);
+          const serialized = JSON.stringify(result) ?? 'null';
+          recordCall({ success: true, outputHash: hashTelemetry(result), outputLength: serialized.length });
+          return serialized;
+        } catch (error) {
+          recordCall({ success: false, error: error instanceof Error ? error.name : 'unknown' });
+          throw error;
+        }
       },
     }));
     const model = meteredModelFactory({

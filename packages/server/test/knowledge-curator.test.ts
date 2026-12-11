@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AppendEvidenceInput } from '../src/repos/evidence.js';
 import type Database from 'better-sqlite3';
 import { KnowledgeConceptInputSchema } from '@promptsheon/shared';
 import { KnowledgeService } from '../src/application/knowledge-service.js';
@@ -83,9 +84,19 @@ describe('KnowledgeCuratorAgent', () => {
     // so Claude proposes one of these IDs, is told it exists, and repairs.
     const pending = ['policies/refunds', 'policies/refund-policy', 'policies/zephyr-refund', 'policies/zephyr-refunds', 'policies/zephyr-refund-policy'];
     knowledge.proposeDrafts(ORG, pending.map((id) => KnowledgeConceptInputSchema.parse({ id, type: 'Policy', title: `Pending ${id}` })), 'promptsheon-curator/earlier', []);
-    const curator = new KnowledgeCuratorAgent(claudeConfig, { knowledge, modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS) });
+    const evidence: AppendEvidenceInput[] = [];
+    const curator = new KnowledgeCuratorAgent(claudeConfig, {
+      knowledge,
+      modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS),
+      evidence: { record: (input) => { evidence.push(input); } },
+    });
 
     const { drafts } = await curator.curate(ORG, { title: 'Refund policy', text: REFUND_POLICY });
+    // Every knowledge lookup went through the tool registry and was recorded, as hashes only.
+    expect(evidence.length).toBeGreaterThan(0);
+    expect(evidence.every((event) => event.eventType === 'tool.called' && event.organizationId === ORG)).toBe(true);
+    expect(evidence.map((event) => event.payload)).toContainEqual(expect.objectContaining({ name: 'knowledge.search', success: true, inputHash: expect.any(String), outputHash: expect.any(String) }));
+    expect(JSON.stringify(evidence)).not.toContain('zephyr');
     expect(drafts.length).toBeGreaterThan(0);
     expect(drafts.every((draft) => draft.status === 'draft')).toBe(true);
     expect(drafts.map((draft) => draft.id).filter((id) => id === 'products/zephyr' || pending.includes(id))).toEqual([]);

@@ -68,7 +68,7 @@ const NON_AGENT_CALLS: ReadonlyArray<readonly [file: string, receiver: string]> 
   ['agents/model-call.ts', 'agent.invoke'],
   ['agents/model.ts', 'super.stream'],
   ['agents/spend-gated-model.ts', 'this.inner.stream'],
-  ['agents/knowledge/curator.ts', 'adapter.invoke'],
+  ['agents/knowledge/curator.ts', 'registry.invoke'],
   ['agents/executor/executor.ts', 'this.deps.modelAdapter!.invoke'],
   ['agents/executor/executor.ts', 'call.toolRegistry.invoke'],
   ['application/execution-ports.ts', 'tool.invoke'],
