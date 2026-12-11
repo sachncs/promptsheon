@@ -7,6 +7,9 @@ import { AuditReplicationService } from '../src/application/audit-replication-se
 import { AuditChain } from '../src/audit/chain.js';
 import type { AuditReplicationFrame } from '../src/application/audit-replication-service.js';
 import { buildTestDb } from './helpers/db.js';
+import { authMiddleware } from '../src/middleware/auth.js';
+import { ApiKeyRepo } from '../src/repos/api-key.js';
+import type { AppConfig } from '@promptsheon/shared';
 
 function seedUser(db: Database.Database): void {
   db.prepare(
@@ -152,5 +155,54 @@ describe('audit replication routes on a replica', () => {
     expect(denied.statusCode).toBe(401);
     expect(allowed.statusCode).toBe(200);
     expect(allowed.json()).toEqual({ lastRowid: 1, lastHash: frame!.entry.entryHash });
+  });
+});
+
+describe('audit replication behind the auth middleware', () => {
+  const config = (ingestToken?: string): AppConfig => ({
+    server: { port: 8080, host: '127.0.0.1', dbPath: ':memory:', casPath: '.cas', frontendPath: '', corsOrigin: '', logLevel: 'info', nodeEnv: 'test', fipsMode: false },
+    llm: { defaultProvider: 'anthropic', defaultModel: 'm', apiKeyEnvVar: 'ANTHROPIC_API_KEY', maxRetries: 1, timeoutMs: 1000 },
+    auth: { enabled: true, jwtSecret: '' },
+    selfEvolve: { enabled: false, defaultCooldownSec: 900, maxConcurrent: 1 },
+    auditReplica: ingestToken === undefined ? { enabled: false } : { enabled: true, ingestToken },
+  });
+
+  async function serve(replica: Database.Database, ingestToken?: string): Promise<FastifyInstance> {
+    const chain = new AuditChain(replica);
+    const app = Fastify({ logger: false });
+    registerErrorHandler(app);
+    app.addHook('onRequest', authMiddleware(config(ingestToken), new ApiKeyRepo(replica)));
+    registerAuditRoutes(app, {
+      auditChain: chain,
+      replication: new AuditReplicationService(chain),
+      ...(ingestToken === undefined ? {} : { replicaIngestToken: ingestToken }),
+    });
+    await app.ready();
+    return app;
+  }
+
+  it("lets the primary's replicator through with the ingest token, which is not an API key", async () => {
+    const replica = buildTestDb();
+    seedUser(replica);
+    const app = await serve(replica, TOKEN);
+    const [frame] = primaryFrames(1);
+
+    const ingest = await app.inject({ method: 'POST', url: '/api/audit/ingest', payload: frame!, headers: { authorization: `Bearer ${TOKEN}` } });
+    const forged = await app.inject({ method: 'GET', url: '/api/audit/replication-state', headers: { authorization: 'Bearer not-the-token' } });
+
+    expect(ingest.statusCode).toBeLessThan(300);
+    expect(forged.statusCode).toBe(401);
+    expect(replica.prepare('SELECT COUNT(*) AS n FROM audit_entries').get()).toEqual({ n: 1 });
+    await app.close();
+    replica.close();
+  });
+
+  it('keeps the replication paths behind API-key auth on a server that is not a replica', async () => {
+    const replica = buildTestDb();
+    const app = await serve(replica);
+    const state = await app.inject({ method: 'GET', url: '/api/audit/replication-state', headers: { authorization: `Bearer ${TOKEN}` } });
+    expect(state.statusCode).toBe(401);
+    await app.close();
+    replica.close();
   });
 });

@@ -19,6 +19,8 @@ declare module 'fastify' {
 
 const BOOTSTRAP_PREFIX = '/api/bootstrap/';
 const SCIM_PREFIX = '/api/scim/v2/';
+/** Routes of an audit replica; they check the replication token themselves. */
+const AUDIT_REPLICATION_PATHS = new Set(['/api/audit/ingest', '/api/audit/replication-state']);
 const PUBLIC_PATHS = new Set([
   '/api/openapi.json',
   '/api/health',
@@ -108,6 +110,13 @@ export function authMiddleware(
       return;
     }
     const path = request.url.split('?')[0] ?? '';
+    // The primary's replicator presents the replica's ingest token, not an API
+    // key; the replication routes verify it, and exist only when it is set.
+    if (config.auditReplica?.ingestToken && AUDIT_REPLICATION_PATHS.has(path)) {
+      request.userId = 'audit-replicator';
+      request.orgContextBypass = true;
+      return;
+    }
     if (PUBLIC_PATHS.has(path)) {
       request.userId = 'public';
       request.orgContextBypass = true;

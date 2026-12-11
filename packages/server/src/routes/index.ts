@@ -123,6 +123,8 @@ export interface AppDeps {
   nodeEnvironment: string;
   isAcceptingTraffic?: () => boolean;
   scimBearerToken?: string;
+  /** Token the primary's audit replicator presents; set only on an audit replica, whose ingest routes it enables. */
+  auditReplicaIngestToken?: string;
   scimOrganizationId?: string;
   authEnabled: boolean;
   db: Database.Database;
@@ -312,6 +314,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerAuditRoutes(app, {
     auditChain: deps.auditChain,
     replication: new AuditReplicationService(deps.auditChain),
+    ...(deps.auditReplicaIngestToken === undefined ? {} : { replicaIngestToken: deps.auditReplicaIngestToken }),
   });
   registerUserRoutes(app, {
     userRepo: deps.userRepo,

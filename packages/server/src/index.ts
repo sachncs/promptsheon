@@ -398,6 +398,7 @@ async function main() {
     nodeEnvironment: config.server.nodeEnv,
     isAcceptingTraffic: () => acceptingTraffic,
     scimBearerToken: config.auth.scimBearerToken,
+    ...(config.auditReplica?.ingestToken === undefined ? {} : { auditReplicaIngestToken: config.auditReplica.ingestToken }),
     scimOrganizationId: config.auth.scimOrganizationId,
     authEnabled: config.auth.enabled,
     db,

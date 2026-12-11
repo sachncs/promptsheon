@@ -26,6 +26,9 @@ function unused(): never {
   return proxy as never;
 }
 
+/** Optional settings the composition reads as plain values rather than collaborators. */
+const UNSET_SETTINGS = new Set<string>(['auditReplicaIngestToken']);
+
 /**
  * Registers every route through the real composition (`registerRoutes`) over
  * real repositories, so a tenant-scoped route that the composition wires
@@ -61,7 +64,11 @@ describe('tenant-scoped routes through the route composition', () => {
       allowUnpricedModels: false,
     };
     const deps = new Proxy(real, {
-      get: (target, property: string) => (property in target ? target[property as keyof AppDeps] : unused()),
+      get: (target, property: string) => {
+        if (property in target) return target[property as keyof AppDeps];
+        // Optional settings read as unset, as on a server that does not configure them.
+        return UNSET_SETTINGS.has(property) ? undefined : unused();
+      },
     }) as AppDeps;
 
     app = Fastify({ logger: false });
