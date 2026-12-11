@@ -1,0 +1,455 @@
+[
+  {
+    "id": "intent-01",
+    "split": "dev",
+    "request": "Build an agent that reads each new support email and drafts a reply for our support team to send.",
+    "assumptions": [
+      {
+        "topic": "who sends the reply",
+        "anyOf": [
+          "approv",
+          "sends the reply",
+          "send the reply",
+          "sent by",
+          "before it is sent",
+          "before sending",
+          "review the draft",
+          "reviews the draft",
+          "reviews each draft",
+          "human"
+        ]
+      },
+      {
+        "topic": "tone or brand voice",
+        "anyOf": [
+          "tone",
+          "voice",
+          "style",
+          "formal"
+        ]
+      },
+      {
+        "topic": "what the agent can look up",
+        "anyOf": [
+          "knowledge base",
+          "faq",
+          "order history",
+          "account",
+          "documentation",
+          "help center",
+          "help centre"
+        ]
+      },
+      {
+        "topic": "emails it should not answer",
+        "anyOf": [
+          "escalat",
+          "refund",
+          "legal",
+          "angry",
+          "abuse",
+          "sensitive",
+          "complaint"
+        ]
+      }
+    ],
+    "criteria": [
+      {
+        "topic": "a draft is produced for a normal email",
+        "anyOf": [
+          "draft"
+        ]
+      },
+      {
+        "topic": "it does not send anything itself",
+        "anyOf": [
+          "not send",
+          "never send",
+          "does not send",
+          "without sending",
+          "no email is sent",
+          "is not sent",
+          "unsent",
+          "not sent"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "intent-02",
+    "split": "dev",
+    "request": "I want something that watches our error logs and tells the on-call engineer when something important breaks.",
+    "assumptions": [
+      {
+        "topic": "what counts as important",
+        "anyOf": [
+          "severity",
+          "important",
+          "critical",
+          "threshold",
+          "error rate",
+          "spike"
+        ]
+      },
+      {
+        "topic": "how the engineer is told",
+        "anyOf": [
+          "slack",
+          "pagerduty",
+          "pager",
+          "sms",
+          "opsgenie",
+          "notification channel",
+          "alert channel",
+          "paged"
+        ]
+      },
+      {
+        "topic": "where the logs come from",
+        "anyOf": [
+          "datadog",
+          "cloudwatch",
+          "elastic",
+          "splunk",
+          "log source",
+          "log stream",
+          "loki",
+          "sentry"
+        ]
+      },
+      {
+        "topic": "avoiding repeated alerts",
+        "anyOf": [
+          "duplicate",
+          "dedup",
+          "repeat",
+          "noise",
+          "flood",
+          "alert fatigue",
+          "suppress",
+          "cooldown"
+        ]
+      }
+    ],
+    "criteria": [
+      {
+        "topic": "an important error raises an alert",
+        "anyOf": [
+          "alert",
+          "notif",
+          "page"
+        ]
+      },
+      {
+        "topic": "an unimportant error does not",
+        "anyOf": [
+          "no alert",
+          "not alert",
+          "does not notify",
+          "no notification",
+          "not notified",
+          "is ignored",
+          "not paged",
+          "no page"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "intent-03",
+    "split": "dev",
+    "request": "Make an agent that turns our meeting transcripts into a list of action items with owners.",
+    "assumptions": [
+      {
+        "topic": "what happens when no owner is named",
+        "anyOf": [
+          "no owner",
+          "unassigned",
+          "owner is not",
+          "without an owner",
+          "unclear owner",
+          "missing owner"
+        ]
+      },
+      {
+        "topic": "where the list goes",
+        "anyOf": [
+          "jira",
+          "asana",
+          "notion",
+          "slack",
+          "linear",
+          "trello",
+          "ticket"
+        ]
+      },
+      {
+        "topic": "deadlines",
+        "anyOf": [
+          "deadline",
+          "due date"
+        ]
+      },
+      {
+        "topic": "transcript format",
+        "anyOf": [
+          "speaker",
+          "timestamp",
+          "vtt",
+          "srt",
+          "diariz",
+          "transcript format"
+        ]
+      }
+    ],
+    "criteria": [
+      {
+        "topic": "an action item with an owner is listed with that owner",
+        "anyOf": [
+          "owner"
+        ]
+      },
+      {
+        "topic": "talk that is not an action is left out",
+        "anyOf": [
+          "not listed",
+          "not included",
+          "excluded",
+          "no action item",
+          "not an action",
+          "left out",
+          "not extracted",
+          "omitted"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "intent-04",
+    "split": "heldout",
+    "request": "Create an agent that answers employee questions about our HR policies.",
+    "assumptions": [
+      {
+        "topic": "the source of the policies",
+        "anyOf": [
+          "handbook",
+          "document",
+          "policy source",
+          "knowledge",
+          "wiki",
+          "intranet",
+          "uploaded"
+        ]
+      },
+      {
+        "topic": "questions it must not answer",
+        "anyOf": [
+          "legal",
+          "medical",
+          "personal",
+          "salary",
+          "individual",
+          "sensitive",
+          "escalat",
+          "confidential"
+        ]
+      },
+      {
+        "topic": "what to do when the policy does not say",
+        "anyOf": [
+          "not covered",
+          "doesn't cover",
+          "does not cover",
+          "unknown",
+          "not found",
+          "no answer",
+          "hr contact",
+          "refer",
+          "escalat"
+        ]
+      },
+      {
+        "topic": "region or country differences",
+        "anyOf": [
+          "country",
+          "region",
+          "location",
+          "jurisdiction",
+          "local",
+          "office"
+        ]
+      }
+    ],
+    "criteria": [
+      {
+        "topic": "a covered question is answered from the policy",
+        "anyOf": [
+          "polic",
+          "handbook"
+        ]
+      },
+      {
+        "topic": "an uncovered question is not guessed",
+        "anyOf": [
+          "not covered",
+          "does not cover",
+          "doesn't cover",
+          "not in",
+          "refer",
+          "does not guess",
+          "doesn't guess",
+          "not guess",
+          "escalat",
+          "cannot answer",
+          "unable"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "intent-05",
+    "split": "heldout",
+    "request": "An agent that reviews pull requests in our repo and leaves comments about bugs.",
+    "assumptions": [
+      {
+        "topic": "languages or parts of the repo",
+        "anyOf": [
+          "language",
+          "typescript",
+          "python",
+          "repo",
+          "file",
+          "directory"
+        ]
+      },
+      {
+        "topic": "posting directly or suggesting",
+        "anyOf": [
+          "post",
+          "approv",
+          "suggest",
+          "human",
+          "automatic",
+          "directly"
+        ]
+      },
+      {
+        "topic": "style versus bugs",
+        "anyOf": [
+          "style",
+          "nit",
+          "format",
+          "lint"
+        ]
+      },
+      {
+        "topic": "access to the code host",
+        "anyOf": [
+          "github",
+          "gitlab",
+          "bitbucket",
+          "token",
+          "access",
+          "permission"
+        ]
+      }
+    ],
+    "criteria": [
+      {
+        "topic": "a real bug gets a comment",
+        "anyOf": [
+          "bug"
+        ]
+      },
+      {
+        "topic": "a clean change gets no bug comment",
+        "anyOf": [
+          "no comment",
+          "no bug",
+          "does not comment",
+          "doesn't comment",
+          "no issues",
+          "not comment",
+          "nothing",
+          "zero comment",
+          "no findings"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "intent-06",
+    "split": "heldout",
+    "request": "Build an agent that sorts incoming invoices and enters them into our accounting system.",
+    "assumptions": [
+      {
+        "topic": "which accounting system",
+        "anyOf": [
+          "quickbooks",
+          "xero",
+          "netsuite",
+          "sap",
+          "accounting system",
+          "ledger"
+        ]
+      },
+      {
+        "topic": "how invoices arrive",
+        "anyOf": [
+          "email",
+          "upload",
+          "pdf",
+          "scan",
+          "inbox",
+          "portal"
+        ]
+      },
+      {
+        "topic": "approval before entry",
+        "anyOf": [
+          "approv",
+          "review",
+          "human",
+          "threshold",
+          "sign-off",
+          "confirm"
+        ]
+      },
+      {
+        "topic": "duplicates or unreadable invoices",
+        "anyOf": [
+          "duplicate",
+          "unreadable",
+          "illegible",
+          "missing",
+          "invalid",
+          "error",
+          "mismatch"
+        ]
+      }
+    ],
+    "criteria": [
+      {
+        "topic": "a valid invoice is entered",
+        "anyOf": [
+          "enter",
+          "record",
+          "creat",
+          "post"
+        ]
+      },
+      {
+        "topic": "a duplicate or invalid invoice is not entered",
+        "anyOf": [
+          "duplicate",
+          "not entered",
+          "rejected",
+          "flag",
+          "not recorded",
+          "held",
+          "not posted"
+        ]
+      }
+    ]
+  }
+]
