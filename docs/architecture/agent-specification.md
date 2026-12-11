@@ -94,6 +94,13 @@ node fails, and a knowledge curation whose proposals contain one saves
 nothing. Each refusal records a `secret.leaked` evidence event that says
 where the secret was found, never the secret itself.
 
+Before a node calls its model it records `context.assembled`: each piece of
+its prompt in reading order, with its source (`system-prompt`, `user-input`,
+`upstream:<node id>`), how far it is trusted (`authored`, `caller`,
+`model-output`, or `untrusted` when the upstream node had read a flagged
+tool result), its length and its hash, never its text. A run whose nodes
+called a model without this record fails the evidence-completeness check.
+
 To see what a set of permissions would allow before giving them to an
 agent, open **Permissions** in the app, or `POST /api/permissions/simulate`
 with `tools`, `network`, `filesystem` and `secrets`: it returns the decision

@@ -5,6 +5,8 @@ type DagEdge = Manifest['edges'][number];
 
 /** One named value delivered to a node from an upstream node. */
 export interface UpstreamInput {
+  /** Id of the upstream node the value came from. */
+  source: string;
   /** Name the value is presented under in the downstream prompt. */
   name: string;
   /** Text handed to the downstream node. */
@@ -35,11 +37,11 @@ export const WHOLE_OUTPUT_FIELD = '$';
  */
 export function resolveEdgeInputs(edge: DagEdge, upstreamOutput: string): UpstreamInput[] {
   const entries = Object.entries(edge.mapping);
-  if (entries.length === 0) return [{ name: edge.from, text: upstreamOutput }];
+  if (entries.length === 0) return [{ source: edge.from, name: edge.from, text: upstreamOutput }];
   let parsed: unknown;
   let parsedOnce = false;
   return entries.map(([name, field]) => {
-    if (field === WHOLE_OUTPUT_FIELD) return { name, text: upstreamOutput };
+    if (field === WHOLE_OUTPUT_FIELD) return { source: edge.from, name, text: upstreamOutput };
     if (!parsedOnce) {
       parsedOnce = true;
       try {
@@ -53,7 +55,7 @@ export function resolveEdgeInputs(edge: DagEdge, upstreamOutput: string): Upstre
       if (value === null || typeof value !== 'object' || !Object.hasOwn(value, segment)) throw new EdgeMappingError(edge, field);
       value = (value as Record<string, unknown>)[segment];
     }
-    return { name, text: typeof value === 'string' ? value : JSON.stringify(value) };
+    return { source: edge.from, name, text: typeof value === 'string' ? value : JSON.stringify(value) };
   });
 }
 
@@ -80,4 +82,43 @@ export function buildNodeUserMessage(node: DagNode, inputsJson: string, upstream
  */
 export function buildNodePrompt(node: DagNode, inputsJson: string, upstream: readonly UpstreamInput[]): string {
   return `${node.manifest.prompt.systemPrompt}\n\n${buildNodeUserMessage(node, inputsJson, upstream)}`;
+}
+
+/**
+ * How far a piece of a node's context may be trusted: `authored` text was
+ * written by the agent's owner, `caller` text came with the run request,
+ * `model-output` text was written by an upstream node, and `untrusted` text
+ * came from an upstream node that had read a flagged tool result.
+ */
+export type ContextTrust = 'authored' | 'caller' | 'model-output' | 'untrusted';
+
+/** One piece of a node's prompt, described without its text. */
+export interface ContextSegment {
+  /** `system-prompt`, `user-input`, or `upstream:<node id>`. */
+  source: string;
+  trust: ContextTrust;
+  /** Length of the text in characters. */
+  chars: number;
+  /** Hash of the text, so a segment can be matched to a stored value without storing it. */
+  hash: string;
+}
+
+/**
+ * Describes the pieces of one node's prompt in the order the model reads
+ * them: the system prompt, the user input, then each upstream value.
+ * `taintedSources` holds the upstream node ids whose output is untrusted.
+ */
+export function describeNodeContext(
+  node: DagNode,
+  inputsJson: string,
+  upstream: readonly UpstreamInput[],
+  taintedSources: ReadonlySet<string>,
+  hash: (text: string) => string,
+): ContextSegment[] {
+  const segment = (source: string, trust: ContextTrust, text: string): ContextSegment => ({ source, trust, chars: text.length, hash: hash(text) });
+  return [
+    segment('system-prompt', 'authored', node.manifest.prompt.systemPrompt),
+    segment('user-input', 'caller', inputsJson),
+    ...upstream.map((entry) => segment(`upstream:${entry.source}`, taintedSources.has(entry.source) ? 'untrusted' : 'model-output', entry.text)),
+  ];
 }

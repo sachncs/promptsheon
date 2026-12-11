@@ -10,7 +10,7 @@ import { attachCallCostMeter } from './call-cost-meter.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { ProviderError, countsAgainstCircuit } from '../../llm/provider-error.js';
 import { isTransientProviderError } from './error-classification.js';
-import { buildNodePrompt, buildNodeUserMessage, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
+import { buildNodePrompt, buildNodeUserMessage, describeNodeContext, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
 import { orderingEdges, validateDag } from './dag-validator.js';
 import { runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
 import { NotFoundError } from '@promptsheon/shared';
@@ -573,7 +573,7 @@ export class ManifestGraphExecutor {
         }, broadcast);
         const upstream = upstreamRaw.map((entry, index) => {
           const redacted = preCheck.redactedValues[index + 1];
-          return { name: entry.name, text: typeof redacted === 'string' ? redacted : entry.text };
+          return { ...entry, text: typeof redacted === 'string' ? redacted : entry.text };
         });
         this.recordEvidence(options, manifestHash, node.id, 'guardrail.decided', {
           phase: 'pre',
@@ -584,6 +584,10 @@ export class ManifestGraphExecutor {
         const redactedInputs = preCheck.redactedValues[0];
         const inputsJson = typeof redactedInputs === 'string' ? redactedInputs : JSON.stringify(options.inputs);
         const prompt = buildNodePrompt(node, inputsJson, upstream);
+        const taintedSources = new Set(upstream.map((entry) => entry.source).filter((source) => trace.nodeResults[source]?.tainted === true));
+        this.recordEvidence(options, manifestHash, node.id, 'context.assembled', {
+          segments: describeNodeContext(node, inputsJson, upstream, taintedSources, hashTelemetry),
+        });
 
         // Red-team scan: any configured pattern matching the inputs or an upstream output blocks
         // the node. The pattern set is global — see `hardening/redteam.ts` —
@@ -1200,7 +1204,7 @@ export class ManifestGraphExecutor {
     options: ExecuteOptions,
     agentHash: string,
     stepId: string,
-    eventType: 'model.called' | 'tool.called' | 'permission.decided' | 'guardrail.decided' | 'context.lost' | 'watchdog.tripped' | 'secret.leaked' | 'error.observed',
+    eventType: 'model.called' | 'tool.called' | 'permission.decided' | 'guardrail.decided' | 'context.assembled' | 'context.lost' | 'watchdog.tripped' | 'secret.leaked' | 'error.observed',
     payload: Record<string, unknown>,
   ): void {
     try {

@@ -299,6 +299,26 @@ describe('ManifestGraphExecutor data flow between nodes', () => {
     expect(sentPrompt(1)).toContain('"topic":"x"');
   });
 
+  it('records where each node\'s context came from and how far it is trusted, without the text', async () => {
+    const evidence = new RecordingEvidence();
+    const { executor } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay), evidence });
+    const manifest = buildManifest([claudeNode('a', SAY_ALPHA), claudeNode('b', SAY_BETA)], [{ from: 'a', to: 'b', mapping: {} }]);
+
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', inputs: { topic: 'x' } });
+
+    const contexts = evidence.events.filter((event) => event.eventType === 'context.assembled');
+    expect(contexts.map((event) => event.stepId)).toEqual(['a', 'b']);
+    const upstreamOutput = trace.nodeResults['a']?.output ?? '';
+    expect(contexts[1]?.payload).toEqual({
+      segments: [
+        { source: 'system-prompt', trust: 'authored', chars: SAY_BETA.length, hash: hashTelemetry(SAY_BETA) },
+        { source: 'user-input', trust: 'caller', chars: '{"topic":"x"}'.length, hash: hashTelemetry('{"topic":"x"}') },
+        { source: 'upstream:a', trust: 'model-output', chars: upstreamOutput.length, hash: hashTelemetry(upstreamOutput) },
+      ],
+    });
+    expect(JSON.stringify(contexts)).not.toContain(SAY_BETA);
+  });
+
   it('honours edge mapping by selecting a field of a JSON upstream output', async () => {
     const { executor } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay) });
     const emitJson = 'Reply with exactly this JSON and nothing else, without a code fence: {"summary":"short","meta":{"n":2}}';

@@ -279,7 +279,10 @@ describe('DurableExecutionService', () => {
           execute: async (_hash, _manifest, options) => {
             const scope = { organizationId: 'org1', workspaceId: 'ws1', correlationId: options.executionId, traceId: options.traceRunId ?? null, stepId: 'answer' };
             if (record.permission ?? true) sink.record({ ...scope, eventType: 'permission.decided', payload: { toolName: 'kb_search', allowed: true, policies: ['agent-calls-declared-tool'] } });
-            if (record.model) sink.record({ ...scope, eventType: 'model.called', payload: { model: 'claude-haiku-5-5' } });
+            if (record.model) {
+              sink.record({ ...scope, eventType: 'context.assembled', payload: { segments: [] } });
+              sink.record({ ...scope, eventType: 'model.called', payload: { model: 'claude-haiku-5-5' } });
+            }
             if (record.tool) sink.record({ ...scope, eventType: 'tool.called', payload: { name: 'kb_search', success: true } });
             return {
               status: 'completed',

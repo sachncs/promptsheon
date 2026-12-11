@@ -33,9 +33,10 @@ function field(payload: unknown, key: string): unknown {
  * The gaps in one run attempt's evidence record; empty when it is complete.
  *
  * A complete record has exactly one start and one terminal event matching
- * the outcome, a `model.called` event for every node that used tokens in
- * this attempt, a successful `tool.called` event for every tool call a node
- * made, and an allowing `permission.decided` event for every tool that ran.
+ * the outcome, a `model.called` and a `context.assembled` event for every
+ * node that used tokens in this attempt, a successful `tool.called` event
+ * for every tool call a node made, and an allowing `permission.decided`
+ * event for every tool that ran.
  * Nodes replayed from a checkpoint made no calls in this attempt.
  */
 export function recordGaps(outcome: AttemptOutcome, nodes: readonly ExecutedNode[], events: readonly RecordedEvent[]): string[] {
@@ -51,6 +52,9 @@ export function recordGaps(outcome: AttemptOutcome, nodes: readonly ExecutedNode
     const nodeEvents = events.filter((event) => event.stepId === node.nodeId);
     if (node.totalTokens > 0 && !nodeEvents.some((event) => event.eventType === 'model.called')) {
       gaps.push(`node ${node.nodeId} used ${node.totalTokens} tokens with no model.called event`);
+    }
+    if (node.totalTokens > 0 && !nodeEvents.some((event) => event.eventType === 'context.assembled')) {
+      gaps.push(`node ${node.nodeId} called a model with no context.assembled event`);
     }
     const recordedCalls = nodeEvents.filter((event) => event.eventType === 'tool.called' && field(event.payload, 'success') === true);
     for (const name of new Set(node.toolCalls)) {
