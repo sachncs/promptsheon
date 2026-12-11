@@ -1,27 +1,29 @@
 /**
- * Eval pass@k and pass^k — small pure-function utilities for the
- * suite runner. pass@k = probability at least one of n trials
- * succeeds; pass^k = probability all k trials succeed.
+ * Eval pass@k and pass^k, the unbiased estimators over `n` graded trials of
+ * which `successes` passed (Chen et al., 2021):
+ *
+ * - pass@k: the chance that at least one of `k` trials drawn without
+ *   replacement passes, `1 - C(n - c, k) / C(n, k)`.
+ * - pass^k: the chance that all `k` such trials pass, `C(c, k) / C(n, k)`,
+ *   the measure of an agent that must succeed every time.
+ *
+ * Both are 0 when there is nothing to estimate from: no trials, or `k`
+ * outside `1..n`.
  */
-
 export function passAtK(n: number, k: number, successes: number): number {
-  if (n <= 0) return 0;
-  if (k > n) return 0;
-  if (successes <= 0) return 0;
-  // 1 - C(s - k, n) / C(s, n) where s = successes
-  // ... we approximate with sample-based probability:
-  const trials: number[] = [];
-  for (let trial = 0; trial < n; trial++) {
-    // k successes among n trials; probability of at least k successes
-    let p = 1;
-    for (let i = 0; i < n; i++) {
-      p *= i < k ? successes / n : (n - successes) / n;
-    }
-    trials.push(p);
-  }
-  void trials;
-  // Closed-form: 1 - C(n - c, n - k) / C(n, c)  (with fallback)
-  return 1 - binom(n - successes, n - k) / binom(n, successes);
+  if (!estimable(n, k, successes)) return 0;
+  return 1 - binom(n - successes, k) / binom(n, k);
+}
+
+/** pass^k: the chance that `k` of the `n` trials, drawn without replacement, all pass. See {@link passAtK}. */
+export function passHatK(n: number, k: number, successes: number): number {
+  if (!estimable(n, k, successes)) return 0;
+  return binom(successes, k) / binom(n, k);
+}
+
+function estimable(n: number, k: number, successes: number): boolean {
+  return Number.isInteger(n) && Number.isInteger(k) && Number.isInteger(successes)
+    && n > 0 && k >= 1 && k <= n && successes >= 0 && successes <= n;
 }
 
 function binom(n: number, k: number): number {

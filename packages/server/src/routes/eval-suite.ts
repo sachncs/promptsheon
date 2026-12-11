@@ -124,6 +124,14 @@ export const RunSuiteSchema = z.object({
     )
     .min(1, 'a suite run needs at least one trial')
     .max(100, 'a suite run may contain at most 100 trials'),
+}).superRefine((body, context) => {
+  // pass@k and pass^k are estimated over the trials supplied, so n and k must fit them.
+  if (body.n !== undefined && body.n !== body.trials.length) {
+    context.addIssue({ code: 'custom', path: ['n'], message: `n must equal the number of trials (${body.trials.length})` });
+  }
+  if (body.k !== undefined && body.k > body.trials.length) {
+    context.addIssue({ code: 'custom', path: ['k'], message: `k must be at most the number of trials (${body.trials.length})` });
+  }
 });
 
 const GateSchema = z.object({

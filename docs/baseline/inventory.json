@@ -1754,7 +1754,8 @@
     "packages/shared/db/migrations/095_execution_pause.up.sql",
     "packages/shared/db/migrations/096_grant_expiry.up.sql",
     "packages/shared/db/migrations/097_agent_memory.up.sql",
-    "packages/shared/db/migrations/098_grant_limits.up.sql"
+    "packages/shared/db/migrations/098_grant_limits.up.sql",
+    "packages/shared/db/migrations/099_suite_pass_hat_k.up.sql"
   ],
   "frontendRoutes": [
     {

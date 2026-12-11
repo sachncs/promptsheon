@@ -28,7 +28,7 @@ describe('eval suite organization scope', () => {
       );
       CREATE TABLE eval_suite_runs (
         id TEXT PRIMARY KEY, suite_id TEXT NOT NULL, suite_version_id TEXT NOT NULL,
-        n INTEGER NOT NULL, k INTEGER NOT NULL, pass_at_k REAL NOT NULL DEFAULT 0,
+        n INTEGER NOT NULL, k INTEGER NOT NULL, pass_at_k REAL NOT NULL DEFAULT 0, pass_hat_k REAL NOT NULL DEFAULT 0,
         raw_score REAL NOT NULL DEFAULT 0, passed INTEGER NOT NULL DEFAULT 0,
         borderline_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL,
         started_at TEXT NOT NULL, finished_at TEXT, error TEXT
@@ -85,7 +85,7 @@ describe('eval suite organization scope', () => {
       runId: 'run-a', seq: 0, caseId: 'case-a', passed: true, weightedScore: 1,
       trial: { output: 'ok' }, graderResult: { results: [] },
     });
-    suites.finishRun({ id: 'run-a', passAtK: 1, rawScore: 1, passed: true, borderlineCount: 0, finishedAt: '2026-01-01' });
+    suites.finishRun({ id: 'run-a', passAtK: 1, passHatK: 1, rawScore: 1, passed: true, borderlineCount: 0, finishedAt: '2026-01-01' });
     expect(suites.listRunsInOrg('suite-a', 'org-a')[0]?.id).toBe('run-a');
     expect(suites.findRunInOrg('run-a', 'org-a')?.passed).toBe(true);
     expect(suites.listTrialResults('run-a')[0]?.caseId).toBe('case-a');

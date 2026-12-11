@@ -45,6 +45,7 @@ interface SuiteRunRow {
   n: number;
   k: number;
   pass_at_k: number;
+  pass_hat_k: number;
   raw_score: number;
   passed: number;
   borderline_count: number;
@@ -73,6 +74,7 @@ function toRun(row: SuiteRunRow): EvalSuiteRun {
     n: row.n,
     k: row.k,
     passAtK: row.pass_at_k,
+    passHatK: row.pass_hat_k,
     rawScore: row.raw_score,
     passed: Boolean(row.passed),
     borderlineCount: row.borderline_count,
@@ -349,6 +351,7 @@ export class EvalSuiteRepo {
   finishRun(input: {
     id: string;
     passAtK: number;
+    passHatK: number;
     rawScore: number;
     passed: boolean;
     borderlineCount: number;
@@ -356,10 +359,10 @@ export class EvalSuiteRepo {
   }): void {
     this.db.prepare(`
       UPDATE eval_suite_runs
-      SET pass_at_k = ?, raw_score = ?, passed = ?, borderline_count = ?,
+      SET pass_at_k = ?, pass_hat_k = ?, raw_score = ?, passed = ?, borderline_count = ?,
           status = 'completed', finished_at = ?, error = NULL
       WHERE id = ?
-    `).run(input.passAtK, input.rawScore, input.passed ? 1 : 0, input.borderlineCount, input.finishedAt, input.id);
+    `).run(input.passAtK, input.passHatK, input.rawScore, input.passed ? 1 : 0, input.borderlineCount, input.finishedAt, input.id);
   }
 
   failRun(id: string, error: string, finishedAt = new Date().toISOString()): void {

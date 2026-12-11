@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { passAtK, type EvalSuite, type EvalSuiteVersion, type GraderSpec } from '@promptsheon/shared';
+import { passAtK, passHatK, type EvalSuite, type EvalSuiteVersion, type GraderSpec } from '@promptsheon/shared';
 import type { ToolCallRecord } from '../evaluation/evaluators.js';
 
 /** A single externally supplied trial evaluated by a suite. */
@@ -15,7 +15,9 @@ export interface EvalTrial {
 /** Input accepted by a suite run. */
 export interface EvalSuiteRunInput {
   suiteVersionId?: string;
+  /** Number of trials; when given it must equal the number supplied. */
   n?: number;
+  /** Trials drawn per pass@k and pass^k estimate; at most the number of trials. */
   k?: number;
   /** The trials to grade; a run grades only what it is given. */
   trials: EvalTrial[];
@@ -76,7 +78,7 @@ export interface EvalSuiteRunStore {
     trial: Record<string, unknown>;
     graderResult: Record<string, unknown>;
   }): void;
-  finishRun(input: { id: string; passAtK: number; rawScore: number; passed: boolean; borderlineCount: number; finishedAt: string }): void;
+  finishRun(input: { id: string; passAtK: number; passHatK: number; rawScore: number; passed: boolean; borderlineCount: number; finishedAt: string }): void;
   failRun(id: string, error: string, finishedAt?: string): void;
 }
 
@@ -95,6 +97,7 @@ export type EvalSuiteRunResult =
         suiteVersionId: string;
         passThreshold: number;
         passAtK: number;
+        passHatK: number;
         rawScore: number;
         passed: boolean;
         borderlineCount: number;
@@ -156,7 +159,8 @@ export class EvalSuiteService {
     if (!version) return { kind: 'version-not-found' };
 
     const trials = input.trials;
-    const n = input.n ?? trials.length;
+    // The estimates are over the trials actually graded, never a caller-claimed count.
+    const n = trials.length;
     const k = input.k ?? 1;
     const runner = this.graders.create(version.graderConfig, organizationId);
     const runId = `run-${randomUUID()}`;
@@ -194,10 +198,12 @@ export class EvalSuiteService {
       });
     });
     const passAtKValue = passAtK(n, k, successes);
+    const passHatKValue = passHatK(n, k, successes);
     const passed = suitePasses(results.map(({ result }) => result), suite.passThreshold);
     this.runStore?.finishRun({
       id: runId,
       passAtK: passAtKValue,
+      passHatK: passHatKValue,
       rawScore,
       passed,
       borderlineCount: borderline.length,
@@ -217,6 +223,7 @@ export class EvalSuiteService {
         suiteVersionId: version.id,
         passThreshold: suite.passThreshold,
         passAtK: passAtKValue,
+        passHatK: passHatKValue,
         rawScore,
         passed,
         borderlineCount: borderline.length,

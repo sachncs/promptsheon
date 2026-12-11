@@ -118,7 +118,10 @@ export interface EvalSuiteRun {
   suiteVersionId: string;
   n: number;
   k: number;
+  /** Chance that at least one of `k` trials drawn from the run passes. */
   passAtK: number;
+  /** Chance that all `k` trials drawn from the run pass. */
+  passHatK: number;
   rawScore: number;
   passed: boolean;
   borderlineCount: number;

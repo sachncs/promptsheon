@@ -258,7 +258,10 @@ export interface EvalSuiteRun {
   suiteVersionId: string;
   n: number;
   k: number;
+  /** Chance that at least one of `k` trials drawn from the run passes. */
   passAtK: number;
+  /** Chance that all `k` trials drawn from the run pass. */
+  passHatK: number;
   rawScore: number;
   passed: boolean;
   borderlineCount: number;
@@ -656,6 +659,7 @@ const EvalSuiteRunSchema = z.object({
   n: z.number().int().positive(),
   k: z.number().int().positive(),
   passAtK: z.number().min(0).max(1),
+  passHatK: z.number().min(0).max(1),
   rawScore: z.number().min(0).max(1),
   passed: z.boolean(),
   borderlineCount: z.number().int().nonnegative(),

@@ -80,6 +80,7 @@ describe('EvalSuiteService', () => {
     if (result.kind !== 'success') return;
     expect(result.value.rawScore).toBeCloseTo(0.925);
     expect(result.value.passAtK).toBe(0.5);
+    expect(result.value.passHatK).toBe(0.5);
     expect(result.value.borderlineCount).toBe(1);
     const runId = result.value.runId;
     expect(runId).toMatch(/^run-/);
