@@ -1,0 +1,86 @@
+{
+  "name": "93dce58dc9c240d2642c0bafe8640013",
+  "recordedAt": "2026-12-11T08:55:01.996Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "# User input\n{}"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_01FuGq1WkZqnw9ZoNFZS47KL",
+              "name": "lookup",
+              "input": {
+                "to": "x"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01FuGq1WkZqnw9ZoNFZS47KL",
+              "content": "Error: simulated crash while saving checkpoint",
+              "is_error": true,
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You have a lookup tool. Call lookup exactly once with to set to \"x\". After its result, reply with exactly: all sent",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup",
+          "description": "tool lookup",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ]
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011Chuf7QvmMXWCYJJB8xGTR\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":480,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}     }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}              }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQShgkKEAgUGAI4AUIIdGhpbmtpbmcSDMFvMyo4pwiH6zGjFhoMMrWkhiIygwbKtyxOIjCWBcS5yK1QWcDyrpG44aP+6jdPtCsvNJtL4sTTKZywQRczSmSZJ7/fd3JI466YpJoqowijidv+6xGbtZHc0MApEC6q7D0WGam0qzMao+q0gelgun0McdKGUZjKJdDufESthxFrPAhGxqZRHq8DK/l0pmW7NHtHjVo6OWS2fJzZRMbEswA7WxjGDpOKFtn3sFq+HbmyHtgVBse0wPLGUof4sD0QHdgHxTJ/Cyhla8Wmhs6ZK5p1J7GAHMvq59Pte2ow9BJXLkCWArRp+HRjBfT8BQtIVQuDluYItfHzqlLJzfg19/FL/eO+A+R0oZeLhEYlU/NvDeqGNYk+Yqu6AJ6Sf4NIQy8snRMT5zFxKpXGFjbtdDQTWiUM4UwVB7S+CUom89Ba0X0mYDKwvB+yC6OnY+l9qUjvVQqjHaI0CgNQjnKK/XNqeTCMgX1KwyU+osO5RNXp5Hd4Le6LU0ArCmFdG8czEQLcAkY/7Yc7xy11eOaVlCQNPqp1s/G71JJl0K0GxdbCSkdPRjnxNLzFwJDWu2CQknokcHgFN37BlID5Qdfjsa4HxuXet7iITqlDFkA0yvr/wCOgkKob8uuVM8HqFII6jbevjjGH2zOg4fPcLazUW91wJ8Fypy/DiNz4trQYNPFZpLR6+wI/Uxx9Pbx2xrjHFCVkqxQQTKZdHuBR9jrGOVpJlOFyLVBE+hmxsytLEjCo09ObeoFp6Dh6pg7Q6wCDWpE/KEJdNaQR11Zd/IbJAKJN30J7up3lXxzxoBFnsSIG9A7kjIsBPLIBb2+0EvTsNLReP2E1QxZDJsWGCLO6/XuyLvmVtl/QaZ5Sh2V9GWaEvfbcasdgCtgnpNt77tT0P0F9YI7NT9JJ7wrbfij1k7b2doOg1XZsyv2N5zd8OJQ6CkOqlEbci5QiiHucDiJQN7mPB5MGUc1hakTkydQtLdDdOivjjfJbQVCOEi+SBoZ9cr7/IVeftJKx0/VtxAleLJaKhxSjHlbab3/ny8MsphHrtUlt8k5M0ZfbQmIgZdxO8fvFGYfnx93XYIpQzhTjnvwAumMaf4N9imDA0SvcPPlrlfn2cXy0jNGzvSkj4fn2z7jhUViT/+tPreansTyjZIB7Fg4N6N46LbkNJDKfmtABdEBf3filgKE9ooA8KFWfWN+ZXiut73tGMWHZeKwU3sM/cDMxeV1uJqKEN7+bTvM7VYqLy/fFMw1pLINU5kg57e9FU+PxgoukWFrWnyeb8GDkgJ8+epTLQ775+kt0mVt8pxri7bX/DCrmeh5rIm0/ZIXlRLth6E4BHGODlbSuPTmWUrjEJxGgN21OjA7sP/IHCQJ3Hg54JjTGBaGnaeW/S2oeFv4ECtope4BU0OiUnxCTs4LfK1c0c8xxGGeRynFHFXraaq3ZlhLaGeKfv9PrrdV5SBgJB8HJ3CTSUQMak375Lroghq/Go60tOrcQMGxExqVyOM5iWt8zbbwYtC59VaUYAQ==\"}           }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0             }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"The\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" lookup call failed with\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" the\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" error \\\"simulated crash while\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" saving checkpoint,\\\"\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" so nothing was sent.\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" I can\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" ret\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ry the lookup if\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" you want.\"}           }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1              }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":480,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":214,\"output_tokens_details\":{\"thinking_tokens\":167}}     }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"               }\n\n"
+  }
+}

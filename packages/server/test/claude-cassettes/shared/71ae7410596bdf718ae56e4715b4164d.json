@@ -1,0 +1,39 @@
+{
+  "name": "71ae7410596bdf718ae56e4715b4164d",
+  "recordedAt": "2026-12-11T08:53:35.556Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 8192,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"actual\":\"The capital of France is Paris.\",\"expected\":\"Name the capital of France in one short sentence.\",\"inputs\":{\"goal\":\"Name the capital of France in one short sentence.\"},\"context\":{\"manifestHash\":\"m1\"},\"toolCalls\":[]}"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are evaluating factual correctness. Score 0-1.\n\nRespond with a single JSON object and no other text: {\"score\": <number from 0 to 1>, \"passed\": <true exactly when score is at least 0.5>, \"reasoning\": \"<short reason>\"}.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011Chuf13uoqfgTq5XTGnAAB\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":181,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":3,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"} }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSzgYKEAgUGAI4AUIIdGhpbmtpbmcSDKM9aIn8gcvJ9WCgHxoM4TkMw1+c7wpLEDFVIjAPGtheauMLr7uDYRNrHwjrVMbAke3QxkRIisgVAcEoo6ods5xKFM8zHvTBNoIrrHQq6wW66q38AUVRnvYhTwNiGnkCMucbB7mVTW7LzgoSUscIS4q5Gi6l7iYqbZ6FCLIk7jbxHYoAFpv087PaC7VeO9vkKl1MoAU71i4pRsfrKjeaRXOyMeop8kO6FvF9+j2AJFg6epRZ6IXEmxyghWrlG2MqAQPTRHJxAqcjz0KnMyfBrLaibzSkwY7SY09A16ZrEm9HtOa6gXRGheunqCuwedp96ih0AdhIpwuHxltt8xKkFZx+sUyCDretSyZdm5Cm5Pqy1CHOEb/1PRaYg3j7ajLbW0lbeFBJb+OWlKbYtOWdhQvIlG01cgWQyqlGHWsn6i27hQz093YbNQ6c2rv8TsYoO3vxRjZXqjZfGH13N3dwTedgA1h0RyWa06V5EedYmywgr6Nhyw22X8Q0ZbR6bsqEPzpCpzjqurkp7ue9bwwZ5hIxKIzksrN2aWXMabrVM2uG4H/RR8xxrvrUMBeE0/u63m6XMta/EhiZ6MEcdq5wVexBaDp/iUvvTevfZgPufz2LroM3tIfH4DKd8T1DllsTLRbVXI0acdkBksg/p30H25cGkK1ZkgClNUjPPkwbkbmylHQ95DunKoIvZQQNRTp9Xqxpk1ucpJjcBxB8q11G5xKFohmXWDPHWYoXJ/17CjIDzYmEk4lajrgCfXgzKJWaMrKHkfeR8j+SxiIi8lt3QOOPAJn5GIHfjG4QpbeaZpU7hDaFtpw+GsAl+u9ck1Ah5wHXmsMESHX80LoPAmZI4g7D+dDsG6SCI34njRceKMrWzgROoJMh3lRWmkQo/aFYf5cjmySfcisUtDdMmivYWlLu6h7HOOhzRKPQPGGT0qAySOWcuJwlsJDh4EpGMy5bcyMLLfZrkR1t+4k1B0zNdEmVwK/JuDtSygDOPi4t4BEV+KJe7VqiSj6MsSzfdZJVECiMrti9ZOC/cnVJEx4X7iM7rnc3RpjymUNwtnuPau8z98aGeAdtMhmIfQI6aomIlUmHQhHLZla+3kUYAQ==\"}               }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0    }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"{\\\"score\\\":\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" 0\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\".97\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\", \\\"passed\\\": true, \\\"\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"reasoning\\\": \\\"The output\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" corre\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ctly states that the capital of\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" France is Paris, and it\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" f\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"its the request\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" for\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" a short\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" one-sentence answer.\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" The \"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"'expected' field rest\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ates the goal rather than gi\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ving a spec\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ific answer, but the output\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" satisfies that\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" goal.\\\"}\"}      }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1        }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":181,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":171,\"output_tokens_details\":{\"thinking_tokens\":78}}              }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+  }
+}

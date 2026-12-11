@@ -1,0 +1,101 @@
+{
+  "name": "128cf12a77caf6e5b7be0d8f029e982c",
+  "recordedAt": "2026-12-11T08:56:13.039Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 16,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "# User idea\n\ntriage incoming support requests\n\n# Constraints\n- Use exactly two sub-ideas and keep every description and suggestedPrompt under 15 words.\n# Task\n\nDecompose this idea into 2-7 sub-ideas. Output JSON matching the schema."
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are an Idea Decomposer. Your job is to take a user's free-form idea and identify the 2-7 distinct sub-ideas that, when combined, will achieve it.\n\nRules:\n- Each sub-idea must be a single, specialised concern (not overlapping with others)\n- Sub-ideas should be ordered: think about which must run before which\n- Give each sub-idea a stable, lowercase id (e.g. \"research\", \"draft\", \"review\", \"publish\")\n- The \"suggestedPrompt\" should be a starting system prompt draft for the agent that will handle this sub-idea\n- The goalCandidate is a single-sentence first draft — the GoalExtractor will refine it\n\nOutput a JSON object matching the requested schema.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "tools": [
+        {
+          "name": "strands_structured_output",
+          "description": "This tool MUST only be invoked as the last and final tool before returning the completed result to the caller.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "subIdeas": {
+                "minItems": 2,
+                "maxItems": 7,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "description": "Stable identifier for the sub-idea (e.g. \"research\", \"draft\", \"review\")"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "Short human-readable name (1-5 words)"
+                    },
+                    "description": {
+                      "type": "string",
+                      "description": "What this sub-idea is responsible for"
+                    },
+                    "suggestedPrompt": {
+                      "type": "string",
+                      "description": "Initial system prompt draft for the agent handling this sub-idea"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "description",
+                    "suggestedPrompt"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Sub-ideas that together achieve the user's idea"
+              },
+              "goalCandidate": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Candidate top-level goal string (refined by GoalExtractor)"
+              }
+            },
+            "required": [
+              "subIdeas",
+              "goalCandidate"
+            ],
+            "additionalProperties": false
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChufCj3KppY4pMPovi75X\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":165,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":908,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":2,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"} }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQS+gQKEAgUGAI4AUIIdGhpbmtpbmcSDMBexlov9Is2lUHABRoMdpWQjJT0Oealj54WIjBGrocf0VAQExSKDQ07C1YoAr6TRbLh6RwgQIhXsFO/Y2JHHxTAt8QFdT+hLd3055QqlwSkwUODkgd7JI/UNODDDDkFP2A2/UHRiBG4fFsePlBIJdmk38wmp6LWu4u6nQ9TI2xrU+Yv3jZBCeXJFbFoFJJWt7co/bPGmKUGs83R5dLL6arb0a5aEteXtkGwTTTFoRT08UgyJsDNACcYuKGm/O18vBe3Bh0I1Ucfn2cqzj+phSQkCjLvlVW12CHILk8KTX6y2tfCgAz9Clf7hh5H98M6qeNfLADnZaS3nCo+ceW7ngxMZE2MDFWQ4QXKSufedq+BYJWregySgkZHnnhPRemFV8oZUUht7oeCnf+o/57rL48pbWqgHF5RcFZQtbYlxOMa/MQpvPTpqHRhkBRfF2Uto12ZErLCbp9jZ/bPxZCxwqDPZ6T8qjRW2lgOsts2R832+XnVufb/xuE1IDSDNGcu3HunUb2ack/tH3IrH6McrQLXnl8DupA0sY+uQKAaRWuetJoTg7dqAjo7Z1YtKlQkAIR/e5TgaRADKxTLF4BiANouOep+zdiNTS6Rt16dddSJHGh3siQ6Lcs2oBXh+NSiepCsIGtonc2AJF/49I+kgW5e5rg0l9x/Akjhm8Mf2Yo050v10BTG9fPtx7Z4lmSpDFuBOvnehO2O3u//+R1rk3lZRLXXb3kcQXLg1/IkV2rgVelkRH8xSvruc+z8nXoPuTnunc1Z9EGvJPE0oQfM+/t0BBFASUvYLsdvfOECgu3RNOBves1nGAE=\"}       }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0          }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":165,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":908,\"output_tokens\":16,\"output_tokens_details\":{\"thinking_tokens\":16}}              }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"              }\n\n"
+  }
+}

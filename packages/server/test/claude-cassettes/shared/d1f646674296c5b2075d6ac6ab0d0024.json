@@ -1,0 +1,39 @@
+{
+  "name": "d1f646674296c5b2075d6ac6ab0d0024",
+  "recordedAt": "2026-12-11T08:56:25.233Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 2048,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"actual\":\"The capital of France is Paris.\",\"expected\":\"The capital of France is Paris.\",\"inputs\":{\"question\":\"What is the capital of France?\"}}"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You evaluate the quality of multi-turn interactions. Score 0-1 based on coherence across turns, retention of context, and user experience.\n\nRespond with a single JSON object and no other text: {\"score\": <number from 0 to 1>, \"passed\": <true exactly when score is at least 0.5>, \"reasoning\": \"<short reason>\"}.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChufDXmwQWKebmyZCrW3M\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":171,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":9,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}            }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQS8QgKEAgUGAI4AUIIdGhpbmtpbmcSDH9Mhsf3ohQAWba0dRoM3WioPn+h69wwIKQcIjAucZBq6ox6dOHE9uS2djazvenOxec7L3fNMRXE9jNP9IHHeKVWZ328IKrpPaJFg9wqjghcfiLVOoRtH4GOEp1e9TMVBc8KUHz+zku7hNjJ1aUm2m7SnhelraFcBWFCKymgaLWbi0+JCIyovMX0NoJ/6yq5pLJNcrk54T82UwjYHVyVuR0GUG2e+QKpF8ffBwmiZPlmS00Jb87ikjmdNoTyOJng0Z8UhMxkVzvNCYVCW23Z5JpkUIA6JAaSw7F0kjiaQsfctjEaEnJA/n4tsPiAVj/FEc2PQmv58epKaZ77vGwVspOQkZio8Nmi6F7lsa54mdm90Aqfzc97K12pzP233f0NSxUk2HdItr3hO+9Tw84175n8MrNhpawpAh+3KM+/S/1sCuNdaKWAhinLeD6yy3K/YNQcZTwcc3BDWC013J1G/Uas+xrjmVDYmPMl9qq2nAMjvY2STJRrZmNOP1d9C+430pCE2mV42eVWbQESxWgQWE8hj/KLf/oEn0n7uD/BBlebv1565o7TBx1mxKZmJnBJBTesov3tbU3cdPblvekFSP0irnXdaLiAKfPQPtLL2jtT0nXtvoSDCT6dH2d2s3ePuuwjh6g8HH1ZFl9s9a7JaWNBg1aijMtslxRV1jptKyS9tMz+z0dDlW04kiUzXSGEwACB1OdazILIF5pVdIrbnhQCCyAlkBikalAsTj1r3UUPn+bjaFoPoLvVUhC8AnK52EsjZc9ih8itrAKJhHTB+Dd1RA/ZDugrtX+veEn7gXJo1uVskWEQhDlz+eL6akgpTlReTRZpwa+bZ+UA+xBJLBaks0vYe8ib37nfNbDPmgctirkkEuW48jBZlLy/iAig9jnLfEiwbJ2gFxFdNXxHy84GbOhdN1h1+tE5AOTA3aBqbx83p7NCEfAYynpjV7XxUAQlDaAxTF3I1r9yV1EdkNjHL8FLOLdAQnhh/hZ/PG95ACZcw6MWVehYGumWqMCqXCO1SRshSlQFAhEuPIf8XD50r1SUMJbacoz/yrF1RmOmq62ZKlNwj724QOYtHfsqVbn4iaFO9gRkrq3pCCY6ZeUe3W2ElmPxjKxHTs6PBm/8NrD92glXHA5nTk9pCVAcU6XBo1zY+Nq4+mUXLPx3+O7IR32Oyz2Qvrrmocij5OV7ZV8fAJGzHCjJdm0lf2TvTDQ6F2Kq3chXtRoLRjlqtw7E/Dxi0SN5rdEOHu3cXYhQ+lTo/8nYl9VXkUB/iUQ7t0b2neU/HfSWaiESdwO+pXMMtFleOAiHKMoLqKAKgcyVsb55s5SXnxz8v/hd1tSsC1UGUvIjLE7fUBdZIg9n/VWI04RQFZm6n4nngzSDSrR2SDcJFh5T1tfr/p/CjXxnV10gQzUfOblxvJkOgvaHJKHsmAEkFbXW/PxaW/QFB8tOitnts7vJBfT2OfaFJ+nPXf7gtq+eD3MZt0tWHSEYAQ==\"}   }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0            }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"{\\\"score\\\": 0.\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"7, \\\"passed\\\": true,\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" \\\"reasoning\\\": \\\"The\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" response corre\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ctly answers the question and\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" matches the expected output, and\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" it\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" is concise and clear. The\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" input is a single tur\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"n,\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" so co\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"herence across\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" turns and context\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" retention cannot really\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" be assessed, which kee\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ps the score from\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" being hig\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"her.\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1        }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":171,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":280,\"output_tokens_details\":{\"thinking_tokens\":190}}    }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"               }\n\n"
+  }
+}

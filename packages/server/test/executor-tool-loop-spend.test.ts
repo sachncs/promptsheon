@@ -3,7 +3,7 @@ import type { CostLimitConfig } from '../src/hardening/cost-caps.js';
 import { estimateCallCostUsd } from '../src/hardening/cost-caps.js';
 import { DEFAULT_MAX_TURNS } from '../src/agents/executor/executor.js';
 import { buildNodePrompt } from '../src/agents/executor/prompt.js';
-import { computeCostUsd } from '../src/llm/pricing.js';
+import { computeCostUsd, type TokenUsage } from '../src/llm/pricing.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
@@ -47,12 +47,40 @@ function twoCallCap(node: ReturnType<typeof toolNode>): number {
 }
 
 /** USD and tokens of each model call, as the executor recorded them in evidence. */
-function modelCalls(evidence: RecordingEvidence): Array<{ costUsd: number; promptTokens: number; completionTokens: number }> {
-  return evidence.payloads('model.called').map((call) => ({
-    costUsd: Number(call['costUsd']),
-    promptTokens: Number(call['promptTokens']),
-    completionTokens: Number(call['completionTokens']),
-  }));
+interface ModelCall {
+  costUsd: number;
+  promptTokens: number;
+  completionTokens: number;
+  /** The call's usage as the provider bills it: plain input, cache reads and cache writes priced apart. */
+  usage: Required<TokenUsage>;
+}
+
+function modelCalls(evidence: RecordingEvidence): ModelCall[] {
+  return evidence.payloads('model.called').map((call) => {
+    const cacheReadInputTokens = Number(call['cacheReadTokens']);
+    const cacheWriteInputTokens = Number(call['cacheWriteTokens']);
+    return {
+      costUsd: Number(call['costUsd']),
+      promptTokens: Number(call['promptTokens']),
+      completionTokens: Number(call['completionTokens']),
+      usage: {
+        inputTokens: Number(call['promptTokens']) - cacheReadInputTokens - cacheWriteInputTokens,
+        outputTokens: Number(call['completionTokens']),
+        cacheReadInputTokens,
+        cacheWriteInputTokens,
+      },
+    };
+  });
+}
+
+/** The usage of several calls billed as if they were one. */
+function combined(calls: ModelCall[]): Required<TokenUsage> {
+  return {
+    inputTokens: sum(calls.map((call) => call.usage.inputTokens)),
+    outputTokens: sum(calls.map((call) => call.usage.outputTokens)),
+    cacheReadInputTokens: sum(calls.map((call) => call.usage.cacheReadInputTokens)),
+    cacheWriteInputTokens: sum(calls.map((call) => call.usage.cacheWriteInputTokens)),
+  };
 }
 
 function sum(values: number[]): number {
@@ -153,9 +181,12 @@ describe('tool-loop spend control', () => {
     expect(calls).toHaveLength(2);
     // No single call passes the long-prompt threshold, the loop together does.
     for (const call of calls) expect(call.promptTokens).toBeLessThan(LONG_PROMPT_THRESHOLD);
-    const loopUsage = { inputTokens: sum(calls.map((call) => call.promptTokens)), outputTokens: sum(calls.map((call) => call.completionTokens)) };
-    expect(loopUsage.inputTokens).toBeGreaterThan(LONG_PROMPT_THRESHOLD);
-    const perCallUsd = sum(calls.map((call) => computeCostUsd(CLAUDE_MODEL_ID, { inputTokens: call.promptTokens, outputTokens: call.completionTokens }) ?? Number.NaN));
+    expect(sum(calls.map((call) => call.promptTokens))).toBeGreaterThan(LONG_PROMPT_THRESHOLD);
+    // The second call re-sends the first turn, which it reads from the prompt cache.
+    expect(calls[0]?.usage.cacheWriteInputTokens).toBeGreaterThan(0);
+    expect(calls[1]?.usage.cacheReadInputTokens).toBeGreaterThan(0);
+    const loopUsage = combined(calls);
+    const perCallUsd = sum(calls.map((call) => computeCostUsd(CLAUDE_MODEL_ID, call.usage) ?? Number.NaN));
     expect(trace.nodeResults['n1']?.costUsd).toBeCloseTo(perCallUsd, 12);
     expect(perCallUsd).toBeLessThan(computeCostUsd(CLAUDE_MODEL_ID, loopUsage) ?? 0);
   });
@@ -188,15 +219,11 @@ describe('tool-loop model evidence', () => {
     });
 
     const calls = evidence.payloads('model.called');
+    const priced = modelCalls(evidence);
     expect(calls).toHaveLength(replay.requests.length);
     // Each entry carries one call's usage: summed, they make up the node's total rather than exceeding it.
     expect(sum(calls.map((call) => Number(call['promptTokens']) + Number(call['completionTokens'])))).toBe(trace.totalTokens);
-    for (const call of calls) {
-      expect(call['costUsd']).toBeCloseTo(
-        computeCostUsd(CLAUDE_MODEL_ID, { inputTokens: Number(call['promptTokens']), outputTokens: Number(call['completionTokens']) }) ?? Number.NaN,
-        12,
-      );
-    }
+    for (const call of priced) expect(call.costUsd).toBeCloseTo(computeCostUsd(CLAUDE_MODEL_ID, call.usage) ?? Number.NaN, 12);
     expect(calls.at(-1)).toMatchObject({ provider: 'anthropic', model: CLAUDE_MODEL_ID, outputLength: trace.nodeResults['n1']?.output.length });
     expect(calls.at(-1)?.['latencyMs']).toBeGreaterThanOrEqual(0);
   });

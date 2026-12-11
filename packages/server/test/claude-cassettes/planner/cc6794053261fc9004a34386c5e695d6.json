@@ -1,0 +1,81 @@
+{
+  "name": "cc6794053261fc9004a34386c5e695d6",
+  "recordedAt": "2026-12-11T08:56:07.422Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 16,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "# Goal\nAutomatically categorize, prioritize, and route 100% of incoming support requests to a single destination team from the defined team list, with each request receiving a category and priority label, as verified on a labeled evaluation set of at least 200 requests.\n\n# Sub-ideas\n- classify (Classify Requests): Assign exactly one category and one priority label (P1-P4) to every request with usable text, and flag every request missing required fields for manual review, so that category accuracy is at least 90% and priority accuracy is at least 85% on a labeled set of at least 200 requests.\n- route (Route Requests): Assign every classified request to exactly one team from the configured team list, with zero unrouted or unlisted-team assignments, and meet the 2-second p95 latency target across 1,000 sequential requests.\n\n# Acceptance criteria\n1. On a labeled evaluation set of at least 200 support requests, at least 90% of requests receive a category label that matches the gold category.\n2. On the same evaluation set, at least 85% of requests receive a priority label (one of: P1, P2, P3, P4) that matches the gold priority.\n3. On the same evaluation set, 100% of requests are assigned to exactly one destination team drawn from the configured team list, with zero requests left unrouted or routed to an unlisted team.\n4. Each request missing required fields (empty body or no text) is flagged for manual review rather than assigned a category, routed, or dropped, verified by a test with at least 10 such inputs.\n5. Processing latency for each request is under 2 seconds at the 95th percentile when measured over 1,000 sequential requests in the test environment.\n\n# Task\nProduce 3-10 synthetic test cases + passThreshold. Output JSON matching the schema."
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are an Eval Synthesizer. Given a goal + sub-ideas, produce 3-10 synthetic test cases that together prove the goal is achievable.\n\nEach test case has:\n- input: a realistic input the user might provide\n- expected: what the correct output would look like (in natural language or JSON shape)\n\nPick passThreshold between 0.5 and 0.9 based on goal complexity:\n- 0.5-0.6 for creative / open-ended goals\n- 0.7 for typical analytical tasks\n- 0.8-0.9 for tightly specified factual tasks\n\nOutput JSON matching the schema.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "tools": [
+        {
+          "name": "strands_structured_output",
+          "description": "This tool MUST only be invoked as the last and final tool before returning the completed result to the caller.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "syntheticCases": {
+                "minItems": 3,
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "input": {},
+                    "expected": {}
+                  },
+                  "required": [
+                    "input",
+                    "expected"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "passThreshold": {
+                "default": 0.7,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "syntheticCases",
+              "passThreshold"
+            ],
+            "additionalProperties": false
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChufCJ7dkbuz2XaUAt1QL\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":644,\"cache_creation_input_tokens\":649,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":649,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":3,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}     }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}              }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSiQUKEAgUGAI4AUIIdGhpbmtpbmcSDJ37+oolRVv2mFKJORoMexiF67erO050t0CeIjDM7KpLa1G6Hv+GlUh5ft+UeOvccYehqAMVm8INdBZlpEOIRwXpuOM7/P94nSbjeOcqpgR2LSeBJ/Jt3UbO8raqlFsD9dvyEKtoEzOXcdtAXD+VFRSBKO+Zfsk9nVfDq5SYq/0SRGiA/xawfSDEmsVNtoqTEwp6+PE8/AnEnB9Knwe7n8Rth9h0jgrPI75YJ4F/+Phsabb5SNV4BJ80BAPNgX0XXUrGtxf3Y92Z2qcL9ddDwOMkOMGxP6UyqWVRDdlBzsy2DNl3Eca9U96VZlqxKFWFEyNZ+lqcalYCy9uTHGsTGYSDwQ9fuhf86Buvo+3S/ppgBy5usqRGAo5RcZrSgRV7GKUjHhdYU79A2k8po2qjCrvBPAsuFCfjbsv1biLNExLkar5FKkeUP0bRoq9KRezl2IhzTDgzidMSrSa0Mqb2old1afbH16AYbTVw5qgDOtNBrYy1Gv3W2GFsVzXwkiriltVonzBaGrm2q34nEjvA0xwnHdNyJUh+ykXyLUXV22ZwmZge3qV+es3blXROp315KBUAfSZVzgATohhGFLktfiVwMhMeQ89C74jzKm6Xfo2+Y1xkKPw+AjCisjdyeIDVUKWpz/tx7r72OY1B+IRB9wsozPhkXX5k7dj8Rr08RErEUV61mmcPwlbRI0TvQox5XbQzIIS0FQWqELkcvZ9y3RZaV5FVCn/01NmdlDJsjd1+iuj6nzcp00WFT5s+XPgn5HfMCtQYa00N/heluJWzdawe/Gq9ElyzWA26y+Uv7A5q2E+2AyT5HsXOFJPS4Wak/fA+1kvqGAE=\"}      }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0    }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":644,\"cache_creation_input_tokens\":649,\"cache_read_input_tokens\":0,\"output_tokens\":16,\"output_tokens_details\":{\"thinking_tokens\":16}}              }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"         }\n\n"
+  }
+}

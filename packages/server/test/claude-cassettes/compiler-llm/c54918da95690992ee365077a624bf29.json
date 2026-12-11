@@ -1,0 +1,39 @@
+{
+  "name": "c54918da95690992ee365077a624bf29",
+  "recordedAt": "2026-12-11T08:56:44.624Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "# Compiled Prompt\nStep 1: read {{question}}. Step 2: answer it using only {{context}}. Step 3: reply in plain text.\n\n# Task\nExtract the original user-facing prompt from this compiled prompt.\nOutput just the prompt text, no JSON."
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are a reasoning compiler. Your job is to take a raw prompt and:\n1. Analyze the prompt's intent and requirements\n2. Add structured reasoning steps\n3. Include error handling instructions\n4. Add output format specifications\n5. Optimize for clarity and correctness\n\nTemplate variables written as {{name}} are filled in at runtime. Copy every one of them into the compiled prompt exactly as written.\nOutput a compiled prompt that is more reliable and consistent.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChufExMKySgsCXM1nGxxW\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":255,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":6,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null} }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}            }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQS+wsKEAgUGAI4AUIIdGhpbmtpbmcSDHem6fScZykZR6F8KBoMvAbB7box3G8dQwtJIjB11ToZYvLuD12QjVckZ2wtIEe6QbTy+V5YFUM9qi8K5HgodHbKD/2H8krvCRlWqh4qmAvm4+B/WbgcRhJvDBSDGI+VM9FqCe+2LJYqtCNquW+vzWmwOsGTQR/BwfhXa9fhitw1joFyp/NFcOJ+lBaeuddFDnfQ4RMeeRZJkHCh3xRaQrKXrtxmef+T2agXCikGCA8bbasLTYAHiEE3dei8rJGbaq9TIKH+vJpwjcwpIV9LaMdST9mWT15u5IGdVlMnZdhr6cAUkflqACMd8iwU6y5nE+pQhFOgrnDhGE9Aa5VMUSzY5/gdRFkSkhueLQcFOF7V6Yr3PKMLN3PhTT2962Uvz6SR4psz8Z3yKZg3GKa+IWMaoeBZrYya9ufWqDP55eGLugYWTSEOS6y+F1GVn2ZcAMgSCbSlpNpObnhFthKQ0X0Ix9fKim8QG/PVG6pIEII5yaaBjKQ/vSIexWc9K/LyHSGZxTiRNTO2BWYE+C6S83OoBcAFsxUslbi5Zk2EMQc0HMj7CAuj+m4LFAxC7sgVjo6Jk3x4PmOQR/uZ2k17kjfB2yIFFD99UXypF2AkEFMTPRTb9NTLQDEr2sCXGryQLxo4WhMfmkJiyxGAPMDLXmOcTYOb8Y3yzoeIEPE7QXJ6hmrymwIEi5yEL/Vd9WZ9gRkkvwXSf21kowEcZZMOnKiCaUHtoUizcGXrUdx1Mv/a04lbmC5NEEg4pWzxp0cAGxYNCXig31yoVuZjb0ug66c7nUROXNFwSKlztSL/XsgKOgKrllhDOvI4ClkFEdkW6pK4+Y26QxiC0hKkkSqbfA08hiNrRmSWtM5gzCbC25WDBp0T8kVy7vZFaJ2+aD8bVM/cYiSkNelwltzoDDybgI/Ob/IROCatdqSRP8oPg7aXthmcD7zdh4xIcTOyaweFuI4tYEjzakNnmX/x7Po8TqCEu0QO0y8iJ11TUmjlZHhlRUSnt4RimrOkXiiQZ4SHlB47Eu2kmZqiKzAXdef7/yLVbsh1Sq+iuNM5UA5FvGt57W6/4E+xMzGYMJQKxIZWRjsHseb2calzUx5tQUaBV1fAkOvxSbbsxQAdK117o9p1pPKaQMZjEMJ/9rOZqGr39g0euHkcg2hdiMfsPKHvj6hTamMisufwrSjE0uyR024ABhgWht9ZlMagF9N6o9K1Rv/Cpaaufsl48zO520zaSi9rSnGhv2YoYzVdurWCJbAbwjK5BLVt+Ez0Nmq5kbQqRXTlNWKeSl2+wWjU5Kus2JgvwGYLszuG/mkitw4pn7d3s5cxTutCBphh+ASWWyP7EpYh4Z+/mHy6W4lt9K8MTxlBTUJ53/iLyjQ0Xq/dwuzCsEp475qo/XehhH2eLOrD8OIO99ROW7qbgXAd274S+miOrmrurlw0hsWwV/ZIQcgTyr+nBj12cL2eIuDKavQQT0XmijVKuvh04qKUfdUao1E1Yyt5P0yW0ket3+cec9WzH/BImANuW9KoXnA7RGcNgg+YNJ/GEGuKiUGUYDiOly2v+YlTAy5lWNsgiKirlZLWLCdpwVcbvGb+A9JEYqw4ajuGrlc+DYdR2VJcuSzvmyw9BbRS8hO/KClUfDbU9CNl9sUHkHk7dWmQ/pY/6YAAUW1SC2XabcXWLwFB/PUlostIvvug3Z6Y4rQDtBDxfCU8nldxjVnfIHSSvKrMv7ez/8bIUPD+8VocSOpSqot+J9RDy0Knlau+e8cHHLvWErgMPoYqyEBI5q4zA8zLcOLSem+Ehkawh5Dx7HXY6CKbilV/RwV8EkUrUQhxinuHxOgYyI9vjpAJh6LbNCN48ggPbMOooGcpyuc303qU8ix6OUigaMs/WVkUVdGd44qQpgQmO5GsH2UqU9azsR5ehMJemPsbc7E2YBihiBVw6NyJvsccUNeXFK5Tnp+Mpr8zpWiH+D6YfQIzHo2ou/d94UJEbQ+GV6GUGPxcwsLukboRc30o5h0ygqulGAE=\"}    }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0         }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Step\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" 1: read {{question}\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"}. Step 2: answ\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"er it using only {{context}\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"}. Step 3: re\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ply in plain text.\"}            }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1             }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":255,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":349,\"output_tokens_details\":{\"thinking_tokens\":307}}            }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"     }\n\n"
+  }
+}

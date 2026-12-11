@@ -1,0 +1,39 @@
+{
+  "name": "02e6e027c4de256e86f7a3afca3c7275",
+  "recordedAt": "2026-12-11T08:56:46.756Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 2048,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"actual\":\"The capital of France is Paris.\",\"expected\":\"The capital of France is Paris.\",\"inputs\":{\"question\":\"What is the capital of France?\"}}"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You evaluate the image component of a multimodal response. Score 0-1.\n\nRespond with a single JSON object and no other text: {\"score\": <number from 0 to 1>, \"passed\": <true exactly when score is at least 0.5>, \"reasoning\": \"<short reason>\"}.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChufF7iPyRhfrPqkdU1Wh\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":150,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":4,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}            }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}             }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSwwgKEAgUGAI4AUIIdGhpbmtpbmcSDFb6sK9qDXk1RbkpURoMTsAIZbWTSsPc0SAuIjCCQrFOOoIOu9yqZN00Pm6dRQwmv5+9cg+WtxPKdWXI4SxpeI/NofVmd9c6YYBuBRAq4AcOgbLYFqN0Lm0Xfb3PsqGKsQLfu18/jgsfs37LDc7gOMgN29nOgm3ABIQS3iSMYgt4bRGAqPVdT4dsbBTFsQZQr5Q+LOxqNCHTz17jUGh6cUD1+kAUM4HqCgvNZJNX3hEa96WIS1ld7X/jCXsdyY33BQWUQ9ZxAz4QUToMi3AgleRkCCkhNJQexsfkh4xRlnWJEf3wmX3t6fbWI+0eF0cYKJaVbHZYveIDtsWckWIiz02HuvL5mNVLqzaaWvX7CdgKryQKNUXjyORA34svs5I2AfpEuKSgQ5SghsG0TJIUR5NrBrBcoSMRLmJgL+Mw5BkPuuOUYaFn+SLyfbDuZD4cW+iO+QVz4exreJwWmMHB9SA7HMT75X0VJebcXAca+5FG6rT5KbgCvwuDLeSS2iqqY8wln3lLK70JKRp0+Ny8m9HJbRUntT9VJeb2W3nPAKzNSZmhKFZA6zUtS4TuoVnZRTuqn95BW82MfrQiFB19c3pCt8D6Z4hZ9zb165dpjQVBb1jkuINkY9HpG2V/eQZAfasp5F/oFbfGacVzfN/lbhaiXX0xHF5wMOhdyK5tTXxJY6MfAARzBhvk7fM6Elh6bnD8AmJAx+8hUUautjMhXIBOlrXLqHyYfJQHI/OS/9EmG0JHE1I30OzvDinz8vdfspchEe+mPV1s9dOYr9+9PvLlt1glGiV6DOoqreb7INMbzkQoZh8NfSSpgVviYmiQfaDOtvEjiKDnf1qp6jSr5LEaUnfgTg7NS7CqK/68oOnUAEAWeI7QvjObUb0zlmhbs0VS7EuHjuSPSRf9NJ0QnJs8aDclabQ4kO8SIi7y0oR2NE62w+WNWjGfZuT5qwOjNNxrn9enXy/U2c/2FX4pP69KHV7On8Ueiv2QMH9aC/GUlfDgrFToZFxH46CupX5bk2mZPkTNu+S95rgPkjkyzK+SIoxH0PDcYUUxlusL89TVIGVDeooXzfRuWKm6DYJ4xmCS/DgzZtBofUDg8Co4MriH8QMxyqGhErqVli9Re4rbgJPHK92l3Y9TLyPPgMdY3r9IFVVNb4wqeKSXC159Mjl4u1babLfBSPK3jFfpAnALUBzHTB0VoBqQuv4DE0CcnjGuwO6xxbOzWI9V8o5zqFGcVOKSbk/N3D4UEhZ/+wZPh40NMPaXGE5Y9/SgWqzOkKogtPevo/4b9i89YwB2oeqrwGcjtzFVUDfM+SoKwtYSZx1362O6dNHIYyo9qQfmfxPdLE7QmtMTOaz9GdmM/8OAoZIcMLm2EzkxO1pcG+xUqC0B8uw/Xs8Rwl1TmERGdblOJEwGCx0M8jIxuH0rkxgB\"} }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0         }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"{\\\"score\\\": 0,\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" \\\"passed\\\": false, \\\"re\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"asoning\\\": \\\"No image is\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" included\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" in the input\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" or\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" the\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" response. The pay\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"load cont\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ains only text f\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ields (actual and\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" expected answ\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ers about\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" Paris), so there\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" is no image component to evalu\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ate.\\\"}\"}   }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1            }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":150,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":217,\"output_tokens_details\":{\"thinking_tokens\":149}}            }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"          }\n\n"
+  }
+}

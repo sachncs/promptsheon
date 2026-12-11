@@ -784,8 +784,9 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
       modelCalls += 1;
       if (modelCalls > MAX_REVISER_MODEL_CALLS) event.cancel = true;
     });
-    const measuredCost = (usage: { inputTokens: number; outputTokens: number } | undefined): number | undefined =>
-      usage ? computeCostUsd(this.deps.config.llm.defaultModel, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }) : undefined;
+    // Cache reads and writes are billed separately from plain input, so all four counts are priced.
+    const measuredCost = (usage: TokenUsage | undefined): number | undefined =>
+      usage ? computeCostUsd(this.deps.config.llm.defaultModel, usage) : undefined;
     let result;
     try {
       result = await invokeAgent(agent, prompt, { role: 'reviser' });

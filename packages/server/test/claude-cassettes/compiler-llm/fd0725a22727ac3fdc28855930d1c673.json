@@ -1,0 +1,39 @@
+{
+  "name": "fd0725a22727ac3fdc28855930d1c673",
+  "recordedAt": "2026-12-11T08:56:45.700Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "# Compiled Prompt\nAnswer {{question}}.\n\n[Added by the compiler, not part of the original prompt:] Ground every answer in {{context}}.\n\n# Task\nExtract the original user-facing prompt from this compiled prompt.\nOutput just the prompt text, no JSON."
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are a reasoning compiler. Your job is to take a raw prompt and:\n1. Analyze the prompt's intent and requirements\n2. Add structured reasoning steps\n3. Include error handling instructions\n4. Add output format specifications\n5. Optimize for clarity and correctness\n\nTemplate variables written as {{name}} are filled in at runtime. Copy every one of them into the compiled prompt exactly as written.\nOutput a compiled prompt that is more reliable and consistent.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChufF6mqZpckCjdgC8ihB\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":257,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":4,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}              }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}   }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQS+gcKEAgUGAI4AUIIdGhpbmtpbmcSDCc+Fa1/tPUgrx3MARoMPHlLHWHwg7KCB+7aIjCRle+CDBIRSQ1sHSXK9kaq5kCSRPP2Sq4uXDsiKCB78lT9+tE5OHo02HO4OUFz4tQqlweVEkrmQZx9LNfqxI3IJ5spKzkmVVKnXSv3CfqJCjj2qS47xZ1owrsGSsL86elj3+RPUEVaUfpUSVo+LX9p5IiVX9cXVElV5DX1EzoI2ot15yQIFnkcz0ubwlMNQbKR/y8le+8mQt0BQS7we7/9NwvyjuBWCBewxE6hmvjDAgsmJgb7kl2KSMn7VRrHmuBArnRVN590QQrPZUaI+dxD20pXakkqvqD0aMEbCpUAQoH9QdBfhaBy2+4KG8rf4vy2oMZmexcy8LyrNwLYRZCtJQu5gGkFjH3YUtP31rfStnEJOzfoSSSHxiuFrZBtkgt/7w3xMm/He6i3GHeoVi5B4r6n142YyZ1AuGXgwsUxCV9YhqObWXtHDR22rZx/EF1KP/iwgXutXNmEPI+H87TIyY20m8H9vRnscXBrAgm+IvpuQS8A7AM25MeSgOhFaGsQn3O2tA4Awh8Ww2PPwgcqvz6dvffjiwtaAftHmjpQtDVaG3eMirjb6n/MkFo21BBccQ9DLryZpxQFXbQSboYH2k7GlH0Pe3s5vWtDiVTnGt2lIMD/Bqyn2QglW01AQ/xouYMAfGopc2jWFYTZWkonBq3dt5f16ezu0+K5N87h2IWUvdi5RZdeeP+h+WA5dYY66UK6QSvL05+4+1QAQxh69/+JlN+86SKBiCh32lw9OsCI4MPQP7jQiC3OLnxznNoxGpMhD1yeSB53P9iBzufHuOin5CG6iBj/0/Qu9Z0QwYsxlj2RCO9wULFApKFdBu3yr3VaufOdxRG71yp6tG/C1JZtdAYi7ogKBP64aQ3XDUBrHeAWv09PTHanC+xRN51uo/DSfNnKWu7WeMWsQEYLjTadaBWp3BwbMnyXpqEvyRqW4bMNtDxeJCoSnXsDnjJaGXoLa+dSCnxvd4Yc2wKIMSk/fR8Oqkwc3/npL2ZBo5ySIzExsOse6IvNHXWKz1rO/7YAvgz6ADCuzGt22HRwAd1TxzB+mA7J2QU9dW83LuQ0o0tP8qLlnkBltdLLxrc2bEXIU7pAKpoLD03RrwJKpKUWaYu48sbOcJzhjENuQLZMrKW/FuXdH4fyZWniBuR+J6aZqwJatQaOT924GNVpLqbJ/IezUskMPfzgfS4BpZs8PZbDcPZ4ttsHD4cv1sy3AGn2heMPFG7qUpGgTW63WJ+aue+zV+3BYWq1qaHy9gsXvUkziPMnYKqy2eUjA41J4+sjI9nmo8qrGAE=\"}  }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0      }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Answer {{question}}.\"}      }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1       }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":257,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":149,\"output_tokens_details\":{\"thinking_tokens\":138}}          }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"           }\n\n"
+  }
+}

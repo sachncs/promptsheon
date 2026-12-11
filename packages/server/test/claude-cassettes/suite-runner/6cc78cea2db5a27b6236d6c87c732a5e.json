@@ -1,0 +1,39 @@
+{
+  "name": "6cc78cea2db5a27b6236d6c87c732a5e",
+  "recordedAt": "2026-12-11T08:57:01.998Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"actual\":\"Two plus two is 4.\",\"expected\":\"\",\"inputs\":{\"question\":\"What is 2 + 2?\"},\"context\":{\"manifestHash\":\"m1\"}}"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are evaluating helpfulness. Score 0-1 how helpful the actual response is.\n\nRespond with a single JSON object and no other text: {\"score\": <number from 0 to 1>, \"passed\": <true exactly when score is at least 0.5>, \"reasoning\": \"<short reason>\"}.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChufGHSoxgsm4uzsLScF6\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":162,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":3,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}        }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}         }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQS9gUKEAgUGAI4AUIIdGhpbmtpbmcSDJw0JLm9kk5sNW1XkhoMGM9PD8HyyUnvq6ikIjAnVAxzTlI4rwA/IZrhMgOgNpUX1R+wEBMLdg5GoaEdOWwINLSNJpSXwgCeDqm22i8qkwUmWfioX3XYFTFdKfe8BwEn39QUu14Ny3h8WZR8c5Esvwxa/gTycK1R3WQqi2uENehQuTZsfiP/s9dCJwqx/mF5zK9czC6iCrOgCVK09eH4typ/RuSVW3CqiQZBKnSZ6EAdJ1YnjmI192Xwdo8ppTGmCSZoB6E+X4rgJw33Yj/iRvCgZR5vPD0wIoal2G+rtrJ/PFr3zpfemwABbAMlSzqtYEDb19ROCK61wQK8XbdZFcIM0O/zD71wa7k7EiaomRhSNhf3r0BBbioVec0YokmF1T9IEs1ynYfWZs9nly1g13TwgFL1j4K5uDdKy/awZGAY6kJ9ojts9/JfPBA0xICSb3efHpIjpUB8c0wqKXcPqUG0d21LPZU49QhSLVL5RtKXzheUhySX5hlO3tvAYQrZ//wD/Wthhknxvq9ntO3VVFMeVG1xcD+XIc1Myh6+xFkfPlr35tAH5x+2qxzE2vJQpYvQMDFoNiL42387XTtwJl5rV/rILCjNzcb69RdMa2wAMQrtcGxNgoldmb9D8uV+ln4NaSwjcn6CNe5F1zkNbwATUu6j09vOm7jt+pIca0Kqnsw01qTbi4OU1vAKdVFwy1mWU1GaulSKpZVfm19o3JpMxT+SRUeNiIQSNFd7njxXSve7Pu1r1RpeJwuKzBK73AlWEbgoI8zq0zce/jlvDaNUzrxttSKFDDCG3MtML+InXlRJYJ3NhLSQH4ZmntcQKmQCyUNegYynE4Fvtf5E+D1oXLFR+NfYokOeLXeEhOSVzn5qWzgWbQy5Y/TjWm9lQEu47htXD0c/6O/bFP68xlTQBqLcLkVV2jWi+WeGNAbHihP6J4ZU7kcnuenrQvN6TThTJW6WBNMUU1z8SYaVCk2mRBgB\"}           }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0 }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"{\\\"score\\\":\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" 0\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\".97\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\", \\\"passed\\\": true, \\\"\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"reasoning\\\": \\\"The response\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" corre\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ctly and\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" directly answers the question '\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"What is 2 + 2\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"?' with '\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"4',\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" stated\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" in a clear, concise s\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"entence. The expected field\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" is empty, so corre\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ctness was judged from\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" the question it\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"self.\\\"}\"}        }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1  }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":162,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":147,\"output_tokens_details\":{\"thinking_tokens\":60}}  }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"    }\n\n"
+  }
+}

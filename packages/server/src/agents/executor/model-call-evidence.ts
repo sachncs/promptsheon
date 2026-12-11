@@ -44,6 +44,9 @@ export function attachModelCallEvidence(agent: Agent, options: ModelCallEvidence
       outputHash: hashTelemetry(text),
       promptTokens: delta.inputTokens + (delta.cacheReadInputTokens ?? 0) + (delta.cacheWriteInputTokens ?? 0),
       completionTokens: delta.outputTokens,
+      // Prompt tokens served from and written to the prompt cache, so the hit rate is visible per call.
+      cacheReadTokens: delta.cacheReadInputTokens ?? 0,
+      cacheWriteTokens: delta.cacheWriteInputTokens ?? 0,
       costUsd: computeCostUsd(options.modelId, delta) ?? 0,
       latencyMs: Date.now() - startedAt,
       stopReason: event.stopData.stopReason,

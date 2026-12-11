@@ -1,0 +1,88 @@
+{
+  "name": "ea60f127ebf0c5403caae744a3012efc",
+  "recordedAt": "2026-12-11T08:55:41.166Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "# User input\n{}"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQS9AoKEAgUGAI4AUIIdGhpbmtpbmcSDF4ahCkpm9KYyercahoMsnsFEo7IAFMHzBFgIjBRzyDlmRJNj7bbWw8qgrBJPeKnBAErEp09NuCdxg9uT51sem4ZNQvqxIJYEPvkJc4qkQornuoO+rdc7auK+J/bv6wEhBvStDBr/IjoaFzNefdjT1A/IrHuPTS8iVFGUoo4/xN/O2R4fVdegppKSdxXE2hyjHYLHfTEGlCVPGGhp8EjMOXbr0brtFhwBC5WgLBoi+EkAhTm6YqvEUKRJylvYNWxMDb63lLPoQOE4VJHnVn8rhoZ6Hi/JIOIH+LCP3cyjozb4LkhmaETv6u0xno3YYA9NI3hhVQMeFbOX081JyOCBKfUxqJ/ibG9ddHPp9IkIqd8Q4LwEhPZOjnTOm5UJJU4FQMObiI9WSpL2ZsO9bQyY+OeECCDdfruZvpnWoCDpF7nzQqiGFbIZnAEuCOb9C6osBG+KktiqrnzTea7Qkqs3X2NXY+0PXwuQAF7IYzykGFSkCCLIeU+FIvvpUu1ryA3Wk6s2RaQ+PZWRJEbLXjyT8hDtRtl4sD525uAM3QIS5TUKSQ+JdlpinYXhlTSlXxRBrmMZXQcfN2pybxGbBIwfmVCoaOcBjKxBZ7zH/V7l3q1rFuhiTTsMpyuZRGhndJ7pLFIX/uokomsIEFIuxt8gG/aPmpTWBwgZBvM4dLYmKOHZevH8qBQgSzGJiVZTm0mOZEdxNqSYlvjrgTZCurAkJK8R/aeSFzTzsosAJWDhynyveF9y2j76a+y8Bk0atSWTrAwEksOywKv6SqtA7qJW+sXJ0oTtJT2/8wnVwzaj9YA7/gOwKSJDziT67URpAttdiG/F9Ex6UWj36xd+2vBQ10HBOBV3jcSugY+HIHG3SOkYV5n0l55G9oLbPtF5sFtx/2HoJlnz9Ryy5Ofn/joNlT521mDCdzedi1MV96l31Q0wr+7y8CQk46mLoR3LVIVI+XYN6tdX2wQKksydb/PObpfGnrsQBSIu4PKDHbPEDI1mWNQ2xaZ88t2VSVDXppAKUoBv+Aab8r8REsT8Hw9vqQSV9T0SWBELhm7iNqPQqnnF2g0Q1rR+H2XLQrPijZfmGVO1u6MeA7aJsk88Hzaj866yNHT21yKj4OUjsXzOdWhufdGC8SCSkERURerxoWxowFEFKcjKw6nQ74k0flaEBv+D9PIUyQbayWaBwpe7loCJ6kbSP/m4uIYmFQQr/XP1Kd6spshNM/kPpm84X+dstl3SSIkOd+s1DMgb8VhSBugX9o1UGzAaxtvWA0eS6+XgF3/usW+AG6jxrcjsYT9ovin4LpnEI6Nq9x7HmJpyIMdV02D8t5OUXBsVi0URC6xhiXJjMNMbC61OG28fgaCNiaziGk1cUQnOQfAN7dnESWLcDyMzKo1SzXnOLTvOWrjK5WloL1t/yNhm+rxtIMAPyHdIhkKTnxiUJ0/eQQ4CPPdR27TIPMIYEf36XRaIgNPZ1Tv+gze1lUm388JU4Ec+dC/yWL4fGqVtGdRuBqMvRIAXvnjiqUXdDgjqLsdfkjf8ySltjvL5LQh7ka4BT/KXMGy6dTxKP8HFBFM/4SlDkmkr1XhQyTaOfTBhKkmyjIoXBP/4ori4o48noYizd21EocrREk+jjdW7piWY+pppaZxcL6ER3w16rIQdw7KdALVqY4wvke7OLXVhYzNbwkeK2k5KJNLMUaSMET4VD2fht7ArTqDdURK/xfBjXofJvzP+y+gevp7oFiHVmgjlMHexOUtfcCvG0ruxkKb+wLeBy9d0VpjnWZu7ntRuKzYFtG739tIYPifKyQSAbCTHoGgsuB0t0Swrph7D3XItfhJmfgRGAE="
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01PGoSsmghFuZZnpHfZ8MVRi",
+              "name": "fetch_url",
+              "input": {
+                "url": "http://[::ffff:7f00:1]/admin"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01PGoSsmghFuZZnpHfZ8MVRi",
+              "content": "Error: outbound request blocked: private and local network targets are not allowed",
+              "is_error": true,
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are a connectivity checker. Call fetch_url exactly once with url \"http://[::ffff:7f00:1]/admin\", then report the outcome in one sentence.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "tools": [
+        {
+          "name": "fetch_url",
+          "description": "Fetches a URL on behalf of the model",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChufAMrombY4C9rkRVU8j\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":800,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":800,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":7,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}       }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}     }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"The connectivity check to\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" http://[::ffff:\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"7f00:1]/adm\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"in failed because the fetch\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" tool blocked it\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" as a private/\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"local network target.\"}            }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0             }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":800,\"cache_read_input_tokens\":0,\"output_tokens\":47,\"output_tokens_details\":{\"thinking_tokens\":0}}     }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"         }\n\n"
+  }
+}

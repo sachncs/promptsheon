@@ -1,6 +1,7 @@
 import { BedrockModel, type Model, type BaseModelConfig } from '@strands-agents/sdk';
 import type { Message, ModelStreamEvent, StreamOptions } from '@strands-agents/sdk';
 import { AnthropicModel, type AnthropicModelOptions } from '@strands-agents/sdk/models/anthropic';
+import type { CacheConfig } from '@strands-agents/sdk';
 import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import type { AppConfig } from '@promptsheon/shared';
 import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
@@ -22,6 +23,21 @@ export class UnsupportedProviderError extends Error {
 }
 
 /**
+ * Prompt-cache layout of a single-turn call: tool definitions and the system
+ * prompt are cached, because calls for the same purpose share them. The
+ * conversation is not: a one-turn call never reads its own message back, so
+ * caching it would only add the cache-write premium.
+ */
+const PREFIX_CACHE: CacheConfig = { messagesTTL: false };
+
+/**
+ * Prompt-cache layout of an agent that calls the model several times per
+ * invocation (a tool loop): the conversation so far is cached too, so each
+ * turn reads the previous turns from cache instead of paying for them again.
+ */
+const CONVERSATION_CACHE: CacheConfig = {};
+
+/**
  * Strands' Anthropic model whose HTTP requests stop when the call is
  * cancelled. Strands 1.28 passes a stream's `cancelSignal` to the agent loop
  * but not to the Anthropic client, so a cancelled or timed-out call kept its
@@ -39,7 +55,7 @@ export class CancellableAnthropicModel extends AnthropicModel {
       const signals = [init?.signal, inFlight.signal].filter((signal): signal is AbortSignal => signal instanceof AbortSignal);
       return fetch(input, signals.length > 0 ? { ...init, signal: AbortSignal.any(signals) } : init);
     };
-    super({ ...options, clientConfig: { ...options.clientConfig, fetch: cancellableFetch } });
+    super({ cacheConfig: PREFIX_CACHE, ...options, clientConfig: { ...options.clientConfig, fetch: cancellableFetch } });
     this.inFlight = inFlight;
   }
 
@@ -51,6 +67,15 @@ export class CancellableAnthropicModel extends AnthropicModel {
       this.inFlight.signal = undefined;
     }
   }
+}
+
+/**
+ * Caches the conversation as well as the prefix, for a model serving an agent
+ * that calls it several times per invocation. Only Claude models are cached;
+ * any other model is left as it is.
+ */
+export function cacheConversation(model: Model<BaseModelConfig>): void {
+  if (model instanceof CancellableAnthropicModel) model.updateConfig({ cacheConfig: CONVERSATION_CACHE });
 }
 
 /**

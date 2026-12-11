@@ -3,7 +3,7 @@ import { Model, type BaseModelConfig, type Message, type ModelInfo, type ModelSt
 import { admitModelCall, type CallScope, type SpendGate } from '../hardening/cost-caps.js';
 import { computeCostUsd } from '../llm/pricing.js';
 import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
-import { createModel } from './model.js';
+import { cacheConversation, createModel } from './model.js';
 
 /** How a {@link SpendGatedModel} admits and books its calls. */
 export interface ModelSpendPolicy {
@@ -78,6 +78,8 @@ export interface MeteredModelFactoryOptions {
   spend: SpendGate | undefined;
   /** Organization and capability the models' calls are billed to. */
   scope: CallScope;
+  /** Whether the agent calls the model several times per invocation, so its conversation is worth caching. */
+  multiTurn?: boolean;
 }
 
 /**
@@ -89,9 +91,13 @@ export interface MeteredModelFactoryOptions {
  * its own spend, which is how tests supply models over recorded exchanges.
  */
 export function meteredModelFactory(options: MeteredModelFactoryOptions): () => Model<BaseModelConfig> {
-  const { config, injected, spend, scope } = options;
-  if (injected !== undefined && spend === undefined) return injected;
-  const build = injected ?? (() => createModel(config));
+  const { config, injected, spend, scope, multiTurn = false } = options;
+  const build = (): Model<BaseModelConfig> => {
+    const model = injected ? injected() : createModel(config);
+    if (multiTurn) cacheConversation(model);
+    return model;
+  };
+  if (injected !== undefined && spend === undefined) return build;
   return () => new SpendGatedModel(build(), { gate: spend, scope });
 }
 

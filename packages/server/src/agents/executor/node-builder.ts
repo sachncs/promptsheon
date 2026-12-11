@@ -15,7 +15,7 @@ import {
 import type { BaseModelConfig, Graph as GraphType, HookCallback, Model } from '@strands-agents/sdk';
 import { createHarness } from '@strands-agents/harness';
 import type { AppConfig, Manifest, SubCapabilityManifest } from '@promptsheon/shared';
-import { createModel } from '../model.js';
+import { cacheConversation, createModel } from '../model.js';
 import { orderingEdges, validateDag } from './dag-validator.js';
 import { NotFoundError, truncateUtf16 } from '@promptsheon/shared';
 import { createMetricsHook, type MetricsHookContext } from '../../observability/metrics-hooks.js';
@@ -80,11 +80,15 @@ export function buildNodeAgent(
 ): Agent {
   const conv = buildConversationManager(node.conversationManager);
   const retry = buildRetryStrategy(node.retry);
+  const tools = buildNodeTools(node, options);
+  const model = options.model ?? createModel(config, node.manifest.model);
+  // With tools the agent calls the model once per turn, re-sending every earlier turn.
+  if (tools.length > 0) cacheConversation(model);
   const agent = new Agent({
     id: node.id,
-    model: options.model ?? createModel(config, node.manifest.model),
+    model,
     systemPrompt: node.manifest.prompt.systemPrompt,
-    tools: buildNodeTools(node, options),
+    tools,
     // Node output belongs in traces and evidence, never on the server's stdout.
     printer: false,
     ...(conv ? { conversationManager: conv } : {}),
@@ -106,11 +110,15 @@ export async function buildHarnessNodeAgent(
 ): Promise<Agent> {
   const conv = buildConversationManager(node.conversationManager);
   const retry = buildRetryStrategy(node.retry);
+  const tools = buildNodeTools(node, options);
+  const model = options.model ?? createModel(config, node.manifest.model);
+  // With tools the agent calls the model once per turn, re-sending every earlier turn.
+  if (tools.length > 0) cacheConversation(model);
   const agent = await createHarness({
     id: node.id,
-    model: options.model ?? createModel(config, node.manifest.model),
+    model,
     systemPrompt: node.manifest.prompt.systemPrompt,
-    tools: buildNodeTools(node, options),
+    tools,
     // Node output belongs in traces and evidence, never on the server's stdout.
     printer: false,
     builtinTools: [],

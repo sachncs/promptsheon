@@ -179,6 +179,7 @@ export class KnowledgeCuratorAgent {
       injected: this.deps.modelFactory,
       spend: this.deps.spend,
       scope: { orgId: organizationId, capabilityId: CURATOR_CAPABILITY },
+      multiTurn: true,
     })();
     const agent = new Agent({ id: 'knowledgeCurator', model, printer: false, systemPrompt: SYSTEM_PROMPT, tools });
     let modelCalls = 0;

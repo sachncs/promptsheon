@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Claude prompt caching. Every Strands agent call caches its tool
+  definitions and system prompt, which calls made for the same purpose share;
+  executor nodes with tools and the knowledge curator also cache the
+  conversation so far, so each turn of a tool loop reads the earlier turns
+  from the cache instead of paying for them again. One-turn calls do not cache
+  their message, because nothing would read it back. Each executor
+  `model.called` evidence entry now records `cacheReadTokens` and
+  `cacheWriteTokens`, so the hit rate of every call is visible.
 - `GET /api/executions/:id/events` streams a manifest run's events as
   Server-Sent Events, from the start or after the client's `Last-Event-ID`,
   and ends after the run's last event (also when the run died without one).
@@ -103,6 +111,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- The goal evolver's run meter priced a reviser call from its plain input
+  and output tokens only, leaving out prompt-cache reads and writes, so a run
+  that used the cache was under-counted against its budget.
 - A Strands agent call that Claude refused, or that a content filter or
   guardrail stopped, ended with a normal-looking result, so the planner,
   compiler, judges, goal-evolver reviser, knowledge curator and executor tool
