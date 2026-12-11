@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateDag } from '../src/agents/executor/dag-validator.js';
-import { buildHarnessNodeAgent, buildNodeAgent, buildGraph, buildInvocationLimits } from '../src/agents/executor/node-builder.js';
+import { buildHarnessNodeAgent, buildNodeAgent, buildGraph, buildInvocationLimits, MAX_TOOL_OUTPUT_CHARS } from '../src/agents/executor/node-builder.js';
 import { FunctionTool, SummarizingConversationManager, type ToolContext } from '@strands-agents/sdk';
 import { ToolRegistry, type ToolAdapter } from '../src/application/execution-ports.js';
 import type { AppConfig, Manifest, SubCapabilityManifest } from '@promptsheon/shared';
@@ -240,6 +240,30 @@ describe('buildNodeAgent', () => {
     const result = await tool.invoke({ query: 'hello' }, context);
     expect(result).toBe(JSON.stringify({ result: 'hello' }));
     expect(calls).toEqual([{ organizationId: 'org-1', executionId: 'run-1' }]);
+  });
+
+  it('reports a tool result cut to fit the context window, with how much was left out', async () => {
+    const node = buildLeafManifest('big-output-node');
+    node.manifest.tools = [{ name: 'dump', description: 'Dump', inputSchema: { type: 'object' }, config: {} }];
+    const adapter: ToolAdapter = { name: 'dump', description: 'Dump', inputSchema: { type: 'object' }, invoke: async () => 'x'.repeat(MAX_TOOL_OUTPUT_CHARS + 100) };
+    const truncations: Array<{ tool: string; omittedCharacters: number }> = [];
+    const agent = buildNodeAgent(node, buildConfig(), {
+      toolAdapters: [adapter],
+      invokeTool: (_name, input) => adapter.invoke(input, { organizationId: 'org-1', executionId: 'run-1', signal: new AbortController().signal }),
+      onToolOutputTruncated: (signal) => { truncations.push(signal); },
+    });
+    const tool = agent.tools.find((candidate) => candidate instanceof FunctionTool);
+    if (!(tool instanceof FunctionTool)) throw new Error('adapter tool was not registered');
+    const result = await tool.invoke({}, {
+      agent,
+      cancelSignal: new AbortController().signal,
+      invocationState: {},
+      toolUse: { name: 'dump', toolUseId: 'tool-1', input: {} },
+      interrupt: () => { throw new Error('the adapter tool bridge never interrupts'); },
+    });
+    // The serialized string carries two quote characters beyond the raw output.
+    expect(truncations).toEqual([{ tool: 'dump', omittedCharacters: 102 }]);
+    expect(String(result)).toMatch(/\[truncated 102 characters\]$/);
   });
 });
 

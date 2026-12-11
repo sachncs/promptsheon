@@ -3,6 +3,7 @@ import { Agent, type AgentResult, type BaseModelConfig, type Model } from '@stra
 import { invokeAgent, isUnusableAnswer } from '../model-call.js';
 import { SseHub } from '../../sse/hub.js';
 import { extractText } from '../utils.js';
+import { attachLossSignals } from './loss-signals.js';
 import { attachModelCallEvidence } from './model-call-evidence.js';
 import { attachSpendGuard } from './spend-guard.js';
 import { attachCallCostMeter } from './call-cost-meter.js';
@@ -603,10 +604,17 @@ export class ManifestGraphExecutor {
             ? node.manifest.tools.map((tool) => toolRegistry.get(tool.name)).filter((tool): tool is NonNullable<typeof tool> => tool !== null)
             : [];
           const callOrdinals = new Map<string, number>();
+          // Information the node loses is reported, never dropped silently.
+          const publishLoss = (kind: 'context_reduced' | 'model_retried' | 'tool_output_truncated', detail: Record<string, unknown>): void => publish({
+            type: 'alert',
+            data: { kind, executionId: options.executionId, nodeId: node.id, ...detail },
+            timestamp: new Date().toISOString(),
+          });
           const agent = await buildHarnessNodeAgent(node, this.deps.config, {
             ...(this.deps.modelFactory ? { model: this.deps.modelFactory(node) } : {}),
             ...(perNodeHookCtx ? { metricsHookCtx: perNodeHookCtx } : {}),
             toolAdapters,
+            onToolOutputTruncated: (signal) => publishLoss('tool_output_truncated', signal),
             ...(toolRegistry && toolAuthorizer && options.organizationId ? {
               invokeTool: (name, input, signal) => this.invokeTool({
                 name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal, unfinishedToolCalls, callOrdinals, trajectory,
@@ -637,6 +645,10 @@ export class ManifestGraphExecutor {
               timestamp: new Date().toISOString(),
             }),
           }) : undefined;
+          attachLossSignals(agent, {
+            onContextReduced: (signal) => publishLoss('context_reduced', signal),
+            onModelRetried: (signal) => publishLoss('model_retried', signal),
+          });
           attachModelCallEvidence(agent, {
             provider,
             modelId: node.manifest.model.modelId,

@@ -55,6 +55,8 @@ export interface BuildNodeAgentOptions {
    * rejected: tools never run without an authorization boundary.
    */
   invokeTool?: NodeToolInvoker;
+  /** Told when a tool result is cut to fit the context window, with how much the model will not see. */
+  onToolOutputTruncated?: (signal: { tool: string; omittedCharacters: number }) => void;
 }
 
 /**
@@ -151,7 +153,11 @@ function buildNodeTools(node: SubCapabilityManifest, options: BuildNodeAgentOpti
         }
         const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
         const output = await options.invokeTool(tool.name, record, context.cancelSignal, context.toolUse.toolUseId);
-        return capToolOutput(JSON.stringify(output) ?? 'null');
+        const serialized = JSON.stringify(output) ?? 'null';
+        if (serialized.length > MAX_TOOL_OUTPUT_CHARS) {
+          options.onToolOutputTruncated?.({ tool: tool.name, omittedCharacters: serialized.length - MAX_TOOL_OUTPUT_CHARS });
+        }
+        return capToolOutput(serialized);
       },
     }));
 
