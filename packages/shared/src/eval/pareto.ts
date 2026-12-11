@@ -1,7 +1,7 @@
 /**
- * Pareto-frontier analysis across experiment variants. The
- * evolver stores a set of (pass_rate, resistance) points; the
- * frontier is the maximal set under both axes. Each frontier
+ * Pareto-frontier analysis across experiment variants, each a
+ * (pass rate, resistance, cost) point; the frontier is the set no
+ * other variant beats on every axis. Each frontier
  * point carries a "retune next" hint describing which axes need
  * movement to leave the frontier.
  *
@@ -30,14 +30,18 @@ export interface ParetoPoint {
   retuneHint: string;
 }
 
+/**
+ * `a` dominates `b` when it is at least as good on every axis and better on
+ * one: a higher pass rate, a higher resistance, or a lower cost. Cost is an
+ * axis, so a cheaper variant is never discarded for one that is only more
+ * accurate.
+ */
 function dominates(a: ExperimentPoint, b: ExperimentPoint): boolean {
-  // Higher pass rate and higher resistance are both better.
-  // Cost is a constraint — lower is better, but we don't filter
-  // by it here; cost is reported on the frontier.
   return (
     a.passRate >= b.passRate &&
     a.resistance >= b.resistance &&
-    (a.passRate > b.passRate || a.resistance > b.resistance)
+    a.costMicros <= b.costMicros &&
+    (a.passRate > b.passRate || a.resistance > b.resistance || a.costMicros < b.costMicros)
   );
 }
 

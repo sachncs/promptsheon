@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { paretoFrontier, pickCheapestFrontier } from '@promptsheon/shared';
+import { paretoFrontier, pickCheapestFrontier } from './pareto.js';
 
 describe('pareto-frontier (multi-axis meta learner)', () => {
   it('a single point is on the frontier', () => {
@@ -11,7 +11,7 @@ describe('pareto-frontier (multi-axis meta learner)', () => {
   it('a clearly inferior point is not on the frontier', () => {
     const f = paretoFrontier([
       { label: 'A', passRate: 0.9, resistance: 0.8, costMicros: 100 },
-      { label: 'B', passRate: 0.5, resistance: 0.3, costMicros: 80 },
+      { label: 'B', passRate: 0.5, resistance: 0.3, costMicros: 120 },
     ]);
     expect(f.find((p) => p.label === 'A')?.isFrontier).toBe(true);
     expect(f.find((p) => p.label === 'B')?.isFrontier).toBe(false);
@@ -29,11 +29,21 @@ describe('pareto-frontier (multi-axis meta learner)', () => {
   it('a dominated point carries a retune hint pointing at the dominator', () => {
     const f = paretoFrontier([
       { label: 'A', passRate: 0.95, resistance: 0.9, costMicros: 100 },
-      { label: 'B', passRate: 0.6, resistance: 0.7, costMicros: 80 },
+      { label: 'B', passRate: 0.6, resistance: 0.7, costMicros: 120 },
     ]);
     const b = f.find((p) => p.label === 'B');
     expect(b?.isFrontier).toBe(false);
     expect(b?.retuneHint).toContain('dominated by "A"');
+  });
+
+  it('keeps a cheaper but less accurate variant on the frontier', () => {
+    const f = paretoFrontier([
+      { label: 'accurate', passRate: 0.95, resistance: 0.9, costMicros: 200 },
+      { label: 'cheap', passRate: 0.9, resistance: 0.9, costMicros: 50 },
+      { label: 'worse', passRate: 0.9, resistance: 0.9, costMicros: 60 },
+    ]);
+    expect(f.filter((p) => p.isFrontier).map((p) => p.label)).toEqual(['accurate', 'cheap']);
+    expect(f.find((p) => p.label === 'worse')?.dominatedBy).toEqual(['cheap']);
   });
 
   it('pickCheapestFrontier picks the cheapest frontier point at threshold', () => {
