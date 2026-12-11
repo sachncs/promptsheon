@@ -58,7 +58,8 @@ export interface ExecutionTrace {
 /** Outcome of one node; `output` is empty unless the node completed. */
 export interface NodeRunResult {
   nodeId: string;
-  status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+  /** `skipped`: not run because a node it depends on did not complete. */
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled' | 'skipped';
   output: string;
   latencyMs: number;
   costUsd: number;
@@ -752,27 +753,71 @@ export class ManifestGraphExecutor {
       pending.delete(node.id);
       completed.add(node.id);
     }
-    try {
-      while (pending.size > 0 && trace.status === 'completed') {
-        if (runSignal.aborted) {
-          trace.status = timedOut ? 'failed' : 'cancelled';
-          trace.error ??= timedOut ? new ExecutionTimeoutError().message : 'execution cancelled';
-          break;
-        }
-        const ready = [...pending.values()].filter((node) =>
-          ordering.filter((edge) => edge.to === node.id).every((edge) => completed.has(edge.from)),
-        );
-        if (ready.length === 0) {
-          trace.status = 'failed';
-          trace.error = 'DAG scheduler could not resolve dependencies';
-          break;
-        }
-        const batch = ready.slice(0, Math.max(1, manifest.runtime.concurrencyLimit));
-        await Promise.all(batch.map(async (node) => {
-          await runNode(node);
+    // A node runs as soon as everything it depends on completed and a
+    // concurrency slot is free. A failed node skips only its dependents;
+    // independent branches still run. Cancellation and the run's deadline
+    // stop new nodes from starting.
+    const upstreamOf = new Map(manifest.nodes.map((node) => [node.id, ordering.filter((edge) => edge.to === node.id).map((edge) => edge.from)]));
+    const notCompleted = new Set<string>();
+    const running = new Map<string, Promise<void>>();
+    const concurrency = Math.max(1, manifest.runtime.concurrencyLimit);
+    let thrown: { error: unknown } | undefined;
+    const skipDependents = (): void => {
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const node of pending.values()) {
+          const blocker = upstreamOf.get(node.id)?.find((from) => notCompleted.has(from));
+          if (blocker === undefined) continue;
           pending.delete(node.id);
-          if (trace.nodeResults[node.id]?.status === 'completed') completed.add(node.id);
-        }));
+          notCompleted.add(node.id);
+          changed = true;
+          const error = `skipped: upstream node ${blocker} did not complete`;
+          trace.nodeResults[node.id] = { nodeId: node.id, status: 'skipped', output: '', latencyMs: 0, costUsd: 0, totalTokens: 0, error };
+          publish({
+            type: 'status',
+            data: { kind: 'node_skipped', executionId: options.executionId, nodeId: node.id, blockedBy: blocker },
+            timestamp: new Date().toISOString(),
+          });
+        }
+      }
+    };
+    try {
+      for (;;) {
+        if (runSignal.aborted) {
+          // Running nodes see the abort and settle; nothing new starts.
+          if (running.size === 0) {
+            if (pending.size > 0) {
+              trace.status = timedOut ? 'failed' : 'cancelled';
+              trace.error ??= timedOut ? new ExecutionTimeoutError().message : 'execution cancelled';
+            }
+            break;
+          }
+        } else {
+          skipDependents();
+          for (const node of pending.values()) {
+            if (running.size >= concurrency) break;
+            if (running.has(node.id) || !upstreamOf.get(node.id)?.every((from) => completed.has(from))) continue;
+            running.set(node.id, runNode(node).then(
+              () => undefined,
+              (error: unknown) => { thrown ??= { error }; },
+            ).finally(() => {
+              running.delete(node.id);
+              pending.delete(node.id);
+              if (trace.nodeResults[node.id]?.status === 'completed') completed.add(node.id);
+              else notCompleted.add(node.id);
+            }));
+          }
+          if (running.size === 0) {
+            if (pending.size > 0) {
+              trace.status = 'failed';
+              trace.error = 'DAG scheduler could not resolve dependencies';
+            }
+            break;
+          }
+        }
+        await Promise.race(running.values());
+        if (thrown) throw thrown.error;
       }
     } catch (error) {
       trace.status = 'failed';

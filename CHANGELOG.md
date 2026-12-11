@@ -103,6 +103,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A manifest run stopped at its first failed node, abandoning branches that did
+  not depend on it, and ran nodes in waves, so a fast chain waited for an
+  unrelated slow node. Nodes now start as soon as everything they depend on
+  completed and a concurrency slot is free. A failed node skips only the nodes
+  downstream of it: they are recorded with status `skipped` and the upstream
+  node that blocked them, and the stream emits `node_skipped`. Independent
+  branches run to the end. The run still ends `failed` when any node failed;
+  completed nodes are kept, so a retry re-runs only what did not complete.
 - A tool call was journaled only after the tool returned, so a crash between
   a tool's side effect and that write left no trace and a resumed run repeated
   the call unknowingly. The executor now journals each call's intent, with its

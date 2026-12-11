@@ -170,7 +170,7 @@ describe('ManifestGraphExecutor guardrails and blocks', () => {
 
     expect(trace.status).toBe('failed');
     expect(trace.nodeResults['a']).toMatchObject({ status: 'failed', output: '', error: 'post-guardrail blocked' });
-    expect(trace.nodeResults['b']).toBeUndefined();
+    expect(trace.nodeResults['b']).toMatchObject({ status: 'skipped', error: 'skipped: upstream node a did not complete', output: '' });
     expect(replay.requests).toHaveLength(1);
     expect(checkpoints.saved.map((entry) => [entry.stepId, entry.state])).toEqual([['a', 'failed']]);
     expect(kinds()).toContain('node_failed');
@@ -260,7 +260,7 @@ describe('ManifestGraphExecutor lifecycle', () => {
     expect(trace.status).toBe('failed');
     expect(trace.nodeResults['a']?.status).toBe('completed');
     expect(trace.nodeResults['b']).toMatchObject({ status: 'failed', error: expect.stringContaining('stopped before finishing (max_tokens)') });
-    expect(trace.nodeResults['c']).toBeUndefined();
+    expect(trace.nodeResults['c']).toMatchObject({ status: 'skipped', error: 'skipped: upstream node b did not complete' });
     expect(checkpoints.saved.map((entry) => `${entry.stepId}:${entry.state}`).sort()).toEqual(['a:completed', 'b:failed']);
   });
 

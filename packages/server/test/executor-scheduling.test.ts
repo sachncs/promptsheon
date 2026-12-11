@@ -50,6 +50,63 @@ describe('ManifestGraphExecutor dependsOn', () => {
   });
 });
 
+describe('ManifestGraphExecutor ready-queue scheduling', () => {
+  const runtime = { timeoutMs: 1000, nodeTimeoutMs: 1000, totalTimeoutMs: 5000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 2 };
+
+  it('starts a node as soon as its dependencies complete, without waiting for an unrelated slow node', async () => {
+    const { adapter, finished } = recordingAdapter('slow');
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+    // slow and a start together; b depends only on a and runs while slow is still going.
+    const manifest = buildManifest(
+      [claudeNode('s', 'slow'), claudeNode('a', 'first'), claudeNode('b', 'second', { node: { dependsOn: ['a'] } })],
+      [],
+      { runtime },
+    );
+
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {} });
+
+    expect(trace.status).toBe('completed');
+    expect(finished).toEqual(['first', 'second', 'slow']);
+  });
+
+  it('finishes independent branches after one fails, and skips only the failed node\'s dependents', async () => {
+    const finished: string[] = [];
+    const adapter: ModelAdapter = {
+      provider: 'anthropic',
+      async invoke(request: ModelRequest) {
+        const node = request.input.split('\n')[0] ?? '';
+        if (node === 'broken') throw new Error('model refused');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        finished.push(node);
+        return { text: `${node} done`, promptTokens: 1, completionTokens: 1, costUsd: 0 };
+      },
+    };
+    const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter });
+    // x fails at once; its chain (y, then z) is skipped. The chain a -> b is independent and completes.
+    const manifest = buildManifest(
+      [
+        claudeNode('x', 'broken'),
+        claudeNode('y', 'after-broken', { node: { dependsOn: ['x'] } }),
+        claudeNode('z', 'after-after', { node: { dependsOn: ['y'] } }),
+        claudeNode('a', 'first'),
+        claudeNode('b', 'second', { node: { dependsOn: ['a'] } }),
+      ],
+      [],
+      { runtime },
+    );
+
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {} });
+
+    expect(trace.status).toBe('failed');
+    expect(trace.error).toContain('node x failed');
+    expect(finished).toEqual(['first', 'second']);
+    expect(trace.nodeResults['b']?.status).toBe('completed');
+    expect(trace.nodeResults['y']).toMatchObject({ status: 'skipped', error: 'skipped: upstream node x did not complete' });
+    expect(trace.nodeResults['z']).toMatchObject({ status: 'skipped', error: 'skipped: upstream node y did not complete' });
+    expect(kinds().filter((kind) => kind === 'node_skipped')).toHaveLength(2);
+  });
+});
+
 describe('ManifestGraphExecutor node timeout', () => {
   it('fails a node that outlives nodeTimeoutMs without stopping the run or its other nodes', async () => {
     let hungSignal: AbortSignal | undefined;

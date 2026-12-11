@@ -32,6 +32,7 @@ type StreamEventName =
   | 'node_start'
   | 'node_complete'
   | 'node_failed'
+  | 'node_skipped'
   | 'redteam_blocked'
   | 'cost_cap_blocked'
   | 'execution_complete'
@@ -182,6 +183,8 @@ function mapHubKindToFrame(
       return { event: 'node_complete', type: 'progress', data, timestamp };
     case 'node_failed':
       return { event: 'node_failed', type: 'error', data, timestamp };
+    case 'node_skipped':
+      return { event: 'node_skipped', type: 'status', data, timestamp };
     case 'redteam_blocked':
       return { event: 'redteam_blocked', type: 'error', data, timestamp };
     case 'cost_cap_blocked':
