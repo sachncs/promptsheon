@@ -7,6 +7,7 @@ import {
 } from '../../evaluation/evaluators.js';
 import type { JudgeModelFactory } from '../../evaluation/judge.js';
 import { EvaluatorRegistry } from './registry.js';
+import { intentOfManifest } from '../../evaluation/intent-fidelity.js';
 import type { CallScope, SpendGate } from '../../hardening/cost-caps.js';
 import { meteredModelFactory } from '../spend-gated-model.js';
 import { EvalSuiteRunner } from './suite-runner.js';
@@ -154,9 +155,12 @@ export class EvaluationAgent {
       };
     }
 
+    // An agent built from an intent is judged against it: every scorer sees the goal, criteria and non-goals.
+    const intent = intentOfManifest(manifest);
+    const context = intent ? { intent } : undefined;
     let passed = 0;
     for (let i = 0; i < cases.length; i++) {
-      const result = await this.runCase(cases[i]!, getActual, score);
+      const result = await this.runCase(cases[i]!, getActual, score, context);
       if (result.outcome === 'pass') passed++;
       onCaseResult?.(result);
       onProgress?.(i + 1, cases.length);
@@ -178,6 +182,7 @@ export class EvaluationAgent {
     testCase: DatasetCase,
     getActual: (inputs: Record<string, unknown>) => Promise<ActualOutput>,
     score: CaseScorer,
+    context: Record<string, unknown> | undefined,
   ): Promise<CaseResult> {
     const startedAt = Date.now();
     let actual = '';
@@ -190,6 +195,7 @@ export class EvaluationAgent {
         actual,
         expected: JSON.stringify(expected),
         inputs,
+        ...(context ? { context } : {}),
         ...(produced.toolCalls ? { toolCalls: produced.toolCalls } : {}),
         ...(produced.transcript ? { transcript: produced.transcript } : {}),
       });

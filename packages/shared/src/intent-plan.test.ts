@@ -72,6 +72,7 @@ describe('manifestFromIntentPlan', () => {
   const spec = IntentSpecSchema.parse({
     goal: 'Tag reviews.', budget: { maxCostUsdPerRun: 0.01 },
     criteria: [{ id: 'c', given: 'a review', when: 'tagged', then: 'one tag' }],
+    nonGoals: ['Reply to the reviewer.'],
   });
 
   it('builds a valid manifest that evaluates on the dev cases only and records the intent version', () => {
@@ -80,9 +81,12 @@ describe('manifestFromIntentPlan', () => {
     expect(manifest.nodes.map((n) => [n.id, n.manifest.prompt.systemPrompt])).toEqual([['read', 'You read.'], ['tag', 'You tag.']]);
     expect(manifest.edges).toEqual(plan.edges);
     expect(manifest.evaluation.datasets).toEqual(['dev']);
+    // Judged on the intent itself: its goal, criteria and non-goals ride along in the metadata.
+    expect(manifest.evaluation).toMatchObject({ scorers: ['intent-fidelity'], primaryScorer: 'intent-fidelity' });
     expect(manifest.metadata).toEqual({
       capabilityId: 'cap', goal: 'Tag reviews.',
       acceptanceCriteria: ['Given a review, when tagged, then one tag.'],
+      nonGoals: ['Reply to the reviewer.'],
       intent: { id: 'i', seq: 3, hash: 'a'.repeat(64) },
     });
     expect(manifestFromIntentPlan(plan, spec, { capabilityId: 'cap', id: 'cap-v1', devDatasetId: null, now }).evaluation.datasets).toEqual([]);

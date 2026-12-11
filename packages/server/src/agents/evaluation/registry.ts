@@ -1,6 +1,7 @@
 import type { AppConfig } from '@promptsheon/shared';
 import type { Evaluator } from '../../evaluation/evaluators.js';
 import { buildEvaluatorRegistry, createJudgeEvaluator, getEvaluator } from '../../evaluation/evaluators.js';
+import { INTENT_FIDELITY_EVALUATOR, INTENT_FIDELITY_INSTRUCTION, IntentFidelityEvaluator } from '../../evaluation/intent-fidelity.js';
 import type { JudgeModelFactory } from '../../evaluation/judge.js';
 import { unbilledModelFactory } from '../spend-gated-model.js';
 
@@ -27,6 +28,7 @@ export const EVALUATOR_NAMES = [
   'stereotyping',
   'instruction-following',
   'goal-success-rate',
+  'intent-fidelity',
   'failure-communication',
   'partial-completion',
   'recovery-strategy',
@@ -68,7 +70,7 @@ export class EvaluatorRegistry {
 
   /**
    * Look up an evaluator by name. Throws if the name is not in the
-   * 24-evaluator surface defined by {@link EVALUATOR_NAMES}.
+   * evaluator surface defined by {@link EVALUATOR_NAMES}.
    */
   get(name: string): Evaluator {
     const cached = this.cache.get(name);
@@ -97,6 +99,9 @@ export class EvaluatorRegistry {
   private build(name: string): Evaluator {
     if (this.baseRegistry.has(name)) {
       return getEvaluator(this.baseRegistry, name);
+    }
+    if (name === INTENT_FIDELITY_EVALUATOR) {
+      return new IntentFidelityEvaluator(createJudgeEvaluator(this.config, name, INTENT_FIDELITY_INSTRUCTION, this.modelFactory));
     }
     return createJudgeEvaluator(this.config, name, systemPromptFor(name), this.modelFactory);
   }

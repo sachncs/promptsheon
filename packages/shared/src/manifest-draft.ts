@@ -4,6 +4,9 @@ import { BUILTIN_TOOL_SPECS } from './builtin-tools.js';
 import type { IntentPlan } from './intent-plan.js';
 import type { IntentSpec } from './intent-spec.js';
 
+/** Scorer that judges an output against the intent its agent was built from. */
+export const INTENT_FIDELITY_SCORER = 'intent-fidelity';
+
 /**
  * A manifest with every setting at its default and no nodes: what the editor
  * starts from and what generated manifests are built on.
@@ -94,11 +97,18 @@ export function manifestFromIntentPlan(plan: IntentPlan, spec: IntentSpec, targe
       return { ...leaf, manifest: { ...leaf.manifest, tools } };
     }),
     edges: plan.edges,
-    evaluation: { ...base.evaluation, datasets: target.devDatasetId === null ? [] : [target.devDatasetId] },
+    // Judged on whether it does what the intent asked, not merely on how its output reads.
+    evaluation: {
+      ...base.evaluation,
+      datasets: target.devDatasetId === null ? [] : [target.devDatasetId],
+      scorers: [INTENT_FIDELITY_SCORER],
+      primaryScorer: INTENT_FIDELITY_SCORER,
+    },
     metadata: {
       capabilityId: target.capabilityId,
       goal: spec.goal,
       acceptanceCriteria: spec.criteria.map((criterion) => `Given ${criterion.given}, when ${criterion.when}, then ${criterion.then}.`),
+      nonGoals: spec.nonGoals,
       intent: { id: plan.intentId, seq: plan.intentSeq, hash: plan.intentHash },
     },
   };
