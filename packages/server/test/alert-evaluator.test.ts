@@ -170,6 +170,156 @@ describe('AlertEvaluator measures', () => {
   });
 });
 
+describe('AlertEvaluator thresholds', () => {
+  /** Names of the rules that fired, so rules whose messages match are still told apart. */
+  const firedNames = (nowMs = NOW): string[] => evaluator.evaluate(nowMs).fired.map((alert) => alert.ruleName).sort();
+  const named = (organizationId: string, type: AlertRuleType, threshold: number, window = 600): void => {
+    alerts.createRuleInOrg(organizationId, { name: `${type}>${threshold}`, type, severity: 'warning', threshold, window });
+  };
+
+  it('stays quiet when there is nothing to measure', () => {
+    for (const type of ['error-rate', 'latency', 'queue-age', 'spend-burn', 'watchdog-trip', 'context-loss', 'eval-regression', 'canary-drift', 'approval-window'] as const) named('org-a', type, 0);
+    // A release with no evaluation, and a canary whose evaluation is still running, have no score yet.
+    release('a', 'active', null);
+    const canary = release('a', 'canary', null);
+    db.prepare("INSERT INTO eval_runs (id, release_id, dataset_id, scorer, score, status, started_at) VALUES ('pending', ?, 'data-a', 'exact', 0, 'running', ?)").run(canary, ago(10));
+
+    const result = evaluator.evaluate(NOW);
+
+    expect({ fired: result.fired, failed: result.failed }).toEqual({ fired: [], failed: 0 });
+  });
+
+  it('fires strictly above each threshold, not at it', () => {
+    run('org-a', 'error', 30);
+    run('org-a', 'success', 30);
+    for (let index = 1; index <= 20; index += 1) run('org-a', 'success', 10, index * 100);
+    db.prepare("INSERT INTO cost_ledger (org_id, capability_id, cost_usd, recorded_at) VALUES ('org-a', 'cap', 2, ?)").run(NOW - 30_000);
+    db.prepare("INSERT INTO execution_jobs (id, organization_id, workspace_id, agent_hash, input_hash, input_json, idempotency_key, state, available_at, created_at) VALUES ('q', 'org-a', 'ws-a', 'hash', 'h', '{}', 'q', 'queued', ?, ?)").run(ago(60), ago(60));
+    const share = 1 / 22;
+    named('org-a', 'error-rate', share);
+    named('org-a', 'error-rate', share - 0.001);
+    named('org-a', 'latency', 1900);
+    named('org-a', 'latency', 1899);
+    named('org-a', 'spend-burn', 2);
+    named('org-a', 'spend-burn', 1.99);
+    named('org-a', 'queue-age', 60);
+    named('org-a', 'queue-age', 59);
+
+    expect(firedNames()).toEqual([`error-rate>${share - 0.001}`, 'latency>1899', 'queue-age>59', 'spend-burn>1.99']);
+  });
+
+  it('counts watchdog runs and context loss strictly above the threshold', () => {
+    const evidence = new EvidenceRepo(db);
+    evidence.append({ eventType: 'watchdog.tripped', organizationId: 'org-a', correlationId: 'run-1', payload: {} });
+    evidence.append({ eventType: 'context.lost', organizationId: 'org-a', correlationId: 'run-1', payload: {} });
+    named('org-a', 'watchdog-trip', 1);
+    named('org-a', 'watchdog-trip', 0);
+    named('org-a', 'context-loss', 1);
+    named('org-a', 'context-loss', 0);
+    expect(firedNames(Date.now())).toEqual(['context-loss>0', 'watchdog-trip>0']);
+  });
+
+  it('judges releases at their thresholds: active releases regress too, and a canary drifts only past the threshold', () => {
+    const active = release('a', 'active', 0.7);
+    release('a', 'canary', 0.6);
+    named('org-a', 'eval-regression', 0.7);
+    named('org-a', 'eval-regression', 0.71);
+    named('org-a', 'canary-drift', 0.1);
+    named('org-a', 'canary-drift', 0.09);
+
+    const { fired } = evaluator.evaluate(NOW);
+
+    expect(fired.map((alert) => alert.ruleName).sort()).toEqual(['canary-drift>0.09', 'eval-regression>0.7', 'eval-regression>0.71']);
+    const regression = fired.find((alert) => alert.ruleName === 'eval-regression>0.71');
+    expect(regression?.message).toBe('2 live release(s) scored below 0.71 on their newest evaluation');
+    expect(JSON.parse(regression?.details ?? '{}').regressed.map((entry: { releaseId: string }) => entry.releaseId)).toContain(active);
+    expect(fired.find((alert) => alert.ruleName === 'canary-drift>0.09')?.message).toBe('1 canary release(s) scored more than 0.09 below the active release');
+  });
+
+  it('treats a release scoring exactly the threshold, or with no score, as not regressed', () => {
+    release('a', 'active', 0.75);
+    release('a', 'canary', null);
+    named('org-a', 'eval-regression', 0.75);
+    expect(evaluator.evaluate(NOW)).toMatchObject({ fired: [], failed: 0 });
+  });
+
+  it('fires drift only when the drop exceeds the threshold', () => {
+    release('a', 'active', 0.75);
+    release('a', 'canary', 0.5);
+    named('org-a', 'canary-drift', 0.25);
+    named('org-a', 'canary-drift', 0.125);
+    expect(firedNames()).toEqual(['canary-drift>0.125']);
+  });
+
+  it('does not judge drift against an active release that has no score', () => {
+    release('a', 'active', null);
+    release('a', 'canary', 0.1);
+    named('org-a', 'canary-drift', 0);
+    expect(evaluator.evaluate(NOW)).toMatchObject({ fired: [], failed: 0 });
+  });
+
+  it('does not judge drift for a canary without a scored active release to compare with', () => {
+    release('a', 'canary', 0.1);
+    release('b', 'active', 0.9);
+    release('b', 'canary', null);
+    named('org-a', 'canary-drift', 0);
+    named('org-b', 'canary-drift', 0);
+    expect(evaluator.evaluate(NOW)).toMatchObject({ fired: [], failed: 0 });
+  });
+
+  it('reads a review transition stored by SQLite as UTC, and counts a release waiting exactly the window', () => {
+    const sqliteTime = (secondsAgo: number) => new Date(NOW - secondsAgo * 1000).toISOString().replace('T', ' ').slice(0, 19);
+    const transition = (releaseId: string, secondsAgo: number) => db.prepare("INSERT INTO release_transitions (id, release_id, from_status, to_status, actor_id, created_at) VALUES (?, ?, 'draft', 'review', 'api', ?)")
+      .run(crypto.randomUUID(), releaseId, sqliteTime(secondsAgo));
+    const longWait = release('a', 'review', null);
+    const exactWait = release('a', 'review', null);
+    const shortWait = release('a', 'review', null);
+    transition(longWait, 7200);
+    transition(exactWait, 3600);
+    transition(shortWait, 3599);
+    rule('org-a', 'approval-window', 0, { window: 3600 });
+
+    const [alert] = evaluator.evaluate(NOW).fired;
+
+    expect(alert?.message).toBe('2 release(s) have waited in review for more than 3600s');
+    const details = JSON.parse(alert?.details ?? '{}') as { windowSeconds: number; waiting: Array<{ releaseId: string; inReviewSince: string }> };
+    expect(details.windowSeconds).toBe(3600);
+    expect(details.waiting.sort((left, right) => left.inReviewSince.localeCompare(right.inReviewSince))).toEqual([
+      { releaseId: longWait, inReviewSince: sqliteTime(7200) },
+      { releaseId: exactWait, inReviewSince: sqliteTime(3600) },
+    ]);
+  });
+
+  it('records what each windowed measure saw in the alert details', () => {
+    run('org-a', 'error', 30);
+    db.prepare("INSERT INTO cost_ledger (org_id, capability_id, cost_usd, recorded_at) VALUES ('org-a', 'cap', 3, ?)").run(NOW - 30_000);
+    db.prepare("INSERT INTO execution_jobs (id, organization_id, workspace_id, agent_hash, input_hash, input_json, idempotency_key, state, available_at, created_at) VALUES ('q', 'org-a', 'ws-a', 'hash', 'h', '{}', 'q', 'queued', ?, ?)").run(ago(90), ago(90));
+    for (const type of ['error-rate', 'latency', 'spend-burn', 'queue-age'] as const) named('org-a', type, 0);
+
+    const details = Object.fromEntries(evaluator.evaluate(NOW).fired.map((alert) => [alert.ruleName, JSON.parse(alert.details ?? '{}')]));
+
+    expect(details).toEqual({
+      'error-rate>0': { windowSeconds: 600, threshold: 0, total: 1, errors: 1, rate: 1 },
+      'latency>0': { windowSeconds: 600, threshold: 0, p95Ms: 1000 },
+      'spend-burn>0': { windowSeconds: 600, threshold: 0, spentUsd: 3 },
+      'queue-age>0': { threshold: 0, waitedSeconds: 90, oldestDueAt: ago(90) },
+    });
+  });
+
+  it('records the counts behind watchdog and context-loss alerts', () => {
+    const evidence = new EvidenceRepo(db);
+    evidence.append({ eventType: 'watchdog.tripped', organizationId: 'org-a', correlationId: 'run-1', payload: {} });
+    evidence.append({ eventType: 'context.lost', organizationId: 'org-a', correlationId: 'run-1', payload: {} });
+    named('org-a', 'watchdog-trip', 0);
+    named('org-a', 'context-loss', 0);
+    const details = Object.fromEntries(evaluator.evaluate(Date.now()).fired.map((alert) => [alert.ruleName, JSON.parse(alert.details ?? '{}')]));
+    expect(details).toEqual({
+      'watchdog-trip>0': { windowSeconds: 600, threshold: 0, runs: 1 },
+      'context-loss>0': { windowSeconds: 600, threshold: 0, events: 1 },
+    });
+  });
+});
+
 describe('AlertEvaluator lifecycle', () => {
   it('raises one alert while a condition lasts and resolves it when the condition clears', () => {
     run('org-a', 'error', 30);
@@ -201,6 +351,33 @@ describe('AlertEvaluator lifecycle', () => {
     run('org-a', 'error', -90);
     expect(evaluator.evaluate(NOW + 100_000).fired).toEqual([]);
     expect(evaluator.evaluate(NOW + 130_000).fired).toHaveLength(1);
+  });
+
+  it('does nothing for a quiet rule with no active alert, and reports no resolution another writer made first', () => {
+    run('org-a', 'error', 30);
+    rule('org-a', 'error-rate', 0, { window: 60 });
+    rule('org-a', 'spend-burn', 100);
+    expect(evaluator.evaluate(NOW).fired).toHaveLength(1);
+
+    const racing = new AlertEvaluator({
+      listEnabledRules: () => alerts.listEnabledRules(),
+      findActiveAlertForRuleInOrg: (ruleId, organizationId) => alerts.findActiveAlertForRuleInOrg(ruleId, organizationId),
+      createAlert: (organizationId, data) => alerts.createAlert(organizationId, data),
+      resolveAlertInOrg: () => null,
+    }, new AlertSignalRepo(db), new EvalRepo(db), new ReleaseRepo(db), logger);
+
+    expect(racing.evaluate(NOW + 120_000)).toEqual({ fired: [], resolved: [], failed: 0 });
+  });
+
+  it('forgets a breach when its rule is disabled, so re-enabling it waits the full duration again', () => {
+    run('org-a', 'error', 30);
+    const ruleId = rule('org-a', 'error-rate', 0, { window: 600, duration: 60 });
+    evaluator.evaluate(NOW);
+    alerts.updateRuleInOrg(ruleId, 'org-a', { enabled: false });
+    evaluator.evaluate(NOW + 30_000);
+    alerts.updateRuleInOrg(ruleId, 'org-a', { enabled: true });
+    expect(evaluator.evaluate(NOW + 60_000).fired).toEqual([]);
+    expect(evaluator.evaluate(NOW + 120_000).fired).toHaveLength(1);
   });
 
   it('skips disabled rules and logs, once, a stored rule of a type it cannot measure', () => {

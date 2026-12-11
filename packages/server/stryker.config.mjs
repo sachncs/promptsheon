@@ -10,6 +10,8 @@ export default {
     'src/agents/executor/spend-guard.ts',
     'src/security/outbound-url.ts',
     'src/application/eval-suite-service.ts',
+    'src/application/record-completeness.ts',
+    'src/application/alert-evaluator.ts',
   ],
   coverageAnalysis: 'perTest',
   reporters: ['clear-text', 'progress'],
