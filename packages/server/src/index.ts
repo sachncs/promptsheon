@@ -432,6 +432,15 @@ async function main() {
   );
   retention.start();
 
+  // Evaluates a release by executing its own manifest; started by the eval schedule and on demand.
+  const releaseEvaluations = new ReleaseEvaluationRunner({
+    findReleaseInOrg: (releaseId, organizationId) => repos.release.findByIdInOrg(releaseId, organizationId),
+    findDatasetsForCapabilityInOrg: (capabilityId, organizationId) => repos.dataset.findByCapabilityIdInOrg(capabilityId, organizationId),
+    findCases: (datasetId) => repos.dataset.findCases(datasetId),
+    createRun: (data, organizationId) => repos.eval.createRun(data, organizationId),
+    updateRun: (id, data) => repos.eval.updateRun(id, data),
+    addResult: (data) => repos.eval.addResult(data),
+  }, (organizationId) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor);
   await registerRoutes(app, {
     nodeEnvironment: config.server.nodeEnv,
     permissionSimulator: new PermissionSimulator(toolRegistry, toolPolicy),
@@ -578,6 +587,7 @@ async function main() {
     allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
     durableExecutionService: durableExecution,
     canaryRollbackService,
+    releaseEvaluations,
     gateway,
     budgetDeps: {
       budgetRepo: repos.budget,
@@ -597,14 +607,6 @@ async function main() {
     cycles: selfEvolve,
     logger: app.log,
   }));
-  const releaseEvaluations = new ReleaseEvaluationRunner({
-    findReleaseInOrg: (releaseId, organizationId) => repos.release.findByIdInOrg(releaseId, organizationId),
-    findDatasetsForCapabilityInOrg: (capabilityId, organizationId) => repos.dataset.findByCapabilityIdInOrg(capabilityId, organizationId),
-    findCases: (datasetId) => repos.dataset.findCases(datasetId),
-    createRun: (data, organizationId) => repos.eval.createRun(data, organizationId),
-    updateRun: (id, data) => repos.eval.updateRun(id, data),
-    addResult: (data) => repos.eval.addResult(data),
-  }, (organizationId) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor);
   scheduler.registerHandler('eval', buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: releaseEvaluations, history: repos.eval, alerts: sseHub, logger: app.log }));
   scheduler.registerHandler('release-rotation', buildReleaseRotationScheduleHandler({
     workspaces: repos.workspace,

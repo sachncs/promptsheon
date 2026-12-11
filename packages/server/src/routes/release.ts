@@ -18,10 +18,11 @@ import {
   ReleaseService,
 } from '../application/release-service.js';
 import type { CanaryRollbackService } from '../application/canary-rollback-service.js';
+import { ReleaseEvaluationMisconfiguredError, type ReleaseEvaluationStart } from '../application/release-evaluation-runner.js';
 import type { SigningKeyRepo } from '../repos/signing-key.js';
 import { releaseManifestHash, signedReleaseMessage } from '../application/release-signing.js';
 import { registerFallbackRouteDoc } from '../openapi.js';
-import { organizationIdOf, requireOrganizationId } from '../middleware/org-context.js';
+import { organizationIdOf, requireOrganizationId, requireRole } from '../middleware/org-context.js';
 
 export { approvalGate } from '../application/release-service.js';
 
@@ -83,12 +84,29 @@ function actorOf(request: FastifyRequest): string {
  * Each active release in the (capability, env) pool gets weight = canaryPercent.
  * Falls back to the only active release if there's only one.
  */
+/** Starts an evaluation of a release by executing its own manifest; satisfied by `ReleaseEvaluationRunner`. */
+export interface ReleaseEvaluationStarter {
+  start(releaseId: string, organizationId: string): ReleaseEvaluationStart;
+}
+
+/** Roles that may spend on evaluating a release. */
+const EVALUATORS = requireRole(['admin', 'editor']);
+
 export function registerReleaseRoutes(
   app: FastifyInstance,
   repo: ReleaseRepo,
-  deps: { manifestRepo: ManifestRepo; auditChain: AuditChain; overlayRepo: ReleaseOverlayRepo; releaseService: ReleaseService; signingKeyRepo: SigningKeyRepo; canaryRollbackService?: CanaryRollbackService },
+  deps: {
+    manifestRepo: ManifestRepo;
+    auditChain: AuditChain;
+    overlayRepo: ReleaseOverlayRepo;
+    releaseService: ReleaseService;
+    signingKeyRepo: SigningKeyRepo;
+    canaryRollbackService?: CanaryRollbackService;
+    releaseEvaluations?: ReleaseEvaluationStarter;
+  },
 ) {
   registerFallbackRouteDoc('post', '/api/releases/:id/sign');
+  registerFallbackRouteDoc('post', '/api/releases/:id/evaluate');
   registerFallbackRouteDoc('post', '/api/releases/:id/auto-rollback');
 
   app.get('/api/releases', async (request, reply) => {
@@ -402,6 +420,40 @@ export function registerReleaseRoutes(
       resourceId: current.id,
     });
     return reply.send(result);
+  });
+
+  /**
+   * Evaluates the release by executing its own manifest on every case of
+   * every dataset of its capability, the only kind of run that can promote
+   * it. The cases run in the background; the runs appear under the release's
+   * eval runs as they are recorded.
+   */
+  app.post('/api/releases/:id/evaluate', { preHandler: EVALUATORS }, async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const { id } = parsedParams.data;
+    if (!deps.releaseEvaluations) return reply.code(503).send({ error: { code: 'UNAVAILABLE', message: 'release evaluation is not configured' } });
+    if (!repo.findByIdInOrg(id, organizationId)) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+    let started: ReleaseEvaluationStart;
+    try {
+      started = deps.releaseEvaluations.start(id, organizationId);
+    } catch (error) {
+      if (error instanceof ReleaseEvaluationMisconfiguredError) {
+        return reply.code(422).send({ error: { code: 'EVALUATION_MISCONFIGURED', message: error.message } });
+      }
+      throw error;
+    }
+    if (started.kind === 'already_running') {
+      return reply.code(409).send({ error: { code: 'EVALUATION_RUNNING', message: 'this release is already being evaluated' } });
+    }
+    const log = request.log;
+    void started.done.then(
+      (outcome) => log.info({ releaseId: id, outcome: outcome.kind }, 'release evaluation finished'),
+      (error: unknown) => log.error({ releaseId: id, err: error }, 'release evaluation failed'),
+    );
+    return reply.code(202).send({ releaseId: id, status: 'started' });
   });
 
   app.post('/api/releases/:id/auto-rollback', async (request, reply) => {

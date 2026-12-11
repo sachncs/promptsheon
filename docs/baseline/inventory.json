@@ -1042,6 +1042,11 @@
     {
       "file": "packages/server/src/routes/release.ts",
       "method": "POST",
+      "path": "/api/releases/:id/evaluate"
+    },
+    {
+      "file": "packages/server/src/routes/release.ts",
+      "method": "POST",
       "path": "/api/releases/:id/auto-rollback"
     },
     {

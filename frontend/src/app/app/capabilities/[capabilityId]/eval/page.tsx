@@ -75,6 +75,15 @@ export default function EvalRunsPage() {
     onError: (err) => toast({ title: 'Eval run failed', description: getErrorMessage(err), variant: 'destructive' }),
   });
 
+  const evaluateRelease = useMutation({
+    mutationFn: () => releaseApi.evaluate(selectedReleaseId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['eval-runs', capabilityId] });
+      toast({ title: 'Release evaluation started', description: 'Its runs appear below as each dataset finishes.', variant: 'success' });
+    },
+    onError: (err) => toast({ title: 'Could not evaluate the release', description: getErrorMessage(err), variant: 'destructive' }),
+  });
+
   const rows: EvalRun[] = data ?? [];
 
   if (!session) return null;
@@ -95,7 +104,7 @@ export default function EvalRunsPage() {
       />
 
       <Surface>
-        <SurfaceHeader title="Run an evaluation" description="Use the deterministic scorer locally, or connect a reachable agent endpoint for a live run." />
+        <SurfaceHeader title="Run an evaluation" description="Evaluate a release to run it on every dataset case; only that run can promote it. Or score an outside agent endpoint for comparison." />
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Release">
             <Select value={selectedReleaseId} onValueChange={setReleaseId}>
@@ -121,9 +130,14 @@ export default function EvalRunsPage() {
         </div>
         <div className="mt-4 flex items-center justify-between gap-3">
           <p className="text-xs text-text-muted">The endpoint receives each case input and must return the agent output. A run needs at least one dataset case. Scores from an outside endpoint are for comparison only: a release is promoted on the product&apos;s own evaluation of it.</p>
-          <Button onClick={() => createRun.mutate()} disabled={!selectedReleaseId || !selectedDatasetId || !selectedScorer || !actualUrl.trim() || createRun.isPending}>
-            {createRun.isPending ? 'Running…' : 'Create and run'}
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => evaluateRelease.mutate()} disabled={!selectedReleaseId || evaluateRelease.isPending}>
+              {evaluateRelease.isPending ? 'Starting…' : 'Evaluate release'}
+            </Button>
+            <Button onClick={() => createRun.mutate()} disabled={!selectedReleaseId || !selectedDatasetId || !selectedScorer || !actualUrl.trim() || createRun.isPending}>
+              {createRun.isPending ? 'Running…' : 'Create and run'}
+            </Button>
+          </div>
         </div>
       </Surface>
 

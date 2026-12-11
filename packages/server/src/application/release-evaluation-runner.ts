@@ -54,6 +54,11 @@ export type ReleaseEvaluationOutcome =
   | { kind: 'completed'; runs: EvalRun[] }
   | { kind: 'already_running' };
 
+/** A started evaluation, whose cases run in the background, or why it did not start. */
+export type ReleaseEvaluationStart =
+  | { kind: 'started'; done: Promise<ReleaseEvaluationOutcome> }
+  | { kind: 'already_running' };
+
 /**
  * Evaluates a release by executing its own manifest once per dataset case and scoring the outputs.
  *
@@ -77,7 +82,20 @@ export class ReleaseEvaluationRunner {
    * @throws ReleaseEvaluationMisconfiguredError when the release, its manifest, its datasets or its
    *   scorer cannot be evaluated, or when a dataset could not be scored at all.
    */
+  /** Evaluates the release and waits for every dataset's run. */
   async run(releaseId: string, organizationId: string): Promise<ReleaseEvaluationOutcome> {
+    const started = this.start(releaseId, organizationId);
+    return started.kind === 'started' ? started.done : started;
+  }
+
+  /**
+   * Checks the release can be evaluated and starts evaluating it. A missing
+   * release, an unknown scorer, or a capability with no dataset or an empty
+   * one throws {@link ReleaseEvaluationMisconfiguredError} before anything
+   * runs; otherwise the cases run in the background and `done` settles when
+   * every dataset's run is recorded.
+   */
+  start(releaseId: string, organizationId: string): ReleaseEvaluationStart {
     const release = this.store.findReleaseInOrg(releaseId, organizationId);
     if (!release) throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} no longer exists`);
     const manifest = parseManifest(release);
@@ -90,6 +108,18 @@ export class ReleaseEvaluationRunner {
 
     if (this.inFlight.has(releaseId)) return { kind: 'already_running' };
     this.inFlight.add(releaseId);
+    return { kind: 'started', done: this.evaluate(release, organizationId, manifest, caseScorer, scorer, plan) };
+  }
+
+  private async evaluate(
+    release: Release,
+    organizationId: string,
+    manifest: Manifest,
+    caseScorer: ReleaseCaseScorer,
+    scorer: string,
+    plan: Array<{ dataset: Dataset; cases: DatasetCase[] }>,
+  ): Promise<ReleaseEvaluationOutcome> {
+    const releaseId = release.id;
     try {
       const hash = computeManifestHashFromJson(release.manifest);
       const runs: EvalRun[] = [];

@@ -1759,6 +1759,13 @@ export const releaseApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid canary assessment data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
   },
+  /** Starts the product's own evaluation of the release, the only kind of run that can promote it. */
+  evaluate: async (id: string): Promise<{ releaseId: string; status: 'started' }> => {
+    const r = await client.post<unknown>(`/releases/${id}/evaluate`, {});
+    const parsed = z.object({ releaseId: z.string(), status: z.literal('started') }).safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid evaluation data.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
 };
 
 export const executionApi = {

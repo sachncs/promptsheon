@@ -4,7 +4,7 @@ import { registerWorkspaceRoutes } from './workspace.js';
 import { registerProjectRoutes } from './project.js';
 import { registerCapabilityRoutes } from './capability.js';
 import { registerVersionRoutes } from './version.js';
-import { registerReleaseRoutes } from './release.js';
+import { registerReleaseRoutes, type ReleaseEvaluationStarter } from './release.js';
 import { registerExecutionRoutes } from './execution.js';
 import { registerDatasetRoutes } from './dataset.js';
 import { registerEvalRoutes, type EvalRouteConfig } from './eval.js';
@@ -228,6 +228,8 @@ export interface AppDeps {
   /** Runs manifests as durable jobs; its `runAttempt` must be the queue worker's manifest-run handler. */
   executionService: ExecutionService;
   canaryRollbackService: CanaryRollbackService;
+  /** Evaluates a release by executing its own manifest, on request. */
+  releaseEvaluations?: ReleaseEvaluationStarter;
 }
 
 /**
@@ -276,6 +278,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     releaseService: deps.releaseService,
     signingKeyRepo: deps.signingDeps.signingKeyRepo,
     canaryRollbackService: deps.canaryRollbackService,
+    ...(deps.releaseEvaluations ? { releaseEvaluations: deps.releaseEvaluations } : {}),
   });
   registerExecutionRoutes(app, {
     executionRepo: deps.executionRepo,
