@@ -1841,6 +1841,14 @@
       "route": "/app/goals"
     },
     {
+      "file": "frontend/src/app/app/intents/[intentId]/page.tsx",
+      "route": "/app/intents/:intentId"
+    },
+    {
+      "file": "frontend/src/app/app/intents/page.tsx",
+      "route": "/app/intents"
+    },
+    {
       "file": "frontend/src/app/app/knowledge/page.tsx",
       "route": "/app/knowledge"
     },
@@ -2089,6 +2097,7 @@
     "packages/server/src/agents/model.ts",
     "packages/server/src/agents/planner/errors.ts",
     "packages/server/src/agents/planner/index.ts",
+    "packages/server/src/agents/planner/intent-planner.ts",
     "packages/server/src/agents/planner/planner.ts",
     "packages/server/src/agents/planner/types.ts",
     "packages/server/src/agents/spend-gated-model.ts",
