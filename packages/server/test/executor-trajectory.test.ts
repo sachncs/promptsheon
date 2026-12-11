@@ -15,6 +15,7 @@ import {
   HARNESS_ORG, MemoryCheckpoints, RecordingEvidence, buildExecutorHarness, buildTool, buildToolRegistry, claudeAdapter, claudeDeps, claudeNode, withTool,
 } from './helpers/executor-harness.js';
 import { EvidenceRepo } from '../src/repos/evidence.js';
+import { MAX_IDENTICAL_TOOL_CALLS } from '../src/agents/executor/executor.js';
 import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
 import { recordGaps } from '../src/application/record-completeness.js';
 import { CLAUDE_MODEL_ID, startClaude } from './helpers/claude.js';
@@ -35,6 +36,9 @@ const LOOKUP_TWICE = 'You have a lookup tool. First call lookup with q set to "a
   + 'Make exactly one tool call per turn. After the second result, reply with exactly: final answer';
 const LOOKUP_ONCE = 'You have a lookup tool. Call lookup exactly once with q set to "a". Do not call it again, even if it fails. '
   + 'Then reply with one short sentence reporting the result.';
+/** A planted loop: the same call over and over, which the loop watchdog must stop. */
+const LOOKUP_LOOP = 'You have a lookup tool. Call lookup with q set to "a", one call per turn, five times in a row, always with q set to "a", '
+  + 'whatever the result. Then reply with exactly: done';
 const SEND_ONCE = 'You have a lookup tool. Call lookup exactly once with to set to "x". After its result, reply with exactly: all sent';
 const SEND_REPEATED = 'You have a lookup tool. Make exactly one tool call per turn, in this order: lookup with to set to "x"; '
   + 'then lookup with to set to "x" again; then lookup with to set to "y". After the third result, reply with exactly: done';
@@ -126,6 +130,23 @@ describe('ManifestGraphExecutor tool loop', () => {
     } finally {
       db.close();
     }
+  });
+
+  it('stops a node that repeats the same tool call, before it spends more turns', async () => {
+    const tool = buildTool('lookup', () => ({ found: 'nothing yet' }), Q_SCHEMA);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const { executor, kinds, events } = buildExecutorHarness(claudeDeps(replay));
+
+    const trace = await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_LOOP)]), {
+      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
+    });
+
+    expect(trace.nodeResults['n1']).toMatchObject({ status: 'failed', error: expect.stringContaining(`watchdog: loop: lookup called ${MAX_IDENTICAL_TOOL_CALLS + 1} times with the same input`) });
+    expect(tool.calls).toHaveLength(MAX_IDENTICAL_TOOL_CALLS);
+    expect(kinds()).toContain('loop_detected');
+    expect(events.find((event) => (event.data as { kind?: string }).kind === 'loop_detected')?.data).toMatchObject({ nodeId: 'n1', tool: 'lookup', repeats: MAX_IDENTICAL_TOOL_CALLS + 1 });
+    // The refused call ends the loop: no model call follows it.
+    expect(replay.requests).toHaveLength(MAX_IDENTICAL_TOOL_CALLS + 1);
   });
 
   it('never invokes a tool when no authorizer or organization is available', async () => {

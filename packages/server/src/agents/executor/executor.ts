@@ -1,5 +1,5 @@
 import type { AppConfig, Manifest, SseEvent } from '@promptsheon/shared';
-import { Agent, type AgentResult, type BaseModelConfig, type Model } from '@strands-agents/sdk';
+import { Agent, BeforeModelCallEvent, type AgentResult, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { invokeAgent, isUnusableAnswer } from '../model-call.js';
 import { SseHub } from '../../sse/hub.js';
 import { extractText } from '../utils.js';
@@ -111,6 +111,13 @@ function toolCallKey(call: Pick<ToolCall, 'name' | 'callOrdinals'>, inputHash: s
 }
 
 /**
+ * Times a node may make the same tool call (same tool, same input) before the
+ * loop watchdog refuses it and ends the node: repeating an identical call does
+ * not move the work forward.
+ */
+export const MAX_IDENTICAL_TOOL_CALLS = 2;
+
+/**
  * Model turns a tool-using node may take when its manifest sets no `limits.turns`,
  * so a model that keeps calling tools cannot loop forever.
  */
@@ -143,6 +150,8 @@ interface ToolCall {
   callOrdinals: Map<string, number>;
   /** The node's trajectory, appended as each call finishes. */
   trajectory: ToolCallRecord[];
+  /** Set by the loop watchdog when the node repeats an identical call; the node then ends. */
+  watchdog: { loopReason: string | undefined };
 }
 
 /** Raised when the immutable execution wall-clock budget is exhausted. */
@@ -604,6 +613,7 @@ export class ManifestGraphExecutor {
             ? node.manifest.tools.map((tool) => toolRegistry.get(tool.name)).filter((tool): tool is NonNullable<typeof tool> => tool !== null)
             : [];
           const callOrdinals = new Map<string, number>();
+          const watchdog: ToolCall['watchdog'] = { loopReason: undefined };
           // Information the node loses is reported, never dropped silently.
           const publishLoss = (kind: 'context_reduced' | 'model_retried' | 'tool_output_truncated', detail: Record<string, unknown>): void => publish({
             type: 'alert',
@@ -617,7 +627,7 @@ export class ManifestGraphExecutor {
             onToolOutputTruncated: (signal) => publishLoss('tool_output_truncated', signal),
             ...(toolRegistry && toolAuthorizer && options.organizationId ? {
               invokeTool: (name, input, signal) => this.invokeTool({
-                name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal, unfinishedToolCalls, callOrdinals, trajectory,
+                name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal, unfinishedToolCalls, callOrdinals, trajectory, watchdog,
               }),
             } : {}),
           });
@@ -645,6 +655,10 @@ export class ManifestGraphExecutor {
               timestamp: new Date().toISOString(),
             }),
           }) : undefined;
+          // Once the watchdog has seen a loop, no further model call is made.
+          agent.addHook(BeforeModelCallEvent, (event) => {
+            if (watchdog.loopReason !== undefined) event.cancel = `watchdog: ${watchdog.loopReason}`;
+          });
           attachLossSignals(agent, {
             onContextReduced: (signal) => publishLoss('context_reduced', signal),
             onModelRetried: (signal) => publishLoss('model_retried', signal),
@@ -667,6 +681,7 @@ export class ManifestGraphExecutor {
             const usage = agent.metrics?.accumulatedUsage;
             settleOnce({ costUsd: costMeter.spentUsd(), totalTokens: usage?.totalTokens ?? 0, ...(usage ? { prompt: promptUsageOfStrands(usage) } : {}) });
           }
+          if (watchdog.loopReason !== undefined) throw new NodeBlockedError(`watchdog: ${watchdog.loopReason}`);
           const blockedReason = spendGuard?.blockedReason();
           if (blockedReason !== undefined) throw new NodeBlockedError(`cost-cap: ${blockedReason}`);
           if (invocation.stopReason === 'limitTurns') {
@@ -879,6 +894,20 @@ export class ManifestGraphExecutor {
     const { name, input, signal, node, organizationId, provider, options, manifestHash } = call;
     const inputHash = hashTelemetry(input);
     const callKey = toolCallKey(call, inputHash);
+    const repeats = call.callOrdinals.get(`${name}:${inputHash.slice(0, 32)}`) ?? 0;
+    if (repeats > MAX_IDENTICAL_TOOL_CALLS) {
+      const reason = `loop: ${name} called ${repeats} times with the same input`;
+      if (call.watchdog.loopReason === undefined) {
+        call.watchdog.loopReason = reason;
+        this.deps.hub.broadcast({
+          type: 'alert',
+          data: { kind: 'loop_detected', executionId: options.executionId, nodeId: node.id, tool: name, repeats },
+          timestamp: new Date().toISOString(),
+        }, options.organizationId);
+      }
+      this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, reason: 'watchdog:loop', inputHash });
+      return Promise.reject(new Error(`watchdog refused the call: ${reason}`));
+    }
     const journalStep = `${TOOL_JOURNAL_PREFIX}${node.id}:${callKey}`;
     const leak = findEgressLeak(input, node.manifest.prompt.systemPrompt, this.deps.canaryStrings ?? []);
     if (leak) {
