@@ -395,6 +395,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     },
     deps.evalSuiteDeps.humanReviewRepo,
     deps.evalSuiteDeps.runStore ?? deps.evalSuiteDeps.suiteRepo,
+    deps.evalSuiteDeps.humanReviewRepo,
   );
   const subjectRunner = deps.evalSuiteDeps.subjectRunner
     ?? (deps.suiteSubjectDeps ? new SuiteSubjectRunner(deps.suiteSubjectDeps.store, deps.suiteSubjectDeps.executor, suiteExecution) : undefined);

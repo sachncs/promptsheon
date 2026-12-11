@@ -1,4 +1,5 @@
-import type { MutationProposal, EvalSuiteRun, EvalSuiteVersion } from '@promptsheon/shared';
+import { assessJudgeCalibration, usesModelJudge, type MutationProposal, type EvalSuiteRun, type EvalSuiteVersion } from '@promptsheon/shared';
+import type { JudgeCalibrationSource } from './eval-suite-service.js';
 import type { MutationProposalRepo } from '../repos/mutation-proposal.js';
 
 /** Minimal read port for durable suite evidence used by proposal review. */
@@ -23,6 +24,7 @@ export type MutationEvaluationAttachResult =
   | { kind: 'run-not-candidate' }
   | { kind: 'baseline-not-source' }
   | { kind: 'runs-not-comparable' }
+  | { kind: 'judge-uncalibrated' }
   | { kind: 'version-not-found' }
   | { kind: 'success'; proposal: MutationProposal };
 
@@ -37,6 +39,7 @@ export class MutationEvaluationService {
   constructor(
     private readonly proposals: MutationProposalRepo,
     private readonly evidence: MutationEvaluationEvidenceStore,
+    private readonly calibration?: JudgeCalibrationSource,
   ) {}
 
   attach(input: {
@@ -64,6 +67,11 @@ export class MutationEvaluationService {
 
     const version = this.evidence.findVersionByIdInOrg(run.suiteVersionId, input.organizationId);
     if (!version) return { kind: 'version-not-found' };
+    // A model judge's pass is evidence only once its verdicts are shown to agree with people's.
+    if (usesModelJudge(version.graderConfig)
+      && assessJudgeCalibration(this.calibration?.labelledTrialsInOrg(run.suiteId, input.organizationId) ?? []).status !== 'calibrated') {
+      return { kind: 'judge-uncalibrated' };
+    }
 
     const updated = this.proposals.recordEvaluation({
       id: proposal.id,

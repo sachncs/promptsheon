@@ -15,6 +15,7 @@ export * from './eval/pass-at-k.js';
 export * from './eval/pareto.js';
 export * from './eval/sequential.js';
 export * from './eval/trajectory.js';
+export * from './eval/judge-calibration.js';
 export * from './redteam/seeds.js';
 export * from './builtin-tools.js';
 export * from './regex-safety.js';

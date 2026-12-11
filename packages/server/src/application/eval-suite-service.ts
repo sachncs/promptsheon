@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { passAtK, passHatK, type EvalSuite, type EvalSuiteVersion, type GraderSpec, type SuiteRunSubject } from '@promptsheon/shared';
+import { assessJudgeCalibration, passAtK, passHatK, usesModelJudge, type CalibrationPair, type CalibrationStatus, type EvalSuite, type EvalSuiteVersion, type GraderSpec, type SuiteRunSubject } from '@promptsheon/shared';
 import type { ToolCallRecord } from '../evaluation/evaluators.js';
 
 /** A single externally supplied trial evaluated by a suite. */
@@ -73,6 +73,11 @@ export interface HumanReviewQueue {
   enqueue(caseId: string, suiteId: string, suiteRunId: string | null): unknown;
 }
 
+/** Human labels of a suite's trials, paired with the suite's verdicts. */
+export interface JudgeCalibrationSource {
+  labelledTrialsInOrg(suiteId: string, organizationId: string): CalibrationPair[];
+}
+
 /** Durable persistence port for suite runs and per-trial grader results. */
 export interface EvalSuiteRunStore {
   createRun(input: { id: string; suiteId: string; suiteVersionId: string; n: number; k: number; startedAt: string; subject?: SuiteRunSubject }): void;
@@ -120,8 +125,19 @@ export type EvalSuiteRunResult =
 export interface EvalGateSummary {
   ok: boolean;
   score: number;
-  regressions: Array<{ suiteId: string; suiteName: string; ok: boolean; rawScore: number; threshold: number }>;
-  suites: Array<{ suiteId: string; suiteName: string; ok: boolean; rawScore: number; threshold: number }>;
+  regressions: EvalGateSuiteSummary[];
+  suites: EvalGateSuiteSummary[];
+}
+
+/** One suite's part in a gate. */
+export interface EvalGateSuiteSummary {
+  suiteId: string;
+  suiteName: string;
+  ok: boolean;
+  rawScore: number;
+  threshold: number;
+  /** How far its model judge is trusted, when it grades with one; an uncalibrated judge fails the suite. */
+  judgeCalibration?: CalibrationStatus;
 }
 
 function serializeTrial(trial: EvalTrial): Record<string, unknown> {
@@ -150,7 +166,17 @@ export class EvalSuiteService {
     private readonly graders: GraderFactory,
     private readonly reviews: HumanReviewQueue,
     private readonly runStore?: EvalSuiteRunStore,
+    private readonly calibration?: JudgeCalibrationSource,
   ) {}
+
+  /**
+   * How far the suite's model judge is trusted, or null when its graders
+   * need no judge. With no labels to measure against it is `insufficient`.
+   */
+  judgeCalibrationOf(suiteId: string, graders: ReadonlyArray<{ kind: string }>, organizationId: string): CalibrationStatus | null {
+    if (!usesModelJudge(graders)) return null;
+    return assessJudgeCalibration(this.calibration?.labelledTrialsInOrg(suiteId, organizationId) ?? []).status;
+  }
 
   async run(
     suiteId: string,
@@ -262,7 +288,17 @@ export class EvalSuiteService {
       const graded: GraderResult[] = [];
       for (const trial of trials) graded.push(await runner.run(trial));
       const rawScore = graded.reduce((total, result) => total + result.weightedScore, 0) / Math.max(1, graded.length);
-      summaries.push({ suiteId: suite.id, suiteName: suite.name, ok: suitePasses(graded, version.passThreshold), rawScore, threshold: version.passThreshold });
+      // A model judge not yet shown to agree with people cannot pass anything on its own word.
+      const judgeCalibration = this.judgeCalibrationOf(suite.id, version.graderConfig, organizationId);
+      const trusted = judgeCalibration === null || judgeCalibration === 'calibrated';
+      summaries.push({
+        suiteId: suite.id,
+        suiteName: suite.name,
+        ok: trusted && suitePasses(graded, version.passThreshold),
+        rawScore,
+        threshold: version.passThreshold,
+        ...(judgeCalibration === null ? {} : { judgeCalibration }),
+      });
     }
     return {
       ok: summaries.length > 0 && summaries.every((summary) => summary.ok),

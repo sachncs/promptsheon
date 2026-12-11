@@ -138,6 +138,7 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
       'run-failed': { code: 'EVALUATION_FAILED', message: 'the evaluation run did not pass its suite threshold', status: 422 },
       'run-not-candidate': { code: 'EVIDENCE_NOT_CANDIDATE', message: 'the evaluation run was not executed on this proposal\'s candidate', status: 422 },
       'baseline-not-source': { code: 'BASELINE_NOT_SOURCE', message: 'the baseline run was not executed on this proposal\'s source', status: 422 },
+      'judge-uncalibrated': { code: 'JUDGE_UNCALIBRATED', message: 'the suite grades with a model judge that has not yet been calibrated against human labels (kappa of at least 0.6 over 20 labels)', status: 422 },
       'runs-not-comparable': { code: 'EVIDENCE_NOT_COMPARABLE', message: 'the candidate and baseline runs must use the same suite version and dataset', status: 422 },
       'version-not-found': { code: 'EVIDENCE_INVALID', message: 'the evaluation run references an unavailable suite version', status: 422 },
     };

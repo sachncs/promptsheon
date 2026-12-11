@@ -8,6 +8,7 @@ import type {
   EvalSuiteTrialResult,
   GraderSpec,
   SuiteRunSubject,
+  CalibrationPair,
 } from '@promptsheon/shared';
 import { SQL_NOW } from './sql-time.js';
 
@@ -480,4 +481,91 @@ export class HumanReviewRepo {
       .prepare('SELECT * FROM human_review_queue WHERE id = ?')
       .get(id) as ReviewRow | undefined) ?? null;
   }
+
+  /**
+   * Every decided review of the suite paired with the suite's verdict on the
+   * same trial: a person's approval is a pass. When a run graded the case
+   * more than once, the suite passed it only if every trial passed.
+   */
+  labelledTrialsInOrg(suiteId: string, organizationId: string): CalibrationPair[] {
+    const rows = this.db.prepare(
+      `SELECT h.decision AS decision, MIN(t.passed) AS judge
+       FROM human_review_queue h
+       JOIN eval_suite_trial_results t ON t.run_id = h.suite_run_id AND t.case_id = h.case_id
+       JOIN eval_suites s ON s.id = h.suite_id
+       JOIN capabilities c ON c.id = s.capability_id
+       JOIN projects p ON p.id = c.project_id
+       JOIN workspaces w ON w.id = p.workspace_id
+       WHERE h.suite_id = ? AND w.org_id = ? AND h.decision IS NOT NULL
+       GROUP BY h.id
+       ORDER BY h.decided_at`,
+    ).all(suiteId, organizationId) as Array<{ decision: 'approve' | 'reject'; judge: number }>;
+    return rows.map((row) => ({ human: row.decision === 'approve', judge: row.judge === 1 }));
+  }
+
+  /**
+   * Queues up to `count` cases of a finished run for people to label, drawn
+   * at random rather than from the borderline cases, so the labels measure
+   * the judge on the cases it meets. Cases of the run already queued are
+   * skipped. Returns how many were queued, or null when the run is not the
+   * organization's.
+   */
+  sampleRunForLabelsInOrg(runId: string, organizationId: string, count: number): number | null {
+    const run = this.db.prepare(
+      `SELECT r.suite_id AS suite_id FROM eval_suite_runs r
+       JOIN eval_suites s ON s.id = r.suite_id
+       JOIN capabilities c ON c.id = s.capability_id
+       JOIN projects p ON p.id = c.project_id
+       JOIN workspaces w ON w.id = p.workspace_id
+       WHERE r.id = ? AND w.org_id = ? AND r.status = 'completed'`,
+    ).get(runId, organizationId) as { suite_id: string } | undefined;
+    if (!run) return null;
+    // Trial ids are random UUIDs, so ordering by them draws a uniform sample.
+    const cases = this.db.prepare(
+      `SELECT DISTINCT t.case_id AS case_id FROM eval_suite_trial_results t
+       WHERE t.run_id = ? AND NOT EXISTS (
+         SELECT 1 FROM human_review_queue h WHERE h.suite_run_id = t.run_id AND h.case_id = t.case_id
+       )
+       ORDER BY t.id
+       LIMIT ?`,
+    ).all(runId, count) as Array<{ case_id: string }>;
+    const queue = this.db.transaction(() => {
+      for (const { case_id: caseId } of cases) this.enqueue(caseId, run.suite_id, runId);
+    });
+    queue();
+    return cases.length;
+  }
+
+  /**
+   * The suite's open reviews with the output to judge and never the
+   * suite's verdict, so a person labels the output rather than agreeing
+   * with the judge.
+   */
+  listOpenBlindInOrg(suiteId: string, organizationId: string): BlindReview[] {
+    return (this.db.prepare(
+      `SELECT h.id AS id, h.case_id AS case_id, h.suite_run_id AS run_id,
+              substr(COALESCE(json_extract(t.trial_json, '$.output'), ''), 1, ${BLIND_OUTPUT_LIMIT}) AS output
+       FROM human_review_queue h
+       JOIN eval_suite_trial_results t ON t.run_id = h.suite_run_id AND t.case_id = h.case_id
+       JOIN eval_suites s ON s.id = h.suite_id
+       JOIN capabilities c ON c.id = s.capability_id
+       JOIN projects p ON p.id = c.project_id
+       JOIN workspaces w ON w.id = p.workspace_id
+       WHERE h.suite_id = ? AND w.org_id = ? AND h.decided_at IS NULL
+       GROUP BY h.id
+       ORDER BY h.submitted_at`,
+    ).all(suiteId, organizationId) as Array<{ id: string; case_id: string; run_id: string; output: string }>)
+      .map((row) => ({ id: row.id, caseId: row.case_id, runId: row.run_id, output: row.output }));
+  }
+}
+
+/** Longest output shown to a person labelling a trial. */
+const BLIND_OUTPUT_LIMIT = 20_000;
+
+/** An open review as a person labelling it sees it: the output, without the suite's verdict. */
+export interface BlindReview {
+  id: string;
+  caseId: string;
+  runId: string;
+  output: string;
 }

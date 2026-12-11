@@ -163,6 +163,29 @@ describe('EvalSuiteService', () => {
     expect(await service.gate('repo-1', 'org-a', trials)).toMatchObject({ ok: false, suites: [{ threshold: 0.95 }] });
   });
 
+  it('fails a gate on a suite whose model judge people have not calibrated, however it scores', async () => {
+    const deps = dependencies();
+    const judged: EvalSuiteVersion = {
+      ...version,
+      graderConfig: [{ name: 'tone', kind: 'llm_rubric', weight: 1, config: { kind: 'llm_rubric', rubric: 'r', model: 'claude-haiku-5-5', anchors: [] } }],
+    };
+    vi.mocked(deps.store.findVersionInOrg).mockReturnValue(judged);
+    const trials = [{ caseId: 'passing', output: 'ok' }];
+    const labels = (agree: number, disagree: number) => ({
+      labelledTrialsInOrg: vi.fn(() => [
+        ...Array.from({ length: agree }, (_, i) => ({ human: i % 2 === 0, judge: i % 2 === 0 })),
+        ...Array.from({ length: disagree }, (_, i) => ({ human: i % 2 === 0, judge: i % 2 !== 0 })),
+      ]),
+    });
+
+    const unlabelled = await new EvalSuiteService(deps.store, deps.grader, deps.reviews).gate('repo-1', 'org-a', trials);
+    expect(unlabelled).toMatchObject({ ok: false, suites: [{ ok: false, rawScore: 1, judgeCalibration: 'insufficient' }] });
+    const poor = await new EvalSuiteService(deps.store, deps.grader, deps.reviews, undefined, labels(12, 8)).gate('repo-1', 'org-a', trials);
+    expect(poor).toMatchObject({ ok: false, suites: [{ judgeCalibration: 'miscalibrated' }] });
+    const calibrated = await new EvalSuiteService(deps.store, deps.grader, deps.reviews, undefined, labels(18, 2)).gate('repo-1', 'org-a', trials);
+    expect(calibrated).toMatchObject({ ok: true, suites: [{ ok: true, judgeCalibration: 'calibrated' }] });
+  });
+
   it('fails a gate over no suites, and scores a gate by its weakest suite', async () => {
     const deps = dependencies();
     vi.mocked(deps.store.listForRepositoryInOrg).mockReturnValue([]);

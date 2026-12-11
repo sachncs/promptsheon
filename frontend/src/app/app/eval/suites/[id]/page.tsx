@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
+import { JudgeCalibrationPanel } from '@/components/eval/judge-calibration-panel';
 
 export default function EvalSuiteDetailPage() {
   const session = useRequireSession();
@@ -120,6 +121,8 @@ export default function EvalSuiteDetailPage() {
           )}
         </Surface>
       </div>
+
+      <JudgeCalibrationPanel suiteId={id} runId={selectedRunId} />
 
       <Surface>
         <SurfaceHeader title="Run history" description="Durable runs survive refreshes and can be inspected by trial." />

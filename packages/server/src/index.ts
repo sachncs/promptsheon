@@ -154,7 +154,7 @@ async function main() {
   const auditChain = new AuditChain(db, config.server.fipsMode);
   const releaseService = buildReleaseService(repos, auditChain);
   const canaryRollbackService = new CanaryRollbackService(repos.release, repos.eval, auditChain);
-  const mutationEvaluationService = new MutationEvaluationService(repos.mutationProposal, repos.evalSuite);
+  const mutationEvaluationService = new MutationEvaluationService(repos.mutationProposal, repos.evalSuite, repos.humanReview);
   // Widened to Fastify's logger type so the app keeps the default instance type the route modules accept.
   const observability = setupObservability(config);
   const loggerInstance: FastifyBaseLogger = observability.logger;

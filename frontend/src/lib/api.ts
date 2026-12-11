@@ -723,7 +723,24 @@ const EvalGateSuiteSchema = z.object({
   ok: z.boolean(),
   rawScore: z.number().min(0).max(1),
   threshold: z.number().min(0).max(1),
+  judgeCalibration: z.enum(['insufficient', 'calibrated', 'miscalibrated']).optional(),
 });
+
+/** A suite's model judge measured against people's labels, with the trials still awaiting a label. */
+const JudgeCalibrationSchema = z.object({
+  suiteId: z.string(),
+  usesModelJudge: z.boolean(),
+  kappaFloor: z.number(),
+  minimumLabels: z.number().int(),
+  status: z.enum(['insufficient', 'calibrated', 'miscalibrated']),
+  labels: z.number().int().min(0),
+  agreement: z.number().min(0).max(1),
+  kappa: z.number().nullable(),
+  open: z.array(z.object({ id: z.string(), caseId: z.string(), runId: z.string(), output: z.string() })),
+});
+
+/** A suite's judge calibration as the server reports it. */
+export type JudgeCalibration = z.infer<typeof JudgeCalibrationSchema>;
 
 const EvalGateSummarySchema = z.object({
   ok: z.boolean(),
@@ -2823,6 +2840,24 @@ export const evalSuiteApi = {
     const parsed = EvalSuiteRunOutcomeSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned an invalid evaluation suite run.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
+  },
+  /** How far the suite's model judge agrees with people, and the trials waiting for a person's label. */
+  calibration: async (suiteId: string): Promise<JudgeCalibration> => {
+    const r = await client.get<unknown>(`/eval-suites/${suiteId}/calibration`);
+    const parsed = JudgeCalibrationSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid judge calibration.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
+  /** Queues a random sample of a completed run's cases for people to label. */
+  sampleForLabels: async (suiteId: string, runId: string, count: number): Promise<number> => {
+    const r = await client.post<unknown>(`/eval-suites/${suiteId}/runs/${runId}/label-sample`, { count });
+    const parsed = z.object({ queued: z.number().int().min(0) }).safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid label sample.', { code: 'INVALID_RESPONSE' });
+    return parsed.data.queued;
+  },
+  /** Records a person's verdict on a trial: approve when the output is good. */
+  label: async (reviewId: string, decision: 'approve' | 'reject'): Promise<void> => {
+    await client.post<unknown>(`/human-review/${reviewId}/decide`, { decision });
   },
   gate: async (repoId: string, trials: unknown): Promise<{ data: z.infer<typeof EvalGateSummarySchema> }> => {
     const r = await client.post<unknown>(`/repos/${repoId}/eval-gate`, { trials });

@@ -2,8 +2,12 @@ import type { RubricGrader } from '../evaluation/rubric-judge.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  assessJudgeCalibration,
   cohensKappa,
+  KAPPA_FLOOR,
   krippendorffAlpha,
+  MIN_CALIBRATION_LABELS,
+  usesModelJudge,
   validateRegexPattern,
   type GraderSpec,
 } from '@promptsheon/shared';
@@ -17,8 +21,9 @@ import { registerRouteDoc } from '../openapi.js';
 import { requireOrganizationId, requireRole } from '../middleware/org-context.js';
 import { MAX_EXECUTED_CASES, type SubjectRunResult, type SuiteSubjectRunner } from '../application/suite-subject-runner.js';
 
+/** The member acting: the organization member the request resolved, else the authenticated user. */
 function actorOf(request: FastifyRequest): string {
-  return request.userId ?? 'system';
+  return request.orgContext?.userId ?? request.userId ?? 'system';
 }
 
 /** Body of `POST /api/eval-suites`; exported for its input tests. */
@@ -211,6 +216,11 @@ export const ExecuteSuiteSchema = z.object({
   suiteVersionId: z.string().trim().min(1).max(255).optional(),
   k: z.number().int().min(1).max(10).optional(),
 }).strict();
+
+/** Zod schema for the body that queues a random sample of a run's cases for people to label. */
+export const LabelSampleSchema = z.object({ count: z.number().int().min(1).max(50) }).strict();
+
+const RunParamsSchema = z.object({ id: z.string().min(1).max(200), runId: z.string().min(1).max(200) });
 
 /** Members who may spend on executing agents for evidence. */
 const EXECUTORS = requireRole(['admin', 'editor']);
@@ -412,6 +422,40 @@ export function registerEvalSuiteRoutes(
     const review = deps.humanReviewRepo.decideInOrg(id, organizationId, actorOf(request), parsed.data.decision, parsed.data.notes ?? null);
     if (!review) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'review not found' } });
     return reply.send(review);
+  });
+
+  app.get('/api/eval-suites/:id/calibration', async (request, reply) => {
+    const parsedParams = parseParams(reply, SuiteIdParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const suite = deps.suiteRepo.findByIdInOrg(parsedParams.data.id, organizationId);
+    if (!suite) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
+    const version = deps.suiteRepo.findVersionInOrg(suite.id, suite.currentVersion, organizationId);
+    return reply.send({
+      suiteId: suite.id,
+      usesModelJudge: usesModelJudge(version?.graderConfig ?? []),
+      kappaFloor: KAPPA_FLOOR,
+      minimumLabels: MIN_CALIBRATION_LABELS,
+      ...assessJudgeCalibration(deps.humanReviewRepo.labelledTrialsInOrg(suite.id, organizationId)),
+      open: deps.humanReviewRepo.listOpenBlindInOrg(suite.id, organizationId),
+    });
+  });
+
+  app.post('/api/eval-suites/:id/runs/:runId/label-sample', async (request, reply) => {
+    const parsedParams = parseParams(reply, RunParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const parsed = parseBody(reply, LabelSampleSchema, request.body ?? {});
+    if (!parsed.ok) return;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const run = deps.suiteRepo.findRunInOrg(parsedParams.data.runId, organizationId);
+    if (!run || run.suiteId !== parsedParams.data.id) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite run not found' } });
+    }
+    const queued = deps.humanReviewRepo.sampleRunForLabelsInOrg(run.id, organizationId, parsed.data.count);
+    if (queued === null) return reply.code(409).send({ error: { code: 'RUN_NOT_COMPLETE', message: 'only a completed run can be sampled for labels' } });
+    return reply.code(201).send({ queued });
   });
 
   // Calibration endpoint — accepts two parallel label arrays of

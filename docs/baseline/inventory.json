@@ -391,6 +391,16 @@
     },
     {
       "file": "packages/server/src/routes/eval-suite.ts",
+      "method": "GET",
+      "path": "/api/eval-suites/:id/calibration"
+    },
+    {
+      "file": "packages/server/src/routes/eval-suite.ts",
+      "method": "POST",
+      "path": "/api/eval-suites/:id/runs/:runId/label-sample"
+    },
+    {
+      "file": "packages/server/src/routes/eval-suite.ts",
       "method": "POST",
       "path": "/api/eval/calibrate"
     },
