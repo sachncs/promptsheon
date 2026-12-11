@@ -263,7 +263,7 @@ namespace promptsheon {
   };
   entity Resource;
 
-  type RunContext = { organizationId: String };
+  type RunContext = { organizationId: String, tainted: Bool };
 
   action "Agent::Read" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Agent, Resource] };
   action "Agent::Write" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Agent, Resource] };

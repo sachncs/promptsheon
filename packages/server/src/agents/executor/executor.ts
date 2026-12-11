@@ -86,6 +86,13 @@ export interface NodeRunResult {
    * A node replayed from a checkpoint has none recorded.
    */
   toolCalls?: ToolCallRecord[];
+  /**
+   * Whether untrusted content (a tool result the firewall flagged) entered
+   * the node's context, directly or from a tainted upstream node. A tainted
+   * node may call only tools that reach nothing outside the run, and taints
+   * the nodes downstream of it.
+   */
+  tainted?: boolean;
 }
 
 /** Token classes accumulated by a Strands agent; priced through the shared price table. */
@@ -168,8 +175,18 @@ interface ToolCall {
   callOrdinals: Map<string, number>;
   /** The node's trajectory, appended as each call finishes. */
   trajectory: ToolCallRecord[];
+  /** Set once untrusted content is in the node's context; see {@link NodeRunResult.tainted}. */
+  taint: { tainted: boolean };
   /** Set by the loop watchdog when the node repeats an identical call; the node then ends. */
   watchdog: { loopReason: string | undefined };
+}
+
+/**
+ * Whether a node starts tainted: untrusted content an upstream node read
+ * rides into this node with that node's output.
+ */
+export function inheritsTaint(manifest: Pick<Manifest, 'edges'>, nodeId: string, results: Readonly<Record<string, Pick<NodeRunResult, 'tainted'> | undefined>>): boolean {
+  return manifest.edges.some((edge) => edge.to === nodeId && results[edge.from]?.tainted === true);
 }
 
 /**
@@ -507,6 +524,7 @@ export class ManifestGraphExecutor {
     const runNode = async (node: Manifest['nodes'][number]): Promise<void> => {
       const nodeStartedAt = Date.now();
       const trajectory: ToolCallRecord[] = [];
+      const taint = { tainted: inheritsTaint(manifest, node.id, trace.nodeResults) };
       // The node's spend accumulates across attempts; earlier attempts are already on the trace.
       const earlier = failedAttemptSpend.get(node.id);
       trace.nodeResults[node.id] = {
@@ -708,7 +726,7 @@ export class ManifestGraphExecutor {
             ...(toolRegistry && options.organizationId ? {
               invokeTool: (name, input, signal) => this.invokeTool({
                 name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry,
-                permissions: options.permissions ?? declaredPermissions(node), toolAuthorizer: options.toolAuthorizer, pause, toolJournal, unfinishedToolCalls, callOrdinals, trajectory, watchdog,
+                permissions: options.permissions ?? declaredPermissions(node), toolAuthorizer: options.toolAuthorizer, pause, toolJournal, unfinishedToolCalls, callOrdinals, trajectory, watchdog, taint,
               }),
             } : {}),
           });
@@ -801,7 +819,7 @@ export class ManifestGraphExecutor {
           stepId: node.id,
           state: 'completed',
           output: finalOutput,
-          metadata: { totalTokens, latencyMs, costUsd: cost },
+          metadata: { totalTokens, latencyMs, costUsd: cost, ...(taint.tainted ? { tainted: true } : {}) },
         });
         trace.nodeResults[node.id] = {
           nodeId: node.id,
@@ -812,6 +830,7 @@ export class ManifestGraphExecutor {
           totalTokens,
           error: '',
           toolCalls: trajectory,
+          ...(taint.tainted ? { tainted: true } : {}),
         };
         trace.totalLatencyMs += latencyMs;
 
@@ -873,7 +892,10 @@ export class ManifestGraphExecutor {
       // see the whole run; it is not re-recorded in the cost-cap ledger.
       const costUsd = numberOrZero(step.metadata?.['costUsd']);
       const totalTokens = numberOrZero(step.metadata?.['totalTokens']);
-      trace.nodeResults[node.id] = { nodeId: node.id, status: 'completed', output: step.output, latencyMs: 0, costUsd, totalTokens, error: '' };
+      trace.nodeResults[node.id] = {
+        nodeId: node.id, status: 'completed', output: step.output, latencyMs: 0, costUsd, totalTokens, error: '',
+        ...(step.metadata?.['tainted'] === true ? { tainted: true } : {}),
+      };
       trace.totalCost += costUsd;
       trace.totalTokens += totalTokens;
       pending.delete(node.id);
@@ -1020,7 +1042,7 @@ export class ManifestGraphExecutor {
     const tool = call.toolRegistry.get(name);
     if (!tool) throw new Error(`tool not found: ${name}`);
     const decision = this.deps.toolPolicy
-      ? this.deps.toolPolicy.decide({ organizationId, agentId: manifestHash, permissions: call.permissions, tool })
+      ? this.deps.toolPolicy.decide({ organizationId, agentId: manifestHash, permissions: call.permissions, tool, tainted: call.taint.tainted })
       : { allow: false, policies: ['tool-policy-unavailable'] };
     let allowed = decision.allow;
     let narrowed = false;
@@ -1036,7 +1058,7 @@ export class ManifestGraphExecutor {
     // A refusal only because no person has decided the agent's request for this tool is a question for them.
     const asks = !decision.allow && (options.awaitingAccess?.includes(name) ?? false);
     this.recordEvidence(options, manifestHash, node.id, 'permission.decided', {
-      toolName: name, allowed, policies: decision.policies, ...(narrowed ? { narrowedBy: 'caller' } : {}), ...(asks ? { decision: 'ask' } : {}),
+      toolName: name, allowed, policies: decision.policies, ...(call.taint.tainted ? { tainted: true } : {}), ...(narrowed ? { narrowedBy: 'caller' } : {}), ...(asks ? { decision: 'ask' } : {}),
     });
     if (!allowed) {
       this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, reason: asks ? 'awaiting-access' : 'permission', inputHash });
@@ -1115,6 +1137,7 @@ export class ManifestGraphExecutor {
     const verdict = scanToolOutput(serialized);
     if (!verdict.flagged) return result;
     const rules = verdict.findings.map((finding) => finding.rule);
+    call.taint.tainted = true;
     this.recordEvidence(call.options, call.manifestHash, call.node.id, 'guardrail.decided', {
       phase: 'tool-output', tool: call.name, allowed: true, flagged: true, rules,
     });

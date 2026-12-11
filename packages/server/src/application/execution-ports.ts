@@ -92,6 +92,12 @@ export interface ToolCallRequest {
   readonly agentId: string;
   readonly permissions: AgentPermissions;
   readonly tool: Pick<ToolAdapter, 'name' | 'reach'>;
+  /**
+   * Whether untrusted content (a tool result the firewall flagged) is already
+   * in the agent's context. A tainted agent may call only tools that reach
+   * nothing outside the run. Absent means untainted.
+   */
+  readonly tainted?: boolean;
 }
 
 /** A tool policy decision and the policies that made it. */

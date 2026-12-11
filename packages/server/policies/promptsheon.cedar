@@ -97,6 +97,20 @@ forbid (
 )
 when { resource.network > principal.network };
 
+// Once untrusted content (a tool result the firewall flagged) is in the
+// agent's context, it must not choose a call that reaches outside the run:
+// only tools that touch no network, files or secrets stay callable.
+@id("tool-reach-after-untrusted-content")
+forbid (
+    principal is promptsheon::Agent,
+    action == promptsheon::Action::"Tool::Call",
+    resource is promptsheon::Tool
+)
+when {
+    context.tainted &&
+    (resource.network > 0 || resource.filesystem > 0 || resource.secrets > 0)
+};
+
 @id("tool-filesystem-beyond-agent")
 forbid (
     principal is promptsheon::Agent,

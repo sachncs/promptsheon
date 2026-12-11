@@ -44,7 +44,7 @@ export class CedarToolPolicy implements ToolPolicy {
       principal: agent,
       action: uid('Action', 'Tool::Call'),
       resource,
-      context: { organizationId: request.organizationId },
+      context: { organizationId: request.organizationId, tainted: request.tainted ?? false },
       entities: [
         {
           uid: agent,

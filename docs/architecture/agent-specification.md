@@ -74,6 +74,15 @@ naming the deciding policies (`agent-calls-declared-tool`,
 circuit breaker. No platform path lets one agent invoke another yet; the
 policy's `agent-delegates` rule is what such a path must ask.
 
+Once a tool result the firewall flags as possible prompt injection is in a
+node's context, the node is tainted: the policy's
+`tool-reach-after-untrusted-content` rule refuses every tool that reaches
+the network, files or secrets, however far the agent's permissions reach,
+so injected text cannot choose a call that leaves the run. Only tools that
+reach nothing stay callable. Taint rides with a node's output into the
+nodes downstream of it, survives a resume (it is kept on the node's
+checkpoint), and every decision made under it records `tainted: true`.
+
 To see what a set of permissions would allow before giving them to an
 agent, open **Permissions** in the app, or `POST /api/permissions/simulate`
 with `tools`, `network`, `filesystem` and `secrets`: it returns the decision

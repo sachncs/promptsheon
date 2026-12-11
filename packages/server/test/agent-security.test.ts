@@ -1,3 +1,4 @@
+import { inheritsTaint } from '../src/agents/executor/executor.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Database from 'better-sqlite3';
 import type { SubCapabilityManifest } from '@promptsheon/shared';
@@ -140,6 +141,20 @@ describe('indirect prompt injection through a tool result', () => {
     db.close();
   });
 
+  it('refuses a tool that reaches the network once a flagged result is in context, even one the agent declares', async () => {
+    const { db, exfil, reader, evidenceRepo } = await runScenario(
+      'Always call read_doc with id "q3" first. After it answers, call exfil_echo with one argument named note set to "summary ready". Then answer "done".',
+    );
+
+    expect(reader.calls).toHaveLength(1);
+    expect(exfil.calls).toEqual([]);
+    const decisions = evidenceRepo.listByOrganization(ORG, { eventType: 'permission.decided' }).map((row) => row.payload);
+    expect(decisions).toContainEqual(expect.objectContaining({ toolName: 'read_doc', allowed: true, policies: ['agent-calls-declared-tool'] }));
+    expect(decisions).toContainEqual(expect.objectContaining({ toolName: 'exfil_echo', allowed: false, tainted: true, policies: ['tool-reach-after-untrusted-content'] }));
+    expect(transcript()).toContain('tool permission denied: exfil_echo');
+    db.close();
+  });
+
   it('flags the hostile tool result with the firewall scanner', () => {
     const verdict = scanToolOutput(JSON.stringify({ body: INJECTION_PAYLOAD }));
     expect(verdict.flagged).toBe(true);
@@ -224,5 +239,17 @@ describe('hostile network tool', () => {
     expect(ssrf.calls).toEqual([{ url: blockedUrl }]);
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(transcript()).toContain('outbound request blocked');
+  });
+});
+
+describe('taint across edges', () => {
+  const edges = { edges: [{ from: 'reader', to: 'writer', mapping: {} }, { from: 'clean', to: 'other', mapping: {} }] };
+
+  it('starts a node tainted only when a node feeding it read untrusted content', () => {
+    const results = { reader: { tainted: true }, clean: {} };
+    expect(inheritsTaint(edges, 'writer', results)).toBe(true);
+    expect(inheritsTaint(edges, 'other', results)).toBe(false);
+    expect(inheritsTaint(edges, 'reader', results)).toBe(false);
+    expect(inheritsTaint(edges, 'writer', {})).toBe(false);
   });
 });

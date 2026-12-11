@@ -595,6 +595,136 @@
         }
       },
       "expected": "deny"
+    },
+    {
+      "name": "an agent that read flagged content cannot call a tool that reaches the network",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "tainted": true,
+        "permissions": {
+          "tools": [
+            "web.fetch"
+          ],
+          "network": "restricted",
+          "filesystem": "workspace",
+          "secrets": "declared",
+          "delegation": false
+        },
+        "tool": {
+          "name": "web.fetch",
+          "reach": {
+            "network": "restricted",
+            "filesystem": "none",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "an agent that read flagged content cannot call a tool that reaches files",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "tainted": true,
+        "permissions": {
+          "tools": [
+            "web.fetch"
+          ],
+          "network": "restricted",
+          "filesystem": "workspace",
+          "secrets": "declared",
+          "delegation": false
+        },
+        "tool": {
+          "name": "web.fetch",
+          "reach": {
+            "network": "none",
+            "filesystem": "restricted",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "an agent that read flagged content cannot call a tool that reads secrets",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "tainted": true,
+        "permissions": {
+          "tools": [
+            "web.fetch"
+          ],
+          "network": "restricted",
+          "filesystem": "workspace",
+          "secrets": "declared",
+          "delegation": false
+        },
+        "tool": {
+          "name": "web.fetch",
+          "reach": {
+            "network": "none",
+            "filesystem": "none",
+            "secrets": "declared"
+          }
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "an agent that read flagged content can still call a tool that reaches nothing",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "tainted": true,
+        "permissions": {
+          "tools": [
+            "web.fetch"
+          ],
+          "network": "restricted",
+          "filesystem": "workspace",
+          "secrets": "declared",
+          "delegation": false
+        },
+        "tool": {
+          "name": "web.fetch",
+          "reach": {
+            "network": "none",
+            "filesystem": "none",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "name": "an untainted agent calls a tool within its reach",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "tainted": false,
+        "permissions": {
+          "tools": [
+            "web.fetch"
+          ],
+          "network": "restricted",
+          "filesystem": "workspace",
+          "secrets": "declared",
+          "delegation": false
+        },
+        "tool": {
+          "name": "web.fetch",
+          "reach": {
+            "network": "restricted",
+            "filesystem": "none",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "allow"
     }
   ]
 }
