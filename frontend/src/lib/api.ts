@@ -1696,8 +1696,9 @@ export const releaseApi = {
     const r = await client.get<unknown>('/releases', { params: { capabilityId } });
     return { data: parseReleases(r.data) };
   },
-  listAll: async (page = 1, pageSize = 100): Promise<{ data: { items: Release[]; total: number } }> => {
-    const r = await client.get<unknown>('/releases', { params: { page, pageSize } });
+  /** A page of the organization's releases, or of one workspace's when `workspaceId` is given. */
+  listAll: async (page = 1, pageSize = 100, workspaceId?: string): Promise<{ data: { items: Release[]; total: number } }> => {
+    const r = await client.get<unknown>('/releases', { params: { page, pageSize, ...(workspaceId ? { workspaceId } : {}) } });
     if (!r.data || typeof r.data !== 'object') throw new ApiError('The server returned invalid release data.', { code: 'INVALID_RESPONSE' });
     const value = r.data as Record<string, unknown>;
     const items = parseReleases(value['items']);
@@ -2061,8 +2062,9 @@ export const alertApi = {
 };
 
 export const scheduleApi = {
-  list: async (): Promise<{ data: { items: Schedule[]; total: number } }> => {
-    const r = await client.get<unknown>('/schedules');
+  /** A page of one workspace's schedules. */
+  list: async (workspaceId: string, page = 1, pageSize = 100): Promise<{ data: { items: Schedule[]; total: number } }> => {
+    const r = await client.get<unknown>('/schedules', { params: { workspaceId, page, pageSize } });
     return { data: parseSchedulePage(r.data) };
   },
   get: async (id: string): Promise<{ data: Schedule }> => {

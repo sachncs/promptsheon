@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   schedules pages always showed the organization's first workspace, whatever
   was chosen in the sidebar. They now show the workspace chosen there (or the
   one last opened), and the choice is kept across reloads.
+- The schedules page listed every workspace's schedules under the selected
+  workspace's name and offered every workspace's releases, which the server
+  then refused. It now lists and offers only the selected workspace's.
 - An audit replica never served `/api/audit/ingest`: the server did not pass
   `PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN` to its routes, and the auth
   middleware would have rejected the replicator's token as an unknown API key.

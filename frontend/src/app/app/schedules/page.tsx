@@ -48,14 +48,15 @@ export default function SchedulesPage() {
   const wsId = activeWorkspace?.id;
 
   const allReleases = useQuery({
-    queryKey: ['releases-for-schedules'],
-    queryFn: () => releaseApi.listAll(1, 100).then((res) => res.data.items),
+    queryKey: ['releases-for-schedules', wsId],
+    queryFn: () => releaseApi.listAll(1, 100, wsId).then((res) => res.data.items),
     enabled: Boolean(wsId),
   });
 
   const schedules = useQuery({
-    queryKey: ['schedules'],
-    queryFn: () => scheduleApi.list().then((r) => r.data),
+    queryKey: ['schedules', wsId],
+    queryFn: () => (wsId ? scheduleApi.list(wsId).then((r) => r.data) : { items: [], total: 0 }),
+    enabled: Boolean(wsId),
   });
   const rows: Schedule[] = schedules.data?.items ?? [];
 
@@ -83,7 +84,7 @@ export default function SchedulesPage() {
   if (workspaces.isError) return <QueryError message={getErrorMessage(workspaces.error)} onRetry={() => void workspaces.refetch()} />;
   if (allReleases.isError) return <QueryError message={getErrorMessage(allReleases.error)} onRetry={() => void allReleases.refetch()} />;
   if (schedules.isError) return <QueryError message={getErrorMessage(schedules.error)} onRetry={() => void schedules.refetch()} />;
-  if (workspaces.isPending || (Boolean(wsId) && allReleases.isPending) || schedules.isPending) {
+  if (workspaces.isPending || (Boolean(wsId) && (allReleases.isPending || schedules.isPending))) {
     return (
       <div className="space-y-6" aria-busy="true">
         <PageHeader eyebrow="Release" title="Schedules" subtitle="Cron-based schedules for eval runs, release rotations, and self-evolve cycles." />
