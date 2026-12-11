@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { WorkspaceRepo } from './workspace.js';
+import { IntentRepo } from './intent.js';
 import { ProjectRepo } from './project.js';
 import { RepoRepo } from './repo.js';
 import { BranchRepo } from './branch.js';
@@ -62,6 +63,7 @@ import { GoalEvolutionRepo } from './goal-evolution.js';
  */
 export interface Repos {
   workspace: WorkspaceRepo;
+  intent: IntentRepo;
   project: ProjectRepo;
   repo: RepoRepo;
   branch: BranchRepo;
@@ -136,6 +138,7 @@ export function buildRepos(db: Database.Database): Repos {
   const vault = new VaultRepo(db, new LocalKms(db));
   return {
     workspace: new WorkspaceRepo(db),
+    intent: new IntentRepo(db),
     project: new ProjectRepo(db),
     repo: new RepoRepo(db),
     branch: new BranchRepo(db),

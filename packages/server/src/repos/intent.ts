@@ -1,0 +1,174 @@
+import type Database from 'better-sqlite3';
+import { z } from 'zod';
+import { canonicalJson, IntentImpactSchema, IntentSpecSchema, type IntentSpec } from '@promptsheon/shared';
+
+/** What made a version of an intent. */
+export type IntentVersionCause = 'elicited' | 'answered' | 'example-reviewed';
+
+/** A question shown with a version, about one open assumption. */
+export interface StoredIntentQuestion {
+  assumptionId: string;
+  impact: z.infer<typeof IntentImpactSchema>;
+  question: string;
+}
+
+/** One version in an intent's history. */
+export interface IntentVersion {
+  seq: number;
+  hash: string;
+  spec: IntentSpec;
+  restatement: string;
+  questions: StoredIntentQuestion[];
+  cause: IntentVersionCause;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** An intent with its current version. */
+export interface Intent {
+  id: string;
+  orgId: string;
+  workspaceId: string;
+  request: string;
+  createdBy: string;
+  /** Sequence number of the version the user confirmed for building, if any. */
+  confirmedSeq: number | null;
+  createdAt: string;
+  updatedAt: string;
+  head: IntentVersion;
+}
+
+/** A version to append, with its content address already computed. */
+export type NewIntentVersion = Omit<IntentVersion, 'seq'>;
+
+const QuestionsSchema = z.array(z.strictObject({
+  assumptionId: z.string(),
+  impact: IntentImpactSchema,
+  question: z.string(),
+}));
+
+const IntentRowSchema = z.object({
+  id: z.string(),
+  org_id: z.string(),
+  workspace_id: z.string(),
+  request: z.string(),
+  created_by: z.string(),
+  head_seq: z.number().int(),
+  confirmed_seq: z.number().int().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+const VersionRowSchema = z.object({
+  seq: z.number().int(),
+  hash: z.string(),
+  spec_json: z.string(),
+  restatement: z.string(),
+  questions_json: z.string(),
+  cause: z.enum(['elicited', 'answered', 'example-reviewed']),
+  created_by: z.string(),
+  created_at: z.string(),
+});
+
+function toVersion(row: unknown): IntentVersion {
+  const version = VersionRowSchema.parse(row);
+  return {
+    seq: version.seq,
+    hash: version.hash,
+    spec: IntentSpecSchema.parse(JSON.parse(version.spec_json)),
+    restatement: version.restatement,
+    questions: QuestionsSchema.parse(JSON.parse(version.questions_json)),
+    cause: version.cause,
+    createdBy: version.created_by,
+    createdAt: version.created_at,
+  };
+}
+
+/**
+ * Intents and their version history, always read within one organization.
+ * Versions are append-only; a new version lands only on the head it was made
+ * from, so concurrent edits cannot silently overwrite each other.
+ */
+export class IntentRepo {
+  constructor(private readonly db: Database.Database) {}
+
+  /** Store a new intent with its first version. */
+  create(intent: { id: string; orgId: string; workspaceId: string; request: string; createdBy: string; createdAt: string }, first: NewIntentVersion): Intent {
+    this.db.transaction(() => {
+      this.db.prepare(`INSERT INTO intents (id, org_id, workspace_id, request, created_by, head_seq, confirmed_seq, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 1, NULL, ?, ?)`)
+        .run(intent.id, intent.orgId, intent.workspaceId, intent.request, intent.createdBy, intent.createdAt, intent.createdAt);
+      this.insertVersion(intent.id, 1, first);
+    })();
+    return this.requireInOrg(intent.id, intent.orgId);
+  }
+
+  /**
+   * Append a version made from version `fromSeq`. Returns null, and changes
+   * nothing, when the head has moved on since then.
+   */
+  appendVersion(id: string, orgId: string, fromSeq: number, version: NewIntentVersion): Intent | null {
+    const appended = this.db.transaction(() => {
+      const moved = this.db.prepare(`UPDATE intents SET head_seq = head_seq + 1, updated_at = ?
+        WHERE id = ? AND org_id = ? AND head_seq = ?`).run(version.createdAt, id, orgId, fromSeq);
+      if (moved.changes === 0) return false;
+      this.insertVersion(id, fromSeq + 1, version);
+      return true;
+    })();
+    return appended ? this.requireInOrg(id, orgId) : null;
+  }
+
+  /** Mark version `seq` confirmed if it is still the head. Returns null, and changes nothing, otherwise. */
+  confirm(id: string, orgId: string, seq: number, at: string): Intent | null {
+    const result = this.db.prepare(`UPDATE intents SET confirmed_seq = ?, updated_at = ?
+      WHERE id = ? AND org_id = ? AND head_seq = ?`).run(seq, at, id, orgId, seq);
+    return result.changes === 0 ? null : this.requireInOrg(id, orgId);
+  }
+
+  /** The organization's intent `id` with its head version, or null. */
+  findByIdInOrg(id: string, orgId: string): Intent | null {
+    const row = this.db.prepare('SELECT * FROM intents WHERE id = ? AND org_id = ?').get(id, orgId);
+    return row === undefined ? null : this.withHead(IntentRowSchema.parse(row));
+  }
+
+  /** The organization's intents in one workspace, newest first. */
+  listInWorkspace(orgId: string, workspaceId: string, limit: number): Intent[] {
+    return this.db.prepare(`SELECT * FROM intents WHERE org_id = ? AND workspace_id = ?
+      ORDER BY created_at DESC, id LIMIT ?`).all(orgId, workspaceId, limit)
+      .map((row) => this.withHead(IntentRowSchema.parse(row)));
+  }
+
+  /** Every version of the organization's intent `id`, oldest first; empty when there is no such intent. */
+  versionsInOrg(id: string, orgId: string): IntentVersion[] {
+    return this.db.prepare(`SELECT v.* FROM intent_versions v JOIN intents i ON i.id = v.intent_id
+      WHERE v.intent_id = ? AND i.org_id = ? ORDER BY v.seq`).all(id, orgId).map(toVersion);
+  }
+
+  private insertVersion(id: string, seq: number, version: NewIntentVersion): void {
+    this.db.prepare(`INSERT INTO intent_versions (intent_id, seq, hash, spec_json, restatement, questions_json, cause, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, seq, version.hash, canonicalJson(version.spec), version.restatement, JSON.stringify(version.questions), version.cause, version.createdBy, version.createdAt);
+  }
+
+  private withHead(row: z.infer<typeof IntentRowSchema>): Intent {
+    const head = this.db.prepare('SELECT * FROM intent_versions WHERE intent_id = ? AND seq = ?').get(row.id, row.head_seq);
+    if (head === undefined) throw new Error(`intent ${row.id} has no version ${row.head_seq}`);
+    return {
+      id: row.id,
+      orgId: row.org_id,
+      workspaceId: row.workspace_id,
+      request: row.request,
+      createdBy: row.created_by,
+      confirmedSeq: row.confirmed_seq,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      head: toVersion(head),
+    };
+  }
+
+  private requireInOrg(id: string, orgId: string): Intent {
+    const intent = this.findByIdInOrg(id, orgId);
+    if (!intent) throw new Error(`intent ${id} vanished inside its own write`);
+    return intent;
+  }
+}

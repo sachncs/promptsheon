@@ -40,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (401 anonymously, 403 for other roles); first-run onboarding is unchanged.
 
 ### Added
+- Intents: `POST /api/intents` turns a request for an agent into an intent
+  spec (goal, users, inputs and outputs, Given/When/Then criteria, non-goals,
+  constraints, permissions, rated assumptions, examples, budget, autonomy),
+  with a restatement and one question per open assumption that would change
+  the build. Answer the questions (`/answers`), accept, reject or correct the
+  examples (`/examples/:exampleId`) and confirm the result (`/confirm`); each
+  step makes a new content-addressed version (`/versions`), names the version
+  it was made from, and fails with 409 on a stale one. Confirmation is refused
+  while open questions, unreviewed examples or missing criteria remain.
 - `GET /api/admin/schema` reports, to admins only, the database's schema
   version, the version the running server serves, and whether they match.
 - Prompt-cache report per capability. The cost ledger now keeps each call's

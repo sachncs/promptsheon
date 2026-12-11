@@ -44,6 +44,8 @@ import { registerCommitRoutes, type CommitDeps } from './commits.js';
 import { registerMergeRequestRoutes, type MRDeps } from './mr.js';
 import { registerSigningRoutes, type SigningDeps } from './signing.js';
 import { registerKnowledgeRoutes, type KnowledgeDeps } from './knowledge.js';
+import { registerIntentRoutes } from './intent.js';
+import type { IntentService } from '../application/intent-service.js';
 import { registerEvalSuiteRoutes, type EvalSuiteRouteDeps } from './eval-suite.js';
 import { registerVaultRoutes, type VaultRouteDeps } from './vault.js';
 import { registerFallbackRouteDoc, registerOpenApiRoutes } from '../openapi.js';
@@ -177,6 +179,8 @@ export interface AppDeps {
   mrDeps: Omit<MRDeps, 'repositoryService'>;
   signingDeps: SigningDeps;
   knowledgeDeps: KnowledgeDeps;
+  /** Drafting, answering, reviewing and confirming intents. */
+  intentService: IntentService;
   evalSuiteDeps: EvalSuiteRouteDeps;
   vaultDeps: VaultRouteDeps;
   retentionDeps: RetentionRouteDeps;
@@ -354,6 +358,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   });
   registerSigningRoutes(app, deps.signingDeps);
   registerKnowledgeRoutes(app, deps.knowledgeDeps);
+  registerIntentRoutes(app, deps.intentService);
   const suiteExecution = deps.evalSuiteDeps.suiteExecution ?? new EvalSuiteService(
     deps.evalSuiteDeps.suiteRepo,
     {

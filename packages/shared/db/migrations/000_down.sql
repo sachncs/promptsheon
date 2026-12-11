@@ -1,5 +1,7 @@
 -- Down migration: drop all tables (for testing).
 DROP TABLE IF EXISTS cost_reconciliations;
+DROP TABLE IF EXISTS intent_versions;
+DROP TABLE IF EXISTS intents;
 DROP TABLE IF EXISTS run_events;
 DROP TABLE IF EXISTS execution_attempts;
 DROP TABLE IF EXISTS evolution_leases;

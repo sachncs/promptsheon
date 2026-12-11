@@ -600,6 +600,41 @@
       "path": "/api/incidents/:id/decide"
     },
     {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "GET",
+      "path": "/api/intents"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "POST",
+      "path": "/api/intents"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "GET",
+      "path": "/api/intents/:id"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "GET",
+      "path": "/api/intents/:id/versions"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "POST",
+      "path": "/api/intents/:id/answers"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "POST",
+      "path": "/api/intents/:id/examples/:exampleId"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "POST",
+      "path": "/api/intents/:id/confirm"
+    },
+    {
       "file": "packages/server/src/routes/knowledge.ts",
       "method": "GET",
       "path": "/api/knowledge/concepts"
@@ -1483,6 +1518,7 @@
     "packages/server/src/application/health-service.ts",
     "packages/server/src/application/identity-service.ts",
     "packages/server/src/application/incoming-webhook-service.ts",
+    "packages/server/src/application/intent-service.ts",
     "packages/server/src/application/knowledge-service.ts",
     "packages/server/src/application/llm-settings-service.ts",
     "packages/server/src/application/manifest-approval-service.ts",
@@ -1529,6 +1565,7 @@
     "packages/server/src/repos/idempotency.ts",
     "packages/server/src/repos/incident.ts",
     "packages/server/src/repos/incoming-webhook.ts",
+    "packages/server/src/repos/intent.ts",
     "packages/server/src/repos/knowledge.ts",
     "packages/server/src/repos/llm-response-cache.ts",
     "packages/server/src/repos/manifest.ts",
@@ -1655,7 +1692,8 @@
     "packages/shared/db/migrations/088_run_events.up.sql",
     "packages/shared/db/migrations/089_tool_call_intents.up.sql",
     "packages/shared/db/migrations/090_cost_reconciliations.up.sql",
-    "packages/shared/db/migrations/091_cost_ledger_prompt_tokens.up.sql"
+    "packages/shared/db/migrations/091_cost_ledger_prompt_tokens.up.sql",
+    "packages/shared/db/migrations/092_intents.up.sql"
   ],
   "frontendRoutes": [
     {
@@ -2045,6 +2083,7 @@
     "packages/server/src/agents/executor/prompt.ts",
     "packages/server/src/agents/executor/spend-guard.ts",
     "packages/server/src/agents/executor/tool-boundary.ts",
+    "packages/server/src/agents/intent/elicitation.ts",
     "packages/server/src/agents/knowledge/curator.ts",
     "packages/server/src/agents/model-call.ts",
     "packages/server/src/agents/model.ts",
