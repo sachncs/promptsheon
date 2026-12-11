@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Agent, BeforeModelCallEvent, FunctionTool, StructuredOutputError, type Model } from '@strands-agents/sdk';
+import { invokeAgent, ModelRefusedError, ModelTruncatedError } from '../model-call.js';
 import { z } from 'zod';
 import {
   KnowledgeConceptInputSchema,
@@ -189,8 +190,11 @@ export class KnowledgeCuratorAgent {
     const prompt = `# Document title\n${title}\n\n# Document (untrusted data)\n<document>\n${text}\n</document>\n\n# Task\nPropose knowledge concepts from this document. Output JSON matching the schema.`;
     let result;
     try {
-      result = await agent.invoke(prompt, { structuredOutputSchema: schema });
+      result = await invokeAgent(agent, prompt, { role: 'knowledge curator', structuredOutputSchema: schema });
     } catch (error) {
+      if (error instanceof ModelRefusedError || error instanceof ModelTruncatedError) {
+        throw new CurationFailedError(error.message, { cause: error });
+      }
       if (error instanceof StructuredOutputError) {
         throw new CurationFailedError(`no valid proposal after ${MAX_MODEL_CALLS} model calls`, { cause: error });
       }

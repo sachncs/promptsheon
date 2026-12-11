@@ -1,12 +1,13 @@
 import type { AppConfig, Manifest, SseEvent } from '@promptsheon/shared';
 import { Agent, type AgentResult, type BaseModelConfig, type Model } from '@strands-agents/sdk';
+import { invokeAgent, isUnusableAnswer } from '../model-call.js';
 import { SseHub } from '../../sse/hub.js';
 import { extractText } from '../utils.js';
 import { attachModelCallEvidence } from './model-call-evidence.js';
 import { attachSpendGuard } from './spend-guard.js';
 import { attachCallCostMeter } from './call-cost-meter.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
-import { ProviderError } from '../../llm/provider-error.js';
+import { ProviderError, countsAgainstCircuit } from '../../llm/provider-error.js';
 import { isTransientProviderError } from './error-classification.js';
 import { buildNodePrompt, buildNodeUserMessage, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
 import { orderingEdges, validateDag } from './dag-validator.js';
@@ -220,6 +221,15 @@ export interface ExecuteOptions {
  * Cancellation: the caller's AbortSignal and the wall-clock budget share one
  * signal that reaches every model and tool call.
  */
+/**
+ * Whether a model failure says the provider is unhealthy. A refusal, a
+ * truncated answer or a rejected request came from a working provider, so it
+ * must not open the circuit that every other node of the tenant shares.
+ */
+function isProviderOutage(error: unknown): boolean {
+  return !isUnusableAnswer(error) && countsAgainstCircuit(error);
+}
+
 export class ManifestGraphExecutor {
   /**
    * Process-local registry of agents currently in flight, keyed by
@@ -528,7 +538,7 @@ export class ManifestGraphExecutor {
         const limits = buildInvocationLimits({ ...node.limits, turns: node.limits.turns ?? DEFAULT_MAX_TURNS });
         const provider = node.manifest.model.provider;
         const providerKey = `${tenant}:${provider}`;
-        const breaker = this.providerCircuitBreakers.get(providerKey) ?? new CircuitBreaker(`durable-provider:${providerKey}`);
+        const breaker = this.providerCircuitBreakers.get(providerKey) ?? new CircuitBreaker(`durable-provider:${providerKey}`, undefined, undefined, undefined, isProviderOutage);
         this.providerCircuitBreakers.set(providerKey, breaker);
         const providerLimiter = this.providerLimiters.get(providerKey) ?? new ConcurrencyLimiter(this.deps.providerConcurrencyLimit ?? 8);
         this.providerLimiters.set(providerKey, providerLimiter);
@@ -629,7 +639,7 @@ export class ManifestGraphExecutor {
           let invocation: AgentResult | undefined;
           try {
             invocation = await providerLimiter.run(
-              () => breaker.execute(() => agent.invoke(buildNodeUserMessage(node, inputsJson, upstream), { ...(limits ? { limits } : {}), cancelSignal: nodeSignal })),
+              () => breaker.execute(() => invokeAgent(agent, buildNodeUserMessage(node, inputsJson, upstream), { role: `node ${node.id}`, ...(limits ? { limits } : {}), cancelSignal: nodeSignal })),
               nodeSignal,
             );
           } finally {

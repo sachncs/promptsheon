@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AppConfig, CasStore, Manifest, MutationProposal } from '@promptsheon/shared';
 import { Agent, BeforeModelCallEvent, DefaultModelRetryStrategy, ExponentialBackoff, StructuredOutputError, type Model } from '@strands-agents/sdk';
+import { invokeAgent, ModelRefusedError, ModelTruncatedError } from '../model-call.js';
 import { costCapRefusalOf, type CallScope, type SpendGate } from '../../hardening/cost-caps.js';
 import { meteredModelFactory } from '../spend-gated-model.js';
 import { ManifestGraphExecutor, validateDag } from '../executor/index.js';
@@ -787,8 +788,13 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
       usage ? computeCostUsd(this.deps.config.llm.defaultModel, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }) : undefined;
     let result;
     try {
-      result = await agent.invoke(prompt);
+      result = await invokeAgent(agent, prompt, { role: 'reviser' });
     } catch (e) {
+      // A refused or cut-off answer was still paid for.
+      if (e instanceof ModelRefusedError || e instanceof ModelTruncatedError) {
+        context.meter.record(measuredCost(agent.metrics?.accumulatedUsage) ?? estimate);
+        throw e;
+      }
       // Raised when the budget above cancels the model call after repeated invalid answers.
       if (e instanceof StructuredOutputError) {
         context.meter.record(measuredCost(agent.metrics?.accumulatedUsage) ?? estimate);

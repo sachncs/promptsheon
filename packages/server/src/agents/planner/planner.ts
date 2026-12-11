@@ -1,4 +1,5 @@
-import { Agent, BeforeModelCallEvent, MaxTokensError, StructuredOutputError, type Model } from '@strands-agents/sdk';
+import { Agent, BeforeModelCallEvent, StructuredOutputError, type Model } from '@strands-agents/sdk';
+import { invokeAgent, ModelRefusedError, ModelTruncatedError } from '../model-call.js';
 import { z } from 'zod';
 import {
   PLANNED_DAG_LIMITS,
@@ -350,7 +351,7 @@ async function runStage<S extends z.ZodType>(
   });
   let result;
   try {
-    result = await agent.invoke(prompt, { structuredOutputSchema: schema });
+    result = await invokeAgent(agent, prompt, { role: `planner ${stage}`, structuredOutputSchema: schema });
   } catch (e) {
     // Raised when the budget above cancels the model call after repeated invalid answers.
     if (e instanceof StructuredOutputError) {
@@ -383,7 +384,8 @@ function nodeSetMismatch(nodeIds: string[], subIdeaIds: string[]): string | null
 function isUnusableOutput(error: unknown): boolean {
   return error instanceof PlanValidationError
     || error instanceof StructuredOutputError
-    || error instanceof MaxTokensError;
+    || error instanceof ModelTruncatedError
+    || error instanceof ModelRefusedError;
 }
 
 function formatIssues(error: z.ZodError): string {

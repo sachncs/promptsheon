@@ -103,6 +103,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A Strands agent call that Claude refused, or that a content filter or
+  guardrail stopped, ended with a normal-looking result, so the planner,
+  compiler, judges, goal-evolver reviser, knowledge curator and executor tool
+  nodes could use the partial text as an answer. Every agent call now goes
+  through one contract that rejects a refused or cut-off answer with an error
+  naming what the call was for; the judges, reviser and curator previously had
+  no handling for an answer cut off at the token limit either. A test fails
+  when code invokes a Strands agent any other way.
+- The executor's per-provider circuit breaker counted a refusal, a cut-off
+  answer or a rejected request as a provider failure, so five of them opened
+  the circuit and blocked every node using that provider for 30 seconds.
+  Only failures that say the provider is unhealthy count now.
 - A node with tools ran on a Strands agent that already carried the node's
   system prompt, and its user message repeated that system prompt, so every
   model call paid for it twice and the model read the instructions twice. The

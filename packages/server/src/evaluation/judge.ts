@@ -1,4 +1,5 @@
 import { Agent, type BaseModelConfig, type Model } from '@strands-agents/sdk';
+import { invokeAgent } from '../agents/model-call.js';
 import { z } from 'zod';
 import { extractText } from '../agents/utils.js';
 
@@ -138,7 +139,7 @@ export type JudgeTransport = (systemPrompt: string, payload: string) => Promise<
 export function strandsJudgeTransport(modelFactory: JudgeModelFactory): JudgeTransport {
   return async (systemPrompt, payload) => {
     const agent = new Agent({ model: modelFactory(), systemPrompt, printer: false });
-    return extractText(await agent.invoke(payload));
+    return extractText(await invokeAgent(agent, payload, { role: 'judge' }));
   };
 }
 

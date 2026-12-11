@@ -1,5 +1,6 @@
 import type { AppConfig, Manifest } from '@promptsheon/shared';
-import { Agent, MaxTokensError, type Model } from '@strands-agents/sdk';
+import { Agent, type Model } from '@strands-agents/sdk';
+import { invokeAgent, ModelRefusedError, ModelTruncatedError } from '../model-call.js';
 import { z } from 'zod';
 import { costCapRefusalOf, type SpendGate } from '../../hardening/cost-caps.js';
 import { meteredModelFactory } from '../spend-gated-model.js';
@@ -132,15 +133,17 @@ Output just the prompt text, no JSON.`;
     })();
     const agent = new Agent({ model, systemPrompt: COMPILER_SYSTEM_PROMPT, printer: false });
     try {
-      return extractText(await agent.invoke(prompt));
+      return extractText(await invokeAgent(agent, prompt, { role: 'compiler' }));
     } catch (error) {
       const refusal = costCapRefusalOf(error);
       if (refusal) throw refusal;
       // A reply cut off at max_tokens (e.g. adaptive thinking used the budget)
       // is a bad answer from a reachable model, not an outage.
-      if (error instanceof MaxTokensError) {
+      if (error instanceof ModelTruncatedError) {
         throw new CompilerOutputError('compiler reply was truncated at the token limit', { cause: error });
       }
+      // A refusal is an answer from a reachable model that cannot be used as a prompt.
+      if (error instanceof ModelRefusedError) throw new CompilerOutputError(error.message, { cause: error });
       throw new CompilerUnavailableError('compiler model call failed', { cause: error });
     }
   }

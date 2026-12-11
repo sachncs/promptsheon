@@ -6,7 +6,13 @@ export class CircuitOpenError extends Error {
   }
 }
 
-/** Small, deterministic circuit breaker for provider/tool adapter calls. */
+/**
+ * Small, deterministic circuit breaker for provider/tool adapter calls.
+ *
+ * `countsAsFailure` decides which errors say the endpoint is unhealthy. A
+ * reachable endpoint that answered unusably (a refusal, a bad request) must
+ * not open the circuit for every other caller; by default every error counts.
+ */
 export class CircuitBreaker {
   private failures = 0;
   private openedAt: number | null = null;
@@ -16,6 +22,7 @@ export class CircuitBreaker {
     private readonly failureThreshold = 5,
     private readonly cooldownMs = 30_000,
     private readonly now: () => number = Date.now,
+    private readonly countsAsFailure: (error: unknown) => boolean = () => true,
   ) {
     if (!Number.isInteger(failureThreshold) || failureThreshold < 1) throw new Error('failureThreshold must be positive');
     if (!Number.isInteger(cooldownMs) || cooldownMs < 1) throw new Error('cooldownMs must be positive');
@@ -29,6 +36,7 @@ export class CircuitBreaker {
       this.openedAt = null;
       return result;
     } catch (error) {
+      if (!this.countsAsFailure(error)) throw error;
       this.failures++;
       if (this.failures >= this.failureThreshold) this.openedAt = this.now();
       throw error;

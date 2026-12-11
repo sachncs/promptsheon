@@ -2031,6 +2031,7 @@
     "packages/server/src/agents/executor/spend-guard.ts",
     "packages/server/src/agents/executor/tool-boundary.ts",
     "packages/server/src/agents/knowledge/curator.ts",
+    "packages/server/src/agents/model-call.ts",
     "packages/server/src/agents/model.ts",
     "packages/server/src/agents/planner/errors.ts",
     "packages/server/src/agents/planner/index.ts",

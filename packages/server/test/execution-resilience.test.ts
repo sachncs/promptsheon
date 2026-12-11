@@ -26,6 +26,14 @@ describe('execution resilience ports', () => {
     await expect(breaker.execute(async () => 'recovered')).resolves.toBe('recovered');
   });
 
+  it('does not count failures the predicate excuses', async () => {
+    const breaker = new CircuitBreaker('provider:one', 1, 100, () => 0, (error) => !(error instanceof RangeError));
+    await expect(breaker.execute(async () => { throw new RangeError('answered unusably'); })).rejects.toThrow('answered unusably');
+    await expect(breaker.execute(async () => 'still closed')).resolves.toBe('still closed');
+    await expect(breaker.execute(async () => { throw new Error('outage'); })).rejects.toThrow('outage');
+    await expect(breaker.execute(async () => 'blocked')).rejects.toBeInstanceOf(CircuitOpenError);
+  });
+
   it('bounds concurrent work and releases capacity after completion', async () => {
     const limiter = new ConcurrencyLimiter(1);
     let release!: () => void;
