@@ -7,7 +7,7 @@ const REQUEST = 'An agent that reads each new customer review of our app and tag
 const ANSWER = 'Yes, assume that.';
 
 test.describe('tier 14: intents', () => {
-  test('drafts an intent from a request, answers its questions, reviews its examples and confirms it', async ({ page, baseURL }) => {
+  test('drafts an intent from a request, answers its questions, reviews its examples, confirms it and plans its agents', async ({ page, baseURL }) => {
     test.setTimeout(claudeTimeout(90_000) * 4);
     if (!baseURL) throw new Error('baseURL not provided');
     const admin = await bootstrapAdminViaApi(baseURL, {
@@ -62,6 +62,12 @@ test.describe('tier 14: intents', () => {
     await confirmButton.click();
     await expect(page.getByText('This version is confirmed.')).toBeVisible();
     await expect(page.getByText('Confirmed', { exact: true })).toBeVisible();
+
+    // Plan the confirmed version: at least one agent, with cases held back for testing.
+    await page.getByRole('button', { name: /^Plan version \d+$/ }).click();
+    await expect(page.getByRole('listitem', { name: /^Agent / }).first()).toBeVisible({ timeout: claudeTimeout(30_000) });
+    await expect(page.getByText(/held back to test the result/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Plan version/ })).toHaveCount(0);
 
     await page.getByRole('link', { name: 'All intents' }).click();
     await expect(page.getByText(REQUEST)).toBeVisible();

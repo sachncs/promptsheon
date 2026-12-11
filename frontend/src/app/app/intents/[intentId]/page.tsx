@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { IntentQuestions } from '@/components/intent/intent-questions';
 import { IntentExamples } from '@/components/intent/intent-examples';
 import { intentStatusOf } from '@/components/intent/intent-status';
+import { IntentPlan } from '@/components/intent/intent-plan';
 
 function describeGap(gap: IntentGap): string {
   switch (gap.kind) {
@@ -57,6 +58,12 @@ export default function IntentPage() {
     mutationFn: () => intentApi.confirm(intentId, intent.data?.head.seq ?? 0),
     ...settle,
   });
+  const planKey = ['intents', 'plan', intentId];
+  const plan = useQuery({ queryKey: planKey, queryFn: () => intentApi.plan(intentId), enabled: Boolean(session && intentId) });
+  const makePlan = useMutation({
+    mutationFn: (seq: number) => intentApi.makePlan(intentId, seq),
+    onSuccess: (made) => qc.setQueryData(planKey, made),
+  });
 
   if (!session) return null;
   if (intent.isError) return <QueryError message={intent.error} onRetry={() => void intent.refetch()} />;
@@ -64,8 +71,10 @@ export default function IntentPage() {
   const view = intent.data;
   const { spec } = view.head;
   const status = intentStatusOf(view);
-  const pending = answer.isPending || review.isPending || confirm.isPending;
-  const failure = [answer.error, review.error, confirm.error].find(Boolean);
+  const pending = answer.isPending || review.isPending || confirm.isPending || makePlan.isPending;
+  const failure = [answer.error, review.error, confirm.error, makePlan.error].find(Boolean);
+  const confirmedSeq = view.confirmedSeq;
+  const planIsCurrent = plan.data?.current === true;
 
   return (
     <div className="space-y-6">
@@ -145,6 +154,19 @@ export default function IntentPage() {
           </Button>
         )}
       </Surface>
+
+      {confirmedSeq !== null ? (
+        <Surface>
+          <SurfaceHeader title="Plan" description="The agents that will be built for the confirmed version, and what they will be tested against." />
+          {plan.isError ? <QueryError message={plan.error} onRetry={() => void plan.refetch()} /> : null}
+          {plan.data ? <IntentPlan view={plan.data} /> : null}
+          {planIsCurrent ? null : (
+            <Button type="button" className="mt-3" disabled={pending || plan.isLoading} onClick={() => makePlan.mutate(confirmedSeq)}>
+              {makePlan.isPending ? 'Planning…' : plan.data ? `Plan version ${confirmedSeq} again` : `Plan version ${confirmedSeq}`}
+            </Button>
+          )}
+        </Surface>
+      ) : null}
     </div>
   );
 }

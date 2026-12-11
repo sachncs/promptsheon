@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ManifestSchema, PlannedDagSchema, type KnowledgeConceptInput } from '@promptsheon/shared/validation';
 import type { Manifest } from '@promptsheon/shared';
 import { IntentSpecSchema } from '@promptsheon/shared/intent-spec';
+import { IntentPlanSchema } from '@promptsheon/shared/intent-plan';
 import type { LlmProvider } from '@promptsheon/shared/config';
 import type { Execution } from '@promptsheon/shared';
 import type { Schedule } from '@promptsheon/shared';
@@ -3704,6 +3705,15 @@ const IntentViewSchema = z.object({
   gaps: z.array(IntentGapSchema),
 });
 
+const IntentPlanViewSchema = z.object({
+  plan: IntentPlanSchema,
+  createdBy: z.string(),
+  createdAt: z.string(),
+  current: z.boolean(),
+});
+
+/** The newest plan of an intent; `current` is false once a later version was confirmed. */
+export type IntentPlanView = z.infer<typeof IntentPlanViewSchema>;
 /** An intent with its current version and what still blocks confirming it. */
 export type IntentView = z.infer<typeof IntentViewSchema>;
 /** One version of an intent. */
@@ -3735,4 +3745,8 @@ export const intentApi = {
     parseIntent(IntentViewSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/examples/${encodeURIComponent(exampleId)}`, { fromSeq, ...review })).data),
   confirm: async (id: string, seq: number): Promise<IntentView> =>
     parseIntent(IntentViewSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/confirm`, { seq })).data),
+  plan: async (id: string): Promise<IntentPlanView | null> =>
+    parseIntent(z.object({ plan: IntentPlanViewSchema.nullable() }), (await client.get<unknown>(`/intents/${encodeURIComponent(id)}/plan`)).data).plan,
+  makePlan: async (id: string, seq: number): Promise<IntentPlanView> =>
+    parseIntent(IntentPlanViewSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/plan`, { seq }, modelCall)).data),
 };
