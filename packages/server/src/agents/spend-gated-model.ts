@@ -82,6 +82,8 @@ export interface MeteredModelFactoryOptions {
   scope: CallScope;
   /** Whether the agent calls the model several times per invocation, so its conversation is worth caching. */
   multiTurn?: boolean;
+  /** Output budget of each call of the configured provider's model; the router default when absent. */
+  maxTokens?: number;
 }
 
 /**
@@ -93,9 +95,9 @@ export interface MeteredModelFactoryOptions {
  * its own spend, which is how tests supply models over recorded exchanges.
  */
 export function meteredModelFactory(options: MeteredModelFactoryOptions): () => Model<BaseModelConfig> {
-  const { config, injected, spend, scope, multiTurn = false } = options;
+  const { config, injected, spend, scope, multiTurn = false, maxTokens } = options;
   const build = (): Model<BaseModelConfig> => {
-    const model = injected ? injected() : createModel(config);
+    const model = injected ? injected() : createModel(config, maxTokens === undefined ? undefined : { provider: config.llm.defaultProvider, modelId: config.llm.defaultModel, maxTokens });
     if (multiTurn) cacheConversation(model);
     return model;
   };
