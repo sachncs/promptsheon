@@ -73,19 +73,21 @@ export class ScheduleRepo extends BaseRepo<Schedule> {
     }));
   }
 
-  /** The organization's schedules (owned through their workspace), newest first. */
-  findManyInOrg(organizationId: string, opts: { page: number; pageSize: number }): Paginated<Schedule> {
+  /** The organization's schedules (owned through their workspace), newest first, optionally of one workspace. */
+  findManyInOrg(organizationId: string, opts: { page: number; pageSize: number; workspaceId?: string | undefined }): Paginated<Schedule> {
+    const where = `WHERE w.org_id = ?${opts.workspaceId ? ' AND s.workspace_id = ?' : ''}`;
+    const params = opts.workspaceId ? [organizationId, opts.workspaceId] : [organizationId];
     const total = z.object({ count: z.number().int().nonnegative() }).parse(
       this.db.prepare(
-        `SELECT COUNT(*) AS count FROM schedules s JOIN workspaces w ON w.id = s.workspace_id WHERE w.org_id = ?`,
-      ).get(organizationId),
+        `SELECT COUNT(*) AS count FROM schedules s JOIN workspaces w ON w.id = s.workspace_id ${where}`,
+      ).get(...params),
     ).count;
     const rows = this.db.prepare(
       `SELECT s.* FROM schedules s JOIN workspaces w ON w.id = s.workspace_id
-       WHERE w.org_id = ?
+       ${where}
        ORDER BY s.created_at DESC, s.id
        LIMIT ? OFFSET ?`,
-    ).all(organizationId, opts.pageSize, (opts.page - 1) * opts.pageSize);
+    ).all(...params, opts.pageSize, (opts.page - 1) * opts.pageSize);
     return { items: rows.map(toSchedule), total };
   }
 

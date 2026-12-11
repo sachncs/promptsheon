@@ -45,6 +45,27 @@ export function seedTenant(db: Database.Database, name: string): SeededTenant {
   return tenant;
 }
 
+/**
+ * Adds another workspace, with a project and capability, to an organization
+ * already seeded by {@link seedTenant}, returned in the same shape.
+ */
+export function seedWorkspace(db: Database.Database, orgId: string, name: string): SeededTenant {
+  const workspace: SeededTenant = {
+    orgId,
+    userId: '',
+    workspaceId: randomUUID(),
+    projectId: `proj-${name}`,
+    capabilityId: `cap-${name}`,
+  };
+  db.prepare("INSERT INTO workspaces (id, org_id, name, organization, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)")
+    .run(workspace.workspaceId, orgId, name, SEEDED_AT, SEEDED_AT);
+  db.prepare("INSERT INTO projects (id, workspace_id, name, description, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)")
+    .run(workspace.projectId, workspace.workspaceId, name, SEEDED_AT, SEEDED_AT);
+  db.prepare("INSERT INTO capabilities (id, project_id, name, description, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)")
+    .run(workspace.capabilityId, workspace.projectId, name, SEEDED_AT, SEEDED_AT);
+  return workspace;
+}
+
 /** Inserts an active release of the tenant's capability and returns its (UUID) id. */
 export function seedRelease(db: Database.Database, tenant: SeededTenant): string {
   const id = randomUUID();

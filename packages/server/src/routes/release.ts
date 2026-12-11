@@ -28,6 +28,7 @@ export { approvalGate } from '../application/release-service.js';
 const ListQuerySchema = PaginationSchema.extend({
   capabilityId: z.string().uuid().optional(),
   status: z.string().optional(),
+  workspaceId: z.string().uuid().optional(),
 });
 
 const CreateBodySchema = CreateReleaseSchema.extend({
@@ -95,9 +96,9 @@ export function registerReleaseRoutes(
     if (!organizationId) return;
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
-    const { capabilityId, status, page, pageSize } = parsed.data;
+    const { capabilityId, status, workspaceId, page, pageSize } = parsed.data;
     if (capabilityId) return reply.send(repo.findByCapabilityIdInOrg(capabilityId, organizationId));
-    return reply.send(repo.findManyInOrg(organizationId, { page, pageSize, status }));
+    return reply.send(repo.findManyInOrg(organizationId, { page, pageSize, status, workspaceId }));
   });
 
   app.get('/api/releases/:id', async (request, reply) => {

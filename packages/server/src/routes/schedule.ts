@@ -12,12 +12,13 @@ const UpdateScheduleSchema = z.object({
   nextFireAt: z.string().optional(),
 });
 const ScheduleParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
+const ScheduleListQuerySchema = PaginationSchema.extend({ workspaceId: z.string().uuid().optional() });
 
 const NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'Not found' } };
 
 /** Organization-scoped schedule lookups that bound every schedule route to the caller's tenant. */
 export interface ScheduleOrgScope {
-  findManyInOrg(organizationId: string, opts: { page: number; pageSize: number }): Paginated<Schedule>;
+  findManyInOrg(organizationId: string, opts: { page: number; pageSize: number; workspaceId?: string | undefined }): Paginated<Schedule>;
   findByIdInOrg(id: string, organizationId: string): Schedule | null;
   isReleaseInWorkspaceOfOrg(releaseId: string, workspaceId: string, organizationId: string): boolean;
 }
@@ -34,7 +35,7 @@ export function registerScheduleRoutes(app: FastifyInstance, service: ScheduleSe
   app.get('/api/schedules', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
-    const parsed = parseQuery(reply, PaginationSchema, request.query);
+    const parsed = parseQuery(reply, ScheduleListQuerySchema, request.query);
     if (!parsed.ok) return;
     return reply.send(scope.findManyInOrg(organizationId, parsed.data));
   });

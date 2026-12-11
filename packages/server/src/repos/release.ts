@@ -78,17 +78,18 @@ export class ReleaseRepo extends BaseRepo<Release> {
       .map(toRelease);
   }
 
+  /** A page of the organization's releases, newest first, optionally of one status and one workspace. */
   findManyInOrg(
     organizationId: string,
-    opts: { page: number; pageSize: number; status?: string },
+    opts: { page: number; pageSize: number; status?: string | undefined; workspaceId?: string | undefined },
   ): Paginated<Release> {
     const joins = `
       FROM releases r
       JOIN capabilities c ON c.id = r.capability_id
       JOIN projects p ON p.id = c.project_id
       JOIN workspaces w ON w.id = p.workspace_id
-      WHERE w.org_id = ?${opts.status ? ' AND r.status = ?' : ''}`;
-    const params = opts.status ? [organizationId, opts.status] : [organizationId];
+      WHERE w.org_id = ?${opts.status ? ' AND r.status = ?' : ''}${opts.workspaceId ? ' AND w.id = ?' : ''}`;
+    const params = [organizationId, opts.status, opts.workspaceId].filter((value): value is string => Boolean(value));
     const total = z.object({ count: z.number().int().nonnegative() }).parse(
       this.db.prepare(`SELECT COUNT(*) AS count ${joins}`).get(...params),
     ).count;

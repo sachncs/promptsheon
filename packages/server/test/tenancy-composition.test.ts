@@ -10,7 +10,7 @@ import type { OrgContext } from '../src/middleware/org-context.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
 import { testOrgContext } from './helpers/org-context.js';
-import { seedRelease, seedTenant, type SeededTenant } from './tenancy-fixtures.js';
+import { seedRelease, seedTenant, seedWorkspace, type SeededTenant } from './tenancy-fixtures.js';
 
 /**
  * Stand-in for collaborators these tests never reach: any property read or
@@ -102,6 +102,32 @@ describe('tenant-scoped routes through the route composition', () => {
     caller = testOrgContext('org-b', 'admin', 'user-b');
     expect((await app.inject({ method: 'GET', url: '/api/schedules' })).json()).toMatchObject({ total: 0 });
     expect((await app.inject({ method: 'GET', url: `/api/schedules/${id}` })).statusCode).toBe(404);
+  });
+
+  it('narrows schedules and releases to one workspace of the organization on request', async () => {
+    const second = seedWorkspace(db, a.orgId, 'a2');
+    const releaseFirst = seedRelease(db, a);
+    const releaseSecond = seedRelease(db, second);
+    caller = testOrgContext(a.orgId, 'admin', a.userId);
+    for (const [workspaceId, releaseId] of [[a.workspaceId, releaseFirst], [second.workspaceId, releaseSecond]] as const) {
+      const created = await app.inject({ method: 'POST', url: '/api/schedules', payload: { workspaceId, releaseId, kind: 'eval', cron: '0 * * * *' } });
+      expect(created.statusCode).toBe(201);
+    }
+
+    const all = await app.inject({ method: 'GET', url: '/api/schedules' });
+    expect(all.json()).toMatchObject({ total: 2 });
+    const scoped = await app.inject({ method: 'GET', url: `/api/schedules?workspaceId=${second.workspaceId}` });
+    expect(scoped.json()).toEqual({ total: 1, items: [expect.objectContaining({ workspaceId: second.workspaceId, releaseId: releaseSecond })] });
+
+    expect((await app.inject({ method: 'GET', url: '/api/releases' })).json()).toMatchObject({ total: 2 });
+    const releases = await app.inject({ method: 'GET', url: `/api/releases?workspaceId=${second.workspaceId}` });
+    expect(releases.json()).toEqual({ total: 1, items: [expect.objectContaining({ id: releaseSecond })] });
+
+    // Another organization's workspace id narrows to nothing rather than reaching across.
+    caller = testOrgContext('org-b', 'admin', 'user-b');
+    expect((await app.inject({ method: 'GET', url: `/api/schedules?workspaceId=${second.workspaceId}` })).json()).toEqual({ total: 0, items: [] });
+    expect((await app.inject({ method: 'GET', url: `/api/releases?workspaceId=${second.workspaceId}` })).json()).toEqual({ total: 0, items: [] });
+    expect((await app.inject({ method: 'GET', url: '/api/schedules?workspaceId=not-a-uuid' })).statusCode).toBe(422);
   });
 
   it('records manifest votes for the owning organization and hides the manifest from another', async () => {
