@@ -89,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- Capping a long tool output or error message could cut an emoji or other
+  astral character in half, leaving a lone surrogate that strict JSON and
+  UTF-8 encoders, model APIs among them, reject. Truncation now keeps
+  surrogate pairs whole.
 - Promoting an approved mutation proposal over a release that became active
   in the target environment after the proposal was made silently reverted
   that release's changes. Such a promotion is now refused unless the newer

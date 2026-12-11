@@ -16,7 +16,7 @@ import { createHarness } from '@strands-agents/harness';
 import type { AppConfig, Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 import { createModel } from '../model.js';
 import { validateDag } from './dag-validator.js';
-import { NotFoundError } from '@promptsheon/shared';
+import { NotFoundError, truncateUtf16 } from '@promptsheon/shared';
 import { createMetricsHook, type MetricsHookContext } from '../../observability/metrics-hooks.js';
 import type { ToolAdapter } from '../../application/execution-ports.js';
 import { modelToolName } from '../../tools/model-tool-name.js';
@@ -152,7 +152,7 @@ function buildNodeTools(node: SubCapabilityManifest, options: BuildNodeAgentOpti
 function capToolOutput(serialized: string): string {
   if (serialized.length <= MAX_TOOL_OUTPUT_CHARS) return serialized;
   const omitted = serialized.length - MAX_TOOL_OUTPUT_CHARS;
-  return `${serialized.slice(0, MAX_TOOL_OUTPUT_CHARS)}...[truncated ${omitted} characters]`;
+  return `${truncateUtf16(serialized, MAX_TOOL_OUTPUT_CHARS)}...[truncated ${omitted} characters]`;
 }
 
 function configureNodeAgent(agent: Agent, node: SubCapabilityManifest, options: BuildNodeAgentOptions): void {
