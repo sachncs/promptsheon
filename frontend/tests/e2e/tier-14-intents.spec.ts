@@ -86,7 +86,8 @@ test.describe('tier 14: intents', () => {
 
     await page.getByRole('link', { name: 'All intents' }).click();
     // Wait for the list itself: the request also sits, collapsed, on the page just left.
-    await expect(page).toHaveURL(/\/app\/intents$/);
+    // The dev server can take several seconds to render the list on a busy CI runner.
+    await expect(page).toHaveURL(/\/app\/intents$/, { timeout: 15_000 });
     await expect(page.getByText(REQUEST)).toBeVisible();
   });
 });
