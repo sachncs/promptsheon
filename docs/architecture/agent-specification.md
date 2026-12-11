@@ -88,7 +88,11 @@ server's own secrets is refused before the tool runs, with reason
 `egress:system-prompt` or `egress:canary`. The server's secrets are its
 model-provider keys, the Admin API key, the JWT secret, the SCIM, metrics
 and audit-replica tokens (`src/security/secret-markers.ts`); values shorter
-than 16 characters are skipped.
+than 16 characters are skipped. The same secrets are checked where output
+would outlive the run: a node output that contains one is withheld and the
+node fails, and a knowledge curation whose proposals contain one saves
+nothing. Each refusal records a `secret.leaked` evidence event that says
+where the secret was found, never the secret itself.
 
 To see what a set of permissions would allow before giving them to an
 agent, open **Permissions** in the app, or `POST /api/permissions/simulate`

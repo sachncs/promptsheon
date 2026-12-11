@@ -12,7 +12,7 @@ import type { KnowledgeService } from '../../application/knowledge-service.js';
 import type { StoredConcept } from '../../repos/knowledge.js';
 import { createKnowledgeToolAdapters } from '../../tools/knowledge.js';
 import { NO_REACH, ToolRegistry, type AgentPermissions, type ToolAuthorizer, type ToolPolicy } from '../../application/execution-ports.js';
-import { ToolPermissionDeniedError } from '../executor/tool-boundary.js';
+import { findEgressLeak, ToolPermissionDeniedError } from '../executor/tool-boundary.js';
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { modelToolName } from '../../tools/model-tool-name.js';
@@ -127,6 +127,8 @@ export interface CuratorDeps {
   evidence?: Pick<EvidenceRecorder, 'record'>;
   /** Decides each knowledge tool call, as for every agent's run; without one, every call is refused. */
   toolPolicy?: ToolPolicy;
+  /** Server secrets no draft may contain; a proposal carrying one is refused and nothing is saved. */
+  secretMarkers?: readonly string[];
 }
 
 /** Ledger capability curator spend is booked under. */
@@ -162,8 +164,29 @@ export class KnowledgeCuratorAgent {
       title: document.title,
     }];
     const proposals = await this.modelProposals(organizationId, document.title, text, producer);
+    this.refuseSecrets(organizationId, proposals);
     const drafts = this.deps.knowledge.proposeDrafts(organizationId, proposals, producer, sources);
     return { drafts, producer };
+  }
+
+  /**
+   * Knowledge outlives the run and, once verified, reaches every agent in the
+   * organization, so a server secret in a proposal is refused before anything
+   * is saved. The evidence names where the secret was found, never the secret.
+   */
+  private refuseSecrets(organizationId: string, proposals: readonly KnowledgeConceptInput[]): void {
+    const markers = this.deps.secretMarkers ?? [];
+    if (markers.length === 0) return;
+    const leaked = proposals.findIndex((proposal) => findEgressLeak({ proposal }, '', markers) === 'canary');
+    if (leaked < 0) return;
+    this.deps.evidence?.record({
+      eventType: 'secret.leaked',
+      organizationId,
+      correlationId: randomUUID(),
+      stepId: CURATOR_CAPABILITY,
+      payload: { where: 'knowledge-draft', proposalIndex: leaked },
+    });
+    throw new CurationFailedError('a proposal contains a server secret; nothing was saved');
   }
 
   private async modelProposals(organizationId: string, title: string, text: string, producer: string): Promise<KnowledgeConceptInput[]> {

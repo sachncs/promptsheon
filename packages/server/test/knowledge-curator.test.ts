@@ -12,7 +12,7 @@ import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
 import type { ClaudeReplay } from '../evals/claude-replay.js';
 import { CLAUDE_MODEL_ID, claudeModel, startClaude } from './helpers/claude.js';
-import { productionToolPolicy } from './helpers/executor-harness.js';
+import { RecordingEvidence, productionToolPolicy } from './helpers/executor-harness.js';
 
 const ORG = 'org-a';
 /** Room for a handful of structured concepts after brief thinking. */
@@ -71,6 +71,19 @@ describe('KnowledgeCuratorAgent', () => {
     // Drafts await review: agents searching knowledge do not see them.
     expect(knowledge.search(ORG, 'refund')).toEqual([]);
     expect(ledger.todayUsed(ORG, CURATOR_CAPABILITY)).toBeGreaterThan(0);
+  });
+
+  it('saves nothing when a proposal contains a server secret, and records the leak without the secret', async () => {
+    const evidence = new RecordingEvidence();
+    const spend = new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger: new SqliteCostLedger(db) });
+    const curator = new KnowledgeCuratorAgent(buildTestConfig(), { toolPolicy: productionToolPolicy(), knowledge, evidence, spend, secretMarkers: ['17 days'] });
+
+    await expect(curator.curate(ORG, { title: 'Refund policy', text: REFUND_POLICY, resource: 'https://docs.example.com/refunds' }))
+      .rejects.toThrow('a proposal contains a server secret; nothing was saved');
+
+    expect(knowledge.catalog(ORG)).toEqual([{ id: 'products/zephyr', title: 'Zephyr', status: 'stable' }]);
+    expect(evidence.payloads('secret.leaked')).toEqual([{ where: 'knowledge-draft', proposalIndex: expect.any(Number) }]);
+    expect(JSON.stringify(evidence.payloads('secret.leaked'))).not.toContain('17 days');
   });
 
   it('refuses the retired simulated provider instead of curating without a model', async () => {
