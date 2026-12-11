@@ -16,6 +16,8 @@ export default defineConfig({
       'test/application/eval-suite-service.test.ts',
       'test/bootstrap-routes.test.ts',
       'test/cost-caps.test.ts',
+      'test/cost-gateway-fallback.test.ts',
+      'test/cost-spend-gate.test.ts',
       'test/eval-suite-grading.test.ts',
       'test/eval-suite-input.test.ts',
       'test/eval-suite-scope.test.ts',

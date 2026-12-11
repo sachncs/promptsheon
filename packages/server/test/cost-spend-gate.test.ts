@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
-import { CostCapExceededError, SpendGate, admitModelCall, estimateCallCostUsd, type CostLimitConfig, type ObservedModelCall } from '../src/hardening/cost-caps.js';
+import { CostCapExceededError, SpendGate, admitModelCall, costCapRefusalOf, estimateCallCostUsd, promptUsageOfCompletion, type CostLimitConfig, type ObservedModelCall } from '../src/hardening/cost-caps.js';
 import { evidenceModelCallObserver } from '../src/observability/model-call-observer.js';
 import { EvidenceRepo } from '../src/repos/evidence.js';
 import { computeCostUsd } from '../src/llm/pricing.js';
@@ -115,5 +115,46 @@ describe('admitModelCall observer', () => {
     // The call with no organization has no tenant to record under.
     expect(rows).toHaveLength(2);
     expect(Object.keys(rows[0]?.payload as object)).not.toEqual(expect.arrayContaining(['prompt', 'output', 'text']));
+  });
+});
+
+describe('cost-cap refusals', () => {
+  it('names the refusal for routes: code, status and the reason in the message', () => {
+    const refusal = new CostCapExceededError('org-daily cap reached');
+    expect(refusal).toMatchObject({ code: 'COST_CAP_EXCEEDED', statusCode: 402, name: 'CostCapExceededError', reason: 'org-daily cap reached' });
+    expect(refusal.message).toBe('model call refused by the cost caps: org-daily cap reached');
+  });
+
+  it('finds a refusal wrapped in causes, and nothing in an unrelated or circular chain', () => {
+    const refusal = new CostCapExceededError('cap');
+    expect(costCapRefusalOf(new Error('agent failed', { cause: new Error('model failed', { cause: refusal }) }))).toBe(refusal);
+    expect(costCapRefusalOf(new Error('network down'))).toBeUndefined();
+    expect(costCapRefusalOf('not an error')).toBeUndefined();
+    const loop = new Error('loop');
+    loop.cause = new Error('back', { cause: loop });
+    expect(costCapRefusalOf(loop)).toBeUndefined();
+  });
+
+  it('refuses a billable call with no spend gate, saying so', () => {
+    expect(() => admitModelCall(undefined, scope, { modelId: 'claude-haiku-5-5', promptChars: 1, maxOutputTokens: 1 })).toThrow('no spend gate is configured for billable model calls');
+  });
+
+  it('will not extend a hold that has already settled', () => {
+    const db = buildTestDb();
+    try {
+      const reservation = new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger: new SqliteCostLedger(db) }).reserve(scope, 0.01);
+      if (!reservation.ok) throw new Error(reservation.reason);
+      reservation.hold.settle(0.01);
+      expect(reservation.hold.extend(0.01)).toBe('spend already settled');
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('promptUsageOfCompletion', () => {
+  it('keeps the cache split a completion reports and counts a missing one as zero', () => {
+    expect(promptUsageOfCompletion({ promptTokens: 10, cacheReadTokens: 4, cacheWriteTokens: 2 })).toEqual({ promptTokens: 10, cacheReadTokens: 4, cacheWriteTokens: 2 });
+    expect(promptUsageOfCompletion({ promptTokens: 10 })).toEqual({ promptTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 });
   });
 });
