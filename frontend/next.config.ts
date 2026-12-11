@@ -7,8 +7,14 @@ import path from 'node:path';
 // changing the frontend.
 const BACKEND_PORT = process.env['PROMPTSHEON_PORT'] ?? '8080';
 
+// The /api rewrite is a proxy that gives up after 30 s by default. Requests
+// that call Claude wait up to 130 s in the browser (MODEL_CALL_TIMEOUT_MS in
+// src/lib/api.ts), so the proxy must outlast them or they fail at 30 s.
+const PROXY_TIMEOUT_MS = 135_000;
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  experimental: { proxyTimeout: PROXY_TIMEOUT_MS },
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
   transpilePackages: ['@xyflow/react'],
   turbopack: {

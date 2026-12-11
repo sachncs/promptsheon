@@ -30,9 +30,18 @@ export class ApiError extends Error {
 
 export { getErrorMessage } from './errors';
 
+/** Default wait for a request that does not call a model. */
+const REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * Wait for a request whose handler calls Claude: structured output can take
+ * several model calls, each up to a minute or more on a large answer.
+ */
+const MODEL_CALL_TIMEOUT_MS = 130_000;
+const modelCall = { timeout: MODEL_CALL_TIMEOUT_MS } as const;
+
 const client = axios.create({
   baseURL: '/api',
-  timeout: 15_000,
+  timeout: REQUEST_TIMEOUT_MS,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -1753,7 +1762,7 @@ export const executionApi = {
     return { data: parseExecution(r.data) };
   },
   execute: async (data: { manifestHash: string; inputs: Record<string, unknown>; environment?: string; traceId?: string; preview?: boolean }): Promise<{ data: z.infer<typeof ExecutionRunResponseSchema> }> => {
-    const r = await client.post<unknown>('/executions', data, { timeout: 130_000 });
+    const r = await client.post<unknown>('/executions', data, modelCall);
     return { data: parseExecutionRunResponse(r.data) };
   },
   replay: async (id: string): Promise<{ data: z.infer<typeof ExecutionReplayResponseSchema> }> => {
@@ -2014,7 +2023,7 @@ export const evalApi = {
     return { data: parseEvalRun(r.data) };
   },
   run: async (data: { evalRunId: string; getActualUrl: string }): Promise<{ data: EvalRun }> => {
-    const r = await client.post<unknown>('/eval/run', data, { timeout: 130_000 });
+    const r = await client.post<unknown>('/eval/run', data, modelCall);
     return { data: parseEvalRun(r.data) };
   },
   evaluators: async (): Promise<{ data: string[] }> => {
@@ -2643,7 +2652,7 @@ export const repoApi = {
 
 export const ideaApi = {
   plan: async (idea: string, constraints: string[] = []): Promise<{ data: z.infer<typeof PlannedDagSchema> }> => {
-    const r = await client.post<unknown>('/ideas/plan', { idea, ...(constraints.length > 0 ? { constraints } : {}) });
+    const r = await client.post<unknown>('/ideas/plan', { idea, ...(constraints.length > 0 ? { constraints } : {}) }, modelCall);
     const parsed = PlannedDagSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned an invalid planned DAG.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
