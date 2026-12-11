@@ -29,3 +29,8 @@ export function assertExecutionTransition(from: ExecutionState, to: ExecutionSta
     throw new Error(`invalid execution transition: ${from} -> ${to}`);
   }
 }
+
+/** Return whether a state is final: no transition leaves it. */
+export function isTerminalExecutionState(state: ExecutionState): boolean {
+  return transitions[state].length === 0;
+}

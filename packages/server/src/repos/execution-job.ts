@@ -1,18 +1,54 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { assertExecutionTransition, type ExecutionState } from '@promptsheon/shared';
+import { z } from 'zod';
+import { assertExecutionTransition, isTerminalExecutionState, type ExecutionState } from '@promptsheon/shared';
 import { NotFoundError } from '@promptsheon/shared';
 
 /**
- * A durable execution job: what to run (agent hash and input), its lifecycle state, attempts,
- * lease, result or error and timestamps.
+ * How a manifest-run job runs its manifest: the content hash, the release
+ * picked when it was submitted (null for a preview of a draft), the
+ * environment and the caller's trace id.
  */
-export interface ExecutionJob {
+export interface ManifestRun {
+  manifestHash: string;
+  environment: string;
+  releaseId: string | null;
+  preview: boolean;
+  traceId: string | null;
+}
+
+const ManifestRunSchema = z.strictObject({
+  manifestHash: z.string().min(1),
+  environment: z.string().min(1),
+  releaseId: z.string().min(1).nullable(),
+  preview: z.boolean(),
+  traceId: z.string().min(1).nullable(),
+});
+
+/**
+ * A durable execution job: a published agent specification in a workspace
+ * (`agent-specification`), or a manifest DAG of the organization
+ * (`manifest-run`).
+ */
+export type ExecutionJob = ExecutionJobRecord & (
+  | { kind: 'agent-specification'; workspaceId: string; agentHash: string; manifestRun: null }
+  | { kind: 'manifest-run'; workspaceId: null; agentHash: null; manifestRun: ManifestRun }
+);
+
+/** An agent-specification job. */
+export type AgentSpecificationJob = Extract<ExecutionJob, { kind: 'agent-specification' }>;
+
+/** A manifest-run job. */
+export type ManifestRunJob = Extract<ExecutionJob, { kind: 'manifest-run' }>;
+
+/**
+ * The fields every durable execution job has: its input, lifecycle state,
+ * attempts, lease, result or error and timestamps.
+ */
+interface ExecutionJobRecord {
   id: string;
   organizationId: string;
   actorId: string | null;
-  workspaceId: string;
-  agentHash: string;
   inputHash: string;
   inputJson: string;
   idempotencyKey: string;
@@ -109,8 +145,10 @@ interface JobRow {
   id: string;
   organization_id: string;
   actor_id: string | null;
-  workspace_id: string;
-  agent_hash: string;
+  kind: 'agent-specification' | 'manifest-run';
+  workspace_id: string | null;
+  agent_hash: string | null;
+  manifest_run_json: string | null;
   input_hash: string;
   input_json: string;
   idempotency_key: string;
@@ -131,11 +169,21 @@ interface JobRow {
 export class ExecutionJobRepo {
   constructor(private readonly db: Database.Database, private readonly maxPendingJobsPerOrganization = 10_000) {}
 
-  enqueue(input: {
+  /**
+   * Queue a job, or return the organization's job with the same idempotency
+   * key when its target and input match.
+   *
+   * @throws IdempotencyConflictError when the key names a job with another target or input.
+   * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   */
+  enqueue(input: (
+    | { workspaceId: string; agentHash: string; manifestRun?: undefined }
+    | { manifestRun: ManifestRun; workspaceId?: undefined; agentHash?: undefined }
+  ) & {
+    /** The job's id; a fresh UUID when omitted. */
+    id?: string;
     organizationId: string;
     actorId?: string | null;
-    workspaceId: string;
-    agentHash: string;
     inputHash: string;
     inputJson: string;
     idempotencyKey: string;
@@ -146,8 +194,11 @@ export class ExecutionJobRepo {
       const existing = this.db.prepare(
         'SELECT * FROM execution_jobs WHERE organization_id = ? AND idempotency_key = ?',
       ).get(input.organizationId, input.idempotencyKey) as JobRow | undefined;
+      const manifestRunJson = input.manifestRun ? JSON.stringify(ManifestRunSchema.parse(input.manifestRun)) : null;
       if (existing) {
-        if (existing.agent_hash !== input.agentHash || existing.input_hash !== input.inputHash) {
+        const sameTarget = existing.agent_hash === (input.agentHash ?? null)
+          && existing.manifest_run_json === manifestRunJson;
+        if (!sameTarget || existing.input_hash !== input.inputHash) {
           throw new IdempotencyConflictError(input.idempotencyKey);
         }
         return toJob(existing);
@@ -157,12 +208,13 @@ export class ExecutionJobRepo {
       ).get(input.organizationId) as { count: number };
       if (pending.count >= this.maxPendingJobsPerOrganization) throw new ExecutionQueueCapacityError(this.maxPendingJobsPerOrganization);
       const now = new Date().toISOString();
-      const id = randomUUID();
+      const id = input.id ?? randomUUID();
       this.db.prepare(`
         INSERT INTO execution_jobs
-          (id, organization_id, actor_id, workspace_id, agent_hash, input_hash, input_json, idempotency_key, state, attempts, max_attempts, available_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?)
-      `).run(id, input.organizationId, input.actorId ?? null, input.workspaceId, input.agentHash, input.inputHash, input.inputJson,
+          (id, organization_id, actor_id, kind, workspace_id, agent_hash, manifest_run_json, input_hash, input_json, idempotency_key, state, attempts, max_attempts, available_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?)
+      `).run(id, input.organizationId, input.actorId ?? null, manifestRunJson ? 'manifest-run' : 'agent-specification',
+        input.workspaceId ?? null, input.agentHash ?? null, manifestRunJson, input.inputHash, input.inputJson,
         input.idempotencyKey, input.maxAttempts ?? 3, now, now);
       const job = this.get(input.organizationId, id);
       input.afterInsert?.(job);
@@ -334,7 +386,7 @@ export class ExecutionJobRepo {
 
   cancel(organizationId: string, id: string): ExecutionJob {
     const current = this.get(organizationId, id);
-    if (['cancelled', 'completed', 'failed', 'timed-out'].includes(current.state)) return current;
+    if (isTerminalExecutionState(current.state)) return current;
     return this.transition(organizationId, id, current.state, 'cancelled');
   }
 
@@ -364,12 +416,23 @@ export class ExecutionJobRepo {
 }
 
 function toJob(row: JobRow): ExecutionJob {
+  const record = toJobRecord(row);
+  if (row.kind === 'manifest-run') {
+    // The table's CHECK guarantees the JSON is present for this kind; the schema guards its shape.
+    const manifestRun = ManifestRunSchema.parse(JSON.parse(row.manifest_run_json ?? 'null'));
+    return { ...record, kind: 'manifest-run', workspaceId: null, agentHash: null, manifestRun };
+  }
+  if (row.workspace_id === null || row.agent_hash === null) {
+    throw new Error(`execution job ${row.id} has no agent specification target`);
+  }
+  return { ...record, kind: 'agent-specification', workspaceId: row.workspace_id, agentHash: row.agent_hash, manifestRun: null };
+}
+
+function toJobRecord(row: JobRow): ExecutionJobRecord {
   return {
     id: row.id,
     organizationId: row.organization_id,
     actorId: row.actor_id,
-    workspaceId: row.workspace_id,
-    agentHash: row.agent_hash,
     inputHash: row.input_hash,
     inputJson: row.input_json,
     idempotencyKey: row.idempotency_key,

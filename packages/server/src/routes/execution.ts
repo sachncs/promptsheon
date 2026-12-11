@@ -1,3 +1,4 @@
+import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { ExecutionRepo } from '../repos/execution.js';
@@ -130,6 +131,15 @@ export function registerExecutionRoutes(
         }
         return reply.code(404).send({ error: { code: 'NO_ACTIVE_RELEASE', message: 'No active release for manifest' } });
       }
+      if (result.kind === 'cancelled') {
+        // The caller disconnected; the run was cancelled and there is no one left to answer.
+        if (streamer) {
+          streamer.sendDone();
+          streamer.close();
+          return reply;
+        }
+        return reply.code(409).send({ error: { code: 'EXECUTION_CANCELLED', message: 'execution cancelled' } });
+      }
       trace = result;
     } catch (err) {
       await deps.evidence?.flush();
@@ -139,6 +149,9 @@ export function registerExecutionRoutes(
         streamer.sendDone();
         streamer.close();
         return reply;
+      }
+      if (err instanceof ExecutionQueueCapacityError) {
+        return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: err.message } });
       }
       throw err;
     }

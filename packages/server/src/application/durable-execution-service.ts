@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Manifest } from '@promptsheon/shared';
+import { isTerminalExecutionState, type Manifest } from '@promptsheon/shared';
 import { guardrailPhases } from './specification-guardrails.js';
 import type { AgentSpecificationRecord } from '../repos/agent-specification.js';
-import type { ExecutionAttempt, ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics } from '../repos/execution-job.js';
+import type { AgentSpecificationJob, ExecutionAttempt, ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
 import { DurableExecutionWorker, type ExecutionWorkerOptions } from './durable-execution-worker.js';
 import { z } from 'zod';
 import type { ExecutionCheckpointRepo } from '../repos/execution-checkpoint.js';
 import { ExecutionTimeoutError } from '../agents/executor/executor.js';
-import { ExecutionWorkError } from './durable-execution-worker.js';
+import { ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
 import type { CheckpointPort, ToolAuthorizer, ToolRegistry } from './execution-ports.js';
 import type { EvidenceRecorder } from '../observability/evidence-sink.js';
 import type { TraceRepo } from '../repos/trace.js';
@@ -54,6 +54,14 @@ interface ManifestRunner {
     checkpoints?: CheckpointPort;
     maxCostUsd?: number;
   }): Promise<unknown>;
+}
+
+/** How often a caller waiting on a manifest run reads its job: short enough to add little latency. */
+const MANIFEST_RUN_POLL_MS = 100;
+
+/** Runs one attempt of a manifest-run job; returns the run's trace or throws an {@link ExecutionWorkError}. */
+export interface ManifestRunHandler {
+  run(job: ManifestRunJob, context: ExecutionWorkContext): Promise<unknown>;
 }
 
 interface ExecutionAutoEvaluator {
@@ -113,6 +121,61 @@ export class DurableExecutionService {
     });
   }
 
+  /**
+   * Queue a manifest run under `executionId`, which becomes the job's id, so
+   * the run's events and checkpoints share one id across attempts.
+   *
+   * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   */
+  submitManifestRun(input: {
+    organizationId: string;
+    executionId: string;
+    manifestRun: ManifestRun;
+    inputs: Record<string, unknown>;
+  }): ManifestRunJob {
+    const inputJson = stableJson(input.inputs);
+    const job = this.jobs.enqueue({
+      id: input.executionId,
+      organizationId: input.organizationId,
+      manifestRun: input.manifestRun,
+      inputHash: createHash('sha256').update(inputJson, 'utf8').digest('hex'),
+      inputJson,
+      idempotencyKey: `manifest-run:${input.executionId}`,
+    });
+    if (job.kind !== 'manifest-run') throw new Error(`execution job ${job.id} is not a manifest run`);
+    return job;
+  }
+
+  /**
+   * Wait until the organization's job reaches a final state, reading it
+   * every `pollMs` so a job run by another process is seen too. When
+   * `signal` aborts first the job is cancelled, and the job as it then
+   * stands is returned.
+   */
+  async waitForEnd(organizationId: string, id: string, signal?: AbortSignal, pollMs = MANIFEST_RUN_POLL_MS): Promise<ExecutionJob> {
+    for (;;) {
+      const job = this.jobs.get(organizationId, id);
+      if (isTerminalExecutionState(job.state)) return job;
+      if (signal?.aborted) {
+        try {
+          return this.worker ? this.worker.cancel(organizationId, id) : this.jobs.cancel(organizationId, id);
+        } catch {
+          // The job changed state between the read and the cancel; return it as it now stands.
+          return this.jobs.get(organizationId, id);
+        }
+      }
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(done, pollMs);
+        signal?.addEventListener('abort', done, { once: true });
+        function done(): void {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', done);
+          resolve();
+        }
+      });
+    }
+  }
+
   get(organizationId: string, workspaceId: string, id: string): ExecutionJob {
     const job = this.jobs.get(organizationId, id);
     if (job.workspaceId !== workspaceId) throw new ExecutionWorkspaceScopeError(id, workspaceId);
@@ -136,134 +199,18 @@ export class DurableExecutionService {
     return this.jobs.cancel(organizationId, id);
   }
 
-  createWorker(options: Partial<ExecutionWorkerOptions> = {}): DurableExecutionWorker {
+  /**
+   * Build the worker that runs this service's queue. Agent-specification jobs
+   * run here; manifest-run jobs run through `options.manifestRuns`, and fail
+   * without it.
+   */
+  createWorker(options: Partial<ExecutionWorkerOptions> & { manifestRuns?: ManifestRunHandler } = {}): DurableExecutionWorker {
+    const manifestRuns = options.manifestRuns;
     this.worker = new DurableExecutionWorker(this.jobs, {
       run: async (job, context) => {
-        const trace = this.traces?.startRun({
-          organizationId: job.organizationId,
-          actorId: job.actorId,
-          name: `execution:${job.id}`,
-          attributes: { executionId: job.id, agentHash: job.agentHash, workspaceId: job.workspaceId },
-        });
-        const traceRunId = trace?.id;
-        let quotaReserved = false;
-        let spent: { tokens: number; costUsd: number } | undefined;
-        this.recordEvidence({
-          eventType: 'execution.started',
-          job,
-          payload: { inputHash: job.inputHash, attempt: job.attempts },
-          traceRunId,
-        });
-        try {
-          const record = await this.manifests.get(job.workspaceId, job.agentHash);
-          const inputs = z.record(z.string(), z.unknown()).parse(JSON.parse(job.inputJson));
-          const estimatedInputTokens = Math.ceil(job.inputJson.length / 4);
-          if (estimatedInputTokens > record.specification.resourceBudget.maxInputTokens) {
-            throw new ExecutionWorkError('input token budget exhausted');
-          }
-          if (job.actorId && this.quotas) {
-            this.quotas.reserveForJob({
-              organizationId: job.organizationId,
-              userId: job.actorId,
-              executionJobId: job.id,
-              tokens: estimatedInputTokens + record.specification.resourceBudget.maxOutputTokens,
-              costMicros: Math.ceil(record.specification.resourceBudget.maxCostUsd * 1_000_000),
-            });
-            quotaReserved = true;
-          }
-          const manifest = toManifest(record);
-          const allowedTools = new Set(
-            Array.isArray(manifest.metadata['allowedTools'])
-              ? manifest.metadata['allowedTools'].filter((tool): tool is string => typeof tool === 'string')
-              : [],
-          );
-          const toolAuthorizer: ToolAuthorizer = {
-            authorize: async (toolName, organizationId, executionId) => {
-              if (organizationId !== job.organizationId || executionId !== job.id) return false;
-              if (!allowedTools.has(toolName)) {
-                this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: false } });
-                return false;
-              }
-              // The published specification's allowlist is the policy and denies by
-              // default; an organization authorizer, when configured, can only narrow it.
-              const result = this.toolAuthorizer
-                ? await this.toolAuthorizer.authorize(toolName, organizationId, executionId)
-                : true;
-              this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: result } });
-              return result;
-            },
-          };
-          const result = await this.runner.execute(job.agentHash, manifest, {
-            executionId: job.id,
-            inputs,
-            organizationId: job.organizationId,
-            workspaceId: job.workspaceId,
-            ...(traceRunId ? { traceRunId } : {}),
-            ...(this.tools ? { toolRegistry: this.tools } : {}),
-            ...(this.tools ? { toolAuthorizer } : {}),
-            signal: context.signal,
-            checkpoints: context.checkpoint,
-            // Enforced before every model call, so a run stops at its budget instead of failing after it.
-            maxCostUsd: record.specification.resourceBudget.maxCostUsd,
-          });
-          const totals = executionTotals(result);
-          // Spend of a run that then fails is still spend: it must reach the trace (and so the user quota).
-          spent = { tokens: totals.totalTokens, costUsd: totals.costUsd };
-          assertRunSucceeded(result);
-          if (totals.totalTokens > record.specification.resourceBudget.maxInputTokens + record.specification.resourceBudget.maxOutputTokens) {
-            throw new ExecutionWorkError('token budget exhausted');
-          }
-          if (totals.costUsd > record.specification.resourceBudget.maxCostUsd) {
-            throw new ExecutionWorkError('cost budget exhausted');
-          }
-          if (job.actorId && this.quotas) {
-            const violation = this.quotas.check(job.organizationId, job.actorId, {
-              tokens: totals.totalTokens,
-              costMicros: Math.ceil(totals.costUsd * 1_000_000),
-            });
-            if (violation) throw new ExecutionWorkError(violation.message);
-          }
-          this.recordEvidence({
-            eventType: 'execution.completed',
-            job,
-            payload: totals,
-            traceRunId,
-          });
-          this.recordEvidence({
-            eventType: 'resource.consumed',
-            job,
-            payload: totals,
-            traceRunId,
-          });
-          // The queue-backed sink is intentionally asynchronous during the
-          // execution, but the terminal job state must not become visible
-          // before its evidence is durable. Otherwise clients can observe a
-          // completed job with only a partial evidence timeline.
-          await this.evidence?.flush();
-          if (traceRunId) this.traces?.finalize(traceRunId, 'success', { tokens: totals.totalTokens, costUsd: totals.costUsd });
-          this.scheduleAutoEval(traceRunId);
-          if (quotaReserved) this.quotas?.releaseForJob(job.id);
-          return result;
-        } catch (error) {
-          this.recordEvidence({
-            eventType: context.signal.aborted ? 'execution.cancelled' : 'execution.failed',
-            job,
-            payload: { error: error instanceof Error ? error.message : String(error) },
-            traceRunId,
-          });
-          this.recordEvidence({
-            eventType: 'error.observed',
-            job,
-            payload: { error: error instanceof Error ? error.name : 'unknown' },
-            traceRunId,
-          });
-          await this.evidence?.flush();
-          if (traceRunId) this.traces?.finalize(traceRunId, 'error', spent);
-          this.scheduleAutoEval(traceRunId);
-          if (quotaReserved) this.quotas?.releaseForJob(job.id);
-          if (error instanceof ExecutionTimeoutError) throw new ExecutionWorkError(error.message, false, true);
-          throw error;
-        }
+        if (job.kind === 'agent-specification') return this.runSpecification(job, context);
+        if (!manifestRuns) throw new ExecutionWorkError('this worker does not run manifests');
+        return manifestRuns.run(job, context);
       },
     }, {
       workerId: options.workerId ?? `worker-${randomUUID()}`,
@@ -275,6 +222,134 @@ export class DurableExecutionService {
       ...(options.random === undefined ? {} : { random: options.random }),
     }, this.checkpoints);
     return this.worker;
+  }
+
+  private async runSpecification(job: AgentSpecificationJob, context: ExecutionWorkContext): Promise<unknown> {
+    const trace = this.traces?.startRun({
+      organizationId: job.organizationId,
+      actorId: job.actorId,
+      name: `execution:${job.id}`,
+      attributes: { executionId: job.id, agentHash: job.agentHash, workspaceId: job.workspaceId },
+    });
+    const traceRunId = trace?.id;
+    let quotaReserved = false;
+    let spent: { tokens: number; costUsd: number } | undefined;
+    this.recordEvidence({
+      eventType: 'execution.started',
+      job,
+      payload: { inputHash: job.inputHash, attempt: job.attempts },
+      traceRunId,
+    });
+    try {
+      const record = await this.manifests.get(job.workspaceId, job.agentHash);
+      const inputs = z.record(z.string(), z.unknown()).parse(JSON.parse(job.inputJson));
+      const estimatedInputTokens = Math.ceil(job.inputJson.length / 4);
+      if (estimatedInputTokens > record.specification.resourceBudget.maxInputTokens) {
+        throw new ExecutionWorkError('input token budget exhausted');
+      }
+      if (job.actorId && this.quotas) {
+        this.quotas.reserveForJob({
+          organizationId: job.organizationId,
+          userId: job.actorId,
+          executionJobId: job.id,
+          tokens: estimatedInputTokens + record.specification.resourceBudget.maxOutputTokens,
+          costMicros: Math.ceil(record.specification.resourceBudget.maxCostUsd * 1_000_000),
+        });
+        quotaReserved = true;
+      }
+      const manifest = toManifest(record);
+      const allowedTools = new Set(
+        Array.isArray(manifest.metadata['allowedTools'])
+          ? manifest.metadata['allowedTools'].filter((tool): tool is string => typeof tool === 'string')
+          : [],
+      );
+      const toolAuthorizer: ToolAuthorizer = {
+        authorize: async (toolName, organizationId, executionId) => {
+          if (organizationId !== job.organizationId || executionId !== job.id) return false;
+          if (!allowedTools.has(toolName)) {
+            this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: false } });
+            return false;
+          }
+          // The published specification's allowlist is the policy and denies by
+          // default; an organization authorizer, when configured, can only narrow it.
+          const result = this.toolAuthorizer
+            ? await this.toolAuthorizer.authorize(toolName, organizationId, executionId)
+            : true;
+          this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: result } });
+          return result;
+        },
+      };
+      const result = await this.runner.execute(job.agentHash, manifest, {
+        executionId: job.id,
+        inputs,
+        organizationId: job.organizationId,
+        workspaceId: job.workspaceId,
+        ...(traceRunId ? { traceRunId } : {}),
+        ...(this.tools ? { toolRegistry: this.tools } : {}),
+        ...(this.tools ? { toolAuthorizer } : {}),
+        signal: context.signal,
+        checkpoints: context.checkpoint,
+        // Enforced before every model call, so a run stops at its budget instead of failing after it.
+        maxCostUsd: record.specification.resourceBudget.maxCostUsd,
+      });
+      const totals = executionTotals(result);
+      // Spend of a run that then fails is still spend: it must reach the trace (and so the user quota).
+      spent = { tokens: totals.totalTokens, costUsd: totals.costUsd };
+      assertRunSucceeded(result);
+      if (totals.totalTokens > record.specification.resourceBudget.maxInputTokens + record.specification.resourceBudget.maxOutputTokens) {
+        throw new ExecutionWorkError('token budget exhausted');
+      }
+      if (totals.costUsd > record.specification.resourceBudget.maxCostUsd) {
+        throw new ExecutionWorkError('cost budget exhausted');
+      }
+      if (job.actorId && this.quotas) {
+        const violation = this.quotas.check(job.organizationId, job.actorId, {
+          tokens: totals.totalTokens,
+          costMicros: Math.ceil(totals.costUsd * 1_000_000),
+        });
+        if (violation) throw new ExecutionWorkError(violation.message);
+      }
+      this.recordEvidence({
+        eventType: 'execution.completed',
+        job,
+        payload: totals,
+        traceRunId,
+      });
+      this.recordEvidence({
+        eventType: 'resource.consumed',
+        job,
+        payload: totals,
+        traceRunId,
+      });
+      // The queue-backed sink is intentionally asynchronous during the
+      // execution, but the terminal job state must not become visible
+      // before its evidence is durable. Otherwise clients can observe a
+      // completed job with only a partial evidence timeline.
+      await this.evidence?.flush();
+      if (traceRunId) this.traces?.finalize(traceRunId, 'success', { tokens: totals.totalTokens, costUsd: totals.costUsd });
+      this.scheduleAutoEval(traceRunId);
+      if (quotaReserved) this.quotas?.releaseForJob(job.id);
+      return result;
+    } catch (error) {
+      this.recordEvidence({
+        eventType: context.signal.aborted ? 'execution.cancelled' : 'execution.failed',
+        job,
+        payload: { error: error instanceof Error ? error.message : String(error) },
+        traceRunId,
+      });
+      this.recordEvidence({
+        eventType: 'error.observed',
+        job,
+        payload: { error: error instanceof Error ? error.name : 'unknown' },
+        traceRunId,
+      });
+      await this.evidence?.flush();
+      if (traceRunId) this.traces?.finalize(traceRunId, 'error', spent);
+      this.scheduleAutoEval(traceRunId);
+      if (quotaReserved) this.quotas?.releaseForJob(job.id);
+      if (error instanceof ExecutionTimeoutError) throw new ExecutionWorkError(error.message, false, true);
+      throw error;
+    }
   }
 
   private scheduleAutoEval(traceRunId: string | undefined): void {

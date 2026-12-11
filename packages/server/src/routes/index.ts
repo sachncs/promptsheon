@@ -82,8 +82,7 @@ import { createTraceService } from '../application/trace-service.js';
 import { EvalSuiteService } from '../application/eval-suite-service.js';
 import { GraderRunner } from '../agents/evaluation/grader-runner.js';
 import { ExecutionReplayService } from '../application/execution-replay-service.js';
-import { ExecutionService } from '../application/execution-service.js';
-import { selectByCanary } from '../application/canary-routing.js';
+import type { ExecutionService } from '../application/execution-service.js';
 import type { LlmSettingsService } from '../application/llm-settings-service.js';
 import type { UserRepo } from '../repos/user.js';
 import type { ApiKeyRepo } from '../repos/api-key.js';
@@ -201,6 +200,8 @@ export interface AppDeps {
   /** Whether models without a verified price may run (`llm.allowUnpricedModels`). */
   allowUnpricedModels: boolean;
   durableExecutionService: DurableExecutionService;
+  /** Runs manifests as durable jobs; its `runAttempt` must be the queue worker's manifest-run handler. */
+  executionService: ExecutionService;
   canaryRollbackService: CanaryRollbackService;
 }
 
@@ -253,14 +254,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   });
   registerExecutionRoutes(app, {
     executionRepo: deps.executionRepo,
-    executionService: new ExecutionService(
-      deps.manifestRepo,
-      deps.releaseRepo,
-      deps.traceRepo,
-      deps.executionRepo,
-      deps.executor,
-      selectByCanary,
-    ),
+    executionService: deps.executionService,
       replayService: new ExecutionReplayService(
       deps.executionRepo,
       deps.manifestRepo,

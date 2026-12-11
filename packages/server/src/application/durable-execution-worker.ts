@@ -40,7 +40,8 @@ export interface ExecutionWorkHandler {
   run(job: ExecutionJob, context: ExecutionWorkContext): Promise<unknown>;
 }
 
-interface ExecutionWorkContext {
+/** What a handler gets for one attempt: its cancellation signal and the job's checkpoint store. */
+export interface ExecutionWorkContext {
   signal: AbortSignal;
   checkpoint: CheckpointPort;
 }
@@ -54,8 +55,16 @@ export class ExecutionWorkError extends Error {
    * @param retryable whether a later attempt may succeed
    * @param timedOut whether the attempt ended by exhausting its time budget
    * @param retryAfterMs earliest delay the failing provider asked for before a retry
+   * @param result what the attempt produced before it failed (a failed run's trace); stored as the
+   *   job's result when the failure is final, so a caller still sees which nodes failed and why
    */
-  constructor(message: string, readonly retryable = false, readonly timedOut = false, readonly retryAfterMs?: number) {
+  constructor(
+    message: string,
+    readonly retryable = false,
+    readonly timedOut = false,
+    readonly retryAfterMs?: number,
+    readonly result?: unknown,
+  ) {
     super(message);
     this.name = 'ExecutionWorkError';
   }
@@ -224,11 +233,11 @@ export class DurableExecutionWorker {
       }
       const workError = toWorkError(error);
       if (workError.timedOut) {
-        this.safeTransition(job, 'timed-out', safeErrorMessage(workError));
+        this.safeTransition(job, 'timed-out', safeErrorMessage(workError), workError.result);
       } else if (workError.retryable && job.attempts < job.maxAttempts) {
         this.requeue(job, safeErrorMessage(workError), workError.retryAfterMs);
       } else {
-        this.safeTransition(job, 'failed', safeErrorMessage(workError));
+        this.safeTransition(job, 'failed', safeErrorMessage(workError), workError.result);
       }
     } finally {
       clearTimeout(timeout);
@@ -260,9 +269,16 @@ export class DurableExecutionWorker {
     }
   }
 
-  private safeTransition(job: ExecutionJob, state: 'failed' | 'timed-out', message: string): void {
+  private safeTransition(job: ExecutionJob, state: 'failed' | 'timed-out', message: string, result?: unknown): void {
+    // A result that cannot be serialized is dropped; the error alone still ends the job.
+    let resultJson: string | null = null;
     try {
-      this.jobs.transition(job.organizationId, job.id, 'running', state, { error: message, lease: this.leaseOf(job) });
+      resultJson = result === undefined ? null : JSON.stringify(result) ?? null;
+    } catch {
+      resultJson = null;
+    }
+    try {
+      this.jobs.transition(job.organizationId, job.id, 'running', state, { error: message, resultJson, lease: this.leaseOf(job) });
     } catch {
       // A concurrent cancellation or lease recovery owns the state now.
     }

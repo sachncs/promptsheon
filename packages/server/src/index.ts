@@ -29,6 +29,8 @@ import { SELF_EVOLVE_HEARTBEAT_MS, SELF_EVOLVE_STALE_AFTER_MS, SelfEvolveService
 import { ReasoningCompiler } from './agents/compiler/compiler.js';
 import { IdeaPlannerAgent } from './agents/planner/index.js';
 import { ManifestGraphExecutor } from './agents/executor/index.js';
+import { ExecutionService } from './application/execution-service.js';
+import { selectByCanary } from './application/canary-routing.js';
 import { AutoEval } from './observability/auto-eval.js';
 import { SpendGate } from './hardening/cost-caps.js';
 import { EVAL_JUDGE_CAPABILITY } from './routes/eval.js';
@@ -233,7 +235,19 @@ async function main() {
     Math.random,
     app.log,
   );
-  const durableWorker = durableExecution.createWorker();
+  const executionService = new ExecutionService(
+    repos.manifest,
+    repos.release,
+    repos.trace,
+    repos.execution,
+    executor,
+    selectByCanary,
+    durableExecution,
+  );
+  // Manifest runs are durable jobs too: a crash or deploy resumes them on another worker.
+  const durableWorker = durableExecution.createWorker({
+    manifestRuns: { run: (job, context) => executionService.runAttempt(job, context) },
+  });
   const incomingWebhooks = new IncomingWebhookService({
     repo: repos.incomingWebhook,
     vault: repos.vault,
@@ -373,6 +387,7 @@ async function main() {
     versionRepo: repos.version,
     releaseRepo: repos.release,
     executionRepo: repos.execution,
+    executionService,
     datasetRepo: repos.dataset,
     evalRepo: repos.eval,
     evalRouteConfig: {

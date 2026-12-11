@@ -5,6 +5,7 @@ import type Database from 'better-sqlite3';
 import type { Manifest } from '@promptsheon/shared';
 import { registerExecutionRoutes } from '../src/routes/execution.js';
 import { ExecutionService, type ExecutionRunner } from '../src/application/execution-service.js';
+import { startManifestRunQueue, type ManifestRunQueueHarness } from './helpers/manifest-run-queue.js';
 import { ExecutionReplayService } from '../src/application/execution-replay-service.js';
 import { ExecutionRepo } from '../src/repos/execution.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
@@ -66,6 +67,7 @@ describe('synchronous POST /api/executions over a real socket', () => {
   let runner: SlowRunner;
   let url: string;
   let hash: string;
+  let runQueue: ManifestRunQueueHarness<ExecutionService>;
 
   beforeEach(async () => {
     db = buildTestDb();
@@ -75,18 +77,20 @@ describe('synchronous POST /api/executions over a real socket', () => {
     const executionRepo = new ExecutionRepo(db);
     const traceRepo = new TraceRepo(db);
     runner = new SlowRunner();
+    runQueue = startManifestRunQueue(db, (queue) => new ExecutionService(
+      manifestRepo,
+      { findActiveByManifestHashInOrg: () => [{ id: 'rel-1', canaryPercent: 0 }] },
+      traceRepo,
+      executionRepo,
+      runner,
+      () => 'rel-1',
+      queue,
+    ));
     app = Fastify({ logger: false });
     app.addHook('preHandler', async (request) => { request.orgContext = testOrgContext('org-a'); });
     registerExecutionRoutes(app, {
       executionRepo,
-      executionService: new ExecutionService(
-        manifestRepo,
-        { findActiveByManifestHashInOrg: () => [{ id: 'rel-1', canaryPercent: 0 }] },
-        traceRepo,
-        executionRepo,
-        runner,
-        () => 'rel-1',
-      ),
+      executionService: runQueue.service,
       replayService: new ExecutionReplayService(executionRepo, manifestRepo, traceRepo, runner),
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
@@ -95,6 +99,7 @@ describe('synchronous POST /api/executions over a real socket', () => {
 
   afterEach(async () => {
     await app.close();
+    await runQueue.stop();
     db.close();
   });
 

@@ -26,7 +26,8 @@ export function buildTestConfig(llm: Partial<AppConfig['llm']> = {}): AppConfig 
     llm: {
       defaultProvider: 'anthropic',
       defaultModel: CLAUDE_MODEL_ID,
-      baseUrl: sharedClaudeUrl(),
+      // Read only when the caller names no endpoint: outside Vitest (a child process) there is none to inject.
+      baseUrl: llm.baseUrl ?? sharedClaudeUrl(),
       credentials: { anthropicApiKey: 'replayed' },
       apiKeyEnvVar: 'PROMPTSHEON_API_KEY',
       maxRetries: 0,

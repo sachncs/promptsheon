@@ -20,6 +20,8 @@ import type { Manifest } from '@promptsheon/shared';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { buildTestConfig } from './helpers/config.js';
 import { testOrgContext } from './helpers/org-context.js';
+import { ExecutionQueueCapacityError } from '../src/repos/execution-job.js';
+import { startManifestRunQueue, type ManifestRunQueueHarness } from './helpers/manifest-run-queue.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -76,6 +78,7 @@ describe('POST /api/executions', () => {
   let executionRepo: ExecutionRepo;
   let executor: ManifestGraphExecutor;
   let hub: SseHub;
+  let runQueue: ManifestRunQueueHarness<ExecutionService>;
 
   beforeEach(async () => {
     db = new Database(':memory:');
@@ -88,6 +91,16 @@ describe('POST /api/executions', () => {
     hub = new SseHub();
     executor = new ManifestGraphExecutor({ config: buildTestConfig(), hub });
 
+    runQueue = startManifestRunQueue(db, (queue) => new ExecutionService(
+      manifestRepo,
+      { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0 }] },
+      traceRepo,
+      executionRepo,
+      executor,
+      selectByCanary,
+      queue,
+    ));
+
     app = Fastify();
     app.addHook('preHandler', (request, _reply, done) => {
       request.orgContext = testOrgContext('unscoped');
@@ -97,14 +110,7 @@ describe('POST /api/executions', () => {
     await app.register(async (instance) => {
       await registerExecutionRoutes(instance, {
         executionRepo,
-        executionService: new ExecutionService(
-          manifestRepo,
-          { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0 }] },
-          traceRepo,
-          executionRepo,
-          executor,
-          selectByCanary,
-        ),
+        executionService: runQueue.service,
         sseHub: hub,
         replayService: new ExecutionReplayService(executionRepo, manifestRepo, traceRepo, executor),
       });
@@ -114,6 +120,7 @@ describe('POST /api/executions', () => {
 
   afterEach(async () => {
     await app.close();
+    await runQueue.stop();
     db.close();
   });
 
@@ -124,6 +131,41 @@ describe('POST /api/executions', () => {
       payload: { inputs: {} },
     });
     expect(response.statusCode).toBe(422);
+  });
+
+  it('answers 429 when the organization\'s run queue is full', async () => {
+    const capped = new ExecutionService(
+      manifestRepo,
+      { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0 }] },
+      new TraceRepo(db),
+      executionRepo,
+      executor,
+      selectByCanary,
+      {
+        submitManifestRun: () => { throw new ExecutionQueueCapacityError(1); },
+        waitForEnd: () => { throw new Error('not reached'); },
+      },
+    );
+    const capApp = Fastify();
+    capApp.addHook('preHandler', (request, _reply, done) => {
+      request.orgContext = testOrgContext('unscoped');
+      done();
+    });
+    registerErrorHandler(capApp);
+    await capApp.register(async (instance) => {
+      await registerExecutionRoutes(instance, {
+        executionRepo,
+        executionService: capped,
+        sseHub: hub,
+        replayService: new ExecutionReplayService(executionRepo, manifestRepo, new TraceRepo(db), executor),
+      });
+    });
+    const hash = storeManifest(manifestRepo, buildLeafManifest('capacity-m'), 'unscoped');
+    const response = await capApp.inject({ method: 'POST', url: '/api/executions', payload: { manifestHash: hash, inputs: {} } });
+    await capApp.close();
+
+    expect(response.statusCode).toBe(429);
+    expect(response.json()).toEqual({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: 'execution queue capacity reached (1 pending jobs)' } });
   });
 
   it('returns 404 when manifest hash is unknown', async () => {

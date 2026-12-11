@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type Database from 'better-sqlite3';
 import type { Manifest } from '@promptsheon/shared';
-import { ExecutionService } from '../../src/application/execution-service.js';
+import { ExecutionService, type ExecutionManifestStore, type ExecutionReleaseStore } from '../../src/application/execution-service.js';
+import { buildTestDb } from '../helpers/db.js';
+import { startManifestRunQueue, type ManifestRunQueueHarness } from '../helpers/manifest-run-queue.js';
 
 const manifest: Manifest = {
   id: 'manifest-1',
@@ -28,50 +31,57 @@ const manifest: Manifest = {
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
-function dependencies() {
+const COMPLETED_TRACE = {
+  executionId: 'execution-1',
+  manifestHash: 'hash-1',
+  status: 'completed' as const,
+  startedAt: '2026-01-01T00:00:00.000Z',
+  endedAt: '2026-01-01T00:00:01.000Z',
+  nodeResults: { 'node-1': { output: 'done' } },
+  totalCost: 0.01,
+  totalLatencyMs: 100,
+  totalTokens: 12,
+};
+
+let db: Database.Database | undefined;
+let queue: ManifestRunQueueHarness<ExecutionService> | undefined;
+
+afterEach(async () => {
+  await queue?.stop();
+  db?.close();
+  queue = undefined;
+  db = undefined;
+});
+
+/** The service over a real durable queue in a fresh database, with mocked stores and runner. */
+function dependencies(overrides: { manifests?: ExecutionManifestStore; releases?: ExecutionReleaseStore; selectRelease?: () => string | null } = {}) {
+  db = buildTestDb();
+  for (const org of ['org-a', 'org-b']) {
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, '2026-01-01', '2026-01-01')").run(org, org, org);
+  }
   const traces = {
     startRun: vi.fn(() => ({ id: 'trace-1' })),
     finalize: vi.fn(),
   };
   const records = { create: vi.fn() };
-  const runner = {
-    execute: vi.fn(async () => ({
-      executionId: 'execution-1',
-      manifestHash: 'hash-1',
-      status: 'completed' as const,
-      startedAt: '2026-01-01T00:00:00.000Z',
-      endedAt: '2026-01-01T00:00:01.000Z',
-      nodeResults: { 'node-1': { output: 'done' } },
-      totalCost: 0.01,
-      totalLatencyMs: 100,
-      totalTokens: 12,
-    })),
-  };
-  const service = new ExecutionService(
-    { findByHashInOrg: vi.fn(() => manifest) },
-    { findActiveByManifestHashInOrg: vi.fn(() => [{ id: 'release-1', canaryPercent: 100 }]) },
+  const runner = { execute: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => COMPLETED_TRACE) };
+  queue = startManifestRunQueue(db, (runQueue) => new ExecutionService(
+    overrides.manifests ?? { findByHashInOrg: vi.fn(() => manifest) },
+    overrides.releases ?? { findActiveByManifestHashInOrg: vi.fn(() => [{ id: 'release-1', canaryPercent: 100 }]) },
     traces,
     records,
     runner,
-    vi.fn(() => 'release-1'),
-  );
-  return { service, traces, records, runner };
+    overrides.selectRelease ?? vi.fn(() => 'release-1'),
+    runQueue,
+  ));
+  return { service: queue.service, jobs: queue.jobs, traces, records, runner };
 }
 
 describe('ExecutionService', () => {
   it('does not invoke infrastructure when the manifest is outside the organization', async () => {
-    const deps = dependencies();
-    const manifests = { findByHashInOrg: vi.fn(() => null) };
-    const service = new ExecutionService(
-      manifests,
-      { findActiveByManifestHashInOrg: vi.fn() },
-      deps.traces,
-      deps.records,
-      deps.runner,
-      vi.fn(),
-    );
+    const deps = dependencies({ manifests: { findByHashInOrg: vi.fn(() => null) } });
 
-    await expect(service.run('hash-1', 'org-b', {
+    await expect(deps.service.run('hash-1', 'org-b', {
       executionId: 'execution-1',
       inputs: {},
       environment: 'prod',
@@ -81,22 +91,15 @@ describe('ExecutionService', () => {
   });
 
   it('returns a no-active-release result without opening a trace', async () => {
-    const deps = dependencies();
-    const service = new ExecutionService(
-      { findByHashInOrg: vi.fn(() => manifest) },
-      { findActiveByManifestHashInOrg: vi.fn(() => []) },
-      deps.traces,
-      deps.records,
-      deps.runner,
-      vi.fn(() => null),
-    );
+    const deps = dependencies({ releases: { findActiveByManifestHashInOrg: vi.fn(() => []) }, selectRelease: () => null });
 
-    await expect(service.run('hash-1', 'org-a', {
+    await expect(deps.service.run('hash-1', 'org-a', {
       executionId: 'execution-1',
       inputs: {},
       environment: 'prod',
     })).resolves.toEqual({ kind: 'no-active-release' });
     expect(deps.traces.startRun).not.toHaveBeenCalled();
+    expect(deps.jobs.metrics('org-a')).toMatchObject({ queued: 0, running: 0 });
   });
 
   it('coordinates execution, trace finalization, and persistence', async () => {
@@ -117,6 +120,56 @@ describe('ExecutionService', () => {
     );
     expect(deps.traces.finalize).toHaveBeenCalledWith('trace-1', 'success', { tokens: 12, costUsd: 0.01 });
     expect(deps.records.create).toHaveBeenCalledWith(expect.objectContaining({ traceId: 'trace-external' }));
+    expect(deps.records.create).toHaveBeenCalledTimes(1);
+    // The run is a durable job under the execution id, with the release it was routed to.
+    expect(deps.jobs.get('org-a', 'execution-1')).toMatchObject({
+      kind: 'manifest-run',
+      state: 'completed',
+      manifestRun: { manifestHash: 'hash-1', environment: 'prod', releaseId: 'release-1', preview: false, traceId: 'trace-external' },
+    });
+  });
+
+  it('returns a failed run\'s trace and ends its job failed without retrying', async () => {
+    const deps = dependencies();
+    deps.runner.execute.mockResolvedValue({ ...COMPLETED_TRACE, status: 'failed', error: 'node blocked by guardrail' });
+
+    const result = await deps.service.run('hash-1', 'org-a', { executionId: 'execution-1', inputs: {}, environment: 'prod' });
+
+    expect(result).toMatchObject({ kind: 'success', trace: { status: 'failed', error: 'node blocked by guardrail' } });
+    expect(deps.runner.execute).toHaveBeenCalledTimes(1);
+    expect(deps.jobs.get('org-a', 'execution-1')).toMatchObject({ state: 'failed', error: 'node blocked by guardrail' });
+    expect(deps.records.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a run that failed on a transient error and writes one record, for the attempt that ended it', async () => {
+    const deps = dependencies();
+    deps.runner.execute
+      .mockResolvedValueOnce({ ...COMPLETED_TRACE, status: 'failed', error: 'provider overloaded', retryable: true })
+      .mockResolvedValueOnce(COMPLETED_TRACE);
+
+    const result = await deps.service.run('hash-1', 'org-a', { executionId: 'execution-1', inputs: {}, environment: 'prod' });
+
+    expect(result).toMatchObject({ kind: 'success', trace: { status: 'completed' } });
+    expect(deps.runner.execute).toHaveBeenCalledTimes(2);
+    expect(deps.records.create).toHaveBeenCalledTimes(1);
+    expect(deps.records.create).toHaveBeenCalledWith(expect.objectContaining({ error: '' }));
+    expect(deps.jobs.listAttempts('org-a', 'execution-1').map((attempt) => attempt.outcome)).toEqual(['retried', 'completed']);
+  });
+
+  it('cancels the run when the caller goes away', async () => {
+    const deps = dependencies();
+    const caller = new AbortController();
+    deps.runner.execute.mockImplementation(async (...args: unknown[]) => {
+      const { signal } = args[2] as { signal: AbortSignal };
+      caller.abort();
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      return { ...COMPLETED_TRACE, status: 'cancelled' };
+    });
+
+    const result = await deps.service.run('hash-1', 'org-a', { executionId: 'execution-1', inputs: {}, environment: 'prod', signal: caller.signal });
+
+    expect(result).toEqual({ kind: 'cancelled' });
+    expect(deps.jobs.get('org-a', 'execution-1').state).toBe('cancelled');
   });
 
   it('finalizes a failed trace before rethrowing runner errors', async () => {

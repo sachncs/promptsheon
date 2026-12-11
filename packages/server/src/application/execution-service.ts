@@ -1,20 +1,35 @@
 import type { Manifest } from '@promptsheon/shared';
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import { safeErrorMessage } from '../observability/error-message.js';
+import { ExecutionTimeoutError } from '../agents/executor/executor.js';
+import type { ExecutionJob, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
+import { ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
+import type { CheckpointPort } from './execution-ports.js';
+
+/**
+ * The trace of a run as stored on its job and returned to the caller. The
+ * fields this service reads are checked; the executor's other fields (node
+ * status, tool calls, retry hints) are kept as they are.
+ */
+const ExecutionTraceSchema = z.looseObject({
+  executionId: z.string(),
+  manifestHash: z.string(),
+  status: z.enum(['completed', 'failed', 'cancelled']),
+  startedAt: z.string(),
+  endedAt: z.string(),
+  nodeResults: z.record(z.string(), z.looseObject({ output: z.string() })),
+  totalCost: z.number(),
+  totalLatencyMs: z.number(),
+  totalTokens: z.number(),
+  error: z.string().optional(),
+  retryable: z.boolean().optional(),
+  timedOut: z.boolean().optional(),
+  retryAfterMs: z.number().optional(),
+});
 
 /** The trace shape persisted and returned by an execution run. */
-interface ExecutionTrace {
-  executionId: string;
-  manifestHash: string;
-  status: 'completed' | 'failed' | 'cancelled';
-  startedAt: string;
-  endedAt: string;
-  nodeResults: Record<string, { output: string }>;
-  totalCost: number;
-  totalLatencyMs: number;
-  totalTokens: number;
-  error?: string;
-}
+type ExecutionTrace = z.infer<typeof ExecutionTraceSchema>;
 
 /** Options supplied by the HTTP adapter to an execution run. */
 export interface ExecutionRunOptions {
@@ -62,8 +77,23 @@ export interface ExecutionRunner {
   execute(
     manifestHash: string,
     manifest: Manifest,
-    options: ExecutionRunOptions & { traceRunId: string },
-  ): Promise<ExecutionTrace>;
+    options: Omit<ExecutionRunOptions, 'environment'> & {
+      environment?: string;
+      traceRunId: string;
+      checkpoints?: CheckpointPort;
+    },
+  ): Promise<unknown>;
+}
+
+/** Port for the durable queue that runs manifest runs. */
+export interface ManifestRunQueue {
+  submitManifestRun(input: {
+    organizationId: string;
+    executionId: string;
+    manifestRun: ManifestRun;
+    inputs: Record<string, unknown>;
+  }): ManifestRunJob;
+  waitForEnd(organizationId: string, id: string, signal?: AbortSignal): Promise<ExecutionJob>;
 }
 
 /** Input accepted by the execution persistence adapter. */
@@ -93,9 +123,25 @@ export interface ExecutionRecordStore {
 export type ExecutionRunResult =
   | { kind: 'manifest-not-found' }
   | { kind: 'no-active-release' }
+  /** The caller went away first and the run was cancelled. */
+  | { kind: 'cancelled' }
   | { kind: 'success'; trace: ExecutionTrace; pickedReleaseId: string | null };
 
-/** Coordinates manifest lookup, canary selection, execution, tracing, and persistence. */
+/** A manifest run ended without a trace: its error, already made safe to show. */
+export class ManifestRunFailedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ManifestRunFailedError';
+  }
+}
+
+/**
+ * Coordinates manifest lookup, canary selection, execution, tracing, and
+ * persistence. A run is a durable job: {@link ExecutionService.run} queues it
+ * and waits for it, and a queue worker runs each attempt through
+ * {@link ExecutionService.runAttempt}, so a crash or deploy resumes the run
+ * from its checkpoints on another worker instead of losing it.
+ */
 export class ExecutionService {
   constructor(
     private readonly manifests: ExecutionManifestStore,
@@ -104,13 +150,21 @@ export class ExecutionService {
     private readonly records: ExecutionRecordStore,
     private readonly runner: ExecutionRunner,
     private readonly selectRelease: (pool: Array<{ id: string; canaryPercent: number }>) => string | null,
+    private readonly queue?: ManifestRunQueue,
   ) {}
 
+  /**
+   * Queue a run of the organization's manifest and wait for it to end.
+   * When `options.signal` aborts first, the run is cancelled.
+   *
+   * @throws ManifestRunFailedError when the run ended without a trace.
+   */
   async run(
     manifestHash: string,
     organizationId: string,
     options: ExecutionRunOptions,
   ): Promise<ExecutionRunResult> {
+    if (!this.queue) throw new Error('execution service has no run queue');
     // Drafts belong to the organization that saved them, so a preview finds them here too.
     const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
     if (!manifest) return { kind: 'manifest-not-found' };
@@ -119,44 +173,83 @@ export class ExecutionService {
     const pickedReleaseId = this.selectRelease(activeReleases);
     if (!pickedReleaseId && !options.preview) return { kind: 'no-active-release' };
 
+    const job = this.queue.submitManifestRun({
+      organizationId,
+      executionId: options.executionId,
+      manifestRun: {
+        manifestHash,
+        environment: options.environment,
+        releaseId: pickedReleaseId,
+        preview: options.preview ?? false,
+        traceId: options.traceId ?? null,
+      },
+      inputs: options.inputs,
+    });
+    const ended = await this.queue.waitForEnd(organizationId, job.id, options.signal);
+    if (ended.resultJson !== null) {
+      return { kind: 'success', trace: ExecutionTraceSchema.parse(JSON.parse(ended.resultJson)), pickedReleaseId };
+    }
+    if (ended.state === 'cancelled') return { kind: 'cancelled' };
+    throw new ManifestRunFailedError(ended.error ?? `execution ${ended.state}`);
+  }
+
+  /**
+   * Run one attempt of a queued manifest run and return its trace. Completed
+   * nodes of earlier attempts replay from the job's checkpoints. The
+   * execution record is written once, by the attempt that ends the run, so a
+   * retried attempt leaves no record of its own.
+   *
+   * @throws ExecutionWorkError when the run failed or was cancelled; it
+   *   carries the trace, and says whether a later attempt may succeed.
+   */
+  async runAttempt(job: ManifestRunJob, context: ExecutionWorkContext): Promise<ExecutionTrace> {
+    const { manifestHash, environment, preview, traceId } = job.manifestRun;
+    const organizationId = job.organizationId;
+    const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
+    if (!manifest) throw new ExecutionWorkError('manifest not found');
+    const inputs = z.record(z.string(), z.unknown()).parse(JSON.parse(job.inputJson));
+    const recordOf = (trace: ExecutionTrace | null, error: string): ExecutionRecord => ({
+      capabilityVersionId: this.manifests.findCapabilityVersionIdInOrg?.(manifestHash, organizationId) ?? null,
+      inputs: JSON.stringify(inputs),
+      inputHash: hashInputs(inputs),
+      outputs: trace ? JSON.stringify(trace.nodeResults) : '{}',
+      model: manifest.model.modelId,
+      provider: manifest.model.provider,
+      latencyMs: trace?.totalLatencyMs ?? 0,
+      costUsd: trace?.totalCost ?? 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: trace?.totalTokens ?? 0,
+      error,
+      traceId: traceId ?? job.id,
+      environment,
+    });
+
     const traceRun = this.traces.startRun({
       organizationId,
-      environment: options.environment,
+      environment,
       name: `manifest:${manifestHash.slice(0, 12)}`,
       model: manifest.model?.modelId ?? null,
-      attributes: { manifestHash, route: '/api/executions' },
+      attributes: { manifestHash, route: '/api/executions', executionJobId: job.id, attempt: job.attempts },
     });
 
     let trace: ExecutionTrace;
     try {
-      trace = await this.runner.execute(manifestHash, manifest, {
-        ...options,
+      trace = ExecutionTraceSchema.parse(await this.runner.execute(manifestHash, manifest, {
+        executionId: job.id,
+        inputs,
+        environment,
         organizationId,
+        ...(traceId === null ? {} : { traceId }),
+        preview,
+        signal: context.signal,
+        checkpoints: context.checkpoint,
         traceRunId: traceRun.id,
-      });
+      }));
     } catch (error) {
       this.traces.finalize(traceRun.id, 'error', { tokens: 0, costUsd: 0 });
-      const safeMessage = safeErrorMessage(error);
-      const capabilityVersionId = this.manifests.findCapabilityVersionIdInOrg?.(manifestHash, organizationId) ?? null;
-      const record = this.records.create({
-        capabilityVersionId,
-        inputs: JSON.stringify(options.inputs),
-        inputHash: hashInputs(options.inputs),
-        outputs: '{}',
-        model: manifest.model.modelId,
-        provider: manifest.model.provider,
-        latencyMs: 0,
-        costUsd: 0,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        error: safeMessage,
-        traceId: options.traceId ?? options.executionId,
-        environment: options.environment,
-      });
-      if (this.traces.attachExecution && isExecutionRecord(record)) {
-        this.traces.attachExecution(traceRun.id, record.id);
-      }
+      this.saveRecord(traceRun.id, recordOf(null, safeErrorMessage(error)));
+      if (error instanceof ExecutionTimeoutError) throw new ExecutionWorkError(error.message, false, true);
       throw error;
     }
 
@@ -164,27 +257,21 @@ export class ExecutionService {
       tokens: trace.totalTokens,
       costUsd: trace.totalCost,
     });
-    const capabilityVersionId = this.manifests.findCapabilityVersionIdInOrg?.(manifestHash, organizationId) ?? null;
-    const record = this.records.create({
-      capabilityVersionId,
-      inputs: JSON.stringify(options.inputs),
-      inputHash: hashInputs(options.inputs),
-      outputs: JSON.stringify(trace.nodeResults),
-      model: manifest.model.modelId,
-      provider: manifest.model.provider,
-      latencyMs: trace.totalLatencyMs,
-      costUsd: trace.totalCost,
-      promptTokens: 0,
-      completionTokens: 0,
-      totalTokens: trace.totalTokens,
-      error: trace.error ?? '',
-      traceId: options.traceId ?? options.executionId,
-      environment: options.environment,
-    });
-    if (this.traces.attachExecution && isExecutionRecord(record)) {
-      this.traces.attachExecution(traceRun.id, record.id);
-    }
-    return { kind: 'success', trace, pickedReleaseId };
+    const retryable = trace.status === 'failed' && trace.retryable === true;
+    if (!retryable || job.attempts >= job.maxAttempts) this.saveRecord(traceRun.id, recordOf(trace, trace.error ?? ''));
+    if (trace.status === 'completed') return trace;
+    throw new ExecutionWorkError(
+      trace.error ?? `execution ${trace.status}`,
+      retryable,
+      trace.timedOut === true,
+      trace.retryAfterMs,
+      trace,
+    );
+  }
+
+  private saveRecord(traceRunId: string, record: ExecutionRecord): void {
+    const saved = this.records.create(record);
+    if (this.traces.attachExecution && isExecutionRecord(saved)) this.traces.attachExecution(traceRunId, saved.id);
   }
 }
 

@@ -1625,7 +1625,8 @@
     "packages/shared/db/migrations/082_self_evolve_heartbeat.up.sql",
     "packages/shared/db/migrations/083_conversation_sessions.up.sql",
     "packages/shared/db/migrations/084_evolution_leases.up.sql",
-    "packages/shared/db/migrations/085_execution_attempts.up.sql"
+    "packages/shared/db/migrations/085_execution_attempts.up.sql",
+    "packages/shared/db/migrations/086_manifest_run_jobs.up.sql"
   ],
   "frontendRoutes": [
     {

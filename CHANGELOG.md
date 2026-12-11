@@ -95,6 +95,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A manifest run (`POST /api/executions`) ran its whole DAG inside the HTTP
+  request, so a crash or deploy lost every completed node's output and spend
+  and left no record. Each run is now a durable job (migration 086): its
+  nodes checkpoint as they complete, and if the process dies another worker
+  resumes the run and re-runs only the unfinished nodes. A run that fails on
+  a transient provider error retries the same way. The response is unchanged.
+  A client that disconnects still cancels its run, and the cancelled job is
+  kept. A full queue answers 429 `QUEUE_CAPACITY_EXCEEDED`. The execution
+  record is written once, by the attempt that ends the run.
 - When a later planner stage returned unusable output, `POST /api/ideas/plan`
   dropped every earlier stage and answered with the raw idea as a one-node
   plan. The degraded plan now keeps what validated: Claude's extracted goal and
