@@ -22,11 +22,18 @@ const ToolSchema = z.strictObject({
   inputSchema: JsonObjectSchema,
 });
 
+/** How far an agent may reach the network: `restricted` is allowlisted hosts. */
+export const NetworkReachSchema = z.enum(['none', 'restricted', 'unrestricted']);
+/** How far an agent may reach the filesystem: `restricted` is named paths, `workspace` the whole workspace. */
+export const FilesystemReachSchema = z.enum(['none', 'workspace', 'restricted']);
+/** Whether an agent may read secrets: `declared` is the secrets its specification names. */
+export const SecretsReachSchema = z.enum(['none', 'declared']);
+
 const PermissionSchema = z.strictObject({
   allowedTools: z.array(NonEmptyString(128)).max(256).default([]),
-  network: z.enum(['none', 'restricted', 'unrestricted']).default('none'),
-  filesystem: z.enum(['none', 'workspace', 'restricted']).default('none'),
-  secrets: z.enum(['none', 'declared']).default('none'),
+  network: NetworkReachSchema.default('none'),
+  filesystem: FilesystemReachSchema.default('none'),
+  secrets: SecretsReachSchema.default('none'),
 });
 
 const ModelPolicySchema = z.strictObject({

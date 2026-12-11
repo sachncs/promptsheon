@@ -40,7 +40,7 @@ export interface CedarResult {
   /**
    * Ids (from each policy's `@id` annotation) of the policies that decided
    * the request: the permits that allowed it, or the forbids that denied
-   * it. Empty when nothing matched and the default deny applied.
+   * it, sorted. Empty when nothing matched and the default deny applied.
    */
   policies: string[];
 }
@@ -126,7 +126,8 @@ export class CedarAuthorizer {
       reasons: result.response.diagnostics.errors.map(
         (e) => `${e.error.message}${e.policyId ? ` (policy ${e.policyId})` : ''}`,
       ),
-      policies: result.response.diagnostics.reason,
+      // The engine reports them in no fixed order; sorted, the same decision always reads the same.
+      policies: [...result.response.diagnostics.reason].sort(),
     };
   }
 

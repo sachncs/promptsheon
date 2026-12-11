@@ -74,6 +74,14 @@ naming the deciding policies (`agent-calls-declared-tool`,
 circuit breaker. No platform path lets one agent invoke another yet; the
 policy's `agent-delegates` rule is what such a path must ask.
 
+To see what a set of permissions would allow before giving them to an
+agent, open **Permissions** in the app, or `POST /api/permissions/simulate`
+with `tools`, `network`, `filesystem` and `secrets`: it returns the decision
+the same policy would make on a call to each registered tool, with the rules
+that decide it, and runs nothing. The server refuses to start if the policy
+file fails Cedar validation against its schema or any rule lacks a unique
+`@id`; the policy regression matrix (`test/policy/cases.json`) runs in CI.
+
 The repository keeps a bounded 1,024-entry parsed-value cache, but still reads
 and verifies CAS bytes on every request so cache hits cannot hide disk
 corruption.

@@ -84,6 +84,7 @@ const groups: NavGroup[] = [
       { href: '/app/eval', label: 'Eval runs', icon: FlaskConical },
       { href: '/app/eval/suites', label: 'Suites', icon: ListChecks },
       { href: '/app/approvals', label: 'Approvals', icon: ShieldCheck },
+      { href: '/app/permissions', label: 'Permissions', icon: KeyRound },
       { href: '/app/mutation-proposals', label: 'Mutation proposals', icon: GitPullRequest },
     ],
   },

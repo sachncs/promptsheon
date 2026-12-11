@@ -2076,6 +2076,37 @@ export const inboxApi = {
   },
 };
 
+const ReachSchema = z.object({
+  network: z.enum(['none', 'restricted', 'unrestricted']),
+  filesystem: z.enum(['none', 'restricted', 'workspace']),
+  secrets: z.enum(['none', 'declared']),
+});
+
+/** How far an agent, or a tool's code, reaches outside the run. */
+export type Reach = z.infer<typeof ReachSchema>;
+
+const SimulatedToolDecisionSchema = z.object({
+  tool: z.string(),
+  description: z.string(),
+  reach: ReachSchema,
+  declaresReach: z.boolean(),
+  allowed: z.boolean(),
+  policies: z.array(z.string()),
+});
+
+/** What the tool policy would decide on a call to one registered tool, and the rules that decide it. */
+export type SimulatedToolDecision = z.infer<typeof SimulatedToolDecisionSchema>;
+
+export const permissionApi = {
+  /** What an agent with these tools and this reach could call; runs and changes nothing. */
+  simulate: async (permissions: Reach & { tools: string[] }): Promise<SimulatedToolDecision[]> => {
+    const r = await client.post<unknown>('/permissions/simulate', permissions);
+    const parsed = z.object({ decisions: z.array(SimulatedToolDecisionSchema) }).safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid simulation.', { code: 'INVALID_RESPONSE' });
+    return parsed.data.decisions;
+  },
+};
+
 export const alertApi = {
   listRules: async (): Promise<{ data: AlertRule[] }> => {
     const r = await client.get<unknown>('/alert-rules');

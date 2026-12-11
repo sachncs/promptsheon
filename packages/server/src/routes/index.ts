@@ -70,6 +70,8 @@ import { registerIdentityRoutes } from './identity.js';
 import { registerAgentSpecificationRoutes } from './agent-specification.js';
 import { registerExecutionJobRoutes } from './execution-jobs.js';
 import { registerInboxRoutes } from './inbox.js';
+import { registerPermissionRoutes } from './permissions.js';
+import type { PermissionSimulator } from '../application/permission-simulator.js';
 import { InboxService } from '../application/inbox-service.js';
 import { registerEvidenceRoutes } from './evidence.js';
 import { registerAuthSessionRoutes } from './auth-session.js';
@@ -219,6 +221,8 @@ export interface AppDeps {
   /** Whether models without a verified price may run (`llm.allowUnpricedModels`). */
   allowUnpricedModels: boolean;
   durableExecutionService: DurableExecutionService;
+  /** Answers what an agent's permissions would allow, by the production tool policy. */
+  permissionSimulator: PermissionSimulator;
   /** Each run's stored events, read by run streams. */
   runEventRepo: RunEventRepo;
   /** Runs manifests as durable jobs; its `runAttempt` must be the queue worker's manifest-run handler. */
@@ -437,4 +441,5 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   });
   registerExecutionJobRoutes(app, { service: deps.durableExecutionService, workspaceRepo: deps.workspaceRepo });
   registerInboxRoutes(app, new InboxService(deps.durableExecutionService, deps.auditChain));
+  registerPermissionRoutes(app, deps.permissionSimulator);
 }

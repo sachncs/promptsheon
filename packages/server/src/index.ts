@@ -48,6 +48,7 @@ import { SnapshotStore } from './snapshots/store.js';
 import { liveAgentLookup } from './routes/snapshots.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
 import { CedarToolPolicy } from './policy/tool-authorizer.js';
+import { PermissionSimulator } from './application/permission-simulator.js';
 import { IncomingWebhookService } from './application/incoming-webhook-service.js';
 import {
   buildChaosConfig,
@@ -248,10 +249,12 @@ async function main() {
   const planner = new IdeaPlannerAgent(config, { spend: spendGate });
   const llmRouter = buildLlmRouter(config);
   const toolRegistry = new ToolRegistry();
+  // One tool policy decides every agent's tool calls, and the simulator asks the same one.
+  const toolPolicy = new CedarToolPolicy(policy);
   const knowledgeService = new KnowledgeService({ repo: repos.knowledge });
   for (const tool of [...createBuiltinToolAdapters(), ...createKnowledgeToolAdapters(knowledgeService)]) toolRegistry.register(tool);
   const chaosConfig = buildChaosConfig(config);
-  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy: new CedarToolPolicy(policy), evidence: evidenceSink, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
+  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy, evidence: evidenceSink, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider }, spend: spendGate });
   const durableExecution = new DurableExecutionService(
     repos.executionJob,
@@ -422,6 +425,7 @@ async function main() {
 
   await registerRoutes(app, {
     nodeEnvironment: config.server.nodeEnv,
+    permissionSimulator: new PermissionSimulator(toolRegistry, toolPolicy),
     isAcceptingTraffic: () => acceptingTraffic,
     scimBearerToken: config.auth.scimBearerToken,
     ...(config.auditReplica?.ingestToken === undefined ? {} : { auditReplicaIngestToken: config.auditReplica.ingestToken }),
@@ -515,7 +519,7 @@ async function main() {
     }),
     knowledgeDeps: {
       knowledge: knowledgeService,
-      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink, toolPolicy: new CedarToolPolicy(policy) }),
+      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink, toolPolicy }),
       adminOnly,
     },
     signingDeps: {

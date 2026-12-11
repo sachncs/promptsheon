@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FilesystemReachSchema, NetworkReachSchema, SecretsReachSchema } from './agent-specification.js';
 import { validateRegexPattern } from './regex-safety.js';
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS, LLM_PROVIDERS } from './types/config.js';
 import { ALERT_RULE_TYPES } from './types/alert.js';
@@ -643,4 +644,16 @@ export const CreateSessionSchema = z.strictObject({});
 /** Body of `POST /api/sessions/:id/messages`. */
 export const AppendSessionMessagesSchema = z.strictObject({
   messages: z.array(SessionMessageSchema).min(1).max(SESSION_LIMITS.maxMessagesPerAppend),
+});
+
+/**
+ * What a permissions simulation asks about: an agent's tools, reach and
+ * delegation, as a specification would grant them.
+ */
+export const SimulatePermissionsSchema = z.strictObject({
+  tools: z.array(z.string().trim().min(1).max(128)).max(256),
+  network: NetworkReachSchema,
+  filesystem: FilesystemReachSchema,
+  secrets: SecretsReachSchema,
+  delegation: z.boolean().default(false),
 });

@@ -124,6 +124,11 @@ export class ToolRegistry {
     return this.tools.get(name) ?? null;
   }
 
+  /** Every registered tool, by name. */
+  list(): ToolAdapter[] {
+    return [...this.tools.values()].sort((left, right) => left.name.localeCompare(right.name));
+  }
+
   async invoke(name: string, input: Record<string, unknown>, context: ToolInvocationContext, authorizer: ToolAuthorizer): Promise<unknown> {
     const tool = this.tools.get(name);
     if (!tool) throw new Error(`tool not found: ${name}`);

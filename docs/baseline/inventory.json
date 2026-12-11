@@ -890,6 +890,11 @@
       "path": "/api/orgs/:id/teams"
     },
     {
+      "file": "packages/server/src/routes/permissions.ts",
+      "method": "POST",
+      "path": "/api/permissions/simulate"
+    },
+    {
       "file": "packages/server/src/routes/playground.ts",
       "method": "POST",
       "path": "/api/playground/complete"
@@ -1567,6 +1572,7 @@
     "packages/server/src/application/manifest-approval-service.ts",
     "packages/server/src/application/mutation-evaluation-service.ts",
     "packages/server/src/application/mutation-promotion-service.ts",
+    "packages/server/src/application/permission-simulator.ts",
     "packages/server/src/application/project-service.ts",
     "packages/server/src/application/provider-adapters.ts",
     "packages/server/src/application/record-completeness.ts",
@@ -1929,6 +1935,10 @@
     {
       "file": "frontend/src/app/app/page.tsx",
       "route": "/app"
+    },
+    {
+      "file": "frontend/src/app/app/permissions/page.tsx",
+      "route": "/app/permissions"
     },
     {
       "file": "frontend/src/app/app/playground/page.tsx",

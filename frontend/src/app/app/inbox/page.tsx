@@ -33,9 +33,9 @@ export default function InboxPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Release" title="Inbox" subtitle="Runs a watchdog paused for a person to judge. Resume to continue from the last completed step, or cancel." />
+      <PageHeader eyebrow="Release" title="Inbox" subtitle="Runs paused for a person: a step that drifted from its intent, or a tool call waiting for access. Resume to continue from the last completed step, or cancel." />
       {rows.length === 0 ? (
-        <EmptyState icon={Inbox} title="Nothing waiting" description="When a run drifts from the intent it was built for, it pauses and appears here." />
+        <EmptyState icon={Inbox} title="Nothing waiting" description="When a run drifts from the intent it was built for, or calls a tool whose access nobody has granted yet, it pauses and appears here." />
       ) : (
         <Surface padded={false}>
           <SurfaceHeader className="px-5 pt-5" title={`${rows.length} waiting`} />
