@@ -109,7 +109,7 @@ describe('admitModelCall observer', () => {
 
     const rows = evidence.listByOrganization('org-1', { eventType: 'model.called' });
     expect(rows.map((row) => row.payload)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ path: 'spend-gate', capabilityId: 'cap-1', model: 'claude-haiku-5-5', outcome: 'settled', usageReported: true, promptTokens: 120, cacheReadTokens: 20 }),
+      expect.objectContaining({ path: 'spend-gate', capabilityId: 'cap-1', model: 'claude-haiku-5-5', attempt: 1, fallback: false, outcome: 'settled', usageReported: true, promptTokens: 120, cacheReadTokens: 20 }),
       expect.objectContaining({ outcome: 'refused', model: 'no-such-model', reason: expect.stringContaining('no-such-model') }),
     ]));
     // The call with no organization has no tenant to record under.

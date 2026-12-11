@@ -24,6 +24,8 @@ export function evidenceModelCallObserver(evidence: Pick<EvidenceRecorder, 'reco
           path: 'spend-gate',
           capabilityId: call.scope.capabilityId,
           model: call.modelId,
+          attempt: call.attempt,
+          fallback: call.attempt > 1,
           outcome: call.outcome,
           usageReported: call.usageReported,
           costUsd: call.costUsd,

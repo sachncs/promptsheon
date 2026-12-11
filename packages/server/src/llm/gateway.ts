@@ -464,7 +464,7 @@ export class Gateway {
     for (const [attempt, target] of this.targetOrder(request).entries()) {
       const { provider } = target;
       // A refusal ends the chain: the caps would refuse any other provider alike.
-      const hold = this.admitAttempt(request, target, opts, lastError);
+      const hold = this.admitAttempt(request, target, attempt + 1, opts, lastError);
       try {
         const outcome = await this.guarded(provider, () => this.deps.router.completeWithEstimateFlag(this.providerRequest(request, target)));
         if (!outcome.ok) throw outcome.error;
@@ -521,7 +521,7 @@ export class Gateway {
       // Left unset when the provider reported no usage for what it streamed; see the `finally` below.
       let spentUsd: number | undefined;
       let prompt: PromptTokenUsage | undefined;
-      const hold = this.admitAttempt(request, target, opts, lastError);
+      const hold = this.admitAttempt(request, target, attempt + 1, opts, lastError);
       try {
         // A provider is only eligible for fallback before its first emitted
         // chunk; after that point the response is already observable by the client.
@@ -589,20 +589,20 @@ export class Gateway {
    * earlier provider failed, that failure stays the outcome: it is why the
    * call did not succeed, and the caller should retry rather than raise a cap.
    */
-  private admitAttempt(request: GatewayRequest, target: FallbackTarget, opts: GatewayCallOptions, lastError: unknown): SpendHold {
+  private admitAttempt(request: GatewayRequest, target: FallbackTarget, attempt: number, opts: GatewayCallOptions, lastError: unknown): SpendHold {
     try {
-      return this.admit(request, target, opts);
+      return this.admit(request, target, attempt, opts);
     } catch (refusal) {
       throw lastError ?? refusal;
     }
   }
 
   /** Admits one target attempt against the spend gate. */
-  private admit(request: GatewayRequest, target: FallbackTarget, opts: GatewayCallOptions): SpendHold {
+  private admit(request: GatewayRequest, target: FallbackTarget, attempt: number, opts: GatewayCallOptions): SpendHold {
     return admitModelCall(
       this.deps.spend,
       { orgId: opts.organizationId, capabilityId: opts.capabilityId ?? DEFAULT_GATEWAY_CAPABILITY },
-      { modelId: target.model, promptChars: request.prompt.length, maxOutputTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS },
+      { modelId: target.model, promptChars: request.prompt.length, maxOutputTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS, attempt },
     );
   }
 

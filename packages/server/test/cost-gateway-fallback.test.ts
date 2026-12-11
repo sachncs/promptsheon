@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SpendGate } from '../src/hardening/cost-caps.js';
+import { SpendGate, type ObservedModelCall } from '../src/hardening/cost-caps.js';
 import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/gateway.js';
 import { ProviderError } from '../src/llm/provider-error.js';
 import type { LlmCompleteRequest, FlaggedCompletion, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
@@ -103,5 +103,25 @@ describe('gateway fallback targets', () => {
   it('rejects a target without a provider or model', () => {
     expect(() => new FallbackChain([{ provider: 'openai', model: '' }])).toThrow();
     expect(() => new FallbackChain([])).toThrow();
+  });
+});
+
+describe('gateway fallback records', () => {
+  it('records each attempt, marking the fallback after a failed provider', async () => {
+    const { router } = firstProviderDown('anthropic');
+    const seen: ObservedModelCall[] = [];
+    const ledger = { record: () => undefined, todayUsed: () => 0 };
+    const spend = new SpendGate(
+      { perInvocationUsd: Infinity, orgDailyUsd: Infinity, capabilityDailyUsd: Infinity, ledger },
+      { allowUnpricedModels: true, observer: { observe: (call) => { seen.push(call); } } },
+    );
+    const gw = new Gateway({ cache: new ResponseCache(), fallback: new FallbackChain([{ provider: 'openai', model: 'gpt-fallback' }]), rateLimiter: new RateLimiter({ capacity: 100, refillPerSecond: 100 }), router, spend });
+
+    await gw.complete({ prompt: 'p', model: 'claude-haiku-5-5', temperature: 0, provider: 'anthropic' }, BILLED);
+
+    expect(seen.map(({ modelId, attempt, outcome }) => ({ modelId, attempt, outcome }))).toEqual([
+      { modelId: 'claude-haiku-5-5', attempt: 1, outcome: 'settled' },
+      { modelId: 'gpt-fallback', attempt: 2, outcome: 'settled' },
+    ]);
   });
 });

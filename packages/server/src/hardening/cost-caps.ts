@@ -225,6 +225,8 @@ export interface ModelCallEstimate {
   promptChars: number;
   /** Output budget of the call, reasoning included. */
   maxOutputTokens: number;
+  /** 1 for the first attempt; a later number marks a fallback after an earlier attempt failed. */
+  attempt?: number;
 }
 
 /** Billing target of a call; `orgId` is absent when the caller has no organization. */
@@ -247,7 +249,7 @@ export function admitModelCall(gate: SpendGate | undefined, scope: CallScope, ca
   if (!gate) throw new CostCapExceededError('no spend gate is configured for billable model calls');
   const observer = gate.options.observer;
   const refuse = (reason: string): never => {
-    observer?.observe({ scope, modelId: call.modelId, outcome: 'refused', usageReported: false, costUsd: 0, latencyMs: 0, reason });
+    observer?.observe({ scope, modelId: call.modelId, attempt: call.attempt ?? 1, outcome: 'refused', usageReported: false, costUsd: 0, latencyMs: 0, reason });
     throw new CostCapExceededError(reason);
   };
   if (scope.orgId === undefined) return refuse('no organization to bill the model call to');
@@ -269,6 +271,7 @@ export function admitModelCall(gate: SpendGate | undefined, scope: CallScope, ca
       observer.observe({
         scope,
         modelId: call.modelId,
+        attempt: call.attempt ?? 1,
         outcome: 'settled',
         // Without a usage report the cost is an estimate, or zero when the call failed before the provider answered.
         usageReported: prompt !== undefined,
@@ -284,6 +287,8 @@ export function admitModelCall(gate: SpendGate | undefined, scope: CallScope, ca
 export interface ObservedModelCall {
   scope: CallScope;
   modelId: string;
+  /** 1 for the first attempt; a later number is a fallback after an earlier attempt failed. */
+  attempt: number;
   /** `refused` calls never reached the provider; `settled` calls did, and were booked. */
   outcome: 'settled' | 'refused';
   /** Whether the provider reported the call's usage; when not, `costUsd` is an estimate or zero. */
