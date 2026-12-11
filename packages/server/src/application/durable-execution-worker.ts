@@ -1,4 +1,4 @@
-import type { ExecutionJob, ExecutionJobRepo } from '../repos/execution-job.js';
+import { ExecutionLeaseLostError, type ExecutionJob, type ExecutionJobRepo, type ExecutionLease } from '../repos/execution-job.js';
 import { safeErrorMessage } from '../observability/error-message.js';
 import { ProviderError } from '../llm/provider-error.js';
 import type { CheckpointEntry, CheckpointPort, CheckpointSaveInput } from './execution-ports.js';
@@ -81,7 +81,7 @@ export class DurableExecutionWorker {
     private readonly options: ExecutionWorkerOptions,
     private readonly checkpoints?: {
       list(executionId: string): CheckpointEntry[];
-      save(input: CheckpointSaveInput): unknown;
+      save(input: CheckpointSaveInput, lease: ExecutionLease): unknown;
     },
   ) {
     if (!Number.isInteger(options.maxConcurrency) || options.maxConcurrency < 1) throw new Error('maxConcurrency must be positive');
@@ -131,7 +131,7 @@ export class DurableExecutionWorker {
       const organizationLimit = this.options.maxConcurrencyPerOrganization ?? this.options.maxConcurrency;
       if (activeForOrganization >= organizationLimit) {
         saturatedOrganizations.add(job.organizationId);
-        this.jobs.releaseClaim(job.organizationId, job.id, new Date(Date.now() + this.options.pollMs).toISOString());
+        this.jobs.releaseClaim(job.organizationId, job.id, this.leaseOf(job), new Date(Date.now() + this.options.pollMs).toISOString());
         continue;
       }
       this.active++;
@@ -153,12 +153,13 @@ export class DurableExecutionWorker {
   private async run(job: ExecutionJob): Promise<void> {
     const controller = new AbortController();
     this.controllers.set(job.id, controller);
+    const lease = this.leaseOf(job);
     const maxExecutionMs = this.options.maxExecutionMs ?? this.options.leaseMs * 10;
     const timeout = setTimeout(() => controller.abort(), maxExecutionMs);
     const heartbeat = setInterval(() => {
       if (this.stopping) return;
       try {
-        if (!this.jobs.renewLease(job.organizationId, job.id, this.options.workerId, this.options.leaseMs)) controller.abort();
+        if (!this.jobs.renewLease(job.organizationId, job.id, lease, this.options.leaseMs)) controller.abort();
       } catch {
         controller.abort();
       }
@@ -168,7 +169,15 @@ export class DurableExecutionWorker {
         signal: controller.signal,
         checkpoint: {
           list: async (executionId) => this.checkpoints?.list(executionId) ?? [],
-          save: async (input) => this.checkpoints?.save(input),
+          save: async (input) => {
+            try {
+              return this.checkpoints?.save(input, lease);
+            } catch (error) {
+              // A superseded attempt stops at its next step instead of running on unfenced.
+              if (error instanceof ExecutionLeaseLostError) controller.abort();
+              throw error;
+            }
+          },
         },
       });
       if (controller.signal.aborted) {
@@ -204,6 +213,11 @@ export class DurableExecutionWorker {
     }
   }
 
+  /** The fence of the attempt this worker claimed: its id and the claim's attempt number. */
+  private leaseOf(job: ExecutionJob): ExecutionLease {
+    return { owner: this.options.workerId, attempt: job.attempts };
+  }
+
   private safeComplete(job: ExecutionJob, result: unknown): void {
     let resultJson: string;
     try {
@@ -215,7 +229,7 @@ export class DurableExecutionWorker {
       return;
     }
     try {
-      this.jobs.transition(job.organizationId, job.id, 'running', 'completed', { resultJson });
+      this.jobs.transition(job.organizationId, job.id, 'running', 'completed', { resultJson, lease: this.leaseOf(job) });
     } catch {
       // A concurrent cancellation or lease recovery owns the state now.
     }
@@ -223,7 +237,7 @@ export class DurableExecutionWorker {
 
   private safeTransition(job: ExecutionJob, state: 'failed' | 'timed-out', message: string): void {
     try {
-      this.jobs.transition(job.organizationId, job.id, 'running', state, { error: message });
+      this.jobs.transition(job.organizationId, job.id, 'running', state, { error: message, lease: this.leaseOf(job) });
     } catch {
       // A concurrent cancellation or lease recovery owns the state now.
     }
@@ -236,6 +250,7 @@ export class DurableExecutionWorker {
     const delay = Math.max(backoff + jitter, requested);
     try {
       this.jobs.transition(job.organizationId, job.id, 'running', 'queued', {
+        lease: this.leaseOf(job),
         error: message,
         availableAt: new Date(Date.now() + delay).toISOString(),
       });

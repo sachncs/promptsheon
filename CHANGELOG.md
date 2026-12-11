@@ -89,6 +89,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A durable execution worker whose lease had expired could still complete,
+  fail or requeue the job, and overwrite its checkpoints, after another
+  worker had claimed it, so the live attempt was aborted or resumed from
+  stale output. Every write of an attempt is now fenced by its worker and
+  attempt number; a superseded attempt's writes are refused and it stops at
+  its next checkpoint.
 
 - The server started without a spend gate, so the playground, the planner,
   prompt compilation and knowledge curation refused every model call. One

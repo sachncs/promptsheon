@@ -29,6 +29,28 @@ export interface ExecutionJob {
   completedAt: string | null;
 }
 
+/**
+ * The fence of one claimed attempt: the worker that holds the lease and the
+ * attempt number its claim produced. Every write a worker makes on behalf of
+ * an attempt carries it, and the database refuses the write once another
+ * claim has superseded the attempt, so a worker whose lease expired cannot
+ * complete, requeue or checkpoint a job another worker now runs. The attempt
+ * number matters as well as the owner: the same worker can reclaim its own
+ * expired job.
+ */
+export interface ExecutionLease {
+  owner: string;
+  attempt: number;
+}
+
+/** Raised when a write is fenced off because its attempt no longer holds the job's lease. */
+export class ExecutionLeaseLostError extends Error {
+  constructor(executionId: string) {
+    super(`execution ${executionId} is no longer leased to this attempt`);
+    this.name = 'ExecutionLeaseLostError';
+  }
+}
+
 /** Job counts per state and the age of the oldest queued job. */
 export interface ExecutionQueueMetrics {
   queued: number;
@@ -201,38 +223,46 @@ export class ExecutionJobRepo {
     availableAt?: string;
     leaseOwner?: string | null;
     leaseExpiresAt?: string | null;
+    /** When given, the transition applies only while this attempt still holds the lease. */
+    lease?: ExecutionLease;
   } = {}): ExecutionJob {
     assertExecutionTransition(from, to);
     const now = new Date().toISOString();
+    const fence = fields.lease ? ' AND lease_owner = ? AND attempts = ?' : '';
     const result = this.db.prepare(`
       UPDATE execution_jobs
       SET state = ?, result_json = COALESCE(?, result_json), error = ?, available_at = COALESCE(?, available_at),
           lease_owner = ?, lease_expires_at = ?, completed_at = CASE WHEN ? IN ('completed', 'failed', 'cancelled', 'timed-out') THEN ? ELSE completed_at END
-      WHERE organization_id = ? AND id = ? AND state = ?
+      WHERE organization_id = ? AND id = ? AND state = ?${fence}
     `).run(to, fields.resultJson ?? null, fields.error ?? null, fields.availableAt ?? null,
-      fields.leaseOwner ?? null, fields.leaseExpiresAt ?? null, to, now, organizationId, id, from);
-    if (result.changes === 0) throw new Error(`execution ${id} was not in expected state ${from}`);
+      fields.leaseOwner ?? null, fields.leaseExpiresAt ?? null, to, now, organizationId, id, from,
+      ...(fields.lease ? [fields.lease.owner, fields.lease.attempt] : []));
+    if (result.changes === 0) {
+      if (fields.lease) throw new ExecutionLeaseLostError(id);
+      throw new Error(`execution ${id} was not in expected state ${from}`);
+    }
     return this.get(organizationId, id);
   }
 
-  releaseClaim(organizationId: string, id: string, availableAt: string): ExecutionJob {
+  /** Hands a claimed job back to the queue without counting the attempt. */
+  releaseClaim(organizationId: string, id: string, lease: ExecutionLease, availableAt: string): ExecutionJob {
     const result = this.db.prepare(`
       UPDATE execution_jobs
       SET state = 'queued', attempts = MAX(0, attempts - 1), available_at = ?, lease_owner = NULL, lease_expires_at = NULL
-      WHERE organization_id = ? AND id = ? AND state = 'running'
-    `).run(availableAt, organizationId, id);
-    if (result.changes === 0) throw new Error(`execution ${id} is not claimed by a worker`);
+      WHERE organization_id = ? AND id = ? AND state = 'running' AND lease_owner = ? AND attempts = ?
+    `).run(availableAt, organizationId, id, lease.owner, lease.attempt);
+    if (result.changes === 0) throw new ExecutionLeaseLostError(id);
     return this.get(organizationId, id);
   }
 
   /** Extend an active worker lease without changing the execution state. */
-  renewLease(organizationId: string, id: string, workerId: string, leaseMs: number): boolean {
+  renewLease(organizationId: string, id: string, lease: ExecutionLease, leaseMs: number): boolean {
     const leaseExpiresAt = new Date(Date.now() + leaseMs).toISOString();
     const result = this.db.prepare(`
       UPDATE execution_jobs
       SET lease_expires_at = ?
-      WHERE organization_id = ? AND id = ? AND state = 'running' AND lease_owner = ?
-    `).run(leaseExpiresAt, organizationId, id, workerId);
+      WHERE organization_id = ? AND id = ? AND state = 'running' AND lease_owner = ? AND attempts = ?
+    `).run(leaseExpiresAt, organizationId, id, lease.owner, lease.attempt);
     return result.changes === 1;
   }
 

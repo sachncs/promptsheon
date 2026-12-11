@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { applyMigrations, type MigrationSql } from '@promptsheon/shared';
-import { ExecutionJobRepo } from '../src/repos/execution-job.js';
+import { ExecutionJobRepo, ExecutionLeaseLostError } from '../src/repos/execution-job.js';
+import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
 import { ProviderError } from '../src/llm/provider-error.js';
 import { DurableExecutionWorker, ExecutionWorkError } from '../src/application/durable-execution-worker.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -42,6 +43,65 @@ describe('DurableExecutionWorker', () => {
     const base = { workerId: 'worker-1', maxConcurrency: 1, pollMs: 2, leaseMs: 500, maxBackoffMs: 1 };
     expect(() => new DurableExecutionWorker(jobs, handler, { ...base, maxBackoffMs: -1 })).toThrow('maxBackoffMs');
     expect(() => new DurableExecutionWorker(jobs, handler, { ...base, maxConcurrencyPerOrganization: 0 })).toThrow('maxConcurrencyPerOrganization');
+  });
+
+  it('stops a superseded attempt from checkpointing or completing a job another worker now runs', async () => {
+    const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: hash('fenced'), inputJson: '{}', idempotencyKey: 'fenced' });
+    const checkpoints = new ExecutionCheckpointRepo(db);
+    let takeOver!: () => void;
+    const tookOver = new Promise<void>((resolve) => { takeOver = resolve; });
+    let saveError: unknown;
+    let aborted = false;
+    const worker = new DurableExecutionWorker(jobs, {
+      async run(claimed, context) {
+        await tookOver;
+        try {
+          await context.checkpoint.save({ executionId: claimed.id, stepId: 'step', state: 'completed', output: 'zombie', metadata: {} });
+        } catch (error) {
+          saveError = error;
+        }
+        aborted = context.signal.aborted;
+        return { ok: 'zombie' };
+      },
+    }, { workerId: 'worker-1', maxConcurrency: 1, pollMs: 2, leaseMs: 60_000, maxBackoffMs: 1, random: () => 0 }, checkpoints);
+    worker.start();
+    await waitFor(() => jobs.get('org1', job.id).state === 'running');
+
+    // The lease is lost (a stalled process, say) and another worker claims the job.
+    db.prepare("UPDATE execution_jobs SET lease_expires_at = '2020-01-01T00:00:00.000Z'").run();
+    const replacement = jobs.claimNext('worker-2', 60_000)!;
+    checkpoints.save({ executionId: job.id, stepId: 'step', state: 'completed', output: 'live', metadata: {} }, { owner: 'worker-2', attempt: replacement.attempts });
+    takeOver();
+    await waitFor(() => saveError !== undefined);
+    await worker.stop();
+
+    expect(saveError).toBeInstanceOf(ExecutionLeaseLostError);
+    expect(aborted).toBe(true);
+    const current = jobs.get('org1', job.id);
+    expect(current).toMatchObject({ state: 'running', leaseOwner: 'worker-2', resultJson: null });
+    expect(checkpoints.list(job.id).map((checkpoint) => checkpoint.output)).toEqual(['live']);
+  });
+
+  it('refuses the result of a superseded attempt that finishes without checkpointing', async () => {
+    const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: hash('late'), inputJson: '{}', idempotencyKey: 'late' });
+    let takeOver!: () => void;
+    const tookOver = new Promise<void>((resolve) => { takeOver = resolve; });
+    let finished = false;
+    const worker = new DurableExecutionWorker(jobs, {
+      async run() {
+        await tookOver;
+        finished = true;
+        return { ok: 'zombie' };
+      },
+    }, { workerId: 'worker-1', maxConcurrency: 1, pollMs: 2, leaseMs: 60_000, maxBackoffMs: 1, random: () => 0 });
+    worker.start();
+    await waitFor(() => jobs.get('org1', job.id).state === 'running');
+    db.prepare("UPDATE execution_jobs SET lease_expires_at = '2020-01-01T00:00:00.000Z'").run();
+    jobs.claimNext('worker-2', 60_000);
+    takeOver();
+    await waitFor(() => finished);
+    await worker.stop();
+    expect(jobs.get('org1', job.id)).toMatchObject({ state: 'running', leaseOwner: 'worker-2', resultJson: null });
   });
 
   it('fails a job when its result cannot be persisted as JSON', async () => {

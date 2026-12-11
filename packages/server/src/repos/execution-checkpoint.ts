@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
+import { ExecutionLeaseLostError, type ExecutionLease } from './execution-job.js';
 
 /**
  * Persisted state and output of one completed step, used to skip finished steps when a job is
@@ -27,14 +28,35 @@ interface CheckpointRow {
 export class ExecutionCheckpointRepo {
   constructor(private readonly db: Database.Database) {}
 
-  save(input: Omit<ExecutionCheckpoint, 'createdAt'>): ExecutionCheckpoint {
+  /**
+   * Saves a step. With `lease`, the save is one statement that writes only
+   * while that attempt still holds the job's lease, and throws
+   * {@link ExecutionLeaseLostError} otherwise, so a superseded attempt cannot
+   * overwrite the journal of the attempt that replaced it.
+   */
+  save(input: Omit<ExecutionCheckpoint, 'createdAt'>, lease?: ExecutionLease): ExecutionCheckpoint {
     const createdAt = new Date().toISOString();
-    this.db.prepare(`
+    const values = [input.executionId, input.stepId, input.state, input.output, JSON.stringify(input.metadata), createdAt];
+    const upsert = `ON CONFLICT(execution_id, step_id) DO UPDATE SET
+        state = excluded.state, output = excluded.output, metadata = excluded.metadata, created_at = excluded.created_at`;
+    if (!lease) {
+      this.db.prepare(`
+        INSERT INTO execution_checkpoints (execution_id, step_id, state, output, metadata, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ${upsert}
+      `).run(...values);
+      return { ...input, createdAt };
+    }
+    const written = this.db.prepare(`
       INSERT INTO execution_checkpoints (execution_id, step_id, state, output, metadata, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(execution_id, step_id) DO UPDATE SET
-        state = excluded.state, output = excluded.output, metadata = excluded.metadata, created_at = excluded.created_at
-    `).run(input.executionId, input.stepId, input.state, input.output, JSON.stringify(input.metadata), createdAt);
+      SELECT ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM execution_jobs
+        WHERE id = ? AND state = 'running' AND lease_owner = ? AND attempts = ?
+      )
+      ${upsert}
+    `).run(...values, input.executionId, lease.owner, lease.attempt).changes;
+    if (written === 0) throw new ExecutionLeaseLostError(input.executionId);
     return { ...input, createdAt };
   }
 
