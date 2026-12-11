@@ -10,7 +10,8 @@ describe('build-offline-installer.sh', () => {
   // A payload copies the whole node_modules: each run writes to its own directory and removes it,
   // so runs neither read an earlier run's payload nor fill the disk.
   const outDir = mkdtempSync(join(tmpdir(), 'promptsheon-installer-'));
-  afterAll(() => rmSync(outDir, { recursive: true, force: true }));
+  // Removing a payload of a whole node_modules takes longer than the default hook limit.
+  afterAll(() => rmSync(outDir, { recursive: true, force: true }), 120_000);
 
   it('script exists and references the FIPS gate', () => {
     expect(existsSync(scriptPath)).toBe(true);
