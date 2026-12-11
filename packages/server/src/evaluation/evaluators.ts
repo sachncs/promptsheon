@@ -76,7 +76,7 @@ export function createJudgeEvaluator(
   instruction: string,
   modelFactory: JudgeModelFactory = () => createModel(config),
 ): Evaluator {
-  return new JudgeEvaluator(name, new LlmJudge(instruction, strandsJudgeTransport(modelFactory)));
+  return new JudgeEvaluator(name, new LlmJudge(instruction, strandsJudgeTransport(modelFactory), config.llm.judgeVotes ?? 1));
 }
 
 /**

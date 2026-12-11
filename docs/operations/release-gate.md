@@ -27,6 +27,18 @@ distinct users, neither of them the release's creator
 `insufficient approvers (1/2)`. The rule has no bypass, so a single-user
 development setup must create two further users to activate a release.
 
+## Judge votes
+
+LLM-judged evaluations decide pass or fail by majority over
+`PROMPTSHEON_JUDGE_VOTES` independent judge calls (default 3, odd, at most 9).
+The verdict's score is the median score of the majority, so it always sits on
+the same side of the 0.5 pass line as the outcome. When the votes split, the
+stored reasoning starts with how many agreed, for example `2 of 3 judge votes
+agreed.`, so a borderline release is visible in its evaluation. Every vote must
+return a valid verdict; one unusable reply fails the evaluation rather than
+deciding it on fewer votes. Each vote is a billed call under the cost caps.
+The sampled trace auto-evaluation keeps a single judge call.
+
 ## Canary rollback
 
 `CanaryRollbackMonitor` polls every canary release (60 second period) and calls

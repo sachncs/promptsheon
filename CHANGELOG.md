@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- LLM-judged evaluations vote. Each verdict combines
+  `PROMPTSHEON_JUDGE_VOTES` independent judge calls (default 3) by majority,
+  takes the median score of the majority, and reports how many calls agreed;
+  a split vote is stated in the stored reasoning. Claude judges cannot be
+  pinned with sampling parameters, so a single call could flip a release gate
+  on a borderline output.
 - Claude prompt caching. Every Strands agent call caches its tool
   definitions and system prompt, which calls made for the same purpose share;
   executor nodes with tools and the knowledge curator also cache the

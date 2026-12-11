@@ -4,6 +4,8 @@ const LOG_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 
 /** Shortest accepted shared secret, matching the JWT secret floor. */
 const MIN_SECRET_LENGTH = 32;
 const NODE_ENVIRONMENTS = new Set(['development', 'test', 'production']);
+/** Most judge calls one verdict may cost; beyond this, agreement barely moves and spend keeps growing. */
+const MAX_JUDGE_VOTES = 9;
 
 function validateOrigin(value: string): void {
   if (!value.trim()) return;
@@ -92,6 +94,10 @@ export function validateConfig(config: AppConfig): void {
   if (config.server.autoEvalSampleRate !== undefined
     && (!Number.isFinite(config.server.autoEvalSampleRate) || config.server.autoEvalSampleRate < 0 || config.server.autoEvalSampleRate > 1)) {
     throw new Error('PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE must be between 0 and 1');
+  }
+  const votes = config.llm.judgeVotes;
+  if (votes !== undefined && (!Number.isInteger(votes) || votes < 1 || votes > MAX_JUDGE_VOTES || votes % 2 === 0)) {
+    throw new Error(`PROMPTSHEON_JUDGE_VOTES must be an odd integer from 1 to ${MAX_JUDGE_VOTES}`);
   }
   if (!Number.isInteger(config.llm.maxRetries) || config.llm.maxRetries < 0) {
     throw new Error('PROMPTSHEON_LLM_MAX_RETRIES must be a non-negative integer');

@@ -139,6 +139,13 @@ describe('validateConfig (issue #47 — boot-time validation gate)', () => {
     })).toThrow(/PROMPTSHEON_ALLOW_UNPRICED_MODELS/);
   });
 
+  it('accepts an odd judge vote count and rejects an even, zero or excessive one', () => {
+    expect(() => validateConfig({ ...baseConfig, llm: { ...baseConfig.llm, judgeVotes: 3 } })).not.toThrow();
+    for (const judgeVotes of [0, 2, 11, 1.5]) {
+      expect(() => validateConfig({ ...baseConfig, llm: { ...baseConfig.llm, judgeVotes } })).toThrow(/PROMPTSHEON_JUDGE_VOTES/);
+    }
+  });
+
   it('rejects invalid LLM retry and timeout settings', () => {
     expect(() => validateConfig({
       ...baseConfig,

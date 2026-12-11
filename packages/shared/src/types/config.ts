@@ -85,6 +85,13 @@ export interface AppConfig {
      * default is to refuse such models whenever caps apply.
      */
     allowUnpricedModels?: boolean;
+    /**
+     * Independent judge calls per evaluation verdict, combined by majority
+     * (odd, 1-9). Judges run without sampling controls, so one call can land
+     * either side of the pass line; voting makes the verdict reproducible and
+     * records how many calls agreed. Defaults to 1 when unset.
+     */
+    judgeVotes?: number;
     baseUrl?: string;
     credentials?: LlmCredentials;
   };

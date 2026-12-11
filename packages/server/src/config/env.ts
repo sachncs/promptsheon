@@ -122,6 +122,7 @@ export function loadConfig(): AppConfig {
       maxRetries: envInt('PROMPTSHEON_LLM_MAX_RETRIES', 5),
       timeoutMs: envInt('PROMPTSHEON_LLM_TIMEOUT_MS', 120000),
       allowUnpricedModels: envBool('PROMPTSHEON_ALLOW_UNPRICED_MODELS', false),
+      judgeVotes: envInt('PROMPTSHEON_JUDGE_VOTES', 3),
       baseUrl: process.env['LLM_BASE_URL'] || process.env['ANTHROPIC_BASE_URL'] || process.env['OPENAI_BASE_URL'] || undefined,
     },
     costCaps: {

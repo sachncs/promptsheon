@@ -22,7 +22,14 @@ export interface JudgeVerdict {
   score: number;
   passed: boolean;
   reasoning: string;
+  /** Judge calls combined into this verdict. */
+  votes: number;
+  /** Share of those calls that reached the verdict's pass/fail outcome, from just over 0.5 to 1. */
+  agreement: number;
 }
+
+/** One judge call's decision, before votes are combined. */
+type Vote = Omit<JudgeVerdict, 'votes' | 'agreement'>;
 
 /** Builds the Strands model a judge call runs on. */
 export type JudgeModelFactory = () => Model<BaseModelConfig>;
@@ -115,7 +122,7 @@ export function parseJudgeJson<T>(text: string, schema: z.ZodType<T>): T {
  * {@link JUDGE_PASS_THRESHOLD}; a contradictory pair is rejected rather than
  * guessed at, because either field alone could be the mistaken one.
  */
-export function parseJudgeOutput(text: string): JudgeVerdict {
+export function parseJudgeOutput(text: string): Vote {
   const verdict = parseJudgeJson(text, VerdictSchema);
   if (verdict.passed !== verdict.score >= JUDGE_PASS_THRESHOLD) {
     throw new JudgeParseError(
@@ -124,6 +131,29 @@ export function parseJudgeOutput(text: string): JudgeVerdict {
     );
   }
   return verdict;
+}
+
+/**
+ * Combines independent judge votes into one verdict. The majority outcome
+ * wins; its score is the median of the majority's scores, so the score always
+ * agrees with the outcome, and its reasoning comes from the vote holding that
+ * median. A split vote says so in the reasoning, which every consumer stores.
+ */
+export function combineVotes(votes: readonly Vote[]): JudgeVerdict {
+  if (votes.length === 0 || votes.length % 2 === 0) throw new Error(`a verdict needs an odd number of votes, got ${votes.length}`);
+  const passes = votes.filter((vote) => vote.passed).length;
+  const passed = passes * 2 > votes.length;
+  const majority = votes.filter((vote) => vote.passed === passed).sort((a, b) => a.score - b.score);
+  const median = majority[Math.floor((majority.length - 1) / 2)];
+  if (median === undefined) throw new Error('a majority always has a member');
+  const unanimous = majority.length === votes.length;
+  return {
+    score: median.score,
+    passed,
+    reasoning: unanimous ? median.reasoning : `${majority.length} of ${votes.length} judge votes agreed. ${median.reasoning}`,
+    votes: votes.length,
+    agreement: majority.length / votes.length,
+  };
 }
 
 /**
@@ -152,14 +182,27 @@ export function strandsJudgeTransport(modelFactory: JudgeModelFactory): JudgeTra
  * stability comes from repeated trials, not from sampling parameters.
  */
 export class LlmJudge {
+  /**
+   * @param votes - independent judge calls per verdict, combined by
+   *   {@link combineVotes}; odd, so a majority always exists.
+   */
   constructor(
     private readonly instruction: string,
     private readonly transport: JudgeTransport,
-  ) {}
+    private readonly votes = 1,
+  ) {
+    if (!Number.isInteger(votes) || votes < 1 || votes % 2 === 0) throw new Error(`judge votes must be an odd positive integer, got ${votes}`);
+  }
 
-  /** Scores `payload` (serialised as JSON for the judge) and returns a validated verdict. */
+  /**
+   * Scores `payload` (serialised as JSON for the judge) and returns a validated
+   * verdict. Every vote must parse: a verdict is never built from fewer calls
+   * than it reports.
+   */
   async judge(payload: object): Promise<JudgeVerdict> {
-    const reply = await this.transport(`${this.instruction}\n\n${JUDGE_OUTPUT_CONTRACT}`, JSON.stringify(payload));
-    return parseJudgeOutput(reply);
+    const systemPrompt = `${this.instruction}\n\n${JUDGE_OUTPUT_CONTRACT}`;
+    const body = JSON.stringify(payload);
+    const replies = await Promise.all(Array.from({ length: this.votes }, () => this.transport(systemPrompt, body)));
+    return combineVotes(replies.map(parseJudgeOutput));
   }
 }

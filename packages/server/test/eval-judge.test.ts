@@ -4,6 +4,7 @@ import {
   JUDGE_OUTPUT_CONTRACT,
   JudgeParseError,
   LlmJudge,
+  combineVotes,
   parseJudgeJson,
   parseJudgeOutput,
   strandsJudgeTransport,
@@ -107,7 +108,49 @@ function recordingTransport(): { transport: JudgeTransport; replies: string[] } 
   };
 }
 
+describe('combineVotes', () => {
+  const vote = (score: number, reasoning = `scored ${score}`) => ({ score, passed: score >= 0.5, reasoning });
+
+  it('reports a single vote as a unanimous verdict', () => {
+    expect(combineVotes([vote(0.8)])).toEqual({ score: 0.8, passed: true, reasoning: 'scored 0.8', votes: 1, agreement: 1 });
+  });
+
+  it('lets the majority decide and takes the median of its scores, never a minority score', () => {
+    const verdict = combineVotes([vote(0.9), vote(0.2), vote(0.6)]);
+    expect(verdict).toMatchObject({ passed: true, score: 0.6, votes: 3 });
+    expect(verdict.agreement).toBeCloseTo(2 / 3, 12);
+  });
+
+  it('keeps the score on the side of the outcome when most votes fail', () => {
+    const verdict = combineVotes([vote(0.1), vote(0.7), vote(0.3), vote(0.95), vote(0.4)]);
+    expect(verdict).toMatchObject({ passed: false, score: 0.3, agreement: 0.6 });
+  });
+
+  it('says in the reasoning when the votes split, and not when they agree', () => {
+    expect(combineVotes([vote(0.9, 'clear'), vote(0.2, 'wrong'), vote(0.6, 'mostly right')]).reasoning)
+      .toBe('2 of 3 judge votes agreed. mostly right');
+    expect(combineVotes([vote(0.7), vote(0.8), vote(0.9)]).reasoning).toBe('scored 0.8');
+  });
+
+  it('refuses an even or empty set of votes, which has no guaranteed majority', () => {
+    expect(() => combineVotes([])).toThrow(/odd number of votes/);
+    expect(() => combineVotes([vote(0.9), vote(0.1)])).toThrow(/odd number of votes/);
+    expect(() => new LlmJudge('x', async () => GOOD, 2)).toThrow(/odd positive integer/);
+  });
+});
+
 describe('LlmJudge', () => {
+  it('makes one independent judge call per vote and reports their agreement', async () => {
+    const judge = new LlmJudge('Judge whether the agent answered the question correctly.', strandsJudgeTransport(claude), 3);
+
+    const verdict = await judge.judge({ actual: 'The capital of France is Paris.', expected: 'Paris', inputs: { question: 'What is the capital of France?' } });
+
+    expect(replay.requests).toHaveLength(3);
+    expect(verdict).toMatchObject({ passed: true, votes: 3 });
+    expect(verdict.agreement).toBeGreaterThan(0.5);
+  });
+
+
   it('sends the payload with trajectory fields and the output contract, without sampling parameters', async () => {
     const judge = new LlmJudge('Judge whether the agent answered the question correctly.', strandsJudgeTransport(claude));
     const toolCalls = [{ tool: 'search', args: { q: 'capital of France' } }];
