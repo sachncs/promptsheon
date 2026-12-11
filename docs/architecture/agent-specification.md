@@ -83,6 +83,13 @@ reach nothing stay callable. Taint rides with a node's output into the
 nodes downstream of it, survives a resume (it is kept on the node's
 checkpoint), and every decision made under it records `tainted: true`.
 
+A tool call whose arguments contain the node's system prompt or one of the
+server's own secrets is refused before the tool runs, with reason
+`egress:system-prompt` or `egress:canary`. The server's secrets are its
+model-provider keys, the Admin API key, the JWT secret, the SCIM, metrics
+and audit-replica tokens (`src/security/secret-markers.ts`); values shorter
+than 16 characters are skipped.
+
 To see what a set of permissions would allow before giving them to an
 agent, open **Permissions** in the app, or `POST /api/permissions/simulate`
 with `tools`, `network`, `filesystem` and `secrets`: it returns the decision
