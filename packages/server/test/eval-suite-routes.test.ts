@@ -56,4 +56,17 @@ describe('eval suite routes', () => {
     const fitting = await app.inject({ method: 'POST', url: '/api/eval-suites/s1/run', payload: { n: 2, k: 2, trials } });
     expect(fitting.statusCode).toBe(404);
   });
+
+  it('accepts a trajectory grader and rejects one with an unknown order mode', async () => {
+    const suite = (order: string) => ({
+      capabilityId: 'cap-not-in-this-org',
+      name: 'Path',
+      initialGraders: [{ name: 'path', kind: 'trajectory_match', weight: 1, config: { kind: 'trajectory_match', expected: ['search'], order, forbidden: ['refund'], maxSteps: 4 } }],
+    });
+    const invalid = await app.inject({ method: 'POST', url: '/api/eval-suites', payload: suite('sideways') });
+    expect(invalid.statusCode).toBe(422);
+    // A valid grader gets past validation to the capability lookup, which this organization fails.
+    const valid = await app.inject({ method: 'POST', url: '/api/eval-suites', payload: suite('in_order') });
+    expect(valid.statusCode).not.toBe(422);
+  });
 });

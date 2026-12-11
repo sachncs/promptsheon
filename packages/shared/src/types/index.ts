@@ -67,6 +67,7 @@ export type {
   RegexMatchConfig,
   SchemaStateCheckConfig,
   ToolCallAssertionConfig,
+  TrajectoryMatchConfig,
   TranscriptDiffConfig,
   LlmRubricConfig,
   EvalSuiteRunInput,

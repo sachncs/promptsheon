@@ -38,6 +38,7 @@ export const CreateSuiteSchema = z.object({
           'regex_match',
           'schema_state_check',
           'tool_call_assertion',
+          'trajectory_match',
           'transcript_diff',
           'llm_rubric',
         ]),
@@ -65,6 +66,13 @@ export const CreateSuiteSchema = z.object({
               argsMatcher: z.record(z.string(), z.unknown()),
               resultMatcher: z.record(z.string(), z.unknown()).optional(),
             })),
+          }),
+          z.object({
+            kind: z.literal('trajectory_match'),
+            expected: z.array(z.string().min(1).max(200)).max(200),
+            order: z.enum(['exact', 'in_order', 'any_order']),
+            forbidden: z.array(z.string().min(1).max(200)).max(200).optional(),
+            maxSteps: z.number().int().min(0).max(10_000).optional(),
           }),
           z.object({
             kind: z.literal('transcript_diff'),

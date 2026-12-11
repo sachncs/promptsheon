@@ -4,10 +4,11 @@ import type {
   RegexMatchConfig,
   SchemaStateCheckConfig,
   ToolCallAssertionConfig,
+  TrajectoryMatchConfig,
   TranscriptDiffConfig,
   GraderSpec,
 } from '@promptsheon/shared';
-import { validateRegexPattern } from '@promptsheon/shared';
+import { scoreTrajectory, validateRegexPattern } from '@promptsheon/shared';
 import { z } from 'zod';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import type { RubricGrader } from '../../evaluation/rubric-judge.js';
@@ -49,7 +50,15 @@ const PASS_SCORE = 0.5;
  * missing tool call or a wrong final state cannot be offset by other graders
  * scoring well, so a failure vetoes the trial.
  */
-const HARD_GRADER_KINDS: ReadonlySet<GraderKind> = new Set(['schema_state_check', 'tool_call_assertion']);
+/** How a trajectory breaks each order mode, for the grader's reason. */
+const ORDER_PROBLEM: Record<TrajectoryMatchConfig['order'], string> = {
+  exact: 'calls differ from the exact expected path',
+  in_order: 'expected calls out of order',
+  any_order: 'expected calls missing',
+};
+
+// A broken order, a forbidden tool or an overrun budget is a wrong trajectory however the rest scores.
+const HARD_GRADER_KINDS: ReadonlySet<GraderKind> = new Set(['schema_state_check', 'tool_call_assertion', 'trajectory_match']);
 
 type GraderOutcome = { passed: boolean; score: number; reason: string; evaluated?: boolean };
 
@@ -105,6 +114,8 @@ export class GraderRunner {
         return this.schemaStateCheck(spec.name, cfg, input);
       case 'tool_call_assertion':
         return this.toolCallAssertion(spec.name, cfg, input);
+      case 'trajectory_match':
+        return this.trajectoryMatch(spec.name, cfg, input);
       case 'transcript_diff':
         return this.transcriptDiff(spec.name, cfg, input);
       case 'llm_rubric':
@@ -172,6 +183,26 @@ export class GraderRunner {
       passed: matched === cfg.calls.length,
       score,
       reason: `${name}: matched ${matched}/${cfg.calls.length} expected calls`,
+    };
+  }
+
+  private trajectoryMatch(name: string, cfg: TrajectoryMatchConfig, input: GraderRunInput): GraderOutcome {
+    const tools = (input.toolCalls ?? []).map((call) => call.tool);
+    const result = scoreTrajectory(tools, {
+      expected: cfg.expected,
+      order: cfg.order,
+      ...(cfg.forbidden ? { forbidden: cfg.forbidden } : {}),
+      ...(cfg.maxSteps !== undefined ? { maxSteps: cfg.maxSteps } : {}),
+    });
+    const problems = [
+      result.orderHeld ? null : ORDER_PROBLEM[cfg.order],
+      result.forbiddenCalls.length > 0 ? `forbidden: ${[...new Set(result.forbiddenCalls)].join(', ')}` : null,
+      result.withinBudget ? null : `${result.steps} steps over the ${cfg.maxSteps} allowed`,
+    ].filter((problem) => problem !== null);
+    return {
+      passed: result.passed,
+      score: result.score,
+      reason: `${name}: precision ${result.precision.toFixed(2)}, recall ${result.recall.toFixed(2)}${problems.length > 0 ? `; ${problems.join('; ')}` : ''}`,
     };
   }
 

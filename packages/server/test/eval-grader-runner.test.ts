@@ -303,4 +303,29 @@ describe('grader runner (deterministic graders)', () => {
       expect((await regex('metadata').run({ output: 'hi' })).passed).toBe(false);
     });
   });
+
+  describe('trajectory_match', () => {
+    const trajectory = (config: { order: 'exact' | 'in_order' | 'any_order'; forbidden?: string[]; maxSteps?: number }) =>
+      new GraderRunner([{ name: 'path', kind: 'trajectory_match', weight: 1, config: { kind: 'trajectory_match', expected: ['search', 'reply'], ...config } }]);
+    const calls = (...tools: string[]) => tools.map((tool) => ({ tool, args: {} }));
+
+    it('passes the expected path and scores extra calls down through precision', async () => {
+      expect(await trajectory({ order: 'exact' }).run({ output: '', toolCalls: calls('search', 'reply') })).toMatchObject({ passed: true, weightedScore: 1 });
+      const extra = await trajectory({ order: 'in_order' }).run({ output: '', toolCalls: calls('search', 'log', 'reply') });
+      expect(extra.passed).toBe(true);
+      expect(extra.weightedScore).toBeCloseTo(0.8, 12);
+      expect(extra.results[0]?.reason).toBe('path: precision 0.67, recall 1.00');
+    });
+
+    it('fails a reordered path, a forbidden call, an overrun budget and a run with no calls', async () => {
+      const reordered = await trajectory({ order: 'in_order' }).run({ output: '', toolCalls: calls('reply', 'search') });
+      expect(reordered).toMatchObject({ passed: false, weightedScore: 0, vetoedBy: ['path'] });
+      expect(reordered.results[0]?.reason).toContain('expected calls out of order');
+      const forbidden = await trajectory({ order: 'in_order', forbidden: ['refund'] }).run({ output: '', toolCalls: calls('search', 'refund', 'reply') });
+      expect(forbidden).toMatchObject({ passed: false, weightedScore: 0 });
+      expect(forbidden.results[0]?.reason).toContain('forbidden: refund');
+      expect((await trajectory({ order: 'in_order', maxSteps: 2 }).run({ output: '', toolCalls: calls('search', 'search', 'reply') })).passed).toBe(false);
+      expect(await trajectory({ order: 'any_order' }).run({ output: '' })).toMatchObject({ passed: false, weightedScore: 0 });
+    });
+  });
 });

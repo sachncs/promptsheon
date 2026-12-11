@@ -19,7 +19,8 @@ export default function EvalsPage() {
       <ul>
         <li><strong>regex_match</strong> — pattern + flags, applied to a field.</li>
         <li><strong>schema_state_check</strong> — JSON-schema + optional jq over the final state.</li>
-        <li><strong>tool_call_assertion</strong> — sequence-of-calls expectations.</li>
+        <li><strong>tool_call_assertion</strong> — each named call, with matching arguments, appears somewhere in the run.</li>
+        <li><strong>trajectory_match</strong> — the path of tool calls: precision and recall against the expected calls, exact, in-order or any-order matching, forbidden tools and a step budget.</li>
         <li><strong>transcript_diff</strong> — diff the run against a reference transcript.</li>
         <li><strong>llm_rubric</strong> — anchored rubric, evaluated by the LLM agent.</li>
       </ul>

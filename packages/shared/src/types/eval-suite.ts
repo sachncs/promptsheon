@@ -38,7 +38,7 @@ export interface EvalSuiteVersion {
 }
 
 /** The kinds of grader a suite can use. */
-export type GraderKind = 'regex_match' | 'schema_state_check' | 'tool_call_assertion' | 'transcript_diff' | 'llm_rubric';
+export type GraderKind = 'regex_match' | 'schema_state_check' | 'tool_call_assertion' | 'trajectory_match' | 'transcript_diff' | 'llm_rubric';
 
 /** One grader in a suite: its kind, name, weight and configuration. */
 export interface GraderSpec {
@@ -53,6 +53,7 @@ export type GraderConfig =
   | RegexMatchConfig
   | SchemaStateCheckConfig
   | ToolCallAssertionConfig
+  | TrajectoryMatchConfig
   | TranscriptDiffConfig
   | LlmRubricConfig;
 
@@ -80,6 +81,19 @@ export interface ToolCallAssertionConfig {
     argsMatcher: Record<string, unknown>;
     resultMatcher?: Record<string, unknown>;
   }>;
+}
+
+/**
+ * Scores the tools a run called, in order, against the path it was expected
+ * to take: precision and recall of the calls, the order they came in, tools
+ * that must never be called and a step budget. See `scoreTrajectory`.
+ */
+export interface TrajectoryMatchConfig {
+  kind: 'trajectory_match';
+  expected: string[];
+  order: 'exact' | 'in_order' | 'any_order';
+  forbidden?: string[];
+  maxSteps?: number;
 }
 
 /** Passes when the transcript matches a reference transcript. */
