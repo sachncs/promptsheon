@@ -2114,6 +2114,7 @@
     "packages/server/src/agents/executor/executor.ts",
     "packages/server/src/agents/executor/guardrails.ts",
     "packages/server/src/agents/executor/index.ts",
+    "packages/server/src/agents/executor/loss-signals.ts",
     "packages/server/src/agents/executor/model-call-evidence.ts",
     "packages/server/src/agents/executor/node-builder.ts",
     "packages/server/src/agents/executor/prompt.ts",
