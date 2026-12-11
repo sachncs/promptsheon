@@ -1,5 +1,5 @@
 export { IdeaPlannerAgent, type PlannerDeps } from './planner.js';
-export { PlanValidationError, PlannerUnavailableError } from './errors.js';
+export { PlanFailedError, PlanValidationError, PlannerUnavailableError } from './errors.js';
 export {
   IdeaDecompositionSchema,
   GoalSpecSchema,

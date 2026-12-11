@@ -2,8 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { CostCapExceededError } from '../hardening/cost-caps.js';
 import { ElicitationFailedError, MAX_INTENT_ANSWER_CHARS, MAX_INTENT_REQUEST_CHARS } from '../agents/intent/elicitation.js';
-import { PlanFailedError } from '../agents/planner/intent-planner.js';
-import { PlannerUnavailableError } from '../agents/planner/errors.js';
+import { PlanFailedError, PlannerUnavailableError } from '../agents/planner/errors.js';
 import {
   IntentConflictError,
   IntentNotConfirmableError,

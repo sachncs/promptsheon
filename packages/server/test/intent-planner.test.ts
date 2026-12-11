@@ -5,8 +5,8 @@ import {
   INTENT_PLANNER_CAPABILITY,
   INTENT_PLANNER_MAX_OUTPUT_TOKENS,
   IntentPlanner,
-  PlanFailedError,
 } from '../src/agents/planner/intent-planner.js';
+import { PlanFailedError } from '../src/agents/planner/errors.js';
 import { SpendGate } from '../src/hardening/cost-caps.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestConfig } from './helpers/config.js';

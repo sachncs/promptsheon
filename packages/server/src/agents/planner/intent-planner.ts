@@ -15,7 +15,7 @@ import {
 import { invokeAgent, isUnusableAnswer } from '../model-call.js';
 import { costCapRefusalOf, type SpendGate } from '../../hardening/cost-caps.js';
 import { meteredModelFactory } from '../spend-gated-model.js';
-import { PlannerUnavailableError } from './errors.js';
+import { PlanFailedError, PlannerUnavailableError } from './errors.js';
 
 /** Model calls the planning stage may spend, structured-output repairs included. */
 const MAX_MODEL_CALLS = 3;
@@ -23,14 +23,6 @@ const MAX_MODEL_CALLS = 3;
 export const INTENT_PLANNER_MAX_OUTPUT_TOKENS = 12_000;
 /** Ledger capability intent planning spend is booked under. */
 export const INTENT_PLANNER_CAPABILITY = 'intent-planner';
-
-/** The model could not produce a usable plan; the reason says why, and no plan is made up. */
-export class PlanFailedError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = 'PlanFailedError';
-  }
-}
 
 const SYSTEM_PROMPT = `You design the agents that will fulfil a confirmed intent spec. You do not write code.
 
