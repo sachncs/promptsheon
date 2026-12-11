@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ManifestSchema, type DatasetCase, type Dataset, type EvalRun, type Manifest, type Release } from '@promptsheon/shared';
+import { ManifestSchema, type DatasetCase, type Dataset, type EvalRun, type EvalRunSource, type Manifest, type Release } from '@promptsheon/shared';
 import { actualFromTrace, type ActualOutput, type CaseResult } from '../agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../agents/executor/executor.js';
 import { computeManifestHashFromJson } from '../repos/manifest.js';
@@ -20,7 +20,7 @@ export interface ReleaseEvaluationStore {
   findReleaseInOrg(releaseId: string, organizationId: string): Release | null;
   findDatasetsForCapabilityInOrg(capabilityId: string, organizationId: string): Dataset[];
   findCases(datasetId: string): DatasetCase[];
-  createRun(data: { releaseId: string; datasetId: string; scorer: string }, organizationId: string): EvalRun | null;
+  createRun(data: { releaseId: string; datasetId: string; scorer: string; source: EvalRunSource }, organizationId: string): EvalRun | null;
   updateRun(id: string, data: Pick<EvalRun, 'score' | 'passed' | 'failed' | 'total' | 'status'>): EvalRun | null;
   addResult(data: { runId: string; caseId: string | null; seq: number; passed: boolean; actual: string; error: string; latencyMs: number }): unknown;
 }
@@ -132,7 +132,7 @@ export class ReleaseEvaluationRunner {
     dataset: Dataset,
     cases: DatasetCase[],
   ): Promise<EvalRun> {
-    const evalRun = this.store.createRun({ releaseId: release.id, datasetId: dataset.id, scorer }, organizationId);
+    const evalRun = this.store.createRun({ releaseId: release.id, datasetId: dataset.id, scorer, source: 'release' }, organizationId);
     if (!evalRun) throw new Error('evaluation run could not be created');
     const getActual = async (inputs: Record<string, unknown>): Promise<ActualOutput> => {
       const trace = await this.executor.execute(hash, manifest, {

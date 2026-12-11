@@ -120,7 +120,7 @@ export default function EvalRunsPage() {
           </Field>
         </div>
         <div className="mt-4 flex items-center justify-between gap-3">
-          <p className="text-xs text-text-muted">The endpoint receives each case input and must return the agent output. A run needs at least one dataset case.</p>
+          <p className="text-xs text-text-muted">The endpoint receives each case input and must return the agent output. A run needs at least one dataset case. Scores from an outside endpoint are for comparison only: a release is promoted on the product&apos;s own evaluation of it.</p>
           <Button onClick={() => createRun.mutate()} disabled={!selectedReleaseId || !selectedDatasetId || !selectedScorer || !actualUrl.trim() || createRun.isPending}>
             {createRun.isPending ? 'Running…' : 'Create and run'}
           </Button>

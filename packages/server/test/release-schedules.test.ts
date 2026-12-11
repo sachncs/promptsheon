@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Database from 'better-sqlite3';
-import type { Manifest, Schedule } from '@promptsheon/shared';
+import type { EvalRunSource, Manifest, Schedule } from '@promptsheon/shared';
 import { buildTestDb } from './helpers/db.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
@@ -18,6 +18,7 @@ import type { ActualOutput } from '../src/agents/evaluation/evaluation.js';
 import { CanaryRotationService, CANARY_STEP_PERCENT } from '../src/application/canary-rotation-service.js';
 import { ReleaseService } from '../src/application/release-service.js';
 import { createReleaseEvaluationGate } from '../src/application/release-evaluation.js';
+import { releaseEvaluationSource } from '../src/composition.js';
 import { buildEvalScheduleHandler, buildReleaseRotationScheduleHandler } from '../src/scheduler/release-schedules.js';
 
 type Repos = ReturnType<typeof buildRepos>;
@@ -103,7 +104,7 @@ describe('scheduled release evaluation and rotation', () => {
       findReleaseInOrg: (id: string, org: string) => repos.release.findByIdInOrg(id, org),
       findDatasetsForCapabilityInOrg: (cap: string, org: string) => repos.dataset.findByCapabilityIdInOrg(cap, org),
       findCases: (id: string) => repos.dataset.findCases(id),
-      createRun: (d: { releaseId: string; datasetId: string; scorer: string }, org: string) => repos.eval.createRun(d, org),
+      createRun: (d: { releaseId: string; datasetId: string; scorer: string; source: EvalRunSource }, org: string) => repos.eval.createRun(d, org),
       updateRun: (id: string, d: Parameters<typeof repos.eval.updateRun>[1]) => repos.eval.updateRun(id, d),
       addResult: (d: Parameters<typeof repos.eval.addResult>[0]) => repos.eval.addResult(d),
     };
@@ -163,7 +164,7 @@ describe('scheduled release evaluation and rotation', () => {
         findReleaseInOrg: (id: string, org: string) => repos.release.findByIdInOrg(id, org),
         findDatasetsForCapabilityInOrg: (cap: string, org: string) => repos.dataset.findByCapabilityIdInOrg(cap, org),
         findCases: (id: string) => repos.dataset.findCases(id),
-        createRun: (d: { releaseId: string; datasetId: string; scorer: string }, org: string) => repos.eval.createRun(d, org),
+        createRun: (d: { releaseId: string; datasetId: string; scorer: string; source: EvalRunSource }, org: string) => repos.eval.createRun(d, org),
         updateRun: (id: string, d: Parameters<typeof repos.eval.updateRun>[1]) => repos.eval.updateRun(id, d),
         addResult: (d: Parameters<typeof repos.eval.addResult>[0]) => repos.eval.addResult(d),
       };
@@ -291,7 +292,7 @@ describe('scheduled release evaluation and rotation', () => {
         { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [{ userId: 'u1' }, { userId: 'u2' }] },
         audit,
         {},
-        createReleaseEvaluationGate(repos.eval),
+        createReleaseEvaluationGate(releaseEvaluationSource(repos)),
       );
       return new CanaryRotationService(repos.release, repos.eval, releaseService, audit);
     }
@@ -304,7 +305,7 @@ describe('scheduled release evaluation and rotation', () => {
     }
 
     function recordRun(releaseId: string, datasetId: string, org: string, status: 'passed' | 'failed' | 'running', score: number) {
-      const run = repos.eval.createRun({ releaseId, datasetId, scorer: 'deterministic' }, org)!;
+      const run = repos.eval.createRun({ releaseId, datasetId, scorer: 'deterministic', source: 'release' }, org)!;
       if (status !== 'running') repos.eval.updateRun(run.id, { status, score, passed: 0, failed: 0, total: 1 });
       return run;
     }

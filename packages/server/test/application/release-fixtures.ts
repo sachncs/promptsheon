@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { Release, EvalRunStatus } from '@promptsheon/shared';
+import type { Release, EvalRunSource, EvalRunStatus } from '@promptsheon/shared';
 import type { ReleaseRepo } from '../../src/repos/release.js';
 
 const STAMP = '2026-01-01T00:00:00Z';
@@ -31,10 +31,11 @@ export function seedRelease(repo: ReleaseRepo, capabilityId: string, version: nu
 /** Inserts a finished (or running) evaluation run started at `startedAt`. */
 export function seedEvalRun(
   db: Database.Database,
-  input: { id: string; releaseId: string; datasetId: string; status: EvalRunStatus; score: number; startedAt: string },
+  input: { id: string; releaseId: string; datasetId: string; status: EvalRunStatus; score: number; startedAt: string; source?: EvalRunSource },
 ): void {
+  // Runs default to the product's own execution of the release, the only kind that can promote it.
   db.prepare(
-    `INSERT INTO eval_runs (id, release_id, dataset_id, scorer, score, passed, failed, total, status, started_at, finished_at)
-     VALUES (?, ?, ?, 'deterministic', ?, 0, 0, 0, ?, ?, NULL)`,
-  ).run(input.id, input.releaseId, input.datasetId, input.score, input.status, input.startedAt);
+    `INSERT INTO eval_runs (id, release_id, dataset_id, source, scorer, score, passed, failed, total, status, started_at, finished_at)
+     VALUES (?, ?, ?, ?, 'deterministic', ?, 0, 0, 0, ?, ?, NULL)`,
+  ).run(input.id, input.releaseId, input.datasetId, input.source ?? 'release', input.score, input.status, input.startedAt);
 }

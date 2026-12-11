@@ -7,41 +7,62 @@ export const MINIMUM_RELEASE_EVALUATION_SCORE = 0.7;
 /**
  * Outcome of judging a release's evaluation history.
  *
- * - `pass`: the newest completed run passed and met the score floor.
- * - `fail`: the newest completed run failed, errored or scored below the floor.
- * - `pending`: no run has completed yet, but at least one is still running.
- * - `none`: the release has never been evaluated.
+ * - `pass`: every dataset's newest finished run passed and met the score floor.
+ * - `fail`: some dataset's newest finished run failed, errored or scored below the floor.
+ * - `pending`: no dataset failed, but a dataset has only a run still in progress.
+ * - `none`: some dataset has never been evaluated.
  */
 type EvaluationVerdict = 'pass' | 'fail' | 'pending' | 'none';
 
 /** A verdict together with the run that decided it, when one did. */
 export interface EvaluationAssessment {
   verdict: EvaluationVerdict;
+  /** The failing run, or for a pass the lowest-scoring of the passing runs. */
   run?: EvalRun;
 }
 
 /**
- * Judge a release by its newest completed evaluation run.
+ * Judge a release by the runs the product made of its own manifest.
  *
- * This is the single rule shared by the promotion gate and the canary
- * monitor so the two can never disagree. A stale pass cannot outvote a
- * later failure, and a run that is still `running` is neither a pass nor
- * a failure: it is skipped in favour of the newest finished run.
+ * This is the single rule shared by the promotion gate, the canary monitor
+ * and alerts, so they can never disagree. Runs scored against outputs a
+ * caller supplied are ignored: they never executed the release. Each dataset
+ * is judged by its newest finished run, so a stale pass cannot outvote a
+ * later failure and one dataset's pass cannot hide another's failure. A run
+ * still `running` is neither a pass nor a failure. When `datasetIds` is
+ * given, each of those datasets must have been evaluated for a pass.
  */
 export function assessEvaluationHistory(
   runs: readonly EvalRun[],
   minimumScore: number = MINIMUM_RELEASE_EVALUATION_SCORE,
+  datasetIds?: readonly string[],
 ): EvaluationAssessment {
-  const newestFirst = [...runs].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  const completed = newestFirst.find((run) => run.status !== 'running');
-  if (!completed) return { verdict: newestFirst.length > 0 ? 'pending' : 'none' };
-  const healthy = completed.status === 'passed' && completed.score >= minimumScore;
-  return { verdict: healthy ? 'pass' : 'fail', run: completed };
+  const executed = runs.filter((run) => run.source === 'release');
+  const datasets = datasetIds ?? [...new Set(executed.map((run) => run.datasetId))];
+  if (datasets.length === 0) return { verdict: 'none' };
+  const decided: EvalRun[] = [];
+  let pending = false;
+  let unevaluated = false;
+  for (const datasetId of datasets) {
+    const newestFirst = executed.filter((run) => run.datasetId === datasetId).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const finished = newestFirst.find((run) => run.status !== 'running');
+    if (finished) decided.push(finished);
+    else if (newestFirst.length > 0) pending = true;
+    else unevaluated = true;
+  }
+  const failing = decided.find((run) => !(run.status === 'passed' && run.score >= minimumScore));
+  if (failing) return { verdict: 'fail', run: failing };
+  if (unevaluated) return { verdict: 'none' };
+  if (pending) return { verdict: 'pending' };
+  const weakest = [...decided].sort((a, b) => a.score - b.score)[0];
+  return weakest ? { verdict: 'pass', run: weakest } : { verdict: 'none' };
 }
 
-/** Read port needed to build the promotion gate. */
+/** Read ports needed to build the promotion gate. */
 export interface ReleaseEvaluationSource {
   findRunsByReleaseIdInOrg(releaseId: string, organizationId: string): EvalRun[];
+  /** The evaluation datasets of the release's capability; every one must pass. */
+  datasetIdsForReleaseInOrg(releaseId: string, organizationId: string): string[];
 }
 
 /** Build the promotion gate from {@link assessEvaluationHistory}. */
@@ -51,6 +72,10 @@ export function createReleaseEvaluationGate(
 ): ReleaseEvaluationGate {
   return {
     hasPassingEvaluation: (releaseId, organizationId) =>
-      assessEvaluationHistory(source.findRunsByReleaseIdInOrg(releaseId, organizationId), minimumScore).verdict === 'pass',
+      assessEvaluationHistory(
+        source.findRunsByReleaseIdInOrg(releaseId, organizationId),
+        minimumScore,
+        source.datasetIdsForReleaseInOrg(releaseId, organizationId),
+      ).verdict === 'pass',
   };
 }

@@ -110,15 +110,16 @@ describe('production composition', () => {
 
   it('refuses to promote a release whose newest evaluation failed after an earlier pass', () => {
     const run = (id: string, status: EvalRun['status'], startedAt: string, score: number): EvalRun => ({
-      id, releaseId: 'r1', datasetId: 'd', scorer: 's', score, passed: 0, failed: 0, total: 1, status, startedAt, finishedAt: startedAt,
+      id, releaseId: 'r1', datasetId: 'd', source: 'release', scorer: 's', score, passed: 0, failed: 0, total: 1, status, startedAt, finishedAt: startedAt,
     });
     const build = (runs: EvalRun[]) => buildReleaseService({
-      release: { findByIdInOrg: () => ({ id: 'r1', status: 'review', createdBy: 'alice', manifest: '{}' }) },
+      release: { findByIdInOrg: () => ({ id: 'r1', capabilityId: 'c1', status: 'review', createdBy: 'alice', manifest: '{}' }) },
       manifest: {
         computeManifestHash: () => 'h',
         findApprovals: () => ['bob', 'carol'].map((userId) => ({ userId, vote: 'approve', comment: '', createdAt: '' })),
       },
       eval: { findRunsByReleaseIdInOrg: () => runs },
+      dataset: { findByCapabilityIdInOrg: () => [{ id: 'd' }] },
       signingKey: { findByIdInOrg: () => null },
     } as never, { append: () => undefined } as never);
     const request = { releaseId: 'r1', organizationId: 'o1', to: 'approved', actorId: 'bob' } as const;

@@ -47,6 +47,7 @@ const evalRun: EvalRun = {
   id: 'r1',
   releaseId: 'rel1',
   datasetId: 'd1',
+  source: 'release',
   scorer: 'llm-judge',
   score: 0,
   passed: 0,

@@ -5,7 +5,7 @@ import { buildEvalScheduleHandler } from '../src/scheduler/release-schedules.js'
 
 function run(id: string, day: number, score: number, overrides: Partial<EvalRun> = {}): EvalRun {
   const startedAt = `2026-12-${String(day).padStart(2, '0')}T00:00:00.000Z`;
-  return { id, releaseId: 'rel-1', datasetId: 'ds-1', scorer: 'deterministic', score, passed: 0, failed: 0, total: 10, status: 'passed', startedAt, finishedAt: startedAt, ...overrides };
+  return { id, releaseId: 'rel-1', datasetId: 'ds-1', source: 'release', scorer: 'deterministic', score, passed: 0, failed: 0, total: 10, status: 'passed', startedAt, finishedAt: startedAt, ...overrides };
 }
 
 const steady = [run('a', 1, 0.9), run('b', 2, 0.92), run('c', 3, 0.88), run('d', 4, 0.9)];

@@ -86,7 +86,8 @@ export function registerEvalRoutes(
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsed = parseBody(reply, CreateEvalRunSchema, request.body);
     if (!parsed.ok) return;
-    const item = repo.createRun(parsed.data, organizationId);
+    // Outputs scored here come from the caller, so this run can never promote a release.
+    const item = repo.createRun({ ...parsed.data, source: 'external' }, organizationId);
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release or dataset not found' } });
     return reply.code(201).send(item);
   });

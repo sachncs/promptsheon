@@ -1,4 +1,4 @@
-import type { EvalRun, EvalResult } from '@promptsheon/shared';
+import type { EvalRun, EvalRunSource, EvalResult } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { camelize } from './base.js';
 
@@ -75,7 +75,8 @@ export class EvalRepo {
       .all(runId).map((row) => toResult(row as Record<string, unknown>));
   }
 
-  createRun(data: { releaseId: string; datasetId: string; scorer: string }, organizationId?: string): EvalRun | null {
+  /** Starts a run; it is `external` unless the caller executed the release's own manifest. */
+  createRun(data: { releaseId: string; datasetId: string; scorer: string; source?: EvalRunSource }, organizationId?: string): EvalRun | null {
     if (organizationId) {
       const valid = this.db.prepare(
         `SELECT 1 FROM releases r
@@ -92,10 +93,11 @@ export class EvalRepo {
     }
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
-    this.db.prepare(`INSERT INTO eval_runs (id, release_id, dataset_id, scorer, score, passed, failed, total, status, started_at, finished_at) VALUES (?, ?, ?, ?, 0, 0, 0, 0, 'running', ?, NULL)`)
-      .run(id, data.releaseId, data.datasetId, data.scorer, now);
+    const source = data.source ?? 'external';
+    this.db.prepare(`INSERT INTO eval_runs (id, release_id, dataset_id, source, scorer, score, passed, failed, total, status, started_at, finished_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, 'running', ?, NULL)`)
+      .run(id, data.releaseId, data.datasetId, source, data.scorer, now);
     return {
-      id, releaseId: data.releaseId, datasetId: data.datasetId, scorer: data.scorer,
+      id, releaseId: data.releaseId, datasetId: data.datasetId, source, scorer: data.scorer,
       score: 0, passed: 0, failed: 0, total: 0, status: 'running',
       startedAt: now, finishedAt: null,
     };

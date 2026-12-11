@@ -305,6 +305,8 @@ export interface EvalRun {
   id: string;
   releaseId: string;
   datasetId: string;
+  /** `release` when the product ran the release itself; only those runs can promote it. */
+  source: 'release' | 'external';
   scorer: string;
   score: number;
   passed: number;
@@ -727,6 +729,7 @@ const EvalRunSchema = z.object({
   id: z.string(),
   releaseId: z.string(),
   datasetId: z.string(),
+  source: z.enum(['release', 'external']),
   scorer: z.string(),
   score: z.number().min(0).max(1),
   passed: z.number().int().nonnegative(),

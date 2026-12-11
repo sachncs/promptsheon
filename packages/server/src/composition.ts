@@ -10,7 +10,7 @@ import { LlmRouter } from './llm/router.js';
 import { DEFAULT_RETRY_POLICY } from './llm/provider-error.js';
 import type { Repos } from './repos/factory.js';
 import { ReleaseService, type AuditWriter } from './application/release-service.js';
-import { createReleaseEvaluationGate } from './application/release-evaluation.js';
+import { createReleaseEvaluationGate, type ReleaseEvaluationSource } from './application/release-evaluation.js';
 import { verifyReleaseSignature } from './application/release-signing.js';
 
 /**
@@ -49,14 +49,30 @@ export function buildLlmRouter(config: AppConfig): LlmRouter {
 }
 
 /**
+ * What the promotion gate reads: a release's eval runs and the evaluation
+ * datasets of its capability, every one of which must pass. A release the
+ * organization cannot see has no datasets, so it cannot pass.
+ */
+export function releaseEvaluationSource(repos: Pick<Repos, 'release' | 'eval' | 'dataset'>): ReleaseEvaluationSource {
+  return {
+    findRunsByReleaseIdInOrg: (releaseId, organizationId) => repos.eval.findRunsByReleaseIdInOrg(releaseId, organizationId),
+    datasetIdsForReleaseInOrg: (releaseId, organizationId) => {
+      const release = repos.release.findByIdInOrg(releaseId, organizationId);
+      return release ? repos.dataset.findByCapabilityIdInOrg(release.capabilityId, organizationId).map((dataset) => dataset.id) : [];
+    },
+  };
+}
+
+/**
  * Builds the release service with its production promotion gates: approvals,
- * the newest completed evaluation, and a valid operator signature.
+ * a passing evaluation of every dataset of the release's capability by the
+ * product's own runs, and a valid operator signature.
  */
 export function buildReleaseService(
-  repos: Pick<Repos, 'release' | 'manifest' | 'eval' | 'signingKey'>,
+  repos: Pick<Repos, 'release' | 'manifest' | 'eval' | 'signingKey' | 'dataset'>,
   auditChain: AuditWriter,
 ): ReleaseService {
-  return new ReleaseService(repos.release, repos.manifest, auditChain, {}, createReleaseEvaluationGate(repos.eval), {
+  return new ReleaseService(repos.release, repos.manifest, auditChain, {}, createReleaseEvaluationGate(releaseEvaluationSource(repos)), {
     hasValidSignature: (release, organizationId) => {
       if (!release.signedKeyId) return false;
       const key = repos.signingKey.findByIdInOrg(release.signedKeyId, organizationId);

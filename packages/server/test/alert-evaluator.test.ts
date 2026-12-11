@@ -38,7 +38,7 @@ function release(suffix: string, status: 'review' | 'canary' | 'active', score: 
   const created = new ReleaseRepo(db).create({ capabilityId: `cap-${suffix}`, capabilityVersion: 1, capabilityVersionId: null, manifest: '{}', environment: 'prod' });
   db.prepare('UPDATE releases SET status = ?, updated_at = ? WHERE id = ?').run(status, ago(sinceSecondsAgo), created.id);
   if (score !== null) {
-    db.prepare("INSERT INTO eval_runs (id, release_id, dataset_id, scorer, score, status, started_at) VALUES (?, ?, ?, 'exact', ?, ?, ?)")
+    db.prepare("INSERT INTO eval_runs (id, release_id, dataset_id, source, scorer, score, status, started_at) VALUES (?, ?, ?, 'release', 'exact', ?, ?, ?)")
       .run(crypto.randomUUID(), created.id, `data-${suffix}`, score, score >= 0.7 ? 'passed' : 'failed', ago(60));
   }
   return created.id;
@@ -182,7 +182,7 @@ describe('AlertEvaluator thresholds', () => {
     // A release with no evaluation, and a canary whose evaluation is still running, have no score yet.
     release('a', 'active', null);
     const canary = release('a', 'canary', null);
-    db.prepare("INSERT INTO eval_runs (id, release_id, dataset_id, scorer, score, status, started_at) VALUES ('pending', ?, 'data-a', 'exact', 0, 'running', ?)").run(canary, ago(10));
+    db.prepare("INSERT INTO eval_runs (id, release_id, dataset_id, source, scorer, score, status, started_at) VALUES ('pending', ?, 'data-a', 'release', 'exact', 0, 'running', ?)").run(canary, ago(10));
 
     const result = evaluator.evaluate(NOW);
 
