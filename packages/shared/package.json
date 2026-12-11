@@ -20,6 +20,11 @@
       "import": "./dist/src/agent-specification.js",
       "default": "./dist/src/agent-specification.js"
     },
+    "./intent-spec": {
+      "types": "./dist/src/intent-spec.d.ts",
+      "import": "./dist/src/intent-spec.js",
+      "default": "./dist/src/intent-spec.js"
+    },
     "./builtin-tools": {
       "types": "./dist/src/builtin-tools.d.ts",
       "import": "./dist/src/builtin-tools.js",

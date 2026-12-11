@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { confirmationGaps, hashIntentSpec, IntentSpecSchema, type IntentSpecInput } from './intent-spec.js';
+import { confirmationGaps, IntentSpecSchema, type IntentSpecInput } from './intent-spec.js';
+import { hashIntentSpec } from './intent-spec-hash.js';
 
 const minimal: IntentSpecInput = {
   goal: 'Triage incoming support emails into billing, bug or other.',

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { canonicalSha256 } from './canonical-json.js';
 
 /** The schema version encoded into every intent spec. */
 export const INTENT_SPEC_VERSION = '1.0' as const;
@@ -78,8 +77,9 @@ export const IntentAutonomySchema = z.enum(['suggest', 'act-with-approval', 'aut
  * criteria, what it must not do, the permissions it needs, examples, budget
  * and how far it may act alone. Item ids are unique within their list.
  *
- * The spec is content-addressed ({@link hashIntentSpec}); every change, an
- * accepted example included, makes a new version.
+ * The spec is content-addressed (`hashIntentSpec`); every change, an
+ * accepted example included, makes a new version. This module has no Node
+ * dependencies, so browsers can validate specs with it.
  */
 export const IntentSpecSchema = z.strictObject({
   schemaVersion: z.literal(INTENT_SPEC_VERSION).default(INTENT_SPEC_VERSION),
@@ -113,11 +113,6 @@ export const IntentSpecSchema = z.strictObject({
 export type IntentSpec = z.infer<typeof IntentSpecSchema>;
 /** An intent spec as written, before defaults are applied. */
 export type IntentSpecInput = z.input<typeof IntentSpecSchema>;
-
-/** The SHA-256 content address of an intent spec, over its canonical JSON after defaults. */
-export function hashIntentSpec(spec: IntentSpecInput): string {
-  return canonicalSha256(IntentSpecSchema.parse(spec));
-}
 
 /** One reason an intent spec is not yet confirmed. */
 export type IntentConfirmationGap =
