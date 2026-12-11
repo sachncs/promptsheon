@@ -87,6 +87,81 @@ describe('CanaryRollbackService against a real database', () => {
     expect(service.assess(canary.id, 'org-1', 'system').action).toBe('rolled_back');
   });
 
+  describe('against the active release it would replace', () => {
+    const CASES = 40;
+    /** A finished run on the dataset whose cases at `failing` seqs failed. */
+    const graded = (releaseId: string, id: string, failing: ReadonlySet<number>, startedAt = '2026-02-01T00:00:00Z') => {
+      const passed = CASES - failing.size;
+      run(releaseId, id, 'passed', passed / CASES, startedAt);
+      const evals = new EvalRepo(db);
+      for (let seq = 0; seq < CASES; seq++) {
+        evals.addResult({ runId: id, caseId: null, seq, passed: !failing.has(seq), actual: '', error: '', latencyMs: 1 });
+      }
+    };
+    const seqs = (...values: number[]) => new Set(values);
+
+    it('rolls back a canary above the floor whose cases regressed, with the tests as evidence', () => {
+      const stable = seedRelease(releases, 'cap-1', 1, 'active');
+      const canary = seedRelease(releases, 'cap-1', 2, 'canary');
+      graded(stable.id, 'eval-stable', seqs(39));
+      // 75% clears the 0.7 floor, but the active release passed 39 of 40.
+      graded(canary.id, 'eval-canary', seqs(0, 4, 8, 12, 16, 20, 24, 28, 32, 36));
+
+      const result = service.assess(canary.id, 'org-1', 'system:canary-monitor');
+
+      expect(result).toMatchObject({ action: 'rolled_back', targetReleaseId: stable.id, evaluationId: 'eval-canary' });
+      expect(result.reason).toContain('canary regressed from the active release');
+      expect(result.comparison).toMatchObject({ baselineReleaseId: stable.id, sequential: { decision: 'regressed' } });
+      expect(result.comparison?.baselinePassRate).toBeCloseTo(40 / 42, 10);
+      expect(releases.findById(canary.id)?.status).toBe('rolled_back');
+      expect(releases.findById(stable.id)?.status).toBe('active');
+      const audit = db.prepare("SELECT details FROM audit_entries WHERE action = 'release.auto_rollback'").get() as { details: string };
+      expect(JSON.parse(audit.details)).toMatchObject({ comparison: { sequential: { decision: 'regressed' } } });
+    });
+
+    it('keeps a canary that is as good as the active release', () => {
+      const stable = seedRelease(releases, 'cap-1', 1, 'active');
+      const canary = seedRelease(releases, 'cap-1', 2, 'canary');
+      graded(stable.id, 'eval-stable', seqs(39));
+      graded(canary.id, 'eval-canary', seqs(17));
+
+      const result = service.assess(canary.id, 'org-1', 'system');
+
+      expect(result).toMatchObject({ action: 'no_action', reason: 'evaluation is healthy and no worse than the active release', comparison: { sequential: { decision: 'healthy' } } });
+      expect(releases.findById(canary.id)?.status).toBe('canary');
+    });
+
+    it('waits for more cases when they cannot yet tell the canary from the active release', () => {
+      const stable = seedRelease(releases, 'cap-1', 1, 'active');
+      const canary = seedRelease(releases, 'cap-1', 2, 'canary');
+      graded(stable.id, 'eval-stable', seqs(39));
+      graded(canary.id, 'eval-canary', seqs(5, 15, 25, 35));
+
+      expect(service.assess(canary.id, 'org-1', 'system')).toMatchObject({ action: 'no_action', comparison: { sequential: { decision: 'continue' } } });
+      expect(releases.findById(canary.id)?.status).toBe('canary');
+    });
+
+    it('compares only the newest finished run of each release', () => {
+      const stable = seedRelease(releases, 'cap-1', 1, 'active');
+      const canary = seedRelease(releases, 'cap-1', 2, 'canary');
+      graded(stable.id, 'eval-stable', seqs(39));
+      graded(canary.id, 'eval-canary-old', seqs(0, 4, 8, 12, 16, 20, 24, 28, 32, 36), '2026-02-01T00:00:00Z');
+      graded(canary.id, 'eval-canary-new', seqs(17), '2026-02-02T00:00:00Z');
+
+      expect(service.assess(canary.id, 'org-1', 'system')).toMatchObject({ action: 'no_action', evaluationId: 'eval-canary-new' });
+    });
+
+    it('leaves the floor as the only rule when the active release has no graded cases', () => {
+      seedRelease(releases, 'cap-1', 1, 'active');
+      const canary = seedRelease(releases, 'cap-1', 2, 'canary');
+      graded(canary.id, 'eval-canary', seqs(0, 4, 8, 12, 16, 20, 24, 28, 32, 36));
+
+      const result = service.assess(canary.id, 'org-1', 'system');
+      expect(result).toMatchObject({ action: 'no_action', reason: 'evaluation is healthy' });
+      expect(result.comparison).toBeUndefined();
+    });
+  });
+
   it('does not touch a release owned by another organization', () => {
     seedCapability(db, 'org-2', 'cap-2');
     const foreign = seedRelease(releases, 'cap-2', 1, 'canary');
