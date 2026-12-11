@@ -50,6 +50,9 @@ const PlanRowSchema = z.object({ plan_json: z.string(), created_by: z.string(), 
 /** Whether access a build asked for has been granted. */
 export type GrantStatus = 'pending' | 'granted' | 'denied';
 
+/** A person's decision on an access request: a grant lasts until it expires. */
+export type GrantDecision = { status: 'granted'; expiresAt: string } | { status: 'denied' };
+
 /** One access request of a build, and its decision once made. */
 export interface IntentGrantRequest {
   id: string;
@@ -59,6 +62,16 @@ export interface IntentGrantRequest {
   status: GrantStatus;
   decidedBy: string | null;
   decidedAt: string | null;
+  /** When a granted request stops counting; null on requests not granted, and on grants made before grants expired. */
+  expiresAt: string | null;
+}
+
+/** The catalog tools an intent-built manifest asked to execute, split by what a person has decided. */
+export interface ManifestToolAccess {
+  /** Granted and not yet expired. */
+  granted: string[];
+  /** Not decided yet. */
+  pending: string[];
 }
 
 /** A release made from a built capability version. */
@@ -119,6 +132,7 @@ const GrantRowSchema = z.object({
   status: z.enum(['pending', 'granted', 'denied']),
   decided_by: z.string().nullable(),
   decided_at: z.string().nullable(),
+  expires_at: z.string().nullable(),
 });
 
 const ReleaseRowSchema = z.object({ id: z.string(), environment: z.string(), status: z.string() });
@@ -286,7 +300,7 @@ export class IntentRepo {
         b.dev_dataset_id, b.sealed_dataset_id, b.created_by, b.created_at
       FROM intent_builds b JOIN intents i ON i.id = b.intent_id JOIN capability_versions cv ON cv.id = b.capability_version_id
       WHERE b.intent_id = ? AND i.org_id = ? ORDER BY b.created_at DESC, b.id`).all(id, orgId);
-    const grants = this.db.prepare(`SELECT id, resource, access, reason, status, decided_by, decided_at FROM intent_grant_requests
+    const grants = this.db.prepare(`SELECT id, resource, access, reason, status, decided_by, decided_at, expires_at FROM intent_grant_requests
       WHERE build_id = ? ORDER BY resource, access`);
     const releases = this.db.prepare(`SELECT r.id, r.environment, r.status FROM releases r
       WHERE r.capability_version_id = ? OR (r.capability_version_id IS NULL AND r.capability_id = ? AND r.capability_version = ?)
@@ -306,7 +320,7 @@ export class IntentRepo {
         createdAt: row.created_at,
         grants: grants.all(row.id).map((grantRow) => {
           const g = GrantRowSchema.parse(grantRow);
-          return { id: g.id, resource: g.resource, access: g.access, reason: g.reason, status: g.status, decidedBy: g.decided_by, decidedAt: g.decided_at };
+          return { id: g.id, resource: g.resource, access: g.access, reason: g.reason, status: g.status, decidedBy: g.decided_by, decidedAt: g.decided_at, expiresAt: g.expires_at };
         }),
         releases: releases.all(row.capability_version_id, row.capability_id, row.version).map((release) => ReleaseRowSchema.parse(release)),
       };
@@ -314,15 +328,37 @@ export class IntentRepo {
   }
 
   /**
-   * Grant or deny a pending access request of one of the organization's
-   * intent builds. Returns false, and changes nothing, when there is no such
-   * pending request.
+   * Grant, until `expiresAt`, or deny a pending access request of one of the
+   * organization's intent builds. Returns false, and changes nothing, when
+   * there is no such pending request.
    */
-  decideGrant(intentId: string, orgId: string, grantId: string, status: Exclude<GrantStatus, 'pending'>, userId: string, at: string): boolean {
-    return this.db.prepare(`UPDATE intent_grant_requests SET status = ?, decided_by = ?, decided_at = ?
+  decideGrant(intentId: string, orgId: string, grantId: string, decision: GrantDecision, userId: string, at: string): boolean {
+    return this.db.prepare(`UPDATE intent_grant_requests SET status = ?, decided_by = ?, decided_at = ?, expires_at = ?
       WHERE id = ? AND status = 'pending' AND build_id IN (
         SELECT b.id FROM intent_builds b JOIN intents i ON i.id = b.intent_id WHERE b.intent_id = ? AND i.org_id = ?)`)
-      .run(status, userId, at, grantId, intentId, orgId).changes === 1;
+      .run(decision.status, userId, at, decision.status === 'granted' ? decision.expiresAt : null, grantId, intentId, orgId).changes === 1;
+  }
+
+  /**
+   * The catalog tools the newest build of the organization's manifest asked
+   * to execute, as of `now`: granted and unexpired, or still pending. Null
+   * when no intent built the manifest.
+   */
+  toolAccessOfManifestInOrg(manifestHash: string, orgId: string, now: string): ManifestToolAccess | null {
+    const build = this.db.prepare(`SELECT b.id FROM intent_builds b
+      JOIN capability_versions cv ON cv.id = b.capability_version_id
+      JOIN intents i ON i.id = b.intent_id
+      WHERE cv.manifest_hash = ? AND i.org_id = ?
+      ORDER BY b.created_at DESC, b.id DESC LIMIT 1`).get(manifestHash, orgId);
+    if (build === undefined) return null;
+    const { id } = z.object({ id: z.string() }).parse(build);
+    const rows = z.array(z.object({ resource: z.string(), status: z.enum(['pending', 'granted', 'denied']), expires_at: z.string().nullable() }))
+      .parse(this.db.prepare(`SELECT resource, status, expires_at FROM intent_grant_requests
+        WHERE build_id = ? AND access = 'execute' ORDER BY resource`).all(id));
+    return {
+      granted: rows.filter((row) => row.status === 'granted' && (row.expires_at === null || row.expires_at > now)).map((row) => row.resource),
+      pending: rows.filter((row) => row.status === 'pending').map((row) => row.resource),
+    };
   }
 
   private insertVersion(id: string, seq: number, version: NewIntentVersion): void {

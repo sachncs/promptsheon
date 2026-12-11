@@ -1742,7 +1742,8 @@
     "packages/shared/db/migrations/092_intents.up.sql",
     "packages/shared/db/migrations/093_intent_plans.up.sql",
     "packages/shared/db/migrations/094_intent_builds.up.sql",
-    "packages/shared/db/migrations/095_execution_pause.up.sql"
+    "packages/shared/db/migrations/095_execution_pause.up.sql",
+    "packages/shared/db/migrations/096_grant_expiry.up.sql"
   ],
   "frontendRoutes": [
     {

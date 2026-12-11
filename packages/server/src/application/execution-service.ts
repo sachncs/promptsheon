@@ -6,7 +6,8 @@ import { ExecutionTimeoutError } from '../agents/executor/executor.js';
 import type { ExecutionJob, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
 import type { NodeReview } from '../agents/executor/executor.js';
 import { ExecutionPausedError, ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
-import type { CheckpointPort } from './execution-ports.js';
+import { NO_REACH, type AgentPermissions, type CheckpointPort } from './execution-ports.js';
+import type { ManifestToolAccess } from '../repos/intent.js';
 
 /**
  * The trace of a run as stored on its job and returned to the caller. The
@@ -84,9 +85,12 @@ export interface ExecutionRunner {
       traceRunId: string;
       checkpoints?: CheckpointPort;
       reviewNode?: NodeReviewer;
+      permissions?: AgentPermissions;
+      awaitingAccess?: readonly string[];
     },
   ): Promise<unknown>;
 }
+
 
 /** Reviews a completed node; a returned reason pauses the run for a person. */
 export type NodeReviewer = (review: NodeReview) => Promise<string | undefined>;
@@ -161,6 +165,12 @@ export class ExecutionService {
     private readonly queue?: ManifestRunQueue,
     /** Gives the review each completed node of a run gets; a returned reason pauses the run. */
     private readonly reviewerFor?: (organizationId: string, manifestHash: string) => NodeReviewer | undefined,
+    /**
+     * The tool access of a manifest an intent built, read at each attempt so a
+     * grant made or expired while a run was paused counts when it resumes;
+     * null for other manifests, which may call the tools they declare.
+     */
+    private readonly accessFor?: (organizationId: string, manifestHash: string) => ManifestToolAccess | null,
   ) {}
 
   /**
@@ -257,6 +267,7 @@ export class ExecutionService {
         checkpoints: context.checkpoint,
         traceRunId: traceRun.id,
         ...withReviewer(this.reviewerFor?.(organizationId, manifestHash)),
+        ...withAccess(this.accessFor?.(organizationId, manifestHash) ?? null),
       }));
     } catch (error) {
       this.traces.finalize(traceRun.id, 'error', { tokens: 0, costUsd: 0 });
@@ -291,6 +302,19 @@ export class ExecutionService {
 
 function withReviewer(reviewNode: NodeReviewer | undefined): { reviewNode?: NodeReviewer } {
   return reviewNode ? { reviewNode } : {};
+}
+
+/**
+ * Run options for an intent-built manifest: it may call only the tools a
+ * person granted, with no reach, and a call to one still awaiting a decision
+ * pauses the run for it.
+ */
+export function withAccess(access: ManifestToolAccess | null): { permissions?: AgentPermissions; awaitingAccess?: readonly string[] } {
+  if (access === null) return {};
+  return {
+    permissions: { tools: access.granted, ...NO_REACH, delegation: false },
+    awaitingAccess: access.pending,
+  };
 }
 
 function isExecutionRecord(value: unknown): value is { id: string } {

@@ -1,3 +1,4 @@
+import { withAccess } from '../src/application/execution-service.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
@@ -49,10 +50,10 @@ describe('intent builds', () => {
   let b: SeededTenant;
   let projectId: string;
 
-  /** A confirmed, planned intent in tenant a's workspace. */
-  const plannedIntent = (systemPrompt?: string): string => {
+  /** A confirmed, planned intent in tenant a's workspace, asking for `permissions` beyond reading the reviews feed. */
+  const plannedIntent = (systemPrompt?: string, permissions: IntentSpec['permissions'] = []): string => {
     const id = randomUUID();
-    const first = spec('Tag reviews.');
+    const first = { ...spec('Tag reviews.'), permissions: [...spec('Tag reviews.').permissions, ...permissions] };
     repo.create({ id, orgId: a.orgId, workspaceId: a.workspaceId, request: 'tag reviews', createdBy: a.userId, createdAt: AT },
       { hash: hashIntentSpec(first), spec: first, restatement: 'r', questions: [], cause: 'elicited', createdBy: a.userId, createdAt: AT });
     repo.confirm(id, a.orgId, 1, AT);
@@ -211,5 +212,58 @@ describe('intent builds', () => {
     expect(decided.statusCode, decided.body).toBe(200);
     expect(decided.json<{ items: IntentBuildView[] }>().items[0]?.grants[0]).toMatchObject({ status: 'denied', decidedBy: 'user-a-approver' });
     expect((await post(`/api/intents/${id}/grants/${grantId}`, { decision: 'granted' })).statusCode).toBe(404);
+  });
+
+  it('gives a built agent only the catalog tools a person granted, until each grant expires', async () => {
+    const id = plannedIntent(undefined, [
+      { resource: 'knowledge.search', access: 'execute', reason: 'look up tagging rules' },
+      { resource: 'knowledge.read', access: 'execute', reason: 'read a rule' },
+      { resource: 'knowledge.browse', access: 'execute', reason: 'browse rules' },
+    ]);
+    const build = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' })).json<IntentBuildView>();
+    const grantOf = (resource: string): string => {
+      const grant = build.grants.find((candidate) => candidate.resource === resource);
+      if (!grant) throw new Error(`no request for ${resource}`);
+      return grant.id;
+    };
+    const access = (now: string) => repo.toolAccessOfManifestInOrg(build.manifestHash, a.orgId, now);
+    const now = new Date().toISOString();
+    expect(access(now)).toEqual({ granted: [], pending: ['knowledge.browse', 'knowledge.read', 'knowledge.search'] });
+
+    caller = testOrgContext(a.orgId, 'approver', 'user-a-approver');
+    expect((await post(`/api/intents/${id}/grants/${grantOf('knowledge.search')}`, { decision: 'granted', expiresInDays: 0 })).statusCode).toBe(422);
+    expect((await post(`/api/intents/${id}/grants/${grantOf('knowledge.search')}`, { decision: 'granted', expiresInDays: 366 })).statusCode).toBe(422);
+    const granted = await post(`/api/intents/${id}/grants/${grantOf('knowledge.search')}`, { decision: 'granted', expiresInDays: 7 });
+    expect(granted.statusCode, granted.body).toBe(200);
+    await post(`/api/intents/${id}/grants/${grantOf('knowledge.read')}`, { decision: 'granted' });
+    await post(`/api/intents/${id}/grants/${grantOf('knowledge.browse')}`, { decision: 'denied' });
+
+    const grants = granted.json<{ items: IntentBuildView[] }>().items[0]?.grants ?? [];
+    const search = grants.find((grant) => grant.resource === 'knowledge.search');
+    const days = (iso: string | null | undefined, from: string | null | undefined) => (Date.parse(String(iso)) - Date.parse(String(from))) / 86_400_000;
+    expect(days(search?.expiresAt, search?.decidedAt)).toBe(7);
+    const read = repo.buildsInOrg(id, a.orgId)[0]?.grants.find((grant) => grant.resource === 'knowledge.read');
+    expect(days(read?.expiresAt, read?.decidedAt)).toBe(30);
+    expect(repo.buildsInOrg(id, a.orgId)[0]?.grants.find((grant) => grant.resource === 'knowledge.browse')?.expiresAt).toBeNull();
+
+    // Reading the reviews feed is not a tool call, so it never appears; a denied tool is neither granted nor awaited.
+    expect(access(new Date().toISOString())).toEqual({ granted: ['knowledge.read', 'knowledge.search'], pending: [] });
+    const inEightDays = new Date(Date.now() + 8 * 86_400_000).toISOString();
+    expect(access(inEightDays)).toEqual({ granted: ['knowledge.read'], pending: [] });
+    expect(access(new Date(Date.now() + 31 * 86_400_000).toISOString())).toEqual({ granted: [], pending: [] });
+    expect(repo.toolAccessOfManifestInOrg(build.manifestHash, b.orgId, now)).toBeNull();
+    // The database refuses an expiry on a grant that is not granted.
+    expect(() => db.prepare(`UPDATE intent_grant_requests SET expires_at = ? WHERE resource = 'knowledge.browse'`).run(inEightDays)).toThrow(/CHECK/);
+  });
+});
+
+describe('run options of an intent-built manifest', () => {
+  it('grants only the granted tools, with no reach, and names the ones awaiting a decision', () => {
+    expect(withAccess({ granted: ['knowledge.read'], pending: ['knowledge.search'] })).toEqual({
+      permissions: { tools: ['knowledge.read'], network: 'none', filesystem: 'none', secrets: 'none', delegation: false },
+      awaitingAccess: ['knowledge.search'],
+    });
+    // A manifest no intent built keeps the tools its nodes declare.
+    expect(withAccess(null)).toEqual({});
   });
 });

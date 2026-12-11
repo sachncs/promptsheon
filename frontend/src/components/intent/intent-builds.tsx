@@ -11,6 +11,15 @@ import { QueryError } from '@/components/brand/query-error';
 import { ThemedSelect } from '@/components/brand/themed-select';
 
 const GRANT_LABEL = { pending: 'Waiting for a decision', granted: 'Granted', denied: 'Denied' } as const;
+/** How long a grant may be given for, in days; the server caps a grant at a year. */
+const GRANT_DAYS = ['7', '30', '90', '365'] as const;
+
+/** What a decided grant means now: until when it lasts, or that it has lapsed. */
+function grantStatus(grant: IntentBuildView['grants'][number], now: number): string {
+  if (grant.status !== 'granted' || grant.expiresAt === null) return GRANT_LABEL[grant.status];
+  const expires = new Date(grant.expiresAt);
+  return expires.getTime() <= now ? `Expired ${expires.toLocaleDateString()}: grant it again to restore access` : `Granted until ${expires.toLocaleDateString()}`;
+}
 
 /**
  * What was built from an intent and building it again: each build names the
@@ -40,7 +49,7 @@ export function IntentBuilds({ intentId, workspaceId, confirmedSeq, canBuild }: 
     },
   });
   const decide = useMutation({
-    mutationFn: ({ grantId, decision }: { grantId: string; decision: 'granted' | 'denied' }) => intentApi.decideGrant(intentId, grantId, decision),
+    mutationFn: ({ grantId, decision, days }: { grantId: string; decision: 'granted' | 'denied'; days: number }) => intentApi.decideGrant(intentId, grantId, decision, days),
     onSuccess: (updated) => qc.setQueryData(key, updated),
   });
   const failure = build.error ?? decide.error;
@@ -51,7 +60,7 @@ export function IntentBuilds({ intentId, workspaceId, confirmedSeq, canBuild }: 
       {builds.isError ? <QueryError message={builds.error} onRetry={() => void builds.refetch()} /> : null}
       {builds.data?.length === 0 ? <p className="text-text-muted">Nothing has been built from this intent yet.</p> : null}
       <ul className="space-y-3">
-        {builds.data?.map((item) => <BuildItem key={item.id} build={item} pending={decide.isPending} onDecide={(grantId, decision) => decide.mutate({ grantId, decision })} />)}
+        {builds.data?.map((item) => <BuildItem key={item.id} build={item} pending={decide.isPending} onDecide={(grantId, decision, days) => decide.mutate({ grantId, decision, days })} />)}
       </ul>
 
       {canBuild ? (
@@ -85,7 +94,9 @@ export function IntentBuilds({ intentId, workspaceId, confirmedSeq, canBuild }: 
   );
 }
 
-function BuildItem({ build, pending, onDecide }: { build: IntentBuildView; pending: boolean; onDecide: (grantId: string, decision: 'granted' | 'denied') => void }) {
+function BuildItem({ build, pending, onDecide }: { build: IntentBuildView; pending: boolean; onDecide: (grantId: string, decision: 'granted' | 'denied', days: number) => void }) {
+  const [days, setDays] = React.useState<string>('30');
+  const now = Date.now();
   return (
     <li aria-label={`Build of version ${build.seq}`} className="space-y-2 rounded-lg border border-border-subtle p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -101,11 +112,17 @@ function BuildItem({ build, pending, onDecide }: { build: IntentBuildView; pendi
           {build.grants.map((grant) => (
             <li key={grant.id} className="flex flex-wrap items-center gap-2">
               <span><span className="font-mono">{grant.access}</span> {grant.resource}</span>
-              <span className="text-text-muted">{GRANT_LABEL[grant.status]}</span>
+              <span className="text-text-muted">{grantStatus(grant, now)}</span>
               {grant.status === 'pending' ? (
                 <>
-                  <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => onDecide(grant.id, 'granted')}>Grant</Button>
-                  <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => onDecide(grant.id, 'denied')}>Deny</Button>
+                  <ThemedSelect
+                    ariaLabel={`How long to grant ${grant.resource}`}
+                    value={days}
+                    onValueChange={setDays}
+                    options={GRANT_DAYS.map((value) => ({ value, label: `for ${value} days` }))}
+                  />
+                  <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => onDecide(grant.id, 'granted', Number(days))}>Grant</Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => onDecide(grant.id, 'denied', Number(days))}>Deny</Button>
                 </>
               ) : null}
             </li>

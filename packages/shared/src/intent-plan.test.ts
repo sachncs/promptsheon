@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { casesFromIntent, IntentPlanSchema } from './intent-plan.js';
 import { IntentSpecSchema } from './intent-spec.js';
 import { manifestFromIntentPlan } from './manifest-draft.js';
+import { BUILTIN_TOOL_SPECS } from './builtin-tools.js';
 import { ManifestSchema } from './validation.js';
 
 const spec = (examples: unknown[]) => IntentSpecSchema.parse({ goal: 'Tag reviews.', budget: { maxCostUsdPerRun: 0.01 }, examples });
@@ -85,5 +86,22 @@ describe('manifestFromIntentPlan', () => {
       intent: { id: 'i', seq: 3, hash: 'a'.repeat(64) },
     });
     expect(manifestFromIntentPlan(plan, spec, { capabilityId: 'cap', id: 'cap-v1', devDatasetId: null, now }).evaluation.datasets).toEqual([]);
+    expect(manifest.nodes.every((n) => n.manifest.tools.length === 0)).toBe(true);
+  });
+
+  it('declares on every agent each catalog tool the plan asks to execute, and nothing else', () => {
+    const asking = IntentPlanSchema.parse({
+      ...plan,
+      grantRequests: [
+        { resource: 'knowledge.search', access: 'execute', reason: 'look up policies' },
+        { resource: 'knowledge.search', access: 'execute', reason: 'twice' },
+        { resource: 'knowledge.read', access: 'read', reason: 'reading is not calling' },
+        { resource: 'crm.export', access: 'execute', reason: 'not a catalog tool' },
+      ],
+    });
+    const manifest = manifestFromIntentPlan(asking, spec, { capabilityId: 'cap', id: 'cap-v1', devDatasetId: null, now });
+    expect(ManifestSchema.safeParse(manifest).success).toBe(true);
+    expect(manifest.nodes.map((n) => n.manifest.tools.map((tool) => tool.name))).toEqual([['knowledge.search'], ['knowledge.search']]);
+    expect(manifest.nodes[0]?.manifest.tools[0]).toEqual(BUILTIN_TOOL_SPECS['knowledge.search']);
   });
 });

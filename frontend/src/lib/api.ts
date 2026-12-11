@@ -3768,6 +3768,7 @@ const IntentBuildSchema = z.object({
     status: z.enum(['pending', 'granted', 'denied']),
     decidedBy: z.string().nullable(),
     decidedAt: z.string().nullable(),
+    expiresAt: z.string().nullable(),
   })),
   releases: z.array(z.object({ id: z.string(), environment: z.string(), status: z.string() })),
 });
@@ -3818,6 +3819,7 @@ export const intentApi = {
     parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.get<unknown>(`/intents/${encodeURIComponent(id)}/builds`)).data).items,
   build: async (id: string, target: IntentBuildTarget): Promise<IntentBuildView> =>
     parseIntent(IntentBuildSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/builds`, target)).data),
-  decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied'): Promise<IntentBuildView[]> =>
-    parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision })).data).items,
+  /** Grants access for `expiresInDays` days, or denies it. */
+  decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied', expiresInDays: number): Promise<IntentBuildView[]> =>
+    parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision, expiresInDays })).data).items,
 };

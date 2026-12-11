@@ -292,6 +292,8 @@ async function main() {
     durableExecution,
     // Each step of a run of an intent-built manifest is checked against the confirmed intent.
     driftReviewOf(repos.intent, new IntentDriftReviewer(config, { spend: spendGate })),
+    // A manifest an intent built may call only the tools a person granted it, until each grant expires.
+    (organizationId, manifestHash) => repos.intent.toolAccessOfManifestInOrg(manifestHash, organizationId, new Date().toISOString()),
   );
   // Manifest runs are durable jobs too: a crash or deploy resumes them on another worker.
   const durableWorker = durableExecution.createWorker({

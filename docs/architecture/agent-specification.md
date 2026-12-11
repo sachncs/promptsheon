@@ -58,7 +58,16 @@ when the tool reaches further than the agent may in any of:
 
 A tool that does not declare its reach is treated as reaching everything. A
 manifest run without a specification may call the tools its nodes declare,
-with no reach. Each decision is recorded as a `permission.decided` event
+with no reach.
+
+A manifest built from an intent declares each catalog tool the intent asks
+to `execute`, but may call only those a person other than the builder has
+granted, for 1 to 365 days (30 by default), with no reach. The grants are
+read at every attempt, so a grant that expires stops the next attempt's
+calls. A call to a tool whose request nobody has decided yet is not refused:
+it pauses the run (`waiting for access to <tool>`), recorded as a
+`permission.decided` event with `decision: "ask"`, and the run waits in the
+inbox until someone decides the request and resumes it. Each decision is recorded as a `permission.decided` event
 naming the deciding policies (`agent-calls-declared-tool`,
 `tool-network-beyond-agent`, ...); a refused call goes back to the model as
 `tool permission denied: <name>` and does not count against the tool's

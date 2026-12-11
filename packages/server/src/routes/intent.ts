@@ -12,7 +12,9 @@ import {
 } from '../application/intent-service.js';
 import {
   BuildBlockedError,
+  DEFAULT_GRANT_DAYS,
   GrantSelfDecisionError,
+  MAX_GRANT_DAYS,
   IntentNotPlannedError,
   type IntentBuildService,
 } from '../application/intent-build-service.js';
@@ -55,7 +57,11 @@ const BuildSchema = z.union([
   z.strictObject({ seq: FromVersion, projectId: z.string().uuid(), capabilityName: z.string().trim().min(1).max(200) }),
 ]);
 const GrantParamsSchema = IdParamsSchema.extend({ grantId: z.string().uuid() });
-const GrantDecisionSchema = z.strictObject({ decision: z.enum(['granted', 'denied']) });
+const GrantDecisionSchema = z.strictObject({
+  decision: z.enum(['granted', 'denied']),
+  /** How long a grant lasts; ignored for a denial. */
+  expiresInDays: z.number().int().min(1).max(MAX_GRANT_DAYS).default(DEFAULT_GRANT_DAYS),
+});
 
 /** Roles that may draft and change intents; any member may read them. */
 const WRITERS = requireRole(['admin', 'editor']);
@@ -268,10 +274,10 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
     const parsed = parseBody(reply, GrantDecisionSchema, request.body);
     if (!parsed.ok) return;
     try {
-      return reply.send({ items: builds.decideGrant(member.orgId, params.data.id, params.data.grantId, member.userId, parsed.data.decision) });
+      return reply.send({ items: builds.decideGrant(member.orgId, params.data.id, params.data.grantId, member.userId, parsed.data.decision, parsed.data.expiresInDays) });
     } catch (error) {
       return sendIntentError(reply, error);
     }
   });
-  registerRouteDoc({ method: 'post', path: '/api/intents/{id}/grants/{grantId}', summary: 'Grant or deny access a build asked for; not by the person who made the build', tags: ['intents'], params: GrantParamsSchema, body: GrantDecisionSchema });
+  registerRouteDoc({ method: 'post', path: '/api/intents/{id}/grants/{grantId}', summary: 'Grant, for a number of days (default 30), or deny access a build asked for; not by the person who made the build', tags: ['intents'], params: GrantParamsSchema, body: GrantDecisionSchema });
 }

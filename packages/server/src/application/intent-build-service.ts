@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ManifestSchema, manifestFromIntentPlan, type IntentCase } from '@promptsheon/shared';
 import type { CapabilityRepo } from '../repos/capability.js';
 import type { DatasetRepo } from '../repos/dataset.js';
-import type { IntentBuild, IntentRepo } from '../repos/intent.js';
+import type { GrantDecision, IntentBuild, IntentRepo } from '../repos/intent.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import type { ProjectRepo } from '../repos/project.js';
 import type { PromptScanRepo } from '../repos/prompt-scan.js';
@@ -32,6 +32,12 @@ export class IntentNotPlannedError extends Error {
     this.name = 'IntentNotPlannedError';
   }
 }
+
+/** How long a grant lasts when the person granting it does not say. */
+export const DEFAULT_GRANT_DAYS = 30;
+/** The longest a grant may last before someone must grant it again. */
+export const MAX_GRANT_DAYS = 365;
+const DAY_MS = 86_400_000;
 
 /** The plan's prompts carry findings the prompt scanner blocks, so nothing was built. */
 export class BuildBlockedError extends Error {
@@ -150,15 +156,20 @@ export class IntentBuildService {
   }
 
   /**
-   * Grant or deny one pending access request.
+   * Grant, for `days` days, or deny one pending access request.
    *
    * @throws IntentNotFoundError when the organization's intent has no such pending request.
    * @throws GrantSelfDecisionError when `userId` made the build that asked for it.
    */
-  decideGrant(organizationId: string, intentId: string, grantId: string, userId: string, decision: 'granted' | 'denied'): IntentBuildView[] {
+  decideGrant(organizationId: string, intentId: string, grantId: string, userId: string, decision: 'granted' | 'denied', days = DEFAULT_GRANT_DAYS): IntentBuildView[] {
+    if (!Number.isInteger(days) || days < 1 || days > MAX_GRANT_DAYS) throw new RangeError(`a grant lasts 1 to ${MAX_GRANT_DAYS} days`);
     const build = this.builds(organizationId, intentId).find((candidate) => candidate.grants.some((grant) => grant.id === grantId));
     if (build?.createdBy === userId) throw new GrantSelfDecisionError();
-    if (!this.deps.intents.decideGrant(intentId, organizationId, grantId, decision, userId, this.now().toISOString())) {
+    const now = this.now();
+    const ruling: GrantDecision = decision === 'granted'
+      ? { status: 'granted', expiresAt: new Date(now.getTime() + days * DAY_MS).toISOString() }
+      : { status: 'denied' };
+    if (!this.deps.intents.decideGrant(intentId, organizationId, grantId, ruling, userId, now.toISOString())) {
       throw new IntentNotFoundError('pending access request');
     }
     return this.builds(organizationId, intentId);

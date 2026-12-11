@@ -158,6 +158,8 @@ interface ToolCall {
   permissions: AgentPermissions;
   /** The caller's narrowing check, when it has one. */
   toolAuthorizer: ToolAuthorizer | undefined;
+  /** Pauses the whole run for `reason`; false when it is already pausing. */
+  pause: (reason: string) => boolean;
   /** Serialized results of tool calls already completed in an earlier attempt, by journal step id. */
   toolJournal: ReadonlyMap<string, string>;
   /** Journal step ids of tool calls an earlier attempt started but never finished. */
@@ -224,6 +226,12 @@ export interface ExecuteOptions {
    * secret reach and no delegation.
    */
   permissions?: AgentPermissions;
+  /**
+   * Tools the agent has asked for access to that no person has decided yet.
+   * A call the policy refuses to one of them pauses the run, as
+   * `pausedFor`, for that decision instead of being refused to the model.
+   */
+  awaitingAccess?: readonly string[];
   /**
    * Optional trace_run id. If supplied, the metrics hooks mirror
    * per-node span rows under this trace; otherwise the execution
@@ -421,6 +429,13 @@ export class ManifestGraphExecutor {
     const budgetTimer = setTimeout(expireBudget, manifest.runtime.totalTimeoutMs);
     const pauseController = new AbortController();
     const runSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), budgetController.signal, pauseController.signal]);
+    // Stops the run for a person to decide; the first reason wins.
+    const pause = (reason: string): boolean => {
+      if (pauseController.signal.aborted) return false;
+      trace.pausedFor = reason;
+      pauseController.abort();
+      return true;
+    };
     const reviewCompletedNode = async (node: Manifest['nodes'][number]): Promise<void> => {
       const result = trace.nodeResults[node.id];
       if (!options.reviewNode || result?.status !== 'completed' || pauseController.signal.aborted) return;
@@ -431,9 +446,7 @@ export class ManifestGraphExecutor {
         this.recordEvidence(options, manifestHash, node.id, 'error.observed', { kind: 'node-review', error: error instanceof Error ? error.name : 'unknown' });
         return;
       }
-      if (reason === undefined || pauseController.signal.aborted) return;
-      trace.pausedFor = reason;
-      pauseController.abort();
+      if (reason === undefined || !pause(reason)) return;
       this.deps.hub.broadcast({
         type: 'alert',
         data: { kind: 'drift_detected', executionId: options.executionId, nodeId: node.id, reason },
@@ -695,7 +708,7 @@ export class ManifestGraphExecutor {
             ...(toolRegistry && options.organizationId ? {
               invokeTool: (name, input, signal) => this.invokeTool({
                 name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry,
-                permissions: options.permissions ?? declaredPermissions(node), toolAuthorizer: options.toolAuthorizer, toolJournal, unfinishedToolCalls, callOrdinals, trajectory, watchdog,
+                permissions: options.permissions ?? declaredPermissions(node), toolAuthorizer: options.toolAuthorizer, pause, toolJournal, unfinishedToolCalls, callOrdinals, trajectory, watchdog,
               }),
             } : {}),
           });
@@ -1020,11 +1033,20 @@ export class ManifestGraphExecutor {
       }
       narrowed = !allowed;
     }
+    // A refusal only because no person has decided the agent's request for this tool is a question for them.
+    const asks = !decision.allow && (options.awaitingAccess?.includes(name) ?? false);
     this.recordEvidence(options, manifestHash, node.id, 'permission.decided', {
-      toolName: name, allowed, policies: decision.policies, ...(narrowed ? { narrowedBy: 'caller' } : {}),
+      toolName: name, allowed, policies: decision.policies, ...(narrowed ? { narrowedBy: 'caller' } : {}), ...(asks ? { decision: 'ask' } : {}),
     });
     if (!allowed) {
-      this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, reason: 'permission', inputHash });
+      this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, reason: asks ? 'awaiting-access' : 'permission', inputHash });
+      if (asks && call.pause(`waiting for access to ${name}`)) {
+        this.deps.hub.broadcast({
+          type: 'alert',
+          data: { kind: 'access_requested', executionId: options.executionId, nodeId: node.id, tool: name },
+          timestamp: new Date().toISOString(),
+        }, options.organizationId);
+      }
       throw new ToolPermissionDeniedError(name);
     }
     return tool;

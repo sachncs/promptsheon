@@ -129,6 +129,30 @@ describe('ManifestGraphExecutor tool policy', () => {
     expect(evidence.payloads('permission.decided')).toEqual([{ toolName: 'lookup', allowed: true, policies: ['agent-calls-declared-tool'] }]);
   });
 
+  it('pauses the run for a person instead of refusing a tool whose access is awaiting a decision', async () => {
+    const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
+    const { registry } = buildToolRegistry([tool]);
+    const evidence = new RecordingEvidence();
+    const { executor, kinds } = buildExecutorHarness({ ...claudeDeps(replay), evidence });
+    const noGrants = { tools: [], ...NO_REACH, delegation: false };
+
+    const trace = await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, permissions: noGrants, awaitingAccess: ['lookup'],
+    });
+
+    expect(trace.pausedFor).toBe('waiting for access to lookup');
+    expect(trace.status).toBe('cancelled');
+    expect(tool.calls).toEqual([]);
+    expect(kinds()).toContain('access_requested');
+    expect(evidence.payloads('permission.decided')).toEqual([{ toolName: 'lookup', allowed: false, policies: [], decision: 'ask' }]);
+    // A refusal for any other reason is not a question: the same call without a pending request is refused to the model.
+    const refused = await buildExecutorHarness({ ...claudeDeps(replay), evidence }).executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e2', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, permissions: noGrants, awaitingAccess: ['other'],
+    });
+    expect(refused.pausedFor).toBeUndefined();
+    expect(refused.status).toBe('completed');
+  });
+
   it('refuses every tool call when no tool policy is configured', async () => {
     const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
     const { registry } = buildToolRegistry([tool]);

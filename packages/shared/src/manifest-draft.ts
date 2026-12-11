@@ -1,5 +1,6 @@
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS } from './types/config.js';
-import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
+import type { Manifest, SubCapabilityManifest, ToolSpec } from './types/manifest.js';
+import { BUILTIN_TOOL_SPECS } from './builtin-tools.js';
 import type { IntentPlan } from './intent-plan.js';
 import type { IntentSpec } from './intent-spec.js';
 
@@ -64,17 +65,34 @@ export interface IntentManifestTarget {
 }
 
 /**
+ * The catalog tools the plan asks to execute. Each is declared on every
+ * agent, which may call it only once a person grants the request and until
+ * that grant expires.
+ */
+export function requestedTools(plan: Pick<IntentPlan, 'grantRequests'>): ToolSpec[] {
+  const names = new Set(plan.grantRequests.filter((grant) => grant.access === 'execute').map((grant) => grant.resource));
+  return [...names].flatMap((name) => {
+    const spec = BUILTIN_TOOL_SPECS[name];
+    return spec ? [spec] : [];
+  });
+}
+
+/**
  * The manifest that builds an intent plan: one node per planned agent with
- * its prompt, the plan's data flow, the intent's goal and criteria, and the
+ * its prompt and the catalog tools the plan asks to execute, the plan's data flow, the intent's goal and criteria, and the
  * intent version it came from in its metadata, which makes that link part of
  * the manifest's content hash.
  */
 export function manifestFromIntentPlan(plan: IntentPlan, spec: IntentSpec, target: IntentManifestTarget): Manifest {
   const base = blankManifest(target.now);
+  const tools = requestedTools(plan);
   return {
     ...base,
     id: target.id,
-    nodes: plan.nodes.map((node) => leafManifest({ id: node.id, name: node.name, goal: node.goal, description: node.description, systemPrompt: node.suggestedPrompt }, target.now)),
+    nodes: plan.nodes.map((node) => {
+      const leaf = leafManifest({ id: node.id, name: node.name, goal: node.goal, description: node.description, systemPrompt: node.suggestedPrompt }, target.now);
+      return { ...leaf, manifest: { ...leaf.manifest, tools } };
+    }),
     edges: plan.edges,
     evaluation: { ...base.evaluation, datasets: target.devDatasetId === null ? [] : [target.devDatasetId] },
     metadata: {
