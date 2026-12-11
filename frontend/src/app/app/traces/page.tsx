@@ -192,7 +192,7 @@ export default function TracesPage() {
         <SurfaceHeader
           className="px-5 pt-5"
           title="Recent runs"
-          description="Newest first. Auto-refreshes every 10s."
+          description="Across every workspace in this organisation, newest first. Auto-refreshes every 10s."
           actions={
             <div className="flex items-center gap-2">
               <ThemedSelect

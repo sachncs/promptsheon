@@ -50,7 +50,7 @@ export default function EvalListPage() {
         />
       ) : (
         <Surface padded={false}>
-          <SurfaceHeader className="px-5 pt-5" title={`${rows.length} runs`} />
+          <SurfaceHeader className="px-5 pt-5" title={`${rows.length} runs`} description="Across every workspace in this organisation" />
           <DataTable
             className="rounded-none border-0 border-t border-border-subtle"
             rows={rows}

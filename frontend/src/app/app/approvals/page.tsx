@@ -50,7 +50,7 @@ export default function ApprovalsPage() {
         <SurfaceHeader
           className="px-5 pt-5"
           title="Pending review"
-          description={`${rows.length} release(s) need attention`}
+          description={`${rows.length} release(s) need attention, across every workspace in this organisation`}
         />
         {rows.length === 0 ? (
           <EmptyState

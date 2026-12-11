@@ -36,7 +36,7 @@ export default function GoalsPage() {
       </div>
 
       <Surface padded={false}>
-        <SurfaceHeader className="px-5 pt-5" title="Active evolution runs" description="Refreshes every 5s" />
+        <SurfaceHeader className="px-5 pt-5" title="Active evolution runs" description="Across every workspace in this organisation. Refreshes every 5s" />
         {list.length === 0 ? (
           <EmptyState
             className="m-5 border-0 bg-transparent shadow-none p-12"
