@@ -2,9 +2,12 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { CostCapExceededError } from '../hardening/cost-caps.js';
 import { ElicitationFailedError, MAX_INTENT_ANSWER_CHARS, MAX_INTENT_REQUEST_CHARS } from '../agents/intent/elicitation.js';
+import { PlanFailedError } from '../agents/planner/intent-planner.js';
+import { PlannerUnavailableError } from '../agents/planner/errors.js';
 import {
   IntentConflictError,
   IntentNotConfirmableError,
+  IntentNotConfirmedError,
   IntentNotFoundError,
   type IntentService,
 } from '../application/intent-service.js';
@@ -41,6 +44,7 @@ const ReviewSchema = z.discriminatedUnion('decision', [
   z.strictObject({ fromSeq: FromVersion, decision: z.literal('correct'), correction: z.string().trim().min(1).max(20_000) }),
 ]);
 const ConfirmSchema = z.strictObject({ seq: FromVersion });
+const PlanSchema = z.strictObject({ seq: FromVersion });
 
 /** Roles that may draft and change intents; any member may read them. */
 const WRITERS = requireRole(['admin', 'editor']);
@@ -54,12 +58,23 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof IntentNotConfirmableError) {
     return reply.code(422).send({ error: { code: 'INTENT_NOT_CONFIRMABLE', message: error.message, gaps: error.gaps } });
   }
+  if (error instanceof IntentNotConfirmedError) {
+    return reply.code(409).send({ error: { code: 'INTENT_NOT_CONFIRMED', message: error.message, confirmedSeq: error.confirmedSeq } });
+  }
+  if (error instanceof PlanFailedError) {
+    reply.log.warn({ err: error }, 'intent planning failed');
+    return reply.code(422).send({ error: { code: 'PLAN_FAILED', message: error.message } });
+  }
+  if (error instanceof PlannerUnavailableError) {
+    reply.log.error({ err: error }, 'intent planner unavailable');
+    return reply.code(503).send({ error: { code: 'PLANNER_UNAVAILABLE', message: 'The planner could not reach its model; try again later.' } });
+  }
   if (error instanceof ElicitationFailedError) {
     reply.log.warn({ err: error }, 'intent elicitation failed');
     return reply.code(422).send({ error: { code: 'ELICITATION_FAILED', message: error.message } });
   }
   if (error instanceof CostCapExceededError) {
-    reply.log.warn({ reason: error.reason }, 'intent elicitation refused by the cost caps');
+    reply.log.warn({ reason: error.reason }, 'intent model call refused by the cost caps');
     return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } });
   }
   throw error;
@@ -67,7 +82,7 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
 
 /**
  * Intent routes: draft an intent from a request, answer its questions, review
- * its examples, confirm it, and read it with its history. Everything is
+ * its examples, confirm it, plan its agents, and read it with its history. Everything is
  * scoped to the caller's organization; another organization's intent or
  * workspace answers 404.
  */
@@ -165,4 +180,32 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
     }
   });
   registerRouteDoc({ method: 'post', path: '/api/intents/{id}/confirm', summary: 'Confirm an intent\'s current version for building', tags: ['intents'], params: IdParamsSchema, body: ConfirmSchema });
+
+  app.post('/api/intents/:id/plan', { preHandler: WRITERS }, async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const params = parseParams(reply, IdParamsSchema, request.params);
+    if (!params.ok) return;
+    const parsed = parseBody(reply, PlanSchema, request.body);
+    if (!parsed.ok) return;
+    try {
+      return reply.send(await intents.plan(member.orgId, params.data.id, member.userId, parsed.data.seq));
+    } catch (error) {
+      return sendIntentError(reply, error);
+    }
+  });
+  registerRouteDoc({ method: 'post', path: '/api/intents/{id}/plan', summary: 'Plan the agents for an intent\'s confirmed version', tags: ['intents'], params: IdParamsSchema, body: PlanSchema });
+
+  app.get('/api/intents/:id/plan', async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const params = parseParams(reply, IdParamsSchema, request.params);
+    if (!params.ok) return;
+    try {
+      return reply.send({ plan: intents.latestPlan(member.orgId, params.data.id) });
+    } catch (error) {
+      return sendIntentError(reply, error);
+    }
+  });
+  registerRouteDoc({ method: 'get', path: '/api/intents/{id}/plan', summary: 'The newest plan of an intent, and whether it matches the confirmed version', tags: ['intents'], params: IdParamsSchema });
 }

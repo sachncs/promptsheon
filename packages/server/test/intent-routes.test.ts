@@ -3,9 +3,11 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { registerIntentRoutes } from '../src/routes/intent.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
-import { IntentService, type IntentView } from '../src/application/intent-service.js';
+import { IntentService, type IntentPlanView, type IntentView } from '../src/application/intent-service.js';
 import { ELICITATION_MAX_OUTPUT_TOKENS, IntentElicitationAgent } from '../src/agents/intent/elicitation.js';
+import { INTENT_PLANNER_MAX_OUTPUT_TOKENS, IntentPlanner } from '../src/agents/planner/intent-planner.js';
 import { IntentRepo } from '../src/repos/intent.js';
+import { hashIntentSpec, IntentSpecSchema } from '@promptsheon/shared';
 import { WorkspaceRepo } from '../src/repos/workspace.js';
 import { SpendGate } from '../src/hardening/cost-caps.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
@@ -33,12 +35,12 @@ describe('intent routes', () => {
     a = seedTenant(db, 'a');
     b = seedTenant(db, 'b');
     const workspaces = new WorkspaceRepo(db);
+    const config = buildTestConfig({ defaultProvider: 'anthropic', defaultModel: CLAUDE_MODEL_ID });
+    const spend = new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 2, capabilityDailyUsd: 2, ledger: new SqliteCostLedger(db) });
     const service = new IntentService({
       repo: new IntentRepo(db),
-      elicitor: new IntentElicitationAgent(buildTestConfig({ defaultProvider: 'anthropic', defaultModel: CLAUDE_MODEL_ID }), {
-        modelFactory: () => claudeModel(replay, ELICITATION_MAX_OUTPUT_TOKENS),
-        spend: new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 2, capabilityDailyUsd: 2, ledger: new SqliteCostLedger(db) }),
-      }),
+      elicitor: new IntentElicitationAgent(config, { modelFactory: () => claudeModel(replay, ELICITATION_MAX_OUTPUT_TOKENS), spend }),
+      planner: new IntentPlanner(config, { modelFactory: () => claudeModel(replay, INTENT_PLANNER_MAX_OUTPUT_TOKENS), spend }),
       workspaceInOrg: (workspaceId, organizationId) => workspaces.findByIdInOrg(workspaceId, organizationId) !== null,
     });
     app = Fastify({ logger: false });
@@ -100,6 +102,16 @@ describe('intent routes', () => {
     expect(new Set(versions.items.map((version) => version.hash)).size).toBe(versions.items.length);
     const listed = (await app.inject({ method: 'GET', url: `/api/intents?workspaceId=${a.workspaceId}` })).json<{ items: IntentView[] }>();
     expect(listed.items.map((item) => item.id)).toEqual([intent.id]);
+ 
+    // Plan the confirmed version: the plan is stored against it and read back as current.
+    expect((await app.inject({ method: 'GET', url: `/api/intents/${intent.id}/plan` })).json()).toEqual({ plan: null });
+    const planned = await post(`/api/intents/${intent.id}/plan`, { seq: intent.head.seq });
+    expect(planned.statusCode, planned.body).toBe(200);
+    const plan = planned.json<IntentPlanView>();
+    expect(plan).toMatchObject({ current: true, plan: { intentId: intent.id, intentSeq: intent.head.seq, intentHash: intent.head.hash } });
+    expect(plan.plan.nodes.length).toBeGreaterThanOrEqual(1);
+    expect(plan.plan.devCases.length + plan.plan.sealedCases.length).toBe(intent.head.spec.examples.length);
+    expect((await app.inject({ method: 'GET', url: `/api/intents/${intent.id}/plan` })).json()).toEqual({ plan });
   });
 
   it('refuses a change made from a stale version, and a review of an unknown example', async () => {
@@ -112,6 +124,12 @@ describe('intent routes', () => {
     expect(stale.statusCode).toBe(409);
     expect(stale.json()).toMatchObject({ error: { code: 'INTENT_CHANGED', headSeq: 2 } });
     expect((await post(`/api/intents/${intent.id}/confirm`, { seq: 1 })).statusCode).toBe(409);
+    // Only a confirmed version can be planned, and refusing that costs no model call.
+    const requestsSoFar = replay.requests.length;
+    const unconfirmed = await post(`/api/intents/${intent.id}/plan`, { seq: 2 });
+    expect(unconfirmed.statusCode).toBe(409);
+    expect(unconfirmed.json()).toMatchObject({ error: { code: 'INTENT_NOT_CONFIRMED', confirmedSeq: null } });
+    expect(replay.requests.length).toBe(requestsSoFar);
     expect((await post(`/api/intents/${intent.id}/examples/no-such-example`, { fromSeq: 2, decision: 'accept' })).statusCode).toBe(404);
     expect((await post(`/api/intents/${intent.id}/examples/${example.id}`, { fromSeq: 2, decision: 'correct' })).statusCode).toBe(422);
   });
@@ -125,17 +143,51 @@ describe('intent routes', () => {
     expect((await app.inject({ method: 'GET', url: `/api/intents/${intent.id}/versions` })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: `/api/intents?workspaceId=${a.workspaceId}` })).json()).toEqual({ items: [] });
     expect((await post(`/api/intents/${intent.id}/confirm`, { seq: 1 })).statusCode).toBe(404);
+    expect((await post(`/api/intents/${intent.id}/plan`, { seq: 1 })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/intents/${intent.id}/plan` })).statusCode).toBe(404);
     expect((await post('/api/intents', { workspaceId: a.workspaceId, request: REQUEST })).statusCode).toBe(404);
 
     caller = testOrgContext(a.orgId, 'viewer', a.userId);
     expect((await app.inject({ method: 'GET', url: `/api/intents/${intent.id}` })).statusCode).toBe(200);
     expect((await post('/api/intents', { workspaceId: a.workspaceId, request: REQUEST })).statusCode).toBe(403);
     expect((await post(`/api/intents/${intent.id}/confirm`, { seq: 1 })).statusCode).toBe(403);
+    expect((await post(`/api/intents/${intent.id}/plan`, { seq: 1 })).statusCode).toBe(403);
 
     caller = undefined;
     expect((await app.inject({ method: 'GET', url: `/api/intents/${intent.id}` })).statusCode).toBe(401);
     // None of the refused calls reached Claude.
     expect(replay.requests.length).toBe(requestsSoFar);
+  });
+
+  it('marks a plan out of date once a later version is confirmed, and refuses a plan for another version', () => {
+    const repo = new IntentRepo(db);
+    const spec = (goal: string) => IntentSpecSchema.parse({ goal, budget: { maxCostUsdPerRun: 0.01 } });
+    const version = (goal: string) => ({ hash: hashIntentSpec(spec(goal)), spec: spec(goal), restatement: goal, questions: [], cause: 'answered' as const, createdBy: a.userId, createdAt: '2026-12-11T00:00:00.000Z' });
+    const id = '00000000-0000-4000-8000-000000000001';
+    repo.create({ id, orgId: a.orgId, workspaceId: a.workspaceId, request: 'r', createdBy: a.userId, createdAt: '2026-12-11T00:00:00.000Z' }, version('first'));
+    repo.confirm(id, a.orgId, 1, '2026-12-11T00:00:00.000Z');
+    const plan = {
+      intentId: id, intentSeq: 1, intentHash: hashIntentSpec(spec('first')),
+      nodes: [{ id: 'one', name: 'One', description: '', goal: 'g', suggestedPrompt: 'p' }],
+      edges: [], splitReasons: {}, devCases: [], sealedCases: [], grantRequests: [],
+    };
+    // A plan must match the stored version's hash and belong to the caller's organization.
+    expect(() => repo.savePlan(a.orgId, { ...plan, intentHash: 'b'.repeat(64) }, a.userId, '2026-12-11T00:00:00.000Z')).toThrow();
+    expect(() => repo.savePlan(b.orgId, plan, a.userId, '2026-12-11T00:00:00.000Z')).toThrow();
+    repo.savePlan(a.orgId, plan, a.userId, '2026-12-11T00:00:00.000Z');
+    expect(repo.latestPlanInOrg(id, b.orgId)).toBeNull();
+
+    const service = new IntentService({
+      repo,
+      elicitor: { elicit: () => { throw new Error('not called'); }, refine: () => { throw new Error('not called'); } },
+      planner: { plan: () => { throw new Error('not called'); } },
+      workspaceInOrg: () => true,
+    });
+    expect(service.latestPlan(a.orgId, id)?.current).toBe(true);
+    repo.appendVersion(id, a.orgId, 1, version('second'));
+    repo.confirm(id, a.orgId, 2, '2026-12-11T00:00:01.000Z');
+    expect(service.latestPlan(a.orgId, id)).toMatchObject({ current: false, plan: { intentSeq: 1 } });
+    return expect(service.plan(a.orgId, id, a.userId, 1)).rejects.toMatchObject({ name: 'IntentNotConfirmedError', confirmedSeq: 2 });
   });
 
   it('validates requests before calling a model', async () => {

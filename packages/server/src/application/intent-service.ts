@@ -1,12 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { confirmationGaps, hashIntentSpec, IntentSpecSchema, type IntentConfirmationGap, type IntentSpec } from '@promptsheon/shared';
+import { confirmationGaps, hashIntentSpec, IntentSpecSchema, type IntentConfirmationGap, type IntentPlan, type IntentSpec } from '@promptsheon/shared';
 import type { ElicitationRound, IntentAnswer } from '../agents/intent/elicitation.js';
-import type { Intent, IntentRepo, IntentVersion, IntentVersionCause } from '../repos/intent.js';
+import type { Intent, IntentRepo, IntentVersion, IntentVersionCause, StoredIntentPlan } from '../repos/intent.js';
 
 /** The elicitation rounds the service drives; {@link IntentElicitationAgent} in production. */
 export interface IntentElicitor {
   elicit(organizationId: string, request: string): Promise<ElicitationRound>;
   refine(organizationId: string, previous: IntentSpec, answers: readonly IntentAnswer[]): Promise<ElicitationRound>;
+}
+
+/** Plans the agents for a confirmed intent version; {@link IntentPlanner} in production. */
+export interface IntentPlannerPort {
+  plan(organizationId: string, intent: { id: string; seq: number; spec: IntentSpec }): Promise<IntentPlan>;
+}
+
+/**
+ * The newest plan of an intent. `current` is false when the intent's
+ * confirmed version has moved on since, so the plan must be made again.
+ */
+export interface IntentPlanView extends StoredIntentPlan {
+  current: boolean;
 }
 
 /** How the user judged one proposed example. */
@@ -44,10 +57,19 @@ export class IntentNotConfirmableError extends Error {
   }
 }
 
+/** Planning was asked of an intent with no confirmed version, or of a version other than the confirmed one. */
+export class IntentNotConfirmedError extends Error {
+  constructor(readonly confirmedSeq: number | null) {
+    super(confirmedSeq === null ? 'the intent has no confirmed version to plan' : `only the confirmed version ${confirmedSeq} can be planned`);
+    this.name = 'IntentNotConfirmedError';
+  }
+}
+
 /** Dependencies of {@link IntentService}. */
 export interface IntentServiceDeps {
   repo: IntentRepo;
   elicitor: IntentElicitor;
+  planner: IntentPlannerPort;
   /** Whether a workspace belongs to an organization. */
   workspaceInOrg(workspaceId: string, organizationId: string): boolean;
   now?: () => Date;
@@ -121,6 +143,27 @@ export class IntentService {
     return withGaps(confirmed);
   }
 
+  /**
+   * Plan the agents for confirmed version `seq` and store the plan against
+   * that version. Planning the same version again replaces its plan.
+   */
+  async plan(organizationId: string, id: string, userId: string, seq: number): Promise<IntentPlanView> {
+    const intent = this.requireInOrg(organizationId, id);
+    if (intent.confirmedSeq === null || intent.confirmedSeq !== seq) throw new IntentNotConfirmedError(intent.confirmedSeq);
+    const version = intent.head.seq === seq ? intent.head : this.deps.repo.versionsInOrg(id, organizationId).find((candidate) => candidate.seq === seq);
+    if (!version) throw new IntentNotFoundError('intent version');
+    const plan = await this.deps.planner.plan(organizationId, { id, seq, spec: version.spec });
+    const stored = this.deps.repo.savePlan(organizationId, plan, userId, this.now().toISOString());
+    return { ...stored, current: this.isCurrent(id, organizationId, stored) };
+  }
+
+  /** The newest plan of the organization's intent, or null when it was never planned. */
+  latestPlan(organizationId: string, id: string): IntentPlanView | null {
+    this.requireInOrg(organizationId, id);
+    const stored = this.deps.repo.latestPlanInOrg(id, organizationId);
+    return stored ? { ...stored, current: this.isCurrent(id, organizationId, stored) } : null;
+  }
+
   /** The organization's intent with what still blocks confirming it. */
   get(organizationId: string, id: string): IntentView {
     return withGaps(this.requireInOrg(organizationId, id));
@@ -135,6 +178,10 @@ export class IntentService {
   versions(organizationId: string, id: string): IntentVersion[] {
     this.requireInOrg(organizationId, id);
     return this.deps.repo.versionsInOrg(id, organizationId);
+  }
+
+  private isCurrent(id: string, organizationId: string, stored: StoredIntentPlan): boolean {
+    return this.requireInOrg(organizationId, id).confirmedSeq === stored.plan.intentSeq;
   }
 
   private version(round: ElicitationRound, cause: IntentVersionCause, userId: string, createdAt: string) {

@@ -25,6 +25,11 @@
       "import": "./dist/src/intent-spec.js",
       "default": "./dist/src/intent-spec.js"
     },
+    "./intent-plan": {
+      "types": "./dist/src/intent-plan.d.ts",
+      "import": "./dist/src/intent-plan.js",
+      "default": "./dist/src/intent-plan.js"
+    },
     "./builtin-tools": {
       "types": "./dist/src/builtin-tools.d.ts",
       "import": "./dist/src/builtin-tools.js",

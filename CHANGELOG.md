@@ -49,6 +49,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step makes a new content-addressed version (`/versions`), names the version
   it was made from, and fails with 409 on a stale one. Confirmation is refused
   while open questions, unreviewed examples or missing criteria remain.
+- Intent plans: `POST /api/intents/:id/plan` plans the agents for an intent's
+  confirmed version (migration 093) and `GET /api/intents/:id/plan` reads the
+  newest plan back, marked out of date once a later version is confirmed. One
+  agent is the default; each further agent states why it is separate. The
+  user's accepted and corrected examples become the test cases, a fixed share
+  of them sealed so the planner never sees them, and the intent's permissions
+  become grant requests. A design Claude cannot repair fails with 422
+  `PLAN_FAILED` and its reason rather than a made-up plan.
+- The Intents page (under Build) takes a request through drafting, questions,
+  example review, confirmation and planning in the browser.
 - `GET /api/admin/schema` reports, to admins only, the database's schema
   version, the version the running server serves, and whether they match.
 - Prompt-cache report per capability. The cost ledger now keeps each call's

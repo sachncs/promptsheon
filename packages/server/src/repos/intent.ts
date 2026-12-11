@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { canonicalJson, IntentImpactSchema, IntentSpecSchema, type IntentSpec } from '@promptsheon/shared';
+import { canonicalJson, IntentImpactSchema, IntentPlanSchema, IntentSpecSchema, type IntentPlan, type IntentSpec } from '@promptsheon/shared';
 
 /** What made a version of an intent. */
 export type IntentVersionCause = 'elicited' | 'answered' | 'example-reviewed';
@@ -37,6 +37,15 @@ export interface Intent {
   updatedAt: string;
   head: IntentVersion;
 }
+
+/** A stored plan and who made it, for the intent version named in `plan.intentSeq`. */
+export interface StoredIntentPlan {
+  plan: IntentPlan;
+  createdBy: string;
+  createdAt: string;
+}
+
+const PlanRowSchema = z.object({ plan_json: z.string(), created_by: z.string(), created_at: z.string() });
 
 /** A version to append, with its content address already computed. */
 export type NewIntentVersion = Omit<IntentVersion, 'seq'>;
@@ -142,6 +151,30 @@ export class IntentRepo {
   versionsInOrg(id: string, orgId: string): IntentVersion[] {
     return this.db.prepare(`SELECT v.* FROM intent_versions v JOIN intents i ON i.id = v.intent_id
       WHERE v.intent_id = ? AND i.org_id = ? ORDER BY v.seq`).all(id, orgId).map(toVersion);
+  }
+
+  /**
+   * Store the plan for the version it names, replacing an earlier plan of
+   * that version. The caller has checked the intent belongs to `orgId`.
+   */
+  savePlan(orgId: string, plan: IntentPlan, createdBy: string, createdAt: string): StoredIntentPlan {
+    const stored = this.db.prepare(`INSERT INTO intent_plans (intent_id, seq, intent_hash, plan_json, created_by, created_at)
+      SELECT v.intent_id, v.seq, ?, ?, ?, ? FROM intent_versions v JOIN intents i ON i.id = v.intent_id
+      WHERE v.intent_id = ? AND v.seq = ? AND i.org_id = ? AND v.hash = ?
+      ON CONFLICT (intent_id, seq) DO UPDATE SET intent_hash = excluded.intent_hash, plan_json = excluded.plan_json,
+        created_by = excluded.created_by, created_at = excluded.created_at`)
+      .run(plan.intentHash, canonicalJson(plan), createdBy, createdAt, plan.intentId, plan.intentSeq, orgId, plan.intentHash);
+    if (stored.changes === 0) throw new Error(`intent ${plan.intentId} has no version ${plan.intentSeq} with the planned hash`);
+    return { plan, createdBy, createdAt };
+  }
+
+  /** The plan of the organization's intent `id` for its newest planned version, or null. */
+  latestPlanInOrg(id: string, orgId: string): StoredIntentPlan | null {
+    const row = this.db.prepare(`SELECT p.plan_json, p.created_by, p.created_at FROM intent_plans p JOIN intents i ON i.id = p.intent_id
+      WHERE p.intent_id = ? AND i.org_id = ? ORDER BY p.seq DESC LIMIT 1`).get(id, orgId);
+    if (row === undefined) return null;
+    const parsed = PlanRowSchema.parse(row);
+    return { plan: IntentPlanSchema.parse(JSON.parse(parsed.plan_json)), createdBy: parsed.created_by, createdAt: parsed.created_at };
   }
 
   private insertVersion(id: string, seq: number, version: NewIntentVersion): void {

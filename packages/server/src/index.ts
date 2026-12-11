@@ -65,6 +65,7 @@ import { createKnowledgeToolAdapters } from './tools/knowledge.js';
 import { KnowledgeService } from './application/knowledge-service.js';
 import { KnowledgeCuratorAgent } from './agents/knowledge/curator.js';
 import { IntentElicitationAgent } from './agents/intent/elicitation.js';
+import { IntentPlanner } from './agents/planner/intent-planner.js';
 import { IntentService } from './application/intent-service.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { LlmResponseCacheRepo } from './repos/llm-response-cache.js';
@@ -470,6 +471,7 @@ async function main() {
     intentService: new IntentService({
       repo: repos.intent,
       elicitor: new IntentElicitationAgent(config, { spend: spendGate }),
+      planner: new IntentPlanner(config, { spend: spendGate }),
       workspaceInOrg: (workspaceId, organizationId) => repos.workspace.findByIdInOrg(workspaceId, organizationId) !== null,
     }),
     knowledgeDeps: {

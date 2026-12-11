@@ -635,6 +635,16 @@
       "path": "/api/intents/:id/confirm"
     },
     {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "POST",
+      "path": "/api/intents/:id/plan"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "GET",
+      "path": "/api/intents/:id/plan"
+    },
+    {
       "file": "packages/server/src/routes/knowledge.ts",
       "method": "GET",
       "path": "/api/knowledge/concepts"
@@ -1693,7 +1703,8 @@
     "packages/shared/db/migrations/089_tool_call_intents.up.sql",
     "packages/shared/db/migrations/090_cost_reconciliations.up.sql",
     "packages/shared/db/migrations/091_cost_ledger_prompt_tokens.up.sql",
-    "packages/shared/db/migrations/092_intents.up.sql"
+    "packages/shared/db/migrations/092_intents.up.sql",
+    "packages/shared/db/migrations/093_intent_plans.up.sql"
   ],
   "frontendRoutes": [
     {
