@@ -1,5 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Agent } from '@strands-agents/sdk';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -7,6 +6,7 @@ import type { ClaudeReplay } from '../evals/claude-replay.js';
 import { invokeAgent, isUnusableAnswer, ModelRefusedError, ModelTruncatedError } from '../src/agents/model-call.js';
 import { extractText } from '../src/agents/utils.js';
 import { claudeModel, startClaude } from './helpers/claude.js';
+import { codeOf, sourceFiles } from './helpers/source-scan.js';
 
 let replay: ClaudeReplay;
 beforeAll(async () => { replay = await startClaude('model-call'); });
@@ -79,19 +79,10 @@ const NON_AGENT_CALLS: ReadonlyArray<readonly [file: string, receiver: string]> 
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const CALL = /([\w.!]+)\.(invoke|stream)\(/g;
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
-    return entry.name.endsWith('.ts') ? [path] : [];
-  });
-}
-
 describe('model call contract', () => {
   it('invokes Strands agents only through invokeAgent', () => {
     const found = sourceFiles(SRC).flatMap((path) => {
-      const code = readFileSync(path, 'utf8').split('\n').filter((line) => !/^\s*(\/\/|\*)/.test(line)).join('\n');
-      return [...code.matchAll(CALL)].map((match) => `${relative(SRC, path)} ${match[1]}.${match[2]}`);
+      return [...codeOf(path).matchAll(CALL)].map((match) => `${relative(SRC, path)} ${match[1]}.${match[2]}`);
     });
     const allowed = NON_AGENT_CALLS.map(([file, receiver]) => `${file} ${receiver}`);
     expect(found.filter((call) => !allowed.includes(call)), 'invoke Strands agents with invokeAgent() from src/agents/model-call.ts').toEqual([]);
