@@ -18,6 +18,8 @@ export const EVIDENCE_EVENT_TYPES = [
   'context.lost',
   /** A watchdog ended part of a run, such as a node repeating the same tool call. */
   'watchdog.tripped',
+  /** A server secret appeared where it would have left the run, and that output was withheld. */
+  'secret.leaked',
 ] as const;
 
 /** An event type from {@link EVIDENCE_EVENT_TYPES}. */

@@ -811,6 +811,12 @@ export class ManifestGraphExecutor {
 
         const redactedOutput = postCheck.redactedValues[0];
         const finalOutput = typeof redactedOutput === 'string' ? redactedOutput : outputText;
+        // Output is checkpointed, stored on the trace and passed downstream, so
+        // a server secret in it would leave the run however it got there.
+        if (findEgressLeak({ output: finalOutput }, '', this.deps.canaryStrings ?? []) === 'canary') {
+          this.recordEvidence(options, manifestHash, node.id, 'secret.leaked', { where: 'node-output', outputHash: hashTelemetry(finalOutput) });
+          throw new NodeBlockedError('output withheld: it contains a server secret');
+        }
         const latencyMs = Date.now() - nodeStartedAt;
         const { costUsd: cost, totalTokens } = trace.nodeResults[node.id]!;
 
@@ -1194,7 +1200,7 @@ export class ManifestGraphExecutor {
     options: ExecuteOptions,
     agentHash: string,
     stepId: string,
-    eventType: 'model.called' | 'tool.called' | 'permission.decided' | 'guardrail.decided' | 'context.lost' | 'watchdog.tripped' | 'error.observed',
+    eventType: 'model.called' | 'tool.called' | 'permission.decided' | 'guardrail.decided' | 'context.lost' | 'watchdog.tripped' | 'secret.leaked' | 'error.observed',
     payload: Record<string, unknown>,
   ): void {
     try {

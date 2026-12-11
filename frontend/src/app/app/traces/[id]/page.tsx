@@ -185,7 +185,7 @@ export default function TraceDetailPage() {
 }
 
 /** Events that mean a run lost information or was stopped by a watchdog, shown as warnings. */
-const WARNING_EVIDENCE = new Set(['context.lost', 'watchdog.tripped', 'error.observed']);
+const WARNING_EVIDENCE = new Set(['context.lost', 'watchdog.tripped', 'secret.leaked', 'error.observed']);
 
 function evidenceStatus(eventType: string): StatusKind {
   if (eventType.endsWith('failed')) return 'error';

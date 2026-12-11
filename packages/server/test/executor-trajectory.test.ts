@@ -352,6 +352,22 @@ describe('ManifestGraphExecutor guardrails and blocks', () => {
     expect(kinds()).toContain('node_failed');
   });
 
+  it('withholds a node output that contains a server secret, recording the leak without the secret', async () => {
+    const checkpoints = new MemoryCheckpoints();
+    const evidence = new RecordingEvidence();
+    const { executor } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay), canaryStrings: ['the secret is 42'], evidence });
+    const manifest = buildManifest([claudeNode('a', SAY_SECRET), claudeNode('b', SAY_OK)], [{ from: 'a', to: 'b', mapping: {} }]);
+
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints });
+
+    expect(trace.nodeResults['a']).toMatchObject({ status: 'failed', output: '', error: 'output withheld: it contains a server secret' });
+    expect(trace.nodeResults['b']).toMatchObject({ status: 'skipped', output: '' });
+    expect(checkpoints.saved.map((entry) => [entry.stepId, entry.state])).toEqual([['a', 'failed']]);
+    const leaks = evidence.events.filter((event) => event.eventType === 'secret.leaked');
+    expect(leaks).toHaveLength(1);
+    expect(JSON.stringify(evidence.events)).not.toContain('the secret is 42');
+  });
+
   it('writes a failed checkpoint and emits node_failed when a pre-guardrail blocks', async () => {
     const checkpoints = new MemoryCheckpoints();
     const { executor, kinds } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay) });
