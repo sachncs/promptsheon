@@ -22,6 +22,8 @@ export const EVIDENCE_EVENT_TYPES = [
   'watchdog.tripped',
   /** A server secret appeared where it would have left the run, and that output was withheld. */
   'secret.leaked',
+  /** A completed run's output was offered to the agent's memory: whether it was kept, quarantined or refused, never the output. */
+  'memory.written',
 ] as const;
 
 /** An event type from {@link EVIDENCE_EVENT_TYPES}. */

@@ -12,6 +12,7 @@ import type { AgentPermissions, CheckpointPort, ToolAuthorizer, ToolRegistry } f
 import type { EvidenceRecorder } from '../observability/evidence-sink.js';
 import type { EvidenceRepo } from '../repos/evidence.js';
 import { recordGaps, type AttemptOutcome } from './record-completeness.js';
+import type { AgentMemoryService } from './agent-memory-service.js';
 import type { TraceRepo } from '../repos/trace.js';
 import type { UserQuotaRepo, UserQuotaViolation } from '../repos/user-quota.js';
 
@@ -66,6 +67,7 @@ interface ManifestRunner {
     signal?: AbortSignal;
     checkpoints?: CheckpointPort;
     maxCostUsd?: number;
+    memory?: readonly string[];
   }): Promise<unknown>;
 }
 
@@ -105,6 +107,8 @@ export class DurableExecutionService {
     private readonly logger?: { warn(data: Record<string, unknown>, message: string): void },
     /** Reads an attempt's evidence back so a run with an incomplete record is caught. */
     private readonly evidenceReader?: Pick<EvidenceRepo, 'listByTrace'>,
+    /** Keeps and recalls agent memory as each specification's memory policy asks; without it, no run has memory. */
+    private readonly memory?: AgentMemoryService,
   ) {}
 
   enqueue(input: {
@@ -362,6 +366,10 @@ export class DurableExecutionService {
       }
       const manifest = toManifest(record);
       const { permissions, capabilities } = record.specification;
+      const memoryOwner = this.memory?.ownerOf(record.specification, {
+        organizationId: job.organizationId, workspaceId: job.workspaceId, agentHash: job.agentHash, actorId: job.actorId ?? null,
+      });
+      const recalled = memoryOwner ? this.memory!.recall(memoryOwner) : [];
       const result = await this.runner.execute(job.agentHash, manifest, {
         executionId: job.id,
         inputs,
@@ -376,6 +384,7 @@ export class DurableExecutionService {
         checkpoints: context.checkpoint,
         // Enforced before every model call, so a run stops at its budget instead of failing after it.
         maxCostUsd: record.specification.resourceBudget.maxCostUsd,
+        ...(recalled.length > 0 ? { memory: recalled } : {}),
       });
       returned = result;
       const totals = executionTotals(result);
@@ -415,6 +424,15 @@ export class DurableExecutionService {
       // A run whose record has gaps is quarantined: its output is withheld and the job fails.
       const gaps = this.recordGapsOf('completed', result, job, traceRunId);
       if (gaps.length > 0) throw new RecordIncompleteError(gaps);
+      // Only a gap-free completed run reaches memory.
+      if (memoryOwner) {
+        const written = this.memory!.remember(memoryOwner, job.id, result, record.specification.memoryPolicy.retentionSeconds);
+        this.recordEvidence({ eventType: 'memory.written', job, payload: { scope: memoryOwner.scope, ...written }, traceRunId });
+        if (!written.stored && written.reason === 'secret') {
+          this.recordEvidence({ eventType: 'secret.leaked', job, payload: { where: 'agent-memory' }, traceRunId });
+        }
+        await this.evidence?.flush();
+      }
       if (traceRunId) this.traces?.finalize(traceRunId, 'success', { tokens: totals.totalTokens, costUsd: totals.costUsd });
       this.scheduleAutoEval(traceRunId);
       if (quotaReserved) this.quotas?.releaseForJob(job.id);
@@ -474,7 +492,7 @@ export class DurableExecutionService {
   }
 
   private recordEvidence(input: {
-    eventType: 'execution.started' | 'execution.completed' | 'execution.failed' | 'execution.cancelled' | 'permission.decided' | 'resource.consumed' | 'error.observed';
+    eventType: 'execution.started' | 'execution.completed' | 'execution.failed' | 'execution.cancelled' | 'permission.decided' | 'resource.consumed' | 'memory.written' | 'secret.leaked' | 'error.observed';
     job: ExecutionJob;
     payload: unknown;
     traceRunId?: string;

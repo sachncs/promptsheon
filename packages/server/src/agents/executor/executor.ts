@@ -235,6 +235,8 @@ class NodeBlockedError extends Error {
 export interface ExecuteOptions {
   executionId: string;
   inputs: Record<string, unknown>;
+  /** The agent's memory of earlier runs, oldest first; each node reads it as labelled data. */
+  memory?: readonly string[];
   userId?: string;
   environment?: string;
   traceId?: string;
@@ -593,10 +595,11 @@ export class ManifestGraphExecutor {
 
         const redactedInputs = preCheck.redactedValues[0];
         const inputsJson = typeof redactedInputs === 'string' ? redactedInputs : JSON.stringify(options.inputs);
-        const prompt = buildNodePrompt(node, inputsJson, upstream);
+        const memory = options.memory ?? [];
+        const prompt = buildNodePrompt(node, inputsJson, upstream, memory);
         const taintedSources = new Set(upstream.map((entry) => entry.source).filter((source) => trace.nodeResults[source]?.tainted === true));
         this.recordEvidence(options, manifestHash, node.id, 'context.assembled', {
-          segments: describeNodeContext(node, inputsJson, upstream, taintedSources, hashTelemetry),
+          segments: describeNodeContext(node, inputsJson, upstream, taintedSources, hashTelemetry, memory),
         });
 
         // Red-team scan: any configured pattern matching the inputs or an upstream output blocks
@@ -805,7 +808,7 @@ export class ManifestGraphExecutor {
           let invocation: AgentResult | undefined;
           try {
             invocation = await providerLimiter.run(
-              () => breaker.execute(() => invokeAgent(agent, buildNodeUserMessage(node, inputsJson, upstream), { role: `node ${node.id}`, ...(limits ? { limits } : {}), cancelSignal: nodeSignal })),
+              () => breaker.execute(() => invokeAgent(agent, buildNodeUserMessage(node, inputsJson, upstream, memory), { role: `node ${node.id}`, ...(limits ? { limits } : {}), cancelSignal: nodeSignal })),
               nodeSignal,
             );
           } finally {

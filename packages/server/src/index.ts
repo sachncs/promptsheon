@@ -38,6 +38,7 @@ import { ExecutionService } from './application/execution-service.js';
 import { GoalEvolutionJobs } from './application/goal-evolution-jobs.js';
 import { selectByCanary } from './application/canary-routing.js';
 import { serverSecretMarkers } from './security/secret-markers.js';
+import { AgentMemoryService } from './application/agent-memory-service.js';
 import { AutoEval } from './observability/auto-eval.js';
 import { SpendGate } from './hardening/cost-caps.js';
 import { EVAL_JUDGE_CAPABILITY } from './routes/eval.js';
@@ -273,6 +274,7 @@ async function main() {
     Math.random,
     app.log,
     repos.evidence,
+    new AgentMemoryService(repos.agentMemory, secretMarkers),
   );
   const goalEvolver = new GoalBasedEvolutionAgent({
     config,

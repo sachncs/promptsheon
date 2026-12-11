@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeNodeContext, resolveEdgeInputs } from '../src/agents/executor/prompt.js';
+import { MEMORY_HEADING, buildNodeUserMessage, describeNodeContext, resolveEdgeInputs } from '../src/agents/executor/prompt.js';
 import { claudeNode } from './helpers/executor-harness.js';
 
 const length = (text: string): string => `len:${text.length}`;
@@ -22,5 +22,20 @@ describe('describeNodeContext', () => {
 
   it('names the upstream node, not the name a mapping delivers the value under', () => {
     expect(upstream.map((entry) => [entry.source, entry.name])).toEqual([['a', 'a'], ['b', 'notes']]);
+  });
+
+  it('places memory of earlier runs after the user input as model output, oldest first', () => {
+    expect(describeNodeContext(node, '{}', [], new Set(), length, ['earlier', 'later']).map((segment) => [segment.source, segment.trust]))
+      .toEqual([['system-prompt', 'authored'], ['user-input', 'caller'], ['memory:1', 'model-output'], ['memory:2', 'model-output']]);
+  });
+});
+
+describe('buildNodeUserMessage', () => {
+  const node = claudeNode('c', 'You are a reviewer.');
+
+  it('labels memory of earlier runs as data and leaves a message without memory unchanged', () => {
+    expect(buildNodeUserMessage(node, '{}', [], ['earlier', 'later']))
+      .toBe(`# User input\n{}\n\n${MEMORY_HEADING}\n## Run 1\nearlier\n\n## Run 2\nlater`);
+    expect(buildNodeUserMessage(node, '{}', [], [])).toBe('# User input\n{}');
   });
 });

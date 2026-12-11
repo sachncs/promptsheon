@@ -109,6 +109,21 @@ a single-call node estimates its prompt. A call projected over the budget is
 not sent: the node fails and a `watchdog.tripped` event of kind
 `input-budget` records the projected count and the limit.
 
+`memoryPolicy` gives an agent memory of its earlier runs. `session` memory
+is kept per agent version and caller, and a run with no caller has none;
+`persistent` memory is shared by every caller of the agent version. Only a
+completed run with a complete evidence record is offered to memory: its
+output is stored verbatim with its hash and run id, so it stays backed by
+the run it came from, and one whose content no longer matches its hash is
+never read back. Output containing a server secret is not stored; output of
+a run that read a flagged tool result is stored quarantined and never read
+back. A run reads the newest five kept memories, oldest first, in a
+section labelled as data, and `context.assembled` lists each as a
+`memory:<n>` segment. Memories expire after `retentionSeconds` (0 keeps
+them), and each write deletes the organization's expired ones. Every write
+records a `memory.written` event: kept, quarantined or refused, never the
+output.
+
 To see what a set of permissions would allow before giving them to an
 agent, open **Permissions** in the app, or `POST /api/permissions/simulate`
 with `tools`, `network`, `filesystem` and `secrets`: it returns the decision

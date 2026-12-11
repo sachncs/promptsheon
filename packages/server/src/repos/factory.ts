@@ -48,6 +48,7 @@ import type { AgentSpecificationRepo } from './agent-specification.js';
 import { ExecutionJobRepo } from './execution-job.js';
 import { ExecutionCheckpointRepo } from './execution-checkpoint.js';
 import { ConversationSessionRepo } from './conversation-session.js';
+import { AgentMemoryRepo } from './agent-memory.js';
 import { RunEventRepo } from './run-event.js';
 import { CostReconciliationRepo } from './cost-reconciliation.js';
 import { EvolutionLeaseRepo } from './evolution-lease.js';
@@ -117,6 +118,7 @@ export interface Repos {
   executionJob: ExecutionJobRepo;
   executionCheckpoint: ExecutionCheckpointRepo;
   conversationSession: ConversationSessionRepo;
+  agentMemory: AgentMemoryRepo;
   runEvent: RunEventRepo;
   costReconciliation: CostReconciliationRepo;
   evolutionLease: EvolutionLeaseRepo;
@@ -190,6 +192,7 @@ export function buildRepos(db: Database.Database): Repos {
     executionJob: new ExecutionJobRepo(db),
     executionCheckpoint: new ExecutionCheckpointRepo(db),
     conversationSession: new ConversationSessionRepo(db),
+    agentMemory: new AgentMemoryRepo(db),
     runEvent: new RunEventRepo(db),
     costReconciliation: new CostReconciliationRepo(db),
     evolutionLease: new EvolutionLeaseRepo(db),

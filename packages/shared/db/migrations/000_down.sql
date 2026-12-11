@@ -1,4 +1,5 @@
 -- Down migration: drop all tables (for testing).
+DROP TABLE IF EXISTS agent_memories;
 DROP TABLE IF EXISTS cost_reconciliations;
 DROP TABLE IF EXISTS intent_grant_requests;
 DROP TABLE IF EXISTS intent_builds;
