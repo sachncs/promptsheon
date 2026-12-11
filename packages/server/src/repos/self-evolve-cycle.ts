@@ -108,9 +108,9 @@ export class SelfEvolveCycleRepo {
     const id = randomUUID();
     try {
       this.db.prepare(
-        `INSERT INTO self_evolve_cycles (id, org_id, capability_id, trigger, status, release_id, source_hash, started_at)
-         VALUES (?, ?, ?, ?, 'running', ?, ?, ?)`,
-      ).run(id, input.organizationId, input.capabilityId, input.trigger, input.releaseId, input.sourceHash, this.now());
+        `INSERT INTO self_evolve_cycles (id, org_id, capability_id, trigger, status, release_id, source_hash, started_at, heartbeat_at)
+         VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)`,
+      ).run(id, input.organizationId, input.capabilityId, input.trigger, input.releaseId, input.sourceHash, this.now(), this.now());
     } catch (error) {
       if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
         throw new SelfEvolveCycleInProgressError(input.capabilityId);
@@ -170,15 +170,24 @@ export class SelfEvolveCycleRepo {
     ).get(capabilityId, organizationId, releaseId)).n;
   }
 
+  /** Records that a running cycle's process is alive. Returns false once the cycle is no longer running. */
+  heartbeat(id: string): boolean {
+    return this.db.prepare("UPDATE self_evolve_cycles SET heartbeat_at = ? WHERE id = ? AND status = 'running'")
+      .run(this.now(), id).changes === 1;
+  }
+
   /**
-   * Marks every running cycle failed. Called once at startup: a cycle runs
-   * in-process, so one still marked running after a restart can never finish.
+   * Marks failed every running cycle whose heartbeat is older than
+   * `staleAfterMs`. A cycle runs in the process that started it, so one whose
+   * process stopped beating can never finish; a cycle another live replica is
+   * running keeps beating and is left alone.
    *
    * @returns the number of cycles reconciled.
    */
-  failInterrupted(): number {
+  failInterrupted(staleAfterMs: number): number {
     return this.db.prepare(
-      "UPDATE self_evolve_cycles SET status = 'failed', error = 'interrupted by a server restart', finished_at = ? WHERE status = 'running'",
-    ).run(this.now()).changes;
+      `UPDATE self_evolve_cycles SET status = 'failed', error = 'interrupted: the server running it stopped', finished_at = ?
+       WHERE status = 'running' AND COALESCE(heartbeat_at, started_at) < ?`,
+    ).run(this.now(), this.now() - staleAfterMs).changes;
   }
 }

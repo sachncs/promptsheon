@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import type { AppConfig, Manifest, MutationProposal } from '@promptsheon/shared';
 import type { EvolutionOptions, EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
-import { SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
+import { SELF_EVOLVE_STALE_AFTER_MS, SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
 import { CapabilityRepo } from '../src/repos/capability.js';
 import { DatasetRepo } from '../src/repos/dataset.js';
 import { ReleaseRepo } from '../src/repos/release.js';
@@ -226,11 +226,27 @@ describe('self-evolve', () => {
       expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'dataset_missing', datasetId: 'missing-ds' } });
     });
 
-    it('marks cycles left running by a restart as failed', () => {
+    it('fails a running cycle only once its heartbeat is stale, so a live replica keeps its cycle', () => {
       evolver.hold();
       service.start(CAP, ORG, 'manual');
-      expect(new SelfEvolveCycleRepo(db).failInterrupted()).toBe(1);
-      expect(service.state(CAP, ORG)).toMatchObject({ status: 'failed', lastError: 'interrupted by a server restart' });
+      const repo = cycles;
+
+      // Another replica starting now must not fail a cycle whose heartbeat is fresh.
+      expect(repo.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toBe(0);
+      expect(service.state(CAP, ORG)).toMatchObject({ status: 'running' });
+
+      // A beat keeps it alive past the threshold measured from its start.
+      now += SELF_EVOLVE_STALE_AFTER_MS - 1;
+      const cycleId = service.state(CAP, ORG)?.lastCycle?.id ?? '';
+      expect(repo.heartbeat(cycleId)).toBe(true);
+      now += SELF_EVOLVE_STALE_AFTER_MS - 1;
+      expect(repo.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toBe(0);
+
+      // Once its server stops beating, the cycle is reconciled as interrupted.
+      now += 2;
+      expect(repo.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toBe(1);
+      expect(service.state(CAP, ORG)).toMatchObject({ status: 'failed', lastError: 'interrupted: the server running it stopped' });
+      expect(repo.heartbeat(cycleId)).toBe(false);
       evolver.release();
     });
   });

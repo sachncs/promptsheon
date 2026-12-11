@@ -1614,7 +1614,8 @@
     "packages/shared/db/migrations/078_alert_organization.up.sql",
     "packages/shared/db/migrations/079_manifest_organization.up.sql",
     "packages/shared/db/migrations/080_retire_simulator.up.sql",
-    "packages/shared/db/migrations/081_incoming_webhooks.up.sql"
+    "packages/shared/db/migrations/081_incoming_webhooks.up.sql",
+    "packages/shared/db/migrations/082_self_evolve_heartbeat.up.sql"
   ],
   "frontendRoutes": [
     {

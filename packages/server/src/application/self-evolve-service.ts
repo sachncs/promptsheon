@@ -63,6 +63,16 @@ export interface SelfEvolveLogger {
 }
 
 /** Collaborators of {@link SelfEvolveService}. */
+/** How often a running cycle records that its process is alive. */
+export const SELF_EVOLVE_HEARTBEAT_MS = 15_000;
+
+/**
+ * Age of the last heartbeat after which a running cycle is taken to be
+ * interrupted: four missed beats, so a briefly blocked event loop is not
+ * mistaken for a stopped server.
+ */
+export const SELF_EVOLVE_STALE_AFTER_MS = 4 * SELF_EVOLVE_HEARTBEAT_MS;
+
 export interface SelfEvolveServiceDeps {
   config: Pick<AppConfig, 'selfEvolve'>;
   capabilities: { findByIdInOrg(id: string, organizationId: string): Capability | null };
@@ -198,10 +208,20 @@ export class SelfEvolveService {
 
   private async run(cycle: SelfEvolveCycle, hash: string, manifest: Manifest, options: EvolutionOptions): Promise<void> {
     let outcome: SelfEvolveCycleOutcome;
+    const heartbeat = setInterval(() => {
+      try {
+        this.deps.cycles.heartbeat(cycle.id);
+      } catch (error) {
+        this.deps.logger.error({ err: error, cycleId: cycle.id }, 'self-evolve cycle heartbeat could not be recorded');
+      }
+    }, SELF_EVOLVE_HEARTBEAT_MS);
+    heartbeat.unref();
     try {
       outcome = toOutcome(await this.deps.evolver.evolve(hash, manifest, options));
     } catch (error) {
       outcome = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      clearInterval(heartbeat);
     }
     try {
       this.deps.cycles.finish(cycle.id, outcome);

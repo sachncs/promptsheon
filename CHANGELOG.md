@@ -89,6 +89,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A server that started marked failed every self-evolve cycle then running,
+  including cycles that another live replica sharing the database was still
+  running. A running cycle now beats a heartbeat every 15 seconds, and only a
+  cycle that has missed four beats is failed; the check also repeats while
+  the server runs, so a crashed replica's cycle no longer blocks its
+  capability until the next restart (migration 082).
 - Cancelling a durable execution that a worker in another process was
   running took effect only at that worker's next lease renewal, up to about
   100 seconds later, and the agent kept calling tools meanwhile. A running

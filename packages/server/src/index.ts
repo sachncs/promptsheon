@@ -25,7 +25,7 @@ import { buildSelfEvolveScheduleHandler } from './scheduler/self-evolve-schedule
 import { buildEvalScheduleHandler, buildReleaseRotationScheduleHandler } from './scheduler/release-schedules.js';
 import { ReleaseEvaluationRunner } from './application/release-evaluation-runner.js';
 import { CanaryRotationService } from './application/canary-rotation-service.js';
-import { SelfEvolveService } from './application/self-evolve-service.js';
+import { SELF_EVOLVE_HEARTBEAT_MS, SELF_EVOLVE_STALE_AFTER_MS, SelfEvolveService } from './application/self-evolve-service.js';
 import { ReasoningCompiler } from './agents/compiler/compiler.js';
 import { IdeaPlannerAgent } from './agents/planner/index.js';
 import { ManifestGraphExecutor } from './agents/executor/index.js';
@@ -271,8 +271,21 @@ async function main() {
     goalEvolutionRepo: repos.goalEvolution,
     spend: spendGate,
   });
-  const interruptedCycles = repos.selfEvolveCycle.failInterrupted();
-  if (interruptedCycles > 0) app.log.warn({ interruptedCycles }, 'self-evolve cycles interrupted by the previous shutdown were marked failed');
+  // Cycles whose server stopped beating are failed now and then every
+  // heartbeat period, so a crashed replica's cycle does not block its
+  // capability; cycles other live replicas run keep beating and are kept.
+  const reconcileInterruptedCycles = (): void => {
+    try {
+      const interruptedCycles = repos.selfEvolveCycle.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS);
+      if (interruptedCycles > 0) app.log.warn({ interruptedCycles }, 'self-evolve cycles whose server stopped were marked failed');
+    } catch (error) {
+      app.log.error({ err: error }, 'interrupted self-evolve cycles could not be reconciled');
+    }
+  };
+  reconcileInterruptedCycles();
+  const cycleReconcileTimer = setInterval(reconcileInterruptedCycles, SELF_EVOLVE_HEARTBEAT_MS);
+  cycleReconcileTimer.unref();
+  app.addHook('onClose', async () => { clearInterval(cycleReconcileTimer); });
   const selfEvolve = new SelfEvolveService({
     config,
     capabilities: repos.capability,
