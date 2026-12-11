@@ -3,6 +3,7 @@ export * from './validation.js';
 export * from './cas/index.js';
 export * from './sse.js';
 export * from './errors.js';
+export * from './canonical-json.js';
 export * from './agent-specification.js';
 export * from './execution-state.js';
 export * from './db-migrate.js';

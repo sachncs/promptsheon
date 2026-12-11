@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { canonicalJson, canonicalSha256 } from './canonical-json.js';
 
 /** The schema version encoded into every agent specification. */
 export const AGENT_SPECIFICATION_VERSION = '1.0' as const;
@@ -109,30 +109,12 @@ export const AgentSpecificationSchema = z.strictObject({
 /** A validated agent specification inferred from {@link AgentSpecificationSchema}. */
 export type AgentSpecification = z.infer<typeof AgentSpecificationSchema>;
 
-const MAX_CANONICAL_DEPTH = 64;
-
 /** Canonical JSON is the hash input: sorted keys, NFC strings, and no whitespace. */
 export function canonicalizeSpecification(specification: AgentSpecification): string {
-  const parsed = AgentSpecificationSchema.parse(specification);
-  return JSON.stringify(sortCanonicalValue(parsed, 0));
+  return canonicalJson(AgentSpecificationSchema.parse(specification));
 }
 
 /** Compute the documented SHA-256 content address of an agent specification. */
 export function hashAgentSpecification(specification: AgentSpecification): string {
-  return createHash('sha256').update(canonicalizeSpecification(specification), 'utf8').digest('hex');
-}
-
-function sortCanonicalValue(value: unknown, depth: number): unknown {
-  if (depth > MAX_CANONICAL_DEPTH) throw new Error('agent specification exceeds maximum nesting depth');
-  if (typeof value === 'string') return value.normalize('NFC').replace(/\r\n?/g, '\n');
-  if (Array.isArray(value)) return value.map((item) => sortCanonicalValue(item, depth + 1));
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    return Object.fromEntries(
-      Object.keys(record)
-        .sort()
-        .map((key) => [key, sortCanonicalValue(record[key], depth + 1)]),
-    );
-  }
-  return value;
+  return canonicalSha256(AgentSpecificationSchema.parse(specification));
 }

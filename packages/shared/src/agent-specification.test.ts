@@ -51,3 +51,16 @@ describe('AgentSpecification', () => {
     expect(canonicalizeSpecification(first)).toContain('You are precise.');
   });
 });
+
+describe('agent specification content address', () => {
+  it('stays the documented value, so stored specifications keep their address', () => {
+    const specification = AgentSpecificationSchema.parse({
+      role: 'Triage',
+      objective: 'Label emails\r\nquickly',
+      prompt: { system: 'Be terse. café' },
+      modelPolicy: { provider: 'anthropic', model: 'claude-haiku-5-5' },
+      lifecycle: { owner: 'ops' },
+    });
+    expect(hashAgentSpecification(specification)).toBe('151c7db59309c53c566c4d6703d5ec4a9eda098ad4c2540f7b8197f4a0362b44');
+  });
+});
