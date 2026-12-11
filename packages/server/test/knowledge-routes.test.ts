@@ -10,6 +10,7 @@ import { SpendGate } from '../src/hardening/cost-caps.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
+import { productionToolPolicy } from './helpers/executor-harness.js';
 
 const ORG = 'org-k';
 
@@ -23,7 +24,7 @@ describe('knowledge routes', () => {
     const knowledge = new KnowledgeService({ repo: new KnowledgeRepo(db), now: () => new Date('2026-12-10T00:00:00Z') });
     // The configured provider's model (Claude, from recorded exchanges), billed through a spend gate.
     const spend = new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger: new SqliteCostLedger(db) });
-    const curator = new KnowledgeCuratorAgent(buildTestConfig(), { knowledge, spend });
+    const curator = new KnowledgeCuratorAgent(buildTestConfig(), { toolPolicy: productionToolPolicy(), knowledge, spend });
     role = 'admin';
     app = Fastify({ logger: false });
     app.addHook('preHandler', (request, _reply, done) => {

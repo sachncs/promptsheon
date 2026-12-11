@@ -513,7 +513,7 @@ async function main() {
     }),
     knowledgeDeps: {
       knowledge: knowledgeService,
-      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink }),
+      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink, toolPolicy: new CedarToolPolicy(policy) }),
       adminOnly,
     },
     signingDeps: {

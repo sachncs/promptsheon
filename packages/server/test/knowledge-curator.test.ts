@@ -12,6 +12,7 @@ import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
 import type { ClaudeReplay } from '../evals/claude-replay.js';
 import { CLAUDE_MODEL_ID, claudeModel, startClaude } from './helpers/claude.js';
+import { productionToolPolicy } from './helpers/executor-harness.js';
 
 const ORG = 'org-a';
 /** Room for a handful of structured concepts after brief thinking. */
@@ -51,7 +52,7 @@ describe('KnowledgeCuratorAgent', () => {
     const ledger = new SqliteCostLedger(db);
     // No injected model: the curator builds the configured provider's model,
     // here Claude answered from the run-wide recorded exchanges.
-    const curator = new KnowledgeCuratorAgent(buildTestConfig(), {
+    const curator = new KnowledgeCuratorAgent(buildTestConfig(), { toolPolicy: productionToolPolicy(),
       knowledge,
       spend: new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger }),
     });
@@ -85,7 +86,7 @@ describe('KnowledgeCuratorAgent', () => {
     const pending = ['policies/refunds', 'policies/refund-policy', 'policies/zephyr-refund', 'policies/zephyr-refunds', 'policies/zephyr-refund-policy'];
     knowledge.proposeDrafts(ORG, pending.map((id) => KnowledgeConceptInputSchema.parse({ id, type: 'Policy', title: `Pending ${id}` })), 'promptsheon-curator/earlier', []);
     const evidence: AppendEvidenceInput[] = [];
-    const curator = new KnowledgeCuratorAgent(claudeConfig, {
+    const curator = new KnowledgeCuratorAgent(claudeConfig, { toolPolicy: productionToolPolicy(),
       knowledge,
       modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS),
       evidence: { record: (input) => { evidence.push(input); } },
@@ -94,7 +95,13 @@ describe('KnowledgeCuratorAgent', () => {
     const { drafts } = await curator.curate(ORG, { title: 'Refund policy', text: REFUND_POLICY });
     // Every knowledge lookup went through the tool registry and was recorded, as hashes only.
     expect(evidence.length).toBeGreaterThan(0);
-    expect(evidence.every((event) => event.eventType === 'tool.called' && event.organizationId === ORG)).toBe(true);
+    expect(evidence.every((event) => event.organizationId === ORG)).toBe(true);
+    // Each call was decided by the tool policy, and recorded, before it ran.
+    const types = evidence.map((event) => event.eventType);
+    expect(types.filter((type) => type === 'permission.decided')).toHaveLength(types.filter((type) => type === 'tool.called').length);
+    expect(types[0]).toBe('permission.decided');
+    expect(evidence.filter((event) => event.eventType === 'permission.decided').map((event) => event.payload))
+      .toContainEqual({ toolName: 'knowledge.search', allowed: true, policies: ['agent-calls-declared-tool'] });
     expect(evidence.map((event) => event.payload)).toContainEqual(expect.objectContaining({ name: 'knowledge.search', success: true, inputHash: expect.any(String), outputHash: expect.any(String) }));
     expect(JSON.stringify(evidence)).not.toContain('zephyr');
     expect(drafts.length).toBeGreaterThan(0);
@@ -110,7 +117,7 @@ describe('KnowledgeCuratorAgent', () => {
   });
 
   it('never overwrites existing knowledge', async () => {
-    const curator = new KnowledgeCuratorAgent(claudeConfig, { knowledge, modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS) });
+    const curator = new KnowledgeCuratorAgent(claudeConfig, { toolPolicy: productionToolPolicy(), knowledge, modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS) });
     const { drafts } = await curator.curate(ORG, { title: 'x', text: 'Zephyr is hijacked.' });
     expect(drafts.map((draft) => draft.id)).not.toContain('products/zephyr');
     expect(knowledge.catalog(ORG)).toContainEqual({ id: 'products/zephyr', title: 'Zephyr', status: 'stable' });
@@ -118,14 +125,14 @@ describe('KnowledgeCuratorAgent', () => {
 
   it('saves nothing when Claude cannot finish a proposal', async () => {
     // Too small an output budget for any proposal: every answer is cut off.
-    const curator = new KnowledgeCuratorAgent(claudeConfig, { knowledge, modelFactory: () => claudeModel(replay, TRUNCATED_MAX_TOKENS) });
+    const curator = new KnowledgeCuratorAgent(claudeConfig, { toolPolicy: productionToolPolicy(), knowledge, modelFactory: () => claudeModel(replay, TRUNCATED_MAX_TOKENS) });
     await expect(curator.curate(ORG, { title: 'x', text: 'Zephyr is hijacked.' })).rejects.toThrow();
     expect(knowledge.catalog(ORG)).toEqual([{ id: 'products/zephyr', title: 'Zephyr', status: 'stable' }]);
     expect(replay.requests.length).toBeLessThanOrEqual(8);
   });
 
   it('refuses empty and oversized documents before calling a model', async () => {
-    const curator = new KnowledgeCuratorAgent(claudeConfig, { knowledge, modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS) });
+    const curator = new KnowledgeCuratorAgent(claudeConfig, { toolPolicy: productionToolPolicy(), knowledge, modelFactory: () => claudeModel(replay, CURATOR_MAX_TOKENS) });
     await expect(curator.curate(ORG, { title: 'x', text: '   ' })).rejects.toThrow(/empty/);
     await expect(curator.curate(ORG, { title: 'x', text: 'a'.repeat(MAX_CURATION_DOCUMENT_CHARS + 1) })).rejects.toThrow(/exceeds/);
     expect(replay.requests).toHaveLength(0);

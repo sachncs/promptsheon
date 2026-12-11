@@ -24,6 +24,7 @@ import { buildTestDb } from './helpers/db.js';
 import { buildTestConfig } from './helpers/config.js';
 import type { ClaudeReplay } from '../evals/claude-replay.js';
 import { CLAUDE_MODEL_ID, claudeModel, startClaude } from './helpers/claude.js';
+import { productionToolPolicy } from './helpers/executor-harness.js';
 
 const ORG = 'org-1';
 const liveConfig = () => buildTestConfig({ defaultProvider: 'anthropic', defaultModel: CLAUDE_MODEL_ID });
@@ -141,7 +142,7 @@ describe('knowledge curator spend', () => {
     const db = buildTestDb();
     openDbs.push(db);
     const knowledge = new KnowledgeService({ repo: new KnowledgeRepo(db) });
-    const curator = new KnowledgeCuratorAgent(liveConfig(), { knowledge, modelFactory: () => claudeModel(replay), spend: new SpendGate(spentCaps()) });
+    const curator = new KnowledgeCuratorAgent(liveConfig(), { toolPolicy: productionToolPolicy(), knowledge, modelFactory: () => claudeModel(replay), spend: new SpendGate(spentCaps()) });
 
     await withoutModelCalls(async () => {
       await expect(curator.curate(ORG, { title: 'Policy', text: '# Refunds\n\nWithin 17 days.' })).rejects.toBeInstanceOf(CostCapExceededError);

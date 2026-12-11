@@ -11,7 +11,8 @@ import {
 import type { KnowledgeService } from '../../application/knowledge-service.js';
 import type { StoredConcept } from '../../repos/knowledge.js';
 import { createKnowledgeToolAdapters } from '../../tools/knowledge.js';
-import { ToolRegistry, type ToolAuthorizer } from '../../application/execution-ports.js';
+import { NO_REACH, ToolRegistry, type AgentPermissions, type ToolAuthorizer, type ToolPolicy } from '../../application/execution-ports.js';
+import { ToolPermissionDeniedError } from '../executor/tool-boundary.js';
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { modelToolName } from '../../tools/model-tool-name.js';
@@ -122,8 +123,10 @@ export interface CuratorDeps {
   modelFactory?: () => Model;
   /** Caps and books the curator's model spend; share the process-wide gate. */
   spend?: SpendGate;
-  /** Receives one `tool.called` evidence event per knowledge tool call. */
+  /** Receives a `permission.decided` and a `tool.called` evidence event per knowledge tool call. */
   evidence?: Pick<EvidenceRecorder, 'record'>;
+  /** Decides each knowledge tool call, as for every agent's run; without one, every call is refused. */
+  toolPolicy?: ToolPolicy;
 }
 
 /** Ledger capability curator spend is booked under. */
@@ -169,9 +172,9 @@ export class KnowledgeCuratorAgent {
     const adapters = createKnowledgeToolAdapters(knowledge);
     const registry = new ToolRegistry();
     for (const adapter of adapters) registry.register(adapter);
-    const curatorTools = new Set(adapters.map((adapter) => adapter.name));
-    // The curator reads only its own organization's knowledge, through the same registry as every other tool call.
-    const authorizer: ToolAuthorizer = { authorize: (name, toolOrganization) => curatorTools.has(name) && toolOrganization === organizationId };
+    // The curator is an agent like any other: it may call only the knowledge tools, with no reach, in its own organization.
+    const permissions: AgentPermissions = { tools: adapters.map((adapter) => adapter.name), ...NO_REACH, delegation: false };
+    const authorizer: ToolAuthorizer = { authorize: (_name, toolOrganization) => toolOrganization === organizationId };
     const correlationId = randomUUID();
     const tools = adapters.map((adapter) => new FunctionTool({
       name: modelToolName(adapter.name),
@@ -188,6 +191,19 @@ export class KnowledgeCuratorAgent {
           stepId: CURATOR_CAPABILITY,
           payload: { name: adapter.name, inputHash, latencyMs: Date.now() - startedAt, ...payload },
         });
+        const decision = this.deps.toolPolicy?.decide({ organizationId, agentId: CURATOR_CAPABILITY, permissions, tool: adapter })
+          ?? { allow: false, policies: ['tool-policy-unavailable'] };
+        this.deps.evidence?.record({
+          eventType: 'permission.decided',
+          organizationId,
+          correlationId,
+          stepId: CURATOR_CAPABILITY,
+          payload: { toolName: adapter.name, allowed: decision.allow, policies: decision.policies },
+        });
+        if (!decision.allow) {
+          recordCall({ success: false, denied: true, reason: 'permission' });
+          throw new ToolPermissionDeniedError(adapter.name);
+        }
         try {
           const result = await registry.invoke(adapter.name, record, {
             organizationId,
