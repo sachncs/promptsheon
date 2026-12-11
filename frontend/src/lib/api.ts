@@ -2047,6 +2047,35 @@ export const evalApi = {
   },
 };
 
+/** A run a watchdog paused, waiting for a person to resume or cancel it. */
+const PausedRunItemSchema = z.object({
+  kind: z.literal('paused-run'),
+  id: z.string(),
+  jobKind: z.enum(['agent-specification', 'manifest-run', 'goal-evolution']),
+  reason: z.string(),
+  pausedAt: z.string().nullable(),
+  createdAt: z.string(),
+  manifestHash: z.string().nullable(),
+  workspaceId: z.string().nullable(),
+  agentHash: z.string().nullable(),
+});
+
+/** One item of the organization's inbox. */
+export type PausedRunItem = z.infer<typeof PausedRunItemSchema>;
+
+/** The organization's inbox: runs a watchdog paused, and the decision on each. */
+export const inboxApi = {
+  list: async (): Promise<{ data: PausedRunItem[] }> => {
+    const r = await client.get<unknown>('/inbox');
+    const parsed = z.object({ items: z.array(PausedRunItemSchema) }).safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid inbox.', { code: 'INVALID_RESPONSE' });
+    return { data: parsed.data.items };
+  },
+  decide: async (id: string, decision: 'resume' | 'cancel'): Promise<void> => {
+    await client.post<unknown>(`/inbox/runs/${encodeURIComponent(id)}/${decision}`);
+  },
+};
+
 export const alertApi = {
   listRules: async (): Promise<{ data: AlertRule[] }> => {
     const r = await client.get<unknown>('/alert-rules');

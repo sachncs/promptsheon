@@ -69,6 +69,8 @@ import { registerUserQuotaRoutes } from './user-quotas.js';
 import { registerIdentityRoutes } from './identity.js';
 import { registerAgentSpecificationRoutes } from './agent-specification.js';
 import { registerExecutionJobRoutes } from './execution-jobs.js';
+import { registerInboxRoutes } from './inbox.js';
+import { InboxService } from '../application/inbox-service.js';
 import { registerEvidenceRoutes } from './evidence.js';
 import { registerAuthSessionRoutes } from './auth-session.js';
 import type { CanaryRollbackService } from '../application/canary-rollback-service.js';
@@ -434,4 +436,5 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     allowUnpricedModels: deps.allowUnpricedModels,
   });
   registerExecutionJobRoutes(app, { service: deps.durableExecutionService, workspaceRepo: deps.workspaceRepo });
+  registerInboxRoutes(app, new InboxService(deps.durableExecutionService, deps.auditChain));
 }

@@ -96,6 +96,9 @@ Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Be
 | `GET` | `/api/executions` | List executions (paginated, optionally filtered by `capabilityVersionId`) | — | `200 Execution[]` |
 | `GET` | `/api/executions/:id` | Fetch one execution | — | `200 Execution` / `404` |
 | `POST` | `/api/executions` | Execute the manifest selected by an active release; persists the execution. A run of a manifest built from an intent has each step checked against the confirmed intent; a step that drifted pauses the run for a person | `ExecuteManifestSchema` (`manifestHash`, `inputs`, `environment?`, `traceId?`) | `200 Execution` / `202 { status: 'paused', executionJobId, reason }` |
+| `GET` | `/api/inbox` | The organization's runs a watchdog paused (a step drifted from the intent it was built for), most recently paused first, with the reason | — | `200 { items: PausedRunItem[] }` |
+| `POST` | `/api/inbox/runs/:id/resume` | Queue a paused run to continue from its last completed step; audited. Admin, editor or approver | — | `200 ExecutionJob` / `404` / `409` when no longer paused |
+| `POST` | `/api/inbox/runs/:id/cancel` | Cancel a paused run; audited. Admin, editor or approver | — | `200 ExecutionJob` / `404` / `409` when no longer paused |
 
 ---
 

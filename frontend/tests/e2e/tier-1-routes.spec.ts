@@ -26,6 +26,7 @@ const ROUTES = [
   '/app/approvals/test-id',
   '/app/alerts/active',
   '/app/alerts/rules',
+  '/app/inbox',
   '/app/projects',
   '/app/audit',
   '/app/audit/reports',

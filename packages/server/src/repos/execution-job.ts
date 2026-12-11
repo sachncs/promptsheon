@@ -285,6 +285,21 @@ export class ExecutionJobRepo {
     return toJob(row);
   }
 
+  /**
+   * The organization's paused jobs, most recently paused first, each with
+   * when its attempt paused. At most `limit` are returned.
+   */
+  listPausedInOrg(organizationId: string, limit: number): Array<{ job: ExecutionJob; pausedAt: string | null }> {
+    const rows = this.db.prepare(`
+      SELECT j.*, (SELECT MAX(a.ended_at) FROM execution_attempts a WHERE a.job_id = j.id AND a.outcome = 'paused') AS paused_at
+      FROM execution_jobs j
+      WHERE j.organization_id = ? AND j.state = 'paused'
+      ORDER BY paused_at DESC, j.id
+      LIMIT ?
+    `).all(organizationId, limit) as Array<JobRow & { paused_at: string | null }>;
+    return rows.map((row) => ({ job: toJob(row), pausedAt: row.paused_at }));
+  }
+
   metrics(organizationId: string): ExecutionQueueMetrics {
     const rows = this.db.prepare(
       'SELECT state, COUNT(*) AS count FROM execution_jobs WHERE organization_id = ? GROUP BY state',

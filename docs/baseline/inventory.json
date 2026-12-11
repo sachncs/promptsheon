@@ -590,6 +590,16 @@
       "path": "/api/identity/:id"
     },
     {
+      "file": "packages/server/src/routes/inbox.ts",
+      "method": "GET",
+      "path": "/api/inbox"
+    },
+    {
+      "file": "packages/server/src/routes/inbox.ts",
+      "method": "POST",
+      "path": "/api/inbox/runs/:id/:decision"
+    },
+    {
       "file": "packages/server/src/routes/incident.ts",
       "method": "GET",
       "path": "/api/incidents"
@@ -1548,6 +1558,7 @@
     "packages/server/src/application/goal-evolution-jobs.ts",
     "packages/server/src/application/health-service.ts",
     "packages/server/src/application/identity-service.ts",
+    "packages/server/src/application/inbox-service.ts",
     "packages/server/src/application/incoming-webhook-service.ts",
     "packages/server/src/application/intent-build-service.ts",
     "packages/server/src/application/intent-service.ts",
@@ -1879,6 +1890,10 @@
       "route": "/app/goals"
     },
     {
+      "file": "frontend/src/app/app/inbox/page.tsx",
+      "route": "/app/inbox"
+    },
+    {
       "file": "frontend/src/app/app/intents/[intentId]/page.tsx",
       "route": "/app/intents/:intentId"
     },
@@ -2130,6 +2145,7 @@
     "packages/server/src/agents/executor/prompt.ts",
     "packages/server/src/agents/executor/spend-guard.ts",
     "packages/server/src/agents/executor/tool-boundary.ts",
+    "packages/server/src/agents/intent/drift-reviewer.ts",
     "packages/server/src/agents/intent/elicitation.ts",
     "packages/server/src/agents/knowledge/curator.ts",
     "packages/server/src/agents/model-call.ts",

@@ -253,9 +253,33 @@ export class DurableExecutionService {
    * checkpoints. A job that is not paused is a 409.
    */
   resume(organizationId: string, workspaceId: string, id: string): ExecutionJob {
-    const job = this.get(organizationId, workspaceId, id);
+    this.get(organizationId, workspaceId, id);
+    return this.decidePaused(organizationId, id, 'resume');
+  }
+
+  /** The organization's paused jobs, most recently paused first. */
+  listPaused(organizationId: string, limit: number): Array<{ job: ExecutionJob; pausedAt: string | null }> {
+    return this.jobs.listPausedInOrg(organizationId, limit);
+  }
+
+  /**
+   * Settles a paused job of any kind: `resume` queues it to continue from its
+   * checkpoints, `cancel` ends it. A job that is not paused is a 409.
+   */
+  decidePaused(organizationId: string, id: string, decision: 'resume' | 'cancel'): ExecutionJob {
+    const job = this.jobs.get(organizationId, id);
     if (job.state !== 'paused') throw new ExecutionNotPausedError(id, job.state);
-    return this.jobs.resume(organizationId, id);
+    if (decision === 'resume') {
+      try {
+        return this.jobs.resume(organizationId, id);
+      } catch (error) {
+        // Another decision settled the job between the read and the resume.
+        const now = this.jobs.get(organizationId, id);
+        if (now.state !== 'paused') throw new ExecutionNotPausedError(id, now.state);
+        throw error;
+      }
+    }
+    return this.worker ? this.worker.cancel(organizationId, id) : this.jobs.cancel(organizationId, id);
   }
 
   cancel(organizationId: string, workspaceId: string, id: string): ExecutionJob {
