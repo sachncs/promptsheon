@@ -14,6 +14,8 @@ export function createBuiltinToolAdapters(): readonly ToolAdapter[] {
     {
       ...BUILTIN_TOOL_SPECS['json.parse'],
       reach: NO_REACH,
+      // Computed from the call's own input alone.
+      dataClass: 'public',
       invoke: async (input) => {
         const parsed = JsonParseInput.safeParse(input);
         if (!parsed.success) throw new Error('json.parse requires a string value');
@@ -27,6 +29,8 @@ export function createBuiltinToolAdapters(): readonly ToolAdapter[] {
     {
       ...BUILTIN_TOOL_SPECS['text.length'],
       reach: NO_REACH,
+      // Computed from the call's own input alone.
+      dataClass: 'public',
       invoke: async (input) => {
         const parsed = TextLengthInput.safeParse(input);
         if (!parsed.success) throw new Error('text.length requires a string value');

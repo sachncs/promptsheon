@@ -242,6 +242,8 @@ namespace promptsheon {
     filesystem: Long,
     secrets: Long,
     delegation: Bool,
+    // The most sensitive data class the called tool may touch (see DATA_CLASSES).
+    data: Long,
   };
   entity System;
 
@@ -260,6 +262,7 @@ namespace promptsheon {
     network: Long,
     filesystem: Long,
     secrets: Long,
+    data: Long,
   };
   entity Resource;
 

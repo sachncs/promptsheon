@@ -228,7 +228,7 @@ describe('intent builds', () => {
     };
     const access = (now: string) => repo.toolAccessOfManifestInOrg(build.manifestHash, a.orgId, now);
     const now = new Date().toISOString();
-    expect(access(now)).toEqual({ granted: [], pending: ['knowledge.browse', 'knowledge.read', 'knowledge.search'] });
+    expect(access(now)).toEqual({ granted: [], pending: ['knowledge.browse', 'knowledge.read', 'knowledge.search'], limits: {} });
 
     caller = testOrgContext(a.orgId, 'approver', 'user-a-approver');
     expect((await post(`/api/intents/${id}/grants/${grantOf('knowledge.search')}`, { decision: 'granted', expiresInDays: 0 })).statusCode).toBe(422);
@@ -247,23 +247,82 @@ describe('intent builds', () => {
     expect(repo.buildsInOrg(id, a.orgId)[0]?.grants.find((grant) => grant.resource === 'knowledge.browse')?.expiresAt).toBeNull();
 
     // Reading the reviews feed is not a tool call, so it never appears; a denied tool is neither granted nor awaited.
-    expect(access(new Date().toISOString())).toEqual({ granted: ['knowledge.read', 'knowledge.search'], pending: [] });
+    expect(access(new Date().toISOString())).toEqual({
+      granted: ['knowledge.read', 'knowledge.search'],
+      pending: [],
+      limits: { 'knowledge.read': { grantId: grantOf('knowledge.read'), dataCeiling: 'internal' }, 'knowledge.search': { grantId: grantOf('knowledge.search'), dataCeiling: 'internal' } },
+    });
     const inEightDays = new Date(Date.now() + 8 * 86_400_000).toISOString();
-    expect(access(inEightDays)).toEqual({ granted: ['knowledge.read'], pending: [] });
-    expect(access(new Date(Date.now() + 31 * 86_400_000).toISOString())).toEqual({ granted: [], pending: [] });
+    expect(access(inEightDays)).toEqual({ granted: ['knowledge.read'], pending: [], limits: { 'knowledge.read': { grantId: grantOf('knowledge.read'), dataCeiling: 'internal' } } });
+    expect(access(new Date(Date.now() + 31 * 86_400_000).toISOString())).toEqual({ granted: [], pending: [], limits: {} });
     expect(repo.toolAccessOfManifestInOrg(build.manifestHash, b.orgId, now)).toBeNull();
     // The database refuses an expiry on a grant that is not granted.
     expect(() => db.prepare(`UPDATE intent_grant_requests SET expires_at = ? WHERE resource = 'knowledge.browse'`).run(inEightDays)).toThrow(/CHECK/);
+  });
+
+  it('gives each grant a budget of calls and a data ceiling, and stops counting a grant whose calls are spent', async () => {
+    const id = plannedIntent(undefined, [
+      { resource: 'knowledge.search', access: 'execute', reason: 'look up tagging rules' },
+      { resource: 'knowledge.read', access: 'execute', reason: 'read a rule' },
+    ]);
+    const build = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' })).json<IntentBuildView>();
+    const grantOf = (resource: string): string => build.grants.find((candidate) => candidate.resource === resource)?.id ?? '';
+    caller = testOrgContext(a.orgId, 'approver', 'user-a-approver');
+
+    for (const body of [{ maxCalls: 0 }, { maxCalls: 1_000_001 }, { maxCalls: 1.5 }, { dataCeiling: 'secret' }]) {
+      expect((await post(`/api/intents/${id}/grants/${grantOf('knowledge.search')}`, { decision: 'granted', ...body })).statusCode).toBe(422);
+    }
+    expect((await post(`/api/intents/${id}/grants/${grantOf('knowledge.search')}`, { decision: 'granted', maxCalls: 2, dataCeiling: 'confidential' })).statusCode).toBe(200);
+    await post(`/api/intents/${id}/grants/${grantOf('knowledge.read')}`, { decision: 'granted' });
+    const grants = repo.buildsInOrg(id, a.orgId)[0]?.grants ?? [];
+    expect(grants.find((grant) => grant.resource === 'knowledge.search')).toMatchObject({ maxCalls: 2, callsUsed: 0, dataCeiling: 'confidential' });
+    // Unsaid, a grant allows a thousand calls on internal data.
+    expect(grants.find((grant) => grant.resource === 'knowledge.read')).toMatchObject({ maxCalls: 1_000, callsUsed: 0, dataCeiling: 'internal' });
+
+    const now = new Date().toISOString();
+    const search = grantOf('knowledge.search');
+    // Another organization cannot spend the grant.
+    expect(repo.spendGrantCallInOrg(search, b.orgId, now)).toBe(false);
+    expect(repo.spendGrantCallInOrg(search, a.orgId, now)).toBe(true);
+    expect(repo.spendGrantCallInOrg(search, a.orgId, now)).toBe(true);
+    expect(repo.spendGrantCallInOrg(search, a.orgId, now)).toBe(false);
+    expect(repo.buildsInOrg(id, a.orgId)[0]?.grants.find((grant) => grant.id === search)?.callsUsed).toBe(2);
+    // A spent grant no longer counts, so the agent may not call the tool at all.
+    expect(repo.toolAccessOfManifestInOrg(build.manifestHash, a.orgId, now)).toEqual({
+      granted: ['knowledge.read'], pending: [], limits: { 'knowledge.read': { grantId: grantOf('knowledge.read'), dataCeiling: 'internal' } },
+    });
+    // An expired grant cannot be spent.
+    expect(repo.spendGrantCallInOrg(grantOf('knowledge.read'), a.orgId, new Date(Date.now() + 31 * 86_400_000).toISOString())).toBe(false);
+    // The database refuses more calls than the budget, a budget on a grant that is not granted, and an unknown data class.
+    expect(() => db.prepare('UPDATE intent_grant_requests SET calls_used = 3 WHERE id = ?').run(search)).toThrow(/CHECK/);
+    expect(() => db.prepare(`UPDATE intent_grant_requests SET data_ceiling = 'secret' WHERE id = ?`).run(search)).toThrow(/CHECK/);
+    expect(() => db.prepare(`UPDATE intent_grant_requests SET status = 'denied', expires_at = NULL WHERE id = ?`).run(search)).toThrow(/CHECK/);
   });
 });
 
 describe('run options of an intent-built manifest', () => {
   it('grants only the granted tools, with no reach, and names the ones awaiting a decision', () => {
-    expect(withAccess({ granted: ['knowledge.read'], pending: ['knowledge.search'] })).toEqual({
+    expect(withAccess({ granted: ['knowledge.read'], pending: ['knowledge.search'], limits: { 'knowledge.read': { grantId: 'g1', dataCeiling: null } } })).toEqual({
       permissions: { tools: ['knowledge.read'], network: 'none', filesystem: 'none', secrets: 'none', delegation: false },
       awaitingAccess: ['knowledge.search'],
     });
     // A manifest no intent built keeps the tools its nodes declare.
     expect(withAccess(null)).toEqual({});
+  });
+
+  it('caps each granted tool at its data ceiling and spends one call of its grant per call', async () => {
+    const spent: string[] = [];
+    let left = 1;
+    const options = withAccess(
+      { granted: ['knowledge.read', 'knowledge.search'], pending: [], limits: { 'knowledge.read': { grantId: 'g-read', dataCeiling: 'public' }, 'knowledge.search': { grantId: 'g-search', dataCeiling: null } } },
+      (grantId) => { spent.push(grantId); return left-- > 0; },
+    );
+    // A grant made before grants had ceilings sets none.
+    expect(options.permissions?.dataCeilings).toEqual({ 'knowledge.read': 'public' });
+    expect(await options.toolAuthorizer?.authorize('knowledge.read', 'org', 'e1')).toBe(true);
+    expect(await options.toolAuthorizer?.authorize('knowledge.read', 'org', 'e1')).toBe(false);
+    // A tool with no grant spends nothing and is refused.
+    expect(await options.toolAuthorizer?.authorize('knowledge.browse', 'org', 'e1')).toBe(false);
+    expect(spent).toEqual(['g-read', 'g-read']);
   });
 });

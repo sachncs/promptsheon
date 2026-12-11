@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { canonicalJson, IntentImpactSchema, IntentPlanSchema, IntentSpecSchema, type IntentPlan, type IntentSpec } from '@promptsheon/shared';
+import { DATA_CLASSES, type DataClass } from '../application/execution-ports.js';
 
 /** What made a version of an intent. */
 export type IntentVersionCause = 'elicited' | 'answered' | 'example-reviewed';
@@ -50,8 +51,12 @@ const PlanRowSchema = z.object({ plan_json: z.string(), created_by: z.string(), 
 /** Whether access a build asked for has been granted. */
 export type GrantStatus = 'pending' | 'granted' | 'denied';
 
-/** A person's decision on an access request: a grant lasts until it expires. */
-export type GrantDecision = { status: 'granted'; expiresAt: string } | { status: 'denied' };
+/**
+ * A person's decision on an access request: a grant lasts until it expires
+ * or its calls run out, and lets the tool touch data no more sensitive than
+ * its ceiling.
+ */
+export type GrantDecision = { status: 'granted'; expiresAt: string; maxCalls: number; dataCeiling: DataClass } | { status: 'denied' };
 
 /** One access request of a build, and its decision once made. */
 export interface IntentGrantRequest {
@@ -64,14 +69,22 @@ export interface IntentGrantRequest {
   decidedAt: string | null;
   /** When a granted request stops counting; null on requests not granted, and on grants made before grants expired. */
   expiresAt: string | null;
+  /** The most calls a grant allows; null on requests not granted, and on grants made before grants had budgets. */
+  maxCalls: number | null;
+  /** Calls the agent has made under the grant. */
+  callsUsed: number;
+  /** The most sensitive data the granted tool may touch; null as for `maxCalls`, meaning no ceiling. */
+  dataCeiling: DataClass | null;
 }
 
 /** The catalog tools an intent-built manifest asked to execute, split by what a person has decided. */
 export interface ManifestToolAccess {
-  /** Granted and not yet expired. */
+  /** Granted, not yet expired, and with calls left. */
   granted: string[];
   /** Not decided yet. */
   pending: string[];
+  /** For each granted tool, its grant and the data ceiling the grant set, if any. */
+  limits: Record<string, { grantId: string; dataCeiling: DataClass | null }>;
 }
 
 /** A release made from a built capability version. */
@@ -133,6 +146,9 @@ const GrantRowSchema = z.object({
   decided_by: z.string().nullable(),
   decided_at: z.string().nullable(),
   expires_at: z.string().nullable(),
+  max_calls: z.number().int().nullable(),
+  calls_used: z.number().int(),
+  data_ceiling: z.enum(DATA_CLASSES).nullable(),
 });
 
 const ReleaseRowSchema = z.object({ id: z.string(), environment: z.string(), status: z.string() });
@@ -300,7 +316,7 @@ export class IntentRepo {
         b.dev_dataset_id, b.sealed_dataset_id, b.created_by, b.created_at
       FROM intent_builds b JOIN intents i ON i.id = b.intent_id JOIN capability_versions cv ON cv.id = b.capability_version_id
       WHERE b.intent_id = ? AND i.org_id = ? ORDER BY b.created_at DESC, b.id`).all(id, orgId);
-    const grants = this.db.prepare(`SELECT id, resource, access, reason, status, decided_by, decided_at, expires_at FROM intent_grant_requests
+    const grants = this.db.prepare(`SELECT id, resource, access, reason, status, decided_by, decided_at, expires_at, max_calls, calls_used, data_ceiling FROM intent_grant_requests
       WHERE build_id = ? ORDER BY resource, access`);
     const releases = this.db.prepare(`SELECT r.id, r.environment, r.status FROM releases r
       WHERE r.capability_version_id = ? OR (r.capability_version_id IS NULL AND r.capability_id = ? AND r.capability_version = ?)
@@ -320,7 +336,9 @@ export class IntentRepo {
         createdAt: row.created_at,
         grants: grants.all(row.id).map((grantRow) => {
           const g = GrantRowSchema.parse(grantRow);
-          return { id: g.id, resource: g.resource, access: g.access, reason: g.reason, status: g.status, decidedBy: g.decided_by, decidedAt: g.decided_at, expiresAt: g.expires_at };
+          return { id: g.id, resource: g.resource, access: g.access, reason: g.reason, status: g.status, decidedBy: g.decided_by, decidedAt: g.decided_at, expiresAt: g.expires_at,
+            maxCalls: g.max_calls, callsUsed: g.calls_used, dataCeiling: g.data_ceiling,
+          };
         }),
         releases: releases.all(row.capability_version_id, row.capability_id, row.version).map((release) => ReleaseRowSchema.parse(release)),
       };
@@ -333,15 +351,31 @@ export class IntentRepo {
    * there is no such pending request.
    */
   decideGrant(intentId: string, orgId: string, grantId: string, decision: GrantDecision, userId: string, at: string): boolean {
-    return this.db.prepare(`UPDATE intent_grant_requests SET status = ?, decided_by = ?, decided_at = ?, expires_at = ?
+    const granted = decision.status === 'granted' ? decision : null;
+    return this.db.prepare(`UPDATE intent_grant_requests SET status = ?, decided_by = ?, decided_at = ?, expires_at = ?, max_calls = ?, data_ceiling = ?
       WHERE id = ? AND status = 'pending' AND build_id IN (
         SELECT b.id FROM intent_builds b JOIN intents i ON i.id = b.intent_id WHERE b.intent_id = ? AND i.org_id = ?)`)
-      .run(decision.status, userId, at, decision.status === 'granted' ? decision.expiresAt : null, grantId, intentId, orgId).changes === 1;
+      .run(decision.status, userId, at, granted?.expiresAt ?? null, granted?.maxCalls ?? null, granted?.dataCeiling ?? null, grantId, intentId, orgId).changes === 1;
+  }
+
+  /**
+   * Spend one call of the organization's grant `grantId`, as of `now`.
+   * Returns false, and spends nothing, when the grant is not granted, has
+   * expired, has no calls left, or is not the organization's.
+   */
+  spendGrantCallInOrg(grantId: string, orgId: string, now: string): boolean {
+    return this.db.prepare(`UPDATE intent_grant_requests SET calls_used = calls_used + 1
+      WHERE id = ? AND status = 'granted'
+        AND (expires_at IS NULL OR expires_at > ?)
+        AND (max_calls IS NULL OR calls_used < max_calls)
+        AND build_id IN (SELECT b.id FROM intent_builds b JOIN intents i ON i.id = b.intent_id WHERE i.org_id = ?)`)
+      .run(grantId, now, orgId).changes === 1;
   }
 
   /**
    * The catalog tools the newest build of the organization's manifest asked
-   * to execute, as of `now`: granted and unexpired, or still pending. Null
+   * to execute, as of `now`: granted, unexpired and with calls left, or
+   * still pending. Null
    * when no intent built the manifest.
    */
   toolAccessOfManifestInOrg(manifestHash: string, orgId: string, now: string): ManifestToolAccess | null {
@@ -352,12 +386,18 @@ export class IntentRepo {
       ORDER BY b.created_at DESC, b.id DESC LIMIT 1`).get(manifestHash, orgId);
     if (build === undefined) return null;
     const { id } = z.object({ id: z.string() }).parse(build);
-    const rows = z.array(z.object({ resource: z.string(), status: z.enum(['pending', 'granted', 'denied']), expires_at: z.string().nullable() }))
-      .parse(this.db.prepare(`SELECT resource, status, expires_at FROM intent_grant_requests
+    const rows = z.array(z.object({
+      id: z.string(), resource: z.string(), status: z.enum(['pending', 'granted', 'denied']), expires_at: z.string().nullable(),
+      max_calls: z.number().int().nullable(), calls_used: z.number().int(), data_ceiling: z.enum(DATA_CLASSES).nullable(),
+    })).parse(this.db.prepare(`SELECT id, resource, status, expires_at, max_calls, calls_used, data_ceiling FROM intent_grant_requests
         WHERE build_id = ? AND access = 'execute' ORDER BY resource`).all(id));
+    const live = rows.filter((row) => row.status === 'granted'
+      && (row.expires_at === null || row.expires_at > now)
+      && (row.max_calls === null || row.calls_used < row.max_calls));
     return {
-      granted: rows.filter((row) => row.status === 'granted' && (row.expires_at === null || row.expires_at > now)).map((row) => row.resource),
+      granted: live.map((row) => row.resource),
       pending: rows.filter((row) => row.status === 'pending').map((row) => row.resource),
+      limits: Object.fromEntries(live.map((row) => [row.resource, { grantId: row.id, dataCeiling: row.data_ceiling }])),
     };
   }
 

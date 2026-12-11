@@ -3779,6 +3779,17 @@ const IntentPlanViewSchema = z.object({
   current: z.boolean(),
 });
 
+/** How sensitive the data a granted tool may touch is, from least to most. */
+export const GRANT_DATA_CLASSES = ['public', 'internal', 'confidential', 'restricted'] as const;
+/** One of {@link GRANT_DATA_CLASSES}. */
+export type GrantDataClass = typeof GRANT_DATA_CLASSES[number];
+/** What a person grants: for how many days, how many calls, and up to what data class. */
+export interface GrantTerms {
+  expiresInDays: number;
+  maxCalls: number;
+  dataCeiling: GrantDataClass;
+}
+
 const IntentBuildSchema = z.object({
   id: z.string(),
   seq: z.number().int(),
@@ -3800,6 +3811,9 @@ const IntentBuildSchema = z.object({
     decidedBy: z.string().nullable(),
     decidedAt: z.string().nullable(),
     expiresAt: z.string().nullable(),
+    maxCalls: z.number().int().nullable(),
+    callsUsed: z.number().int(),
+    dataCeiling: z.enum(GRANT_DATA_CLASSES).nullable(),
   })),
   releases: z.array(z.object({ id: z.string(), environment: z.string(), status: z.string() })),
 });
@@ -3850,7 +3864,7 @@ export const intentApi = {
     parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.get<unknown>(`/intents/${encodeURIComponent(id)}/builds`)).data).items,
   build: async (id: string, target: IntentBuildTarget): Promise<IntentBuildView> =>
     parseIntent(IntentBuildSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/builds`, target)).data),
-  /** Grants access for `expiresInDays` days, or denies it. */
-  decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied', expiresInDays: number): Promise<IntentBuildView[]> =>
-    parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision, expiresInDays })).data).items,
+  /** Grants access on `terms`, or denies it. */
+  decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied', terms: GrantTerms): Promise<IntentBuildView[]> =>
+    parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision, ...terms })).data).items,
 };

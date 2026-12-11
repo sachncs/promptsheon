@@ -10,10 +10,14 @@ import {
   IntentNotFoundError,
   type IntentService,
 } from '../application/intent-service.js';
+import { DATA_CLASSES } from '../application/execution-ports.js';
 import {
   BuildBlockedError,
+  DEFAULT_GRANT_CALLS,
+  DEFAULT_GRANT_DATA_CEILING,
   DEFAULT_GRANT_DAYS,
   GrantSelfDecisionError,
+  MAX_GRANT_CALLS,
   MAX_GRANT_DAYS,
   IntentNotPlannedError,
   type IntentBuildService,
@@ -61,6 +65,10 @@ const GrantDecisionSchema = z.strictObject({
   decision: z.enum(['granted', 'denied']),
   /** How long a grant lasts; ignored for a denial. */
   expiresInDays: z.number().int().min(1).max(MAX_GRANT_DAYS).default(DEFAULT_GRANT_DAYS),
+  /** The most calls the agent may make under the grant; ignored for a denial. */
+  maxCalls: z.number().int().min(1).max(MAX_GRANT_CALLS).default(DEFAULT_GRANT_CALLS),
+  /** The most sensitive data the granted tool may touch; ignored for a denial. */
+  dataCeiling: z.enum(DATA_CLASSES).default(DEFAULT_GRANT_DATA_CEILING),
 });
 
 /** Roles that may draft and change intents; any member may read them. */
@@ -274,10 +282,12 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
     const parsed = parseBody(reply, GrantDecisionSchema, request.body);
     if (!parsed.ok) return;
     try {
-      return reply.send({ items: builds.decideGrant(member.orgId, params.data.id, params.data.grantId, member.userId, parsed.data.decision, parsed.data.expiresInDays) });
+      return reply.send({ items: builds.decideGrant(member.orgId, params.data.id, params.data.grantId, member.userId, parsed.data.decision, {
+        days: parsed.data.expiresInDays, maxCalls: parsed.data.maxCalls, dataCeiling: parsed.data.dataCeiling,
+      }) });
     } catch (error) {
       return sendIntentError(reply, error);
     }
   });
-  registerRouteDoc({ method: 'post', path: '/api/intents/{id}/grants/{grantId}', summary: 'Grant, for a number of days (default 30), or deny access a build asked for; not by the person who made the build', tags: ['intents'], params: GrantParamsSchema, body: GrantDecisionSchema });
+  registerRouteDoc({ method: 'post', path: '/api/intents/{id}/grants/{grantId}', summary: 'Grant, for a number of days (default 30) and calls (default 1000) up to a data class (default internal), or deny access a build asked for; not by the person who made the build', tags: ['intents'], params: GrantParamsSchema, body: GrantDecisionSchema });
 }

@@ -129,6 +129,33 @@ describe('ManifestGraphExecutor tool policy', () => {
     expect(evidence.payloads('permission.decided')).toEqual([{ toolName: 'lookup', allowed: true, policies: ['agent-calls-declared-tool'] }]);
   });
 
+  it('refuses a granted tool whose data is more sensitive than its grant allows, and runs it under a ceiling high enough', async () => {
+    const tool = { ...buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA), reach: NO_REACH, dataClass: 'confidential' as const };
+    const { registry } = buildToolRegistry([tool]);
+    const evidence = new RecordingEvidence();
+    const granted = (ceiling: 'internal' | 'confidential') => ({ tools: ['lookup'], ...NO_REACH, delegation: false, dataCeilings: { lookup: ceiling } });
+
+    const refused = await buildExecutorHarness({ ...claudeDeps(replay), evidence }).executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, permissions: granted('internal'),
+    });
+    expect(refused.status).toBe('completed');
+    expect(tool.calls).toEqual([]);
+    expect(evidence.payloads('permission.decided')).toEqual([{ toolName: 'lookup', allowed: false, policies: ['tool-data-beyond-grant'] }]);
+
+    await buildExecutorHarness({ ...claudeDeps(replay), evidence }).executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e2', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, permissions: granted('confidential'),
+    });
+    expect(tool.calls).toHaveLength(1);
+    // A tool that declares no class is treated as restricted, so any ceiling below that refuses it.
+    const unclassified = { ...buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA), reach: NO_REACH };
+    const unclassifiedEvidence = new RecordingEvidence();
+    await buildExecutorHarness({ ...claudeDeps(replay), evidence: unclassifiedEvidence }).executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e3', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: buildToolRegistry([unclassified]).registry, permissions: granted('confidential'),
+    });
+    expect(unclassified.calls).toEqual([]);
+    expect(unclassifiedEvidence.payloads('permission.decided')).toEqual([{ toolName: 'lookup', allowed: false, policies: ['tool-data-beyond-grant'] }]);
+  });
+
   it('pauses the run for a person instead of refusing a tool whose access is awaiting a decision', async () => {
     const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
     const { registry } = buildToolRegistry([tool]);

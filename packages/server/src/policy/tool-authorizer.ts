@@ -1,6 +1,6 @@
 import type * as cedar from '@cedar-policy/cedar-wasm';
 import type { AgentSpecification } from '@promptsheon/shared';
-import type { Reach, ToolCallRequest, ToolDecision, ToolPolicy } from '../application/execution-ports.js';
+import { DATA_CLASSES, UNCLASSIFIED, type Reach, type ToolCallRequest, type ToolDecision, type ToolPolicy } from '../application/execution-ports.js';
 import type { CedarAuthorizer } from './authorizer.js';
 
 /** Network reach from least to most: `restricted` is an allowlisted set of hosts. */
@@ -31,7 +31,8 @@ function uid(type: string, id: string): cedar.EntityUidJson {
  * entity carrying its organization, declared tools and reach, the tool a
  * `Tool` entity carrying the reach its code needs, and the call the
  * `Tool::Call` action. The policy permits only a declared tool, in the
- * agent's organization, that reaches no further than the agent may.
+ * agent's organization, that reaches no further than the agent may and
+ * touches data no more sensitive than its grant allows.
  */
 export class CedarToolPolicy implements ToolPolicy {
   constructor(private readonly authorizer: CedarAuthorizer) {}
@@ -48,10 +49,14 @@ export class CedarToolPolicy implements ToolPolicy {
       entities: [
         {
           uid: agent,
-          attrs: { org: request.organizationId, tools: [...permissions.tools], delegation: permissions.delegation, ...ranks(permissions) },
+          attrs: {
+            org: request.organizationId, tools: [...permissions.tools], delegation: permissions.delegation, ...ranks(permissions),
+            // The ceiling a grant put on this tool; a tool no grant caps may touch any data.
+            data: DATA_CLASSES.indexOf(permissions.dataCeilings?.[tool.name] ?? UNCLASSIFIED),
+          },
           parents: [],
         },
-        { uid: resource, attrs: { name: tool.name, ...ranks(tool.reach ?? FULL_REACH) }, parents: [] },
+        { uid: resource, attrs: { name: tool.name, ...ranks(tool.reach ?? FULL_REACH), data: DATA_CLASSES.indexOf(tool.dataClass ?? UNCLASSIFIED) }, parents: [] },
       ],
     });
     return { allow: result.allow, policies: result.policies };

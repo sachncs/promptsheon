@@ -58,6 +58,18 @@ export type Reach = Pick<AgentSpecification['permissions'], 'network' | 'filesys
 /** The reach of a tool that touches nothing outside the run: no network, filesystem or secrets. */
 export const NO_REACH: Reach = { network: 'none', filesystem: 'none', secrets: 'none' };
 
+/**
+ * How sensitive the data a tool reads or returns is, from least to most. A
+ * tool declares its class; a grant caps the class of the tool it grants.
+ */
+export const DATA_CLASSES = ['public', 'internal', 'confidential', 'restricted'] as const;
+
+/** One of {@link DATA_CLASSES}. */
+export type DataClass = typeof DATA_CLASSES[number];
+
+/** The class assumed for a tool that does not declare its own, and the ceiling of a tool no grant caps: the most sensitive. */
+export const UNCLASSIFIED: DataClass = 'restricted';
+
 /** Registered tool definition and bounded invocation port. */
 export interface ToolAdapter {
   readonly name: string;
@@ -68,6 +80,11 @@ export interface ToolAdapter {
    * treated as needing every reach, so only a fully trusted agent may call it.
    */
   readonly reach?: Reach;
+  /**
+   * How sensitive the data the tool touches is. A tool that does not declare
+   * it is treated as touching {@link UNCLASSIFIED} data.
+   */
+  readonly dataClass?: DataClass;
   invoke(input: Record<string, unknown>, context: ToolInvocationContext): Promise<unknown>;
 }
 
@@ -83,6 +100,11 @@ export interface ToolAuthorizer {
 export interface AgentPermissions extends Reach {
   readonly tools: readonly string[];
   readonly delegation: boolean;
+  /**
+   * The most sensitive data class each named tool may touch, as a person
+   * granted it. A tool with no entry has no ceiling.
+   */
+  readonly dataCeilings?: Readonly<Record<string, DataClass>>;
 }
 
 /** A tool call the policy decides, made by one agent's run in one organization. */
@@ -91,7 +113,7 @@ export interface ToolCallRequest {
   /** The agent making the call: its content hash. */
   readonly agentId: string;
   readonly permissions: AgentPermissions;
-  readonly tool: Pick<ToolAdapter, 'name' | 'reach'>;
+  readonly tool: Pick<ToolAdapter, 'name' | 'reach' | 'dataClass'>;
   /**
    * Whether untrusted content (a tool result the firewall flagged) is already
    * in the agent's context. A tainted agent may call only tools that reach

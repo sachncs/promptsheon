@@ -127,6 +127,15 @@ forbid (
 )
 when { resource.secrets > principal.secrets };
 
+// A granted tool touches data no more sensitive than its grant allows.
+@id("tool-data-beyond-grant")
+forbid (
+    principal is promptsheon::Agent,
+    action == promptsheon::Action::"Tool::Call",
+    resource is promptsheon::Tool
+)
+when { resource.data > principal.data };
+
 // An agent invokes another agent only when its specification allows
 // delegation, and only within its own organization.
 @id("agent-delegates")

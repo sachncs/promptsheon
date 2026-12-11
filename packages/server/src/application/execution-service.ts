@@ -6,7 +6,7 @@ import { ExecutionTimeoutError } from '../agents/executor/executor.js';
 import type { ExecutionJob, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
 import type { NodeReview } from '../agents/executor/executor.js';
 import { ExecutionPausedError, ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
-import { NO_REACH, type AgentPermissions, type CheckpointPort } from './execution-ports.js';
+import { NO_REACH, type AgentPermissions, type CheckpointPort, type DataClass, type ToolAuthorizer } from './execution-ports.js';
 import type { ManifestToolAccess } from '../repos/intent.js';
 
 /**
@@ -87,6 +87,7 @@ export interface ExecutionRunner {
       reviewNode?: NodeReviewer;
       permissions?: AgentPermissions;
       awaitingAccess?: readonly string[];
+      toolAuthorizer?: ToolAuthorizer;
     },
   ): Promise<unknown>;
 }
@@ -171,6 +172,11 @@ export class ExecutionService {
      * null for other manifests, which may call the tools they declare.
      */
     private readonly accessFor?: (organizationId: string, manifestHash: string) => ManifestToolAccess | null,
+    /**
+     * Spends one call of a grant; false when it has none left or has lapsed.
+     * Without it, a granted tool's calls are not counted against its grant.
+     */
+    private readonly spendGrant?: GrantSpender,
   ) {}
 
   /**
@@ -267,7 +273,7 @@ export class ExecutionService {
         checkpoints: context.checkpoint,
         traceRunId: traceRun.id,
         ...withReviewer(this.reviewerFor?.(organizationId, manifestHash)),
-        ...withAccess(this.accessFor?.(organizationId, manifestHash) ?? null),
+        ...withAccess(this.accessFor?.(organizationId, manifestHash) ?? null, this.spendGrant && ((grantId) => this.spendGrant!(organizationId, grantId))),
       }));
     } catch (error) {
       this.traces.finalize(traceRun.id, 'error', { tokens: 0, costUsd: 0 });
@@ -304,16 +310,38 @@ function withReviewer(reviewNode: NodeReviewer | undefined): { reviewNode?: Node
   return reviewNode ? { reviewNode } : {};
 }
 
+/** Spends one call of the organization's grant; false when the grant has no call left to spend. */
+export type GrantSpender = (organizationId: string, grantId: string) => boolean;
+
 /**
  * Run options for an intent-built manifest: it may call only the tools a
- * person granted, with no reach, and a call to one still awaiting a decision
- * pauses the run for it.
+ * person granted, with no reach and on data no more sensitive than each
+ * grant allows, and a call to one still awaiting a decision pauses the run
+ * for it. With `spend`, each call the policy allows also spends one call of
+ * its grant, and is refused once the grant has none left. A journaled call
+ * a resumed run decides again spends again: a grant is overcounted, never
+ * undercounted.
  */
-export function withAccess(access: ManifestToolAccess | null): { permissions?: AgentPermissions; awaitingAccess?: readonly string[] } {
+export function withAccess(
+  access: ManifestToolAccess | null,
+  spend?: (grantId: string) => boolean,
+): { permissions?: AgentPermissions; awaitingAccess?: readonly string[]; toolAuthorizer?: ToolAuthorizer } {
   if (access === null) return {};
+  const dataCeilings: Record<string, DataClass> = {};
+  for (const [tool, limit] of Object.entries(access.limits)) {
+    if (limit.dataCeiling !== null) dataCeilings[tool] = limit.dataCeiling;
+  }
   return {
-    permissions: { tools: access.granted, ...NO_REACH, delegation: false },
+    permissions: { tools: access.granted, ...NO_REACH, delegation: false, ...(Object.keys(dataCeilings).length > 0 ? { dataCeilings } : {}) },
     awaitingAccess: access.pending,
+    ...(spend ? {
+      toolAuthorizer: {
+        authorize: (toolName: string) => {
+          const grantId = access.limits[toolName]?.grantId;
+          return grantId !== undefined && spend(grantId);
+        },
+      },
+    } : {}),
   };
 }
 

@@ -9,6 +9,7 @@ import type { PromptScanRepo } from '../repos/prompt-scan.js';
 import type { VersionRepo } from '../repos/version.js';
 import { authoredText } from '../security/authored-text.js';
 import { scan } from '../security/prompt-scanner.js';
+import { DATA_CLASSES, type DataClass } from './execution-ports.js';
 import { IntentNotConfirmedError, IntentNotFoundError } from './intent-service.js';
 
 /** What the prompt scanner found in a manifest. */
@@ -37,7 +38,20 @@ export class IntentNotPlannedError extends Error {
 export const DEFAULT_GRANT_DAYS = 30;
 /** The longest a grant may last before someone must grant it again. */
 export const MAX_GRANT_DAYS = 365;
+/** How many calls a grant allows when the person granting it does not say. */
+export const DEFAULT_GRANT_CALLS = 1_000;
+/** The most calls one grant may allow before someone must grant it again. */
+export const MAX_GRANT_CALLS = 1_000_000;
+/** The most sensitive data a granted tool may touch when the person granting it does not say. */
+export const DEFAULT_GRANT_DATA_CEILING: DataClass = 'internal';
 const DAY_MS = 86_400_000;
+
+/** What a person grants: for how long, for how many calls, and up to what data class. */
+export interface GrantTerms {
+  days?: number;
+  maxCalls?: number;
+  dataCeiling?: DataClass;
+}
 
 /** The plan's prompts carry findings the prompt scanner blocks, so nothing was built. */
 export class BuildBlockedError extends Error {
@@ -161,13 +175,16 @@ export class IntentBuildService {
    * @throws IntentNotFoundError when the organization's intent has no such pending request.
    * @throws GrantSelfDecisionError when `userId` made the build that asked for it.
    */
-  decideGrant(organizationId: string, intentId: string, grantId: string, userId: string, decision: 'granted' | 'denied', days = DEFAULT_GRANT_DAYS): IntentBuildView[] {
+  decideGrant(organizationId: string, intentId: string, grantId: string, userId: string, decision: 'granted' | 'denied', terms: GrantTerms = {}): IntentBuildView[] {
+    const { days = DEFAULT_GRANT_DAYS, maxCalls = DEFAULT_GRANT_CALLS, dataCeiling = DEFAULT_GRANT_DATA_CEILING } = terms;
     if (!Number.isInteger(days) || days < 1 || days > MAX_GRANT_DAYS) throw new RangeError(`a grant lasts 1 to ${MAX_GRANT_DAYS} days`);
+    if (!Number.isInteger(maxCalls) || maxCalls < 1 || maxCalls > MAX_GRANT_CALLS) throw new RangeError(`a grant allows 1 to ${MAX_GRANT_CALLS} calls`);
+    if (!DATA_CLASSES.includes(dataCeiling)) throw new RangeError(`a grant's data ceiling is one of ${DATA_CLASSES.join(', ')}`);
     const build = this.builds(organizationId, intentId).find((candidate) => candidate.grants.some((grant) => grant.id === grantId));
     if (build?.createdBy === userId) throw new GrantSelfDecisionError();
     const now = this.now();
     const ruling: GrantDecision = decision === 'granted'
-      ? { status: 'granted', expiresAt: new Date(now.getTime() + days * DAY_MS).toISOString() }
+      ? { status: 'granted', expiresAt: new Date(now.getTime() + days * DAY_MS).toISOString(), maxCalls, dataCeiling }
       : { status: 'denied' };
     if (!this.deps.intents.decideGrant(intentId, organizationId, grantId, ruling, userId, now.toISOString())) {
       throw new IntentNotFoundError('pending access request');
