@@ -43,9 +43,12 @@ export function suitePasses(graded: readonly Pick<GraderResult, 'weightedScore' 
     (result.vetoedBy?.length ?? 0) === 0 && result.results.every((grader) => grader.evaluated !== false));
 }
 
-/** Port for deterministic or provider-backed grader implementations. */
+/**
+ * Port for deterministic or provider-backed grader implementations. Graders
+ * are created per organization, so a judge's calls are billed to it.
+ */
 export interface GraderFactory {
-  create(specs: GraderSpec[]): { run(input: EvalTrial): GraderResult };
+  create(specs: GraderSpec[], organizationId: string): { run(input: EvalTrial): Promise<GraderResult> };
 }
 
 /** Persistence port for tenant-aware suite and version lookup. */
@@ -139,11 +142,11 @@ export class EvalSuiteService {
     private readonly runStore?: EvalSuiteRunStore,
   ) {}
 
-  run(
+  async run(
     suiteId: string,
     organizationId: string,
     input: EvalSuiteRunInput,
-  ): EvalSuiteRunResult {
+  ): Promise<EvalSuiteRunResult> {
     const suite = this.store.findByIdInOrg(suiteId, organizationId);
     if (!suite) return { kind: 'suite-not-found' };
 
@@ -155,7 +158,7 @@ export class EvalSuiteService {
     const trials = input.trials;
     const n = input.n ?? trials.length;
     const k = input.k ?? 1;
-    const runner = this.graders.create(version.graderConfig);
+    const runner = this.graders.create(version.graderConfig, organizationId);
     const runId = `run-${randomUUID()}`;
     this.runStore?.createRun({
       id: runId,
@@ -167,7 +170,9 @@ export class EvalSuiteService {
     });
     let results: Array<{ trial: EvalTrial; result: GraderResult }>;
     try {
-      results = trials.map((trial) => ({ trial, result: runner.run(trial) }));
+      // Trials are graded one at a time so a suite's judge calls do not burst the provider.
+      results = [];
+      for (const trial of trials) results.push({ trial, result: await runner.run(trial) });
     } catch (error) {
       this.runStore?.failRun(runId, error instanceof Error ? error.message : 'grader failed');
       throw error;
@@ -226,17 +231,22 @@ export class EvalSuiteService {
    * only when every suite passes; a suite whose current version cannot be
    * found counts as a regression with score 0.
    */
-  gate(repositoryId: string, organizationId: string, trials: EvalTrial[]): EvalGateSummary {
+  async gate(repositoryId: string, organizationId: string, trials: EvalTrial[]): Promise<EvalGateSummary> {
     const suites = this.store.listForRepositoryInOrg(repositoryId, organizationId);
-    const summaries = suites.flatMap((suite) => {
+    const summaries: EvalGateSummary['suites'] = [];
+    for (const suite of suites) {
       const version = this.store.findVersionInOrg(suite.id, suite.currentVersion, organizationId);
       // A suite that cannot be graded must block the gate, not drop out of it.
-      if (!version) return [{ suiteId: suite.id, suiteName: suite.name, ok: false, rawScore: 0, threshold: suite.passThreshold }];
-      const runner = this.graders.create(version.graderConfig);
-      const graded = trials.map((trial) => runner.run(trial));
+      if (!version) {
+        summaries.push({ suiteId: suite.id, suiteName: suite.name, ok: false, rawScore: 0, threshold: suite.passThreshold });
+        continue;
+      }
+      const runner = this.graders.create(version.graderConfig, organizationId);
+      const graded: GraderResult[] = [];
+      for (const trial of trials) graded.push(await runner.run(trial));
       const rawScore = graded.reduce((total, result) => total + result.weightedScore, 0) / Math.max(1, graded.length);
-      return [{ suiteId: suite.id, suiteName: suite.name, ok: suitePasses(graded, suite.passThreshold), rawScore, threshold: suite.passThreshold }];
-    });
+      summaries.push({ suiteId: suite.id, suiteName: suite.name, ok: suitePasses(graded, suite.passThreshold), rawScore, threshold: suite.passThreshold });
+    }
     return {
       ok: summaries.every((summary) => summary.ok),
       score: summaries[0]?.rawScore ?? 1,

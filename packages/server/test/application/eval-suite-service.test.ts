@@ -43,7 +43,7 @@ function dependencies() {
   };
   const grader: GraderFactory = {
     create: vi.fn(() => ({
-      run: vi.fn((trial: EvalTrial) => ({
+      run: vi.fn(async (trial: EvalTrial) => ({
         results: [{ evaluated: true }],
         weightedScore: trial.caseId === 'borderline' ? 0.85 : 1,
         passed: trial.caseId !== 'borderline',
@@ -55,19 +55,19 @@ function dependencies() {
 }
 
 describe('EvalSuiteService', () => {
-  it('does not run a suite across organization boundaries', () => {
+  it('does not run a suite across organization boundaries', async () => {
     const deps = dependencies();
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
-    expect(service.run(suite.id, 'org-b', { trials: [] })).toEqual({ kind: 'suite-not-found' });
+    expect(await service.run(suite.id, 'org-b', { trials: [] })).toEqual({ kind: 'suite-not-found' });
     expect(deps.grader.create).not.toHaveBeenCalled();
   });
 
-  it('selects the tenant-scoped version, calculates scores, and queues borderline trials', () => {
+  it('selects the tenant-scoped version, calculates scores, and queues borderline trials', async () => {
     const deps = dependencies();
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
-    const result = service.run('suite-1', 'org-a', {
+    const result = await service.run('suite-1', 'org-a', {
       n: 2,
       k: 1,
       trials: [
@@ -88,16 +88,16 @@ describe('EvalSuiteService', () => {
     expect(deps.store.findVersionInOrg).toHaveBeenCalledWith(suite.id, suite.currentVersion, 'org-a');
   });
 
-  it('returns a version error before invoking the grader', () => {
+  it('returns a version error before invoking the grader', async () => {
     const deps = dependencies();
     vi.mocked(deps.store.findVersionInOrg).mockReturnValue(null);
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
-    expect(service.run(suite.id, 'org-a', { trials: [{ caseId: 'case-1', output: 'ok' }] })).toEqual({ kind: 'version-not-found' });
+    expect(await service.run(suite.id, 'org-a', { trials: [{ caseId: 'case-1', output: 'ok' }] })).toEqual({ kind: 'version-not-found' });
     expect(deps.grader.create).not.toHaveBeenCalled();
   });
 
-  it('persists a completed run and each trial when a run store is supplied', () => {
+  it('persists a completed run and each trial when a run store is supplied', async () => {
     const deps = dependencies();
     const runStore: EvalSuiteRunStore = {
       createRun: vi.fn(),
@@ -107,7 +107,7 @@ describe('EvalSuiteService', () => {
     };
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews, runStore);
 
-    const result = service.run(suite.id, 'org-a', { trials: [{ caseId: 'case-1', output: 'ok' }] });
+    const result = await service.run(suite.id, 'org-a', { trials: [{ caseId: 'case-1', output: 'ok' }] });
 
     expect(result.kind).toBe('success');
     if (result.kind !== 'success') return;
@@ -116,11 +116,11 @@ describe('EvalSuiteService', () => {
     expect(runStore.finishRun).toHaveBeenCalledWith(expect.objectContaining({ id: result.value.runId, passed: true }));
   });
 
-  it('evaluates every repository suite through its current version', () => {
+  it('evaluates every repository suite through its current version', async () => {
     const deps = dependencies();
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
-    const result = service.gate('repo-1', 'org-a', [{ caseId: 'passing', output: 'ok' }]);
+    const result = await service.gate('repo-1', 'org-a', [{ caseId: 'passing', output: 'ok' }]);
 
     expect(result).toEqual({
       ok: true,
@@ -131,7 +131,7 @@ describe('EvalSuiteService', () => {
     expect(deps.store.listForRepositoryInOrg).toHaveBeenCalledWith('repo-1', 'org-a');
   });
 
-  it('fails the gate when any one suite regresses, and lists only that suite', () => {
+  it('fails the gate when any one suite regresses, and lists only that suite', async () => {
     const deps = dependencies();
     const strict: EvalSuite = { ...suite, id: 'suite-2', name: 'Strict suite', passThreshold: 0.95 };
     vi.mocked(deps.store.listForRepositoryInOrg).mockReturnValue([suite, strict]);
@@ -139,7 +139,7 @@ describe('EvalSuiteService', () => {
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
     // Mean 0.925: clears 0.9, misses 0.95.
-    const result = service.gate('repo-1', 'org-a', [{ caseId: 'passing', output: 'ok' }, { caseId: 'borderline', output: 'meh' }]);
+    const result = await service.gate('repo-1', 'org-a', [{ caseId: 'passing', output: 'ok' }, { caseId: 'borderline', output: 'meh' }]);
 
     expect(result.ok).toBe(false);
     expect(result.score).toBeCloseTo(0.925);
@@ -147,19 +147,19 @@ describe('EvalSuiteService', () => {
     expect(result.suites.map((summary) => summary.ok)).toEqual([true, false]);
   });
 
-  it('fails the gate for a suite whose current version is missing instead of skipping it', () => {
+  it('fails the gate for a suite whose current version is missing instead of skipping it', async () => {
     const deps = dependencies();
     vi.mocked(deps.store.findVersionInOrg).mockReturnValue(null);
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
-    const result = service.gate('repo-1', 'org-a', [{ caseId: 'passing', output: 'ok' }]);
+    const result = await service.gate('repo-1', 'org-a', [{ caseId: 'passing', output: 'ok' }]);
 
     expect(result.ok).toBe(false);
     expect(result.regressions).toEqual([{ suiteId: suite.id, suiteName: suite.name, ok: false, rawScore: 0, threshold: suite.passThreshold }]);
     expect(deps.grader.create).not.toHaveBeenCalled();
   });
 
-  it('persists every supplied trial field and the grader result, and nothing it was not given', () => {
+  it('persists every supplied trial field and the grader result, and nothing it was not given', async () => {
     const deps = dependencies();
     const runStore: EvalSuiteRunStore = { createRun: vi.fn(), addTrialResult: vi.fn(), finishRun: vi.fn(), failRun: vi.fn() };
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews, runStore);
@@ -172,7 +172,7 @@ describe('EvalSuiteService', () => {
       referenceTranscript: 'r',
     };
 
-    service.run(suite.id, 'org-a', { trials: [full, { caseId: 'bare', output: 'ok' }] });
+    await service.run(suite.id, 'org-a', { trials: [full, { caseId: 'bare', output: 'ok' }] });
 
     const saved = vi.mocked(runStore.addTrialResult).mock.calls.map(([record]) => record);
     expect(saved[0]?.trial).toEqual(full);
@@ -181,18 +181,18 @@ describe('EvalSuiteService', () => {
     expect(runStore.createRun).toHaveBeenCalledWith(expect.objectContaining({ n: 2, k: 1 }));
   });
 
-  it('records a run as failed when a grader throws', () => {
+  it('records a run as failed when a grader throws', async () => {
     const deps = dependencies();
-    vi.mocked(deps.grader.create).mockReturnValue({ run: () => { throw new Error('grader exploded'); } });
+    vi.mocked(deps.grader.create).mockReturnValue({ run: async () => { throw new Error('grader exploded'); } });
     const runStore: EvalSuiteRunStore = { createRun: vi.fn(), addTrialResult: vi.fn(), finishRun: vi.fn(), failRun: vi.fn() };
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews, runStore);
 
-    expect(() => service.run(suite.id, 'org-a', { trials: [{ caseId: 'a', output: 'ok' }] })).toThrow('grader exploded');
+    await expect(service.run(suite.id, 'org-a', { trials: [{ caseId: 'a', output: 'ok' }] })).rejects.toThrow('grader exploded');
     expect(runStore.failRun).toHaveBeenCalledWith(expect.stringMatching(/^run-/), 'grader exploded');
     expect(runStore.finishRun).not.toHaveBeenCalled();
   });
 
-  it('queues for review exactly the trials within the borderline band, and counts only failing ones', () => {
+  it('queues for review exactly the trials within the borderline band, and counts only failing ones', async () => {
     const deps = dependencies();
     // Threshold 0.875 and band 0.125 are exact in binary, so the band edges are exact too.
     const scores: Record<string, { weightedScore: number; passed: boolean }> = {
@@ -200,11 +200,11 @@ describe('EvalSuiteService', () => {
       'below-band': { weightedScore: 0.74, passed: false },
       'edge-high': { weightedScore: 1, passed: true },
     };
-    vi.mocked(deps.grader.create).mockReturnValue({ run: (trial) => ({ results: [{ evaluated: true }], ...scores[trial.caseId]! }) });
+    vi.mocked(deps.grader.create).mockReturnValue({ run: async (trial) => ({ results: [{ evaluated: true }], ...scores[trial.caseId]! }) });
     vi.mocked(deps.store.findByIdInOrg).mockReturnValue({ ...suite, passThreshold: 0.875, borderlineBand: 0.125 });
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews);
 
-    const result = service.run(suite.id, 'org-a', {
+    const result = await service.run(suite.id, 'org-a', {
       trials: Object.keys(scores).map((caseId) => ({ caseId, output: 'ok' })),
     });
 

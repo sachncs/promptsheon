@@ -84,6 +84,8 @@ export interface MeteredModelFactoryOptions {
   multiTurn?: boolean;
   /** Output budget of each call of the configured provider's model; the router default when absent. */
   maxTokens?: number;
+  /** A model of the configured provider other than its default, as an evaluation suite names its judge. */
+  modelId?: string;
 }
 
 /**
@@ -95,9 +97,12 @@ export interface MeteredModelFactoryOptions {
  * its own spend, which is how tests supply models over recorded exchanges.
  */
 export function meteredModelFactory(options: MeteredModelFactoryOptions): () => Model<BaseModelConfig> {
-  const { config, injected, spend, scope, multiTurn = false, maxTokens } = options;
+  const { config, injected, spend, scope, multiTurn = false, maxTokens, modelId } = options;
+  const override = maxTokens === undefined && modelId === undefined
+    ? undefined
+    : { provider: config.llm.defaultProvider, modelId: modelId ?? config.llm.defaultModel, ...(maxTokens === undefined ? {} : { maxTokens }) };
   const build = (): Model<BaseModelConfig> => {
-    const model = injected ? injected() : createModel(config, maxTokens === undefined ? undefined : { provider: config.llm.defaultProvider, modelId: config.llm.defaultModel, maxTokens });
+    const model = injected ? injected() : createModel(config, override);
     if (multiTurn) cacheConversation(model);
     return model;
   };

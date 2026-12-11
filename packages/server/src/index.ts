@@ -50,6 +50,7 @@ import { SnapshotStore } from './snapshots/store.js';
 import { liveAgentLookup } from './routes/snapshots.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
 import { CedarToolPolicy } from './policy/tool-authorizer.js';
+import { ClaudeRubricGrader, meteredRubricTransports } from './evaluation/rubric-judge.js';
 import { PermissionSimulator } from './application/permission-simulator.js';
 import { IncomingWebhookService } from './application/incoming-webhook-service.js';
 import {
@@ -539,6 +540,7 @@ async function main() {
     evalSuiteDeps: {
       suiteRepo: repos.evalSuite,
       humanReviewRepo: repos.humanReview,
+      rubricGraderFor: (organizationId) => new ClaudeRubricGrader(meteredRubricTransports(config, spendGate, organizationId)),
     },
     vaultDeps: {
       vaultRepo: repos.vault,

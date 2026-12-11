@@ -1,3 +1,4 @@
+import type { RubricGrader } from '../evaluation/rubric-judge.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -179,6 +180,8 @@ export interface EvalSuiteRouteDeps {
   humanReviewRepo: HumanReviewRepo;
   suiteExecution?: EvalSuiteService;
   runStore?: EvalSuiteRunStore;
+  /** The grader of `llm_rubric` graders, billed to the organization; without it rubrics are not evaluated. */
+  rubricGraderFor?: (organizationId: string) => RubricGrader;
 }
 
 /**
@@ -288,7 +291,7 @@ export function registerEvalSuiteRoutes(
     if (!parsed.ok) return;
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
-    const result = deps.suiteExecution?.run(id, organizationId, parsed.data);
+    const result = await deps.suiteExecution?.run(id, organizationId, parsed.data);
     if (!result || result.kind === 'suite-not-found') {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
     }
@@ -310,7 +313,7 @@ export function registerEvalSuiteRoutes(
     if (!parsed.ok) return;
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
-    const result = deps.suiteExecution?.gate(id, organizationId, parsed.data.trials);
+    const result = await deps.suiteExecution?.gate(id, organizationId, parsed.data.trials);
     if (!result || result.suites.length === 0) {
       return reply.send({
         ok: true,

@@ -10,6 +10,7 @@ import type {
 import { validateRegexPattern } from '@promptsheon/shared';
 import { z } from 'zod';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
+import type { RubricGrader } from '../../evaluation/rubric-judge.js';
 
 /** Trial data a grader set is applied to. */
 export interface GraderRunInput {
@@ -53,18 +54,20 @@ const HARD_GRADER_KINDS: ReadonlySet<GraderKind> = new Set(['schema_state_check'
 type GraderOutcome = { passed: boolean; score: number; reason: string; evaluated?: boolean };
 
 /**
- * Static grader runner: applies a set of grader specs to a run without any
- * model call, so a CI gate needs no LLM round-trip. `llm_rubric` graders need
- * a judge and are reported as not evaluated, which fails the trial rather than
- * letting an unscored rubric inflate the result.
+ * Applies a set of grader specs to a run. Every grader but `llm_rubric` is
+ * decided without a model call. An `llm_rubric` grader is decided by the
+ * rubric grader when one is given; without one it is reported as not
+ * evaluated, which fails the trial rather than letting an unscored rubric
+ * inflate the result.
  */
 export class GraderRunner {
-  constructor(private readonly specs: GraderSpec[]) {}
+  constructor(private readonly specs: GraderSpec[], private readonly rubrics?: RubricGrader) {}
 
   /** Grades one trial. */
-  run(input: GraderRunInput): GraderRunResult {
-    const results: GraderResult[] = this.specs.map((spec) => {
-      const match = this.runOne(spec, input);
+  async run(input: GraderRunInput): Promise<GraderRunResult> {
+    const outcomes = await Promise.all(this.specs.map((spec) => this.runOne(spec, input)));
+    const results: GraderResult[] = this.specs.map((spec, index) => {
+      const match = outcomes[index]!;
       return {
         name: spec.name,
         weight: spec.weight,
@@ -90,10 +93,10 @@ export class GraderRunner {
     };
   }
 
-  private runOne(
+  private async runOne(
     spec: GraderSpec,
     input: GraderRunInput,
-  ): GraderOutcome {
+  ): Promise<GraderOutcome> {
     const cfg = spec.config;
     switch (cfg.kind) {
       case 'regex_match':
@@ -192,10 +195,15 @@ export class GraderRunner {
     };
   }
 
-  private llmRubric(name: string, _cfg: LlmRubricConfig, _input: GraderRunInput): GraderOutcome {
-    // A rubric needs a judge model; this runner has none, so the grader is
-    // reported as not evaluated and can never count as a pass.
-    return { passed: false, score: 0, evaluated: false, reason: `${name}: llm_rubric not evaluated (requires a judge)` };
+  private async llmRubric(name: string, cfg: LlmRubricConfig, input: GraderRunInput): Promise<GraderOutcome> {
+    if (!this.rubrics) return { passed: false, score: 0, evaluated: false, reason: `${name}: llm_rubric not evaluated (requires a judge)` };
+    const grade = await this.rubrics.grade(cfg, {
+      output: input.output,
+      ...(input.transcript === undefined ? {} : { transcript: input.transcript }),
+      ...(input.finalState === undefined ? {} : { finalState: input.finalState }),
+      ...(input.toolCalls === undefined ? {} : { toolCalls: input.toolCalls }),
+    });
+    return { ...grade, reason: `${name}: ${grade.reason}` };
   }
 }
 
