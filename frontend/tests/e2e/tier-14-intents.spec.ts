@@ -85,6 +85,8 @@ test.describe('tier 14: intents', () => {
     await expect(page.getByRole('alert').filter({ hasText: 'maker-checker' })).toBeVisible();
 
     await page.getByRole('link', { name: 'All intents' }).click();
+    // Wait for the list itself: the request also sits, collapsed, on the page just left.
+    await expect(page).toHaveURL(/\/app\/intents$/);
     await expect(page.getByText(REQUEST)).toBeVisible();
   });
 });
