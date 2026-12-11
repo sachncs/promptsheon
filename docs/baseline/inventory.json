@@ -1546,6 +1546,7 @@
     }
   ],
   "applicationServices": [
+    "packages/server/src/application/agent-delegation.ts",
     "packages/server/src/application/agent-memory-service.ts",
     "packages/server/src/application/alert-evaluator.ts",
     "packages/server/src/application/audit-replication-service.ts",

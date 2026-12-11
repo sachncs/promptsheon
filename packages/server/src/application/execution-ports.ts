@@ -134,6 +134,21 @@ export interface ToolPolicy {
   decide(request: ToolCallRequest): ToolDecision;
 }
 
+/** One agent's run asking to invoke another agent. */
+export interface AgentInvokeRequest {
+  readonly organizationId: string;
+  /** The invoking agent: its content hash. */
+  readonly agentId: string;
+  readonly permissions: AgentPermissions;
+  /** The agent to invoke: its content hash and the organization it belongs to. */
+  readonly target: { readonly id: string; readonly organizationId: string };
+}
+
+/** Decides whether an agent's run may invoke another agent. Denies by default. */
+export interface DelegationPolicy {
+  decideInvoke(request: AgentInvokeRequest): ToolDecision;
+}
+
 /** In-process registry that keeps tool lookup and authorization in one port. */
 export class ToolRegistry {
   private readonly tools = new Map<string, ToolAdapter>();

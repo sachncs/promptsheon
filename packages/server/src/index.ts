@@ -275,6 +275,8 @@ async function main() {
     app.log,
     repos.evidence,
     new AgentMemoryService(repos.agentMemory, secretMarkers),
+    // An agent whose specification allows delegation may invoke another agent of its workspace, as the policy decides.
+    toolPolicy,
   );
   const goalEvolver = new GoalBasedEvolutionAgent({
     config,

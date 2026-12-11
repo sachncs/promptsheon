@@ -1,6 +1,6 @@
 import type * as cedar from '@cedar-policy/cedar-wasm';
 import type { AgentSpecification } from '@promptsheon/shared';
-import { DATA_CLASSES, UNCLASSIFIED, type Reach, type ToolCallRequest, type ToolDecision, type ToolPolicy } from '../application/execution-ports.js';
+import { DATA_CLASSES, UNCLASSIFIED, type AgentInvokeRequest, type DelegationPolicy, type Reach, type ToolCallRequest, type ToolDecision, type ToolPolicy } from '../application/execution-ports.js';
 import type { CedarAuthorizer } from './authorizer.js';
 
 /** Network reach from least to most: `restricted` is an allowlisted set of hosts. */
@@ -34,7 +34,7 @@ function uid(type: string, id: string): cedar.EntityUidJson {
  * agent's organization, that reaches no further than the agent may and
  * touches data no more sensitive than its grant allows.
  */
-export class CedarToolPolicy implements ToolPolicy {
+export class CedarToolPolicy implements ToolPolicy, DelegationPolicy {
   constructor(private readonly authorizer: CedarAuthorizer) {}
 
   decide(request: ToolCallRequest): ToolDecision {
@@ -58,6 +58,35 @@ export class CedarToolPolicy implements ToolPolicy {
         },
         { uid: resource, attrs: { name: tool.name, ...ranks(tool.reach ?? FULL_REACH), data: DATA_CLASSES.indexOf(tool.dataClass ?? UNCLASSIFIED) }, parents: [] },
       ],
+    });
+    return { allow: result.allow, policies: result.policies };
+  }
+
+  /**
+   * Decides an agent invoking another with the `Agent::Invoke` action: the
+   * policy permits it only for an agent whose specification allows
+   * delegation, and only for an agent of its own organization.
+   */
+  decideInvoke(request: AgentInvokeRequest): ToolDecision {
+    const { permissions } = request;
+    const principal = uid('Agent', request.agentId);
+    const resource = uid('Agent', request.target.id);
+    const agent = (org: string, attrs: AgentInvokeRequest['permissions']) => ({
+      org, tools: [...attrs.tools], delegation: attrs.delegation, ...ranks(attrs), data: DATA_CLASSES.indexOf(UNCLASSIFIED),
+    });
+    // An agent invoking itself is one entity; Cedar rejects two entities with the same id.
+    const entities = request.target.id === request.agentId
+      ? [{ uid: principal, attrs: agent(request.organizationId, permissions), parents: [] }]
+      : [
+        { uid: principal, attrs: agent(request.organizationId, permissions), parents: [] },
+        { uid: resource, attrs: agent(request.target.organizationId, { tools: [], delegation: false, network: 'none', filesystem: 'none', secrets: 'none' }), parents: [] },
+      ];
+    const result = this.authorizer.authorize({
+      principal,
+      action: uid('Action', 'Agent::Invoke'),
+      resource,
+      context: { organizationId: request.organizationId, tainted: false },
+      entities,
     });
     return { allow: result.allow, policies: result.policies };
   }

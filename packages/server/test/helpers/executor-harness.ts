@@ -54,10 +54,10 @@ export function buildExecutorHarness(deps: Partial<Deps> = {}): {
   };
 }
 
-let toolPolicy: ToolPolicy | undefined;
+let toolPolicy: CedarToolPolicy | undefined;
 
 /** The tool policy production runs use: the repository's Cedar policy file. Harness executors get it by default. */
-export function productionToolPolicy(): ToolPolicy {
+export function productionToolPolicy(): CedarToolPolicy {
   if (!toolPolicy) {
     const authorizer = new CedarAuthorizer({});
     authorizer.load();

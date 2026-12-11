@@ -8,7 +8,8 @@ import { z } from 'zod';
 import type { ExecutionCheckpointRepo } from '../repos/execution-checkpoint.js';
 import { ExecutionTimeoutError } from '../agents/executor/executor.js';
 import { ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
-import type { AgentPermissions, CheckpointPort, ToolAuthorizer, ToolRegistry } from './execution-ports.js';
+import { ToolRegistry, type AgentPermissions, type CheckpointPort, type DelegationPolicy, type ToolAuthorizer } from './execution-ports.js';
+import { DELEGATE_TOOL, DelegationBudget, delegateTool, type DelegatingRun } from './agent-delegation.js';
 import type { EvidenceRecorder } from '../observability/evidence-sink.js';
 import type { EvidenceRepo } from '../repos/evidence.js';
 import { recordGaps, type AttemptOutcome } from './record-completeness.js';
@@ -109,6 +110,11 @@ export class DurableExecutionService {
     private readonly evidenceReader?: Pick<EvidenceRepo, 'listByTrace'>,
     /** Keeps and recalls agent memory as each specification's memory policy asks; without it, no run has memory. */
     private readonly memory?: AgentMemoryService,
+    /**
+     * Decides an agent invoking another. Without it no agent is given the
+     * delegate tool, whatever its specification allows.
+     */
+    private readonly delegationPolicy?: DelegationPolicy,
   ) {}
 
   enqueue(input: {
@@ -370,15 +376,34 @@ export class DurableExecutionService {
         organizationId: job.organizationId, workspaceId: job.workspaceId, agentHash: job.agentHash, actorId: job.actorId ?? null,
       });
       const recalled = memoryOwner ? this.memory!.recall(memoryOwner) : [];
+      // Delegated runs share the budget of the agent the job runs, and their spend counts as its spend.
+      const delegated = new DelegationBudget(record.specification.resourceBudget.maxCostUsd);
+      const delegates = capabilities.delegation && this.delegationPolicy !== undefined;
+      const run: DelegatingRun = {
+        organizationId: job.organizationId,
+        workspaceId: job.workspaceId,
+        executionId: job.id,
+        agentHash: job.agentHash,
+        permissions: {
+          tools: delegates ? [...permissions.allowedTools, DELEGATE_TOOL] : permissions.allowedTools,
+          network: permissions.network,
+          filesystem: permissions.filesystem,
+          secrets: permissions.secrets,
+          delegation: capabilities.delegation,
+        },
+        depth: 0,
+        budget: delegated,
+      };
+      const toolRegistry = delegates ? this.registryFor(run) : this.tools;
       const result = await this.runner.execute(job.agentHash, manifest, {
         executionId: job.id,
         inputs,
         organizationId: job.organizationId,
         workspaceId: job.workspaceId,
         ...(traceRunId ? { traceRunId } : {}),
-        ...(this.tools ? { toolRegistry: this.tools } : {}),
+        ...(toolRegistry ? { toolRegistry } : {}),
         // The tool policy decides each call against the published specification's permissions.
-        permissions: { tools: permissions.allowedTools, network: permissions.network, filesystem: permissions.filesystem, secrets: permissions.secrets, delegation: capabilities.delegation },
+        permissions: run.permissions,
         ...(this.toolAuthorizer ? { toolAuthorizer: this.toolAuthorizer } : {}),
         signal: context.signal,
         checkpoints: context.checkpoint,
@@ -387,7 +412,8 @@ export class DurableExecutionService {
         ...(recalled.length > 0 ? { memory: recalled } : {}),
       });
       returned = result;
-      const totals = executionTotals(result);
+      const own = executionTotals(result);
+      const totals = { ...own, totalTokens: own.totalTokens + delegated.spent.tokens, costUsd: own.costUsd + delegated.spent.costUsd };
       // Spend of a run that then fails is still spend: it must reach the trace (and so the user quota).
       spent = { tokens: totals.totalTokens, costUsd: totals.costUsd };
       assertRunSucceeded(result);
@@ -460,6 +486,30 @@ export class DurableExecutionService {
       if (error instanceof ExecutionTimeoutError) throw new ExecutionWorkError(error.message, false, true);
       throw error;
     }
+  }
+
+  /** The tools of `run`: every registered tool, and the delegate tool bound to `run` when it may delegate. */
+  private registryFor(run: DelegatingRun): ToolRegistry {
+    const registry = new ToolRegistry();
+    for (const tool of this.tools?.list() ?? []) registry.register(tool);
+    if (run.permissions.delegation && this.delegationPolicy) {
+      registry.register(delegateTool(run, {
+        load: (workspaceId, hash) => this.manifests.get(workspaceId, hash),
+        policy: this.delegationPolicy,
+        run: (record, child, inputs, maxCostUsd, signal) => this.runner.execute(record.hash, toManifest(record), {
+          executionId: child.executionId,
+          inputs,
+          organizationId: child.organizationId,
+          workspaceId: child.workspaceId,
+          toolRegistry: this.registryFor(child),
+          permissions: child.permissions,
+          ...(this.toolAuthorizer ? { toolAuthorizer: this.toolAuthorizer } : {}),
+          signal,
+          maxCostUsd,
+        }),
+      }));
+    }
+    return registry;
   }
 
   private scheduleAutoEval(traceRunId: string | undefined): void {
