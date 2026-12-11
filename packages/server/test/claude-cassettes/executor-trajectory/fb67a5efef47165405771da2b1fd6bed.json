@@ -1,0 +1,72 @@
+{
+  "name": "fb67a5efef47165405771da2b1fd6bed",
+  "recordedAt": "2026-12-11T03:47:31.057Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "# User input\n{}"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_016pv4KzZgP2qeV9G15aSpgy",
+              "name": "lookup",
+              "input": {
+                "to": "x"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_016pv4KzZgP2qeV9G15aSpgy",
+              "content": "Error: tool permission denied: lookup",
+              "is_error": true
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": "You have a lookup tool. Call lookup exactly once with to set to \"x\". After its result, reply with exactly: all sent",
+      "tools": [
+        {
+          "name": "lookup",
+          "description": "tool lookup",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChuFfJtUbj39SnDc21qJN\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":477,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}    }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}               }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSjAgKEAgUGAI4AUIIdGhpbmtpbmcSDAKXnIlUCKfTZ8jhZRoMiMR8YRD+LsKHBvxBIjAegGzvIX8GfDPKAOkpxtzaJeY0i9wqDpc/tnjf3S0gfMP8c682be7oeayFvdvDh0UqqQfd3+0UNOgB/Bf+shL+dQgAlj70+hPcqOZnUTSKDzNcIQ8XKYi/WeusmxS4B65pV/GGE8rMxfjWnqQ2zXvDMr+pF7GdF8tSb/EO3BYlFL8U4x8K6BanvBH70N5oPuZFCHggDfdieFhg+SeRRiKY3RZij3CGU5TgaWKFr6gsNSSrvTZlwyCkxVC0/IP90UgdgR3TSI7i1PLTJ9zdUAKGiMqRaelXIKmW7VsBioBFji18PVByzrkHOlynjnA5jfWz2oncJI3Hn3Ctp1PneHqKNMDMRdzxbqAsRHvXNLPafD9qzHQA8NMWNa+/u/iLeacF6OXoa04ksSurIW4sn28asXa8H5HlR7NPbmbXfdu+PHSX/hn7LlBykzgyIau0P5s7mKCqE13C/0heT/m8nrhw8S7Jkdzgz8Qh7MA1cGmV6LrkdepushIwc2gvmUGWgSWThRAvoJdFYgGe8OfX3kglQFbCiTJy6a4spH4k9Jl2jar/6hLtDBoPC8d0rHaIld4qbsx0WFINd9Ge4V0JwNXLMtiaBUjAthnIHvwLjQxMuiCUEMWPERSjpAlhtIzZJMvyUQp4JJu8aiZWfMfgdxWoMa1lnj65h6dw4Hc8xEar9EukZNB9i/4HWPG7aa+N7vKyvJwtsxf3WQxtGXWZf/X7YTpeoIH87fiay3m27XKXJPG7qRZcrDmUabii2Ywz9j3s8LVX8hkxsafgZGoryWcChuC9zDCfVr19KY7fwiIKnUPK4vfn+rCBJyVw0oDBxJrdfCeTMthDU+eFkOxG6Rb5bcoIAVt2Fit9+68sAyqj1gGw7J+DEgkbUdveMHkPSdlzcPSDSPEBQerUOmWd1+Z/xPwuL8LlqomUP7/fnLFDkO+fBO/joH/Nt0ISzvtki+4/CuaXrhk4hCouUQibhqKuDRP2KzNuvv51Fd3HSbreV6nLfzt9dYz/tBslja1qBV3ftlgLt3Z6MvBZ8K1pdtuWe0hV2iLnh3hI2s3LtbzqTWgSves248XaRnHHqsXF2d7AYmQx+y61bwUv0AIlcq8Td03+n8btUZhMPphM4GlnqS44lYnF5CP/rsrH+AxtoO61PLmaLmFWRanlXVvsO1Fm9m6Ek0KUDDhFSJuspSwz1b0p4iSj+CJpMC3CiVfoys3/6nnxZZjuDRS4UW5RLVBHHqkB3z/C28ydp4X23jgh4LunTOOL0jlozprkv0wk0c/PFUv/YHxrBELFUMbDMtlGpsDK0BHeYvNWdhU8GAE=\"}            }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0    }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"The\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" lookup call failed with \\\"\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"tool permission denied,\\\"\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" so I haven't sent an\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ything. I can ret\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ry if\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" you'd like, or\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" you\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" can check the l\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ookup t\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ool's permissions.\"}         }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":477,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":189,\"output_tokens_details\":{\"thinking_tokens\":136}}            }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"               }\n\n"
+  }
+}

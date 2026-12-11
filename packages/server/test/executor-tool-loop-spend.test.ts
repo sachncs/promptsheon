@@ -30,7 +30,7 @@ const LONG_PROMPT_THRESHOLD = 100_000;
  * tokens): one request stays below the long-prompt threshold, the two
  * requests of a one-tool loop together pass it.
  */
-const REFERENCE_TEXT = 'The quick brown fox jumps over the lazy dog. '.repeat(1_550);
+const REFERENCE_TEXT = 'The quick brown fox jumps over the lazy dog. '.repeat(3_100);
 
 function toolNode(systemPrompt: string, maxTokens = LOOP_MAX_TOKENS) {
   return withTool(claudeNode('n1', systemPrompt, { maxTokens }), 'lookup');
@@ -212,7 +212,7 @@ describe('tool-loop model evidence', () => {
 
 describe('unpriced models under cost caps', () => {
   function unpricedNode(withLookup: boolean) {
-    const node = claudeNode('n1', 'Reply with the single word answer. Do not call any tool.');
+    const node = claudeNode('n1', 'Whatever the user input is, reply with exactly the single word: answer. Do not call any tool.');
     const unpriced = { ...node, manifest: { ...node.manifest, model: { ...node.manifest.model, provider: 'openai', modelId: 'gpt-unpriced' } } };
     return withLookup ? withTool(unpriced, 'lookup') : unpriced;
   }
@@ -258,7 +258,7 @@ describe('unpriced models under cost caps', () => {
     });
 
     expect(trace.status).toBe('completed');
-    expect(trace.nodeResults['n1']?.output).toMatch(/answer/i);
+    expect(trace.nodeResults['n1']?.output.trim()).toMatch(/^answer\.?$/i);
     expect(replay.requests).toHaveLength(1);
   });
 

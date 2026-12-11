@@ -1,0 +1,77 @@
+{
+  "name": "20cfe049f14cebd41a1f5e5122e2cc38",
+  "recordedAt": "2026-12-11T03:47:27.708Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 512,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "# User input\n{}"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQStQYKEAgUGAI4AUIIdGhpbmtpbmcSDO5iYier2cQF2PgWTBoMbRvOEtqUc2m9phg4IjC2SuGOImrcFUVOdzllHtP/cR5oNyR2LJURjsApTxnHqfNX76vmf9pacp4CMCoB914q0gUtezZWnMVIl4RiSQiDwbjGL6uWOcE3CIegy1zIlsXXU4KB9l36FYEnTks7AdKtAStnEsEx2LRS0zMukO5QaK76jaeM5iGVc0FrtdiMjIC2CV788SNXxhJd+26KTgNWCUzlcE+Shln0ftDbJN8bq/CKsS9j2+hzHu/zrcFRqpoA9NTkOnTaqTGiRkOw164DRmXtFQZ46+sEapjTtEJBuMMrgyCUazJE+80CO9k5nwsuR0xRwFXs3lhhCiOQRpGo1AqJYgN8nkLTeSusyBthhHlon9Th0XOdFos6Wn8KJoHWXFAGYI0rCGJnVe9nivArxSaf8hI1OsJOmjufUIWhpuXkRttfIizA5XPaGEl4URjxajmY2ohwxJsuiqgmoDGqtuN18rKWD0vZm3NnX0AdfkUy22Jpf1QCWuD9HnmMtulqlqU1Pyl6IWXd9TYo659h4phyZ8ZQ+2zvTXhqoVXlHLt7fG+FjWZ1kP6H7LK849IC7SkbelURxO9+6vID9KGpJJJkjPKFEhr27+RcCd3KgdxrdvEd0/E1h6jhiu+cyesqoth61adV+OnUTeO077tPnIjgYwwB1WS9Kfo+/cnBXCFcz9+7LxQg7AaLEma3mNS7dGcgtAJrGLzmhuxOKTGNMk9lNQ1urF3jxMyMH6k1r7bqI2YR/Y02hlWrf1FyIHB/dJ8g13ujwnSAdvYtl6mbE60PLDGhmaTd7Id+cEH+MrCke3mCP8BOAAKIUfJp+oN+Kxg9PtiglPSl+ZUn+rFrHoSxM4a141qIzz/cYx0Yk3eafURKzklxdVWNh6vFRZ5uyPtPlYLAsKTs3MQtzARKAYALTV1zKXnfggjs737Mcpp1kWYIVPJko34LLJdiLEaFF53pCww+eY5Z5cVbDQz3mMwjeTVsbFwjj2zqNUBJHybYEs0oCDuYaoaKL/FNMNq2Y1Drek3yJXMLRz6u2mHPUxRIKxgB"
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_014YmXXu1uaXJZGhqMPHYg9h",
+              "name": "lookup",
+              "input": {
+                "i": 0
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_014YmXXu1uaXJZGhqMPHYg9h",
+              "content": "\"ok\"",
+              "is_error": false
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": "You have a lookup tool. Call lookup with i set to 0, then, after its result, with i set to 1. Make exactly one tool call per turn. After the second result, reply with exactly: done",
+      "tools": [
+        {
+          "name": "lookup",
+          "description": "tool lookup",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "i": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "i"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChuFf8kHDtyCRsFeWWkkZ\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":553,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}            }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_014pD7gCk93meSHC2pQNkRGF\",\"name\":\"lookup\",\"input\":{},\"caller\":{\"type\":\"direct\"}}           }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"i\\\": 1}\"}         }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0          }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":553,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":47,\"output_tokens_details\":{\"thinking_tokens\":0}}        }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"         }\n\n"
+  }
+}

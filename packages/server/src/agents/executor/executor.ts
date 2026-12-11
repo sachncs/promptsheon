@@ -8,7 +8,7 @@ import { attachCallCostMeter } from './call-cost-meter.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { ProviderError } from '../../llm/provider-error.js';
 import { isTransientProviderError } from './error-classification.js';
-import { buildNodePrompt, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
+import { buildNodePrompt, buildNodeUserMessage, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
 import { orderingEdges, validateDag } from './dag-validator.js';
 import { runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
 import { NotFoundError } from '@promptsheon/shared';
@@ -459,7 +459,8 @@ export class ManifestGraphExecutor {
         });
 
         const redactedInputs = preCheck.redactedValues[0];
-        const prompt = buildNodePrompt(node, typeof redactedInputs === 'string' ? redactedInputs : JSON.stringify(options.inputs), upstream);
+        const inputsJson = typeof redactedInputs === 'string' ? redactedInputs : JSON.stringify(options.inputs);
+        const prompt = buildNodePrompt(node, inputsJson, upstream);
 
         // Red-team scan: any configured pattern matching the inputs or an upstream output blocks
         // the node. The pattern set is global — see `hardening/redteam.ts` —
@@ -628,7 +629,7 @@ export class ManifestGraphExecutor {
           let invocation: AgentResult | undefined;
           try {
             invocation = await providerLimiter.run(
-              () => breaker.execute(() => agent.invoke(prompt, { ...(limits ? { limits } : {}), cancelSignal: nodeSignal })),
+              () => breaker.execute(() => agent.invoke(buildNodeUserMessage(node, inputsJson, upstream), { ...(limits ? { limits } : {}), cancelSignal: nodeSignal })),
               nodeSignal,
             );
           } finally {

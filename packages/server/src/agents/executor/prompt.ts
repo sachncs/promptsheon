@@ -58,17 +58,26 @@ export function resolveEdgeInputs(edge: DagEdge, upstreamOutput: string): Upstre
 }
 
 /**
- * Builds the prompt for one node: its system prompt, the user template
- * filled with the (possibly redacted) execution inputs, and, when upstream
- * nodes fed it, an `# Upstream inputs` section with one `## name` block per
- * delivered value, in edge order.
+ * Builds the user message for one node: the user template filled with the
+ * (possibly redacted) execution inputs and, when upstream nodes fed it, an
+ * `# Upstream inputs` section with one `## name` block per delivered value,
+ * in edge order. A Strands agent already carries the node's system prompt,
+ * so it is sent only this.
  */
-export function buildNodePrompt(node: DagNode, inputsJson: string, upstream: readonly UpstreamInput[]): string {
+export function buildNodeUserMessage(node: DagNode, inputsJson: string, upstream: readonly UpstreamInput[]): string {
   const userTemplate = node.manifest.prompt.userTemplate || '{{input}}';
   const filled = userTemplate.replace(/\{\{input\}\}/g, () => inputsJson);
-  const sections = [`${node.manifest.prompt.systemPrompt}\n\n# User input\n${filled}`];
+  const sections = [`# User input\n${filled}`];
   if (upstream.length > 0) {
     sections.push(`# Upstream inputs\n${upstream.map((entry) => `## ${entry.name}\n${entry.text}`).join('\n\n')}`);
   }
   return sections.join('\n\n');
+}
+
+/**
+ * Builds the whole prompt for one node, for a model call that has no separate
+ * system prompt: the node's system prompt, then its user message.
+ */
+export function buildNodePrompt(node: DagNode, inputsJson: string, upstream: readonly UpstreamInput[]): string {
+  return `${node.manifest.prompt.systemPrompt}\n\n${buildNodeUserMessage(node, inputsJson, upstream)}`;
 }

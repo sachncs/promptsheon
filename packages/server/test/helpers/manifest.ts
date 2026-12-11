@@ -9,6 +9,12 @@ const CLAUDE_MODEL: Manifest['model'] = {
   maxTokens: 100,
 };
 
+/**
+ * Recording calls the live API, which answers far slower than a replay; the
+ * timeouts are not part of the recorded request, so they widen only then.
+ */
+const RECORDING = process.env['PROMPTSHEON_CLAUDE_RECORD'] === '1';
+
 /** Leaf manifest (no nodes) on Claude Haiku; `overrides` replace top-level fields. */
 export function buildLeafManifest(overrides: Partial<Manifest> = {}): Manifest {
   return {
@@ -18,8 +24,8 @@ export function buildLeafManifest(overrides: Partial<Manifest> = {}): Manifest {
     model: { ...CLAUDE_MODEL },
     runtime: {
       timeoutMs: 1000,
-      nodeTimeoutMs: 1000,
-      totalTimeoutMs: 5000,
+      nodeTimeoutMs: RECORDING ? 60_000 : 1000,
+      totalTimeoutMs: RECORDING ? 180_000 : 5000,
       maxRetries: 0,
       canaryPercent: 0,
       concurrencyLimit: 1,

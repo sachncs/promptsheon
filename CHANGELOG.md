@@ -103,6 +103,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A node with tools ran on a Strands agent that already carried the node's
+  system prompt, and its user message repeated that system prompt, so every
+  model call paid for it twice and the model read the instructions twice. The
+  agent's user message now holds only the filled user template and the
+  upstream inputs. Nodes without tools still send one combined prompt, once.
 - A manifest run stopped at its first failed node, abandoning branches that did
   not depend on it, and ran nodes in waves, so a fast chain waited for an
   unrelated slow node. Nodes now start as soon as everything they depend on
