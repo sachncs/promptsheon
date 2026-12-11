@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelAdapter, ModelRequest } from '../src/application/execution-ports.js';
 import { buildManifest } from './helpers/manifest.js';
-import { HARNESS_ORG, buildExecutorHarness, claudeNode } from './helpers/executor-harness.js';
+import { HARNESS_ORG, MemoryCheckpoints, buildExecutorHarness, claudeNode } from './helpers/executor-harness.js';
+import type { NodeReview } from '../src/agents/executor/executor.js';
+import type { AppendEvidenceInput } from '../src/repos/evidence.js';
 
 /** A model adapter that answers instantly, slower for `slow`, and records the order calls finish in. */
 function recordingAdapter(slow: string): { adapter: ModelAdapter; finished: string[] } {
@@ -135,5 +137,90 @@ describe('ManifestGraphExecutor node timeout', () => {
     expect(trace.nodeResults['slow']).toMatchObject({ status: 'failed', error: 'node timed out after 50ms' });
     expect(trace.nodeResults['fast']?.status).toBe('completed');
     expect(trace.timedOut).toBeUndefined();
+  });
+});
+
+describe('ManifestGraphExecutor node review', () => {
+  const runtime = { timeoutMs: 1000, nodeTimeoutMs: 1000, totalTimeoutMs: 5000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 };
+  const chain = () => buildManifest(
+    [claudeNode('a', 'first'), claudeNode('b', 'second', { node: { dependsOn: ['a'] } }), claudeNode('c', 'third', { node: { dependsOn: ['b'] } })],
+    [],
+    { runtime },
+  );
+  const recorder = () => {
+    const recorded: AppendEvidenceInput[] = [];
+    return { recorded, evidence: { record: (input: AppendEvidenceInput) => { recorded.push(input); }, flush: async () => undefined } };
+  };
+
+  it('reviews each completed node, and passes the run when no review objects', async () => {
+    const { adapter } = recordingAdapter('none');
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+    const reviewed: NodeReview[] = [];
+
+    const trace = await executor.execute('hash', chain(), {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {},
+      reviewNode: async (review) => { reviewed.push(review); return undefined; },
+    });
+
+    expect(trace.status).toBe('completed');
+    expect(trace.pausedFor).toBeUndefined();
+    expect(reviewed).toEqual([
+      { nodeId: 'a', output: 'first done', toolCalls: [] },
+      { nodeId: 'b', output: 'second done', toolCalls: [] },
+      { nodeId: 'c', output: 'third done', toolCalls: [] },
+    ]);
+  });
+
+  it('pauses the run at a node its review objects to: no later node starts, and the trip is recorded', async () => {
+    const { adapter, finished } = recordingAdapter('none');
+    const { recorded, evidence } = recorder();
+    const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter, evidence });
+
+    const trace = await executor.execute('hash', chain(), {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {},
+      reviewNode: async ({ nodeId }) => (nodeId === 'b' ? 'wrote to customers, which a non-goal rules out' : undefined),
+    });
+
+    expect(finished).toEqual(['first', 'second']);
+    expect({ status: trace.status, pausedFor: trace.pausedFor, error: trace.error })
+      .toEqual({ status: 'cancelled', pausedFor: 'wrote to customers, which a non-goal rules out', error: 'paused: wrote to customers, which a non-goal rules out' });
+    expect(trace.nodeResults['b']?.status).toBe('completed');
+    expect(trace.nodeResults['c']).toBeUndefined();
+    expect(kinds()).toContain('drift_detected');
+    const trips = recorded.filter((entry) => entry.eventType === 'watchdog.tripped');
+    expect(trips).toHaveLength(1);
+    expect(trips[0]).toMatchObject({ stepId: 'b', payload: { kind: 'drift' } });
+    // The reason can quote run data, so the evidence keeps only its hash.
+    expect(JSON.stringify(trips[0]?.payload)).not.toContain('customers');
+  });
+
+  it('lets the run continue when a review fails, and records the failure', async () => {
+    const { adapter } = recordingAdapter('none');
+    const { recorded, evidence } = recorder();
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter, evidence });
+
+    const trace = await executor.execute('hash', chain(), {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {},
+      reviewNode: async ({ nodeId }) => { if (nodeId === 'a') throw new TypeError('reviewer unavailable'); return undefined; },
+    });
+
+    expect(trace.status).toBe('completed');
+    expect(recorded.filter((entry) => entry.eventType === 'error.observed').map((entry) => entry.payload))
+      .toEqual([{ kind: 'node-review', error: 'TypeError' }]);
+  });
+
+  it('does not review again the nodes a resumed run replays from its checkpoints', async () => {
+    const { adapter } = recordingAdapter('none');
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+    const checkpoints = new MemoryCheckpoints();
+    const reviewed: string[] = [];
+    const reviewNode = async ({ nodeId }: NodeReview) => { reviewed.push(nodeId); return nodeId === 'a' ? 'drifted' : undefined; };
+
+    const paused = await executor.execute('hash', chain(), { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints, reviewNode });
+    expect(paused.pausedFor).toBe('drifted');
+    const resumed = await executor.execute('hash', chain(), { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints, reviewNode });
+
+    expect(resumed.status).toBe('completed');
+    expect(reviewed).toEqual(['a', 'b', 'c']);
   });
 });

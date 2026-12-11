@@ -263,6 +263,23 @@ export class IntentRepo {
     for (const request of build.grants) grant.run(crypto.randomUUID(), build.id, request.resource, request.access, request.reason);
   }
 
+  /**
+   * The intent version the organization's manifest was built from, or null
+   * when no intent build produced it. When builds of several versions share
+   * the manifest, the newest build's version is the one it answers to.
+   */
+  intentOfManifestInOrg(manifestHash: string, orgId: string): { intentId: string; version: IntentVersion } | null {
+    const row = this.db.prepare(`SELECT v.* FROM intent_builds b
+      JOIN capability_versions cv ON cv.id = b.capability_version_id
+      JOIN intents i ON i.id = b.intent_id
+      JOIN intent_versions v ON v.intent_id = b.intent_id AND v.seq = b.seq
+      WHERE cv.manifest_hash = ? AND i.org_id = ?
+      ORDER BY b.created_at DESC, b.id DESC LIMIT 1`).get(manifestHash, orgId);
+    if (row === undefined) return null;
+    const { intent_id: intentId } = z.object({ intent_id: z.string() }).parse(row);
+    return { intentId, version: toVersion(row) };
+  }
+
   /** Every build of the organization's intent `id`, newest first, with its access requests and releases. */
   buildsInOrg(id: string, orgId: string): IntentBuild[] {
     const rows = this.db.prepare(`SELECT b.id, b.seq, cv.capability_id, b.capability_version_id, cv.version, cv.manifest_hash,

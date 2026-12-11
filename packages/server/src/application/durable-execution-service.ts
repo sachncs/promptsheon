@@ -202,15 +202,16 @@ export class DurableExecutionService {
   }
 
   /**
-   * Wait until the organization's job reaches a final state, reading it
-   * every `pollMs` so a job run by another process is seen too. When
+   * Wait until the organization's job reaches a final state or is paused for
+   * a person, reading it every `pollMs` so a job run by another process is
+   * seen too. When
    * `signal` aborts first the job is cancelled, and the job as it then
    * stands is returned.
    */
   async waitForEnd(organizationId: string, id: string, signal?: AbortSignal, pollMs = MANIFEST_RUN_POLL_MS): Promise<ExecutionJob> {
     for (;;) {
       const job = this.jobs.get(organizationId, id);
-      if (isTerminalExecutionState(job.state)) return job;
+      if (isTerminalExecutionState(job.state) || job.state === 'paused') return job;
       if (signal?.aborted) {
         try {
           return this.worker ? this.worker.cancel(organizationId, id) : this.jobs.cancel(organizationId, id);

@@ -183,6 +183,15 @@ export function registerExecutionRoutes(
         }
         return reply.code(409).send({ error: { code: 'EXECUTION_CANCELLED', message: 'execution cancelled' } });
       }
+      if (result.kind === 'paused') {
+        // The run waits for a person; the caller follows it as a durable job.
+        if (streamer) {
+          streamer.sendDone();
+          streamer.close();
+          return reply;
+        }
+        return reply.code(202).send({ status: 'paused', executionJobId: result.executionJobId, reason: result.reason });
+      }
       trace = result;
     } catch (err) {
       await deps.evidence?.flush();

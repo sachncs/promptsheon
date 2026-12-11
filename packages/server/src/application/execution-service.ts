@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { safeErrorMessage } from '../observability/error-message.js';
 import { ExecutionTimeoutError } from '../agents/executor/executor.js';
 import type { ExecutionJob, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
-import { ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
+import type { NodeReview } from '../agents/executor/executor.js';
+import { ExecutionPausedError, ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
 import type { CheckpointPort } from './execution-ports.js';
 
 /**
@@ -26,6 +27,7 @@ const ExecutionTraceSchema = z.looseObject({
   retryable: z.boolean().optional(),
   timedOut: z.boolean().optional(),
   retryAfterMs: z.number().optional(),
+  pausedFor: z.string().optional(),
 });
 
 /** The trace shape persisted and returned by an execution run. */
@@ -81,9 +83,13 @@ export interface ExecutionRunner {
       environment?: string;
       traceRunId: string;
       checkpoints?: CheckpointPort;
+      reviewNode?: NodeReviewer;
     },
   ): Promise<unknown>;
 }
+
+/** Reviews a completed node; a returned reason pauses the run for a person. */
+export type NodeReviewer = (review: NodeReview) => Promise<string | undefined>;
 
 /** Port for the durable queue that runs manifest runs. */
 export interface ManifestRunQueue {
@@ -125,6 +131,8 @@ export type ExecutionRunResult =
   | { kind: 'no-active-release' }
   /** The caller went away first and the run was cancelled. */
   | { kind: 'cancelled' }
+  /** A watchdog paused the run for a person to resume or cancel; it continues as job `executionJobId`. */
+  | { kind: 'paused'; executionJobId: string; reason: string }
   | { kind: 'success'; trace: ExecutionTrace; pickedReleaseId: string | null };
 
 /** A manifest run ended without a trace: its error, already made safe to show. */
@@ -151,6 +159,8 @@ export class ExecutionService {
     private readonly runner: ExecutionRunner,
     private readonly selectRelease: (pool: Array<{ id: string; canaryPercent: number }>) => string | null,
     private readonly queue?: ManifestRunQueue,
+    /** Gives the review each completed node of a run gets; a returned reason pauses the run. */
+    private readonly reviewerFor?: (organizationId: string, manifestHash: string) => NodeReviewer | undefined,
   ) {}
 
   /**
@@ -190,6 +200,7 @@ export class ExecutionService {
       return { kind: 'success', trace: ExecutionTraceSchema.parse(JSON.parse(ended.resultJson)), pickedReleaseId };
     }
     if (ended.state === 'cancelled') return { kind: 'cancelled' };
+    if (ended.state === 'paused') return { kind: 'paused', executionJobId: ended.id, reason: ended.error ?? 'paused for review' };
     throw new ManifestRunFailedError(ended.error ?? `execution ${ended.state}`);
   }
 
@@ -245,6 +256,7 @@ export class ExecutionService {
         signal: context.signal,
         checkpoints: context.checkpoint,
         traceRunId: traceRun.id,
+        ...withReviewer(this.reviewerFor?.(organizationId, manifestHash)),
       }));
     } catch (error) {
       this.traces.finalize(traceRun.id, 'error', { tokens: 0, costUsd: 0 });
@@ -257,6 +269,8 @@ export class ExecutionService {
       tokens: trace.totalTokens,
       costUsd: trace.totalCost,
     });
+    // A paused run has not ended: it leaves no execution record until it resumes and finishes.
+    if (trace.pausedFor !== undefined) throw new ExecutionPausedError(trace.pausedFor);
     const retryable = trace.status === 'failed' && trace.retryable === true;
     if (!retryable || job.attempts >= job.maxAttempts) this.saveRecord(traceRun.id, recordOf(trace, trace.error ?? ''));
     if (trace.status === 'completed') return trace;
@@ -273,6 +287,10 @@ export class ExecutionService {
     const saved = this.records.create(record);
     if (this.traces.attachExecution && isExecutionRecord(saved)) this.traces.attachExecution(traceRunId, saved.id);
   }
+}
+
+function withReviewer(reviewNode: NodeReviewer | undefined): { reviewNode?: NodeReviewer } {
+  return reviewNode ? { reviewNode } : {};
 }
 
 function isExecutionRecord(value: unknown): value is { id: string } {

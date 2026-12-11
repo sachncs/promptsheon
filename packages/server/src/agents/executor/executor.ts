@@ -55,6 +55,19 @@ export interface ExecutionTrace {
   retryable?: boolean;
   /** Longest delay a failing provider asked for before a retry; set only with `retryable`. */
   retryAfterMs?: number;
+  /**
+   * Why a node review stopped the run for a person to decide on. Set with
+   * status `cancelled`: no node started after the review, and nodes still
+   * running were cancelled so they re-run when the run resumes.
+   */
+  pausedFor?: string;
+}
+
+/** A node that just completed, as {@link ExecuteOptions.reviewNode} sees it. */
+export interface NodeReview {
+  nodeId: string;
+  output: string;
+  toolCalls: ToolCallRecord[];
 }
 
 /** Outcome of one node; `output` is empty unless the node completed. */
@@ -214,6 +227,14 @@ export interface ExecuteOptions {
    * Enforced alongside the cost caps, so only when a cost cap is configured.
    */
   maxCostUsd?: number;
+  /**
+   * Reviews each node this attempt runs, once it completes. A returned reason
+   * pauses the run: no further node starts and the trace carries the reason in
+   * `pausedFor`. A review that throws is recorded and lets the run continue,
+   * so an unavailable reviewer cannot stop work. Nodes replayed from
+   * checkpoints are not reviewed again.
+   */
+  reviewNode?: (review: NodeReview) => Promise<string | undefined>;
 }
 
 /**
@@ -375,7 +396,28 @@ export class ManifestGraphExecutor {
       budgetController.abort(new ExecutionTimeoutError());
     };
     const budgetTimer = setTimeout(expireBudget, manifest.runtime.totalTimeoutMs);
-    const runSignal = options.signal ? AbortSignal.any([options.signal, budgetController.signal]) : budgetController.signal;
+    const pauseController = new AbortController();
+    const runSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), budgetController.signal, pauseController.signal]);
+    const reviewCompletedNode = async (node: Manifest['nodes'][number]): Promise<void> => {
+      const result = trace.nodeResults[node.id];
+      if (!options.reviewNode || result?.status !== 'completed' || pauseController.signal.aborted) return;
+      let reason: string | undefined;
+      try {
+        reason = await options.reviewNode({ nodeId: node.id, output: result.output, toolCalls: result.toolCalls ?? [] });
+      } catch (error) {
+        this.recordEvidence(options, manifestHash, node.id, 'error.observed', { kind: 'node-review', error: error instanceof Error ? error.name : 'unknown' });
+        return;
+      }
+      if (reason === undefined || pauseController.signal.aborted) return;
+      trace.pausedFor = reason;
+      pauseController.abort();
+      this.deps.hub.broadcast({
+        type: 'alert',
+        data: { kind: 'drift_detected', executionId: options.executionId, nodeId: node.id, reason },
+        timestamp: new Date().toISOString(),
+      }, options.organizationId);
+      this.recordEvidence(options, manifestHash, node.id, 'watchdog.tripped', { kind: 'drift', reasonHash: hashTelemetry(reason) });
+    };
     const assertWithinBudget = (): void => {
       if (Date.now() - executionStartedAtMs >= manifest.runtime.totalTimeoutMs) expireBudget();
       if (timedOut) throw new ExecutionTimeoutError();
@@ -835,7 +877,10 @@ export class ManifestGraphExecutor {
         if (runSignal.aborted) {
           // Running nodes see the abort and settle; nothing new starts.
           if (running.size === 0) {
-            if (pending.size > 0) {
+            if (trace.pausedFor !== undefined) {
+              trace.status = 'cancelled';
+              trace.error = `paused: ${trace.pausedFor}`;
+            } else if (pending.size > 0) {
               trace.status = timedOut ? 'failed' : 'cancelled';
               trace.error ??= timedOut ? new ExecutionTimeoutError().message : 'execution cancelled';
             }
@@ -846,7 +891,7 @@ export class ManifestGraphExecutor {
           for (const node of pending.values()) {
             if (running.size >= concurrency) break;
             if (running.has(node.id) || !upstreamOf.get(node.id)?.every((from) => completed.has(from))) continue;
-            running.set(node.id, runNode(node).then(
+            running.set(node.id, runNode(node).then(() => reviewCompletedNode(node)).then(
               () => undefined,
               (error: unknown) => { thrown ??= { error }; },
             ).finally(() => {
@@ -1048,7 +1093,7 @@ export class ManifestGraphExecutor {
     options: ExecuteOptions,
     agentHash: string,
     stepId: string,
-    eventType: 'model.called' | 'tool.called' | 'guardrail.decided' | 'context.lost' | 'watchdog.tripped',
+    eventType: 'model.called' | 'tool.called' | 'guardrail.decided' | 'context.lost' | 'watchdog.tripped' | 'error.observed',
     payload: Record<string, unknown>,
   ): void {
     try {

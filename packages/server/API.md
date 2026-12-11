@@ -95,7 +95,7 @@ Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Be
 |--------|------|---------|------|----------|
 | `GET` | `/api/executions` | List executions (paginated, optionally filtered by `capabilityVersionId`) | — | `200 Execution[]` |
 | `GET` | `/api/executions/:id` | Fetch one execution | — | `200 Execution` / `404` |
-| `POST` | `/api/executions` | Execute the manifest selected by an active release; persists the execution | `ExecuteManifestSchema` (`manifestHash`, `inputs`, `environment?`, `traceId?`) | `200 Execution` |
+| `POST` | `/api/executions` | Execute the manifest selected by an active release; persists the execution. A run of a manifest built from an intent has each step checked against the confirmed intent; a step that drifted pauses the run for a person | `ExecuteManifestSchema` (`manifestHash`, `inputs`, `environment?`, `traceId?`) | `200 Execution` / `202 { status: 'paused', executionJobId, reason }` |
 
 ---
 

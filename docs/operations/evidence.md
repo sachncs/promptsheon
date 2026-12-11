@@ -89,7 +89,7 @@ type measures one signal over the rule's `window` (seconds, default 300):
 | `error-rate` | share of finished runs that failed | above threshold (0–1) | 0.05 over 300 s | inspect the evidence failure events and provider/model split |
 | `latency` | p95 run duration | above threshold (ms) | 2000 over 300 s | inspect model, tool, and guardrail spans |
 | `spend-burn` | model spend booked | above threshold (USD) | your hourly budget over 3600 s | check routing changes and token budgets |
-| `watchdog-trip` | runs a watchdog stopped part of | above threshold (count) | 0 | open the run's trace; the `watchdog.tripped` evidence names the node and tool |
+| `watchdog-trip` | runs a watchdog stopped part of | above threshold (count) | 0 | open the run's trace; the `watchdog.tripped` evidence names the node, and its `kind` says which watchdog: `loop` (the same tool call repeated; names the tool) or `drift` (a step left the confirmed intent; the run is paused until a person resumes or cancels it) |
 | `context-loss` | context drops, retries and truncated tool output | above threshold (count) | 0 | open the run's trace; the `context.lost` evidence names what was lost |
 | `eval-regression` | newest completed evaluation of each canary or active release | below threshold (0–1) | 0.85 | review the release's evaluation before promoting |
 | `canary-drift` | canary score against the active release it replaces | drop above threshold | 0.1 | hold or roll back the canary |

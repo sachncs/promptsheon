@@ -1,4 +1,5 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRequest } from 'fastify';
+import { driftReviewOf, IntentDriftReviewer } from './agents/intent/drift-reviewer.js';
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -287,6 +288,8 @@ async function main() {
     executor,
     selectByCanary,
     durableExecution,
+    // Each step of a run of an intent-built manifest is checked against the confirmed intent.
+    driftReviewOf(repos.intent, new IntentDriftReviewer(config, { spend: spendGate })),
   );
   // Manifest runs are durable jobs too: a crash or deploy resumes them on another worker.
   const durableWorker = durableExecution.createWorker({

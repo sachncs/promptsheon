@@ -139,6 +139,17 @@ describe('intent builds', () => {
     expect(again.json()).toMatchObject({ version: 2, capabilityId: build.capabilityId });
   });
 
+  it('finds the intent version a built manifest answers to, only inside its organization', async () => {
+    const id = plannedIntent();
+    const build = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Review tagger' })).json<IntentBuildView>();
+
+    const found = repo.intentOfManifestInOrg(build.manifestHash, a.orgId);
+    expect(found?.intentId).toBe(id);
+    expect(found?.version).toMatchObject({ seq: 1, hash: hashIntentSpec(spec('Tag reviews.')), spec: spec('Tag reviews.') });
+    expect(repo.intentOfManifestInOrg(build.manifestHash, b.orgId)).toBeNull();
+    expect(repo.intentOfManifestInOrg('f'.repeat(64), a.orgId)).toBeNull();
+  });
+
   it('marks builds out of date once a later version is confirmed, and builds only a confirmed, planned version', async () => {
     const id = plannedIntent();
     expect((await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' })).statusCode).toBe(201);
