@@ -12,6 +12,8 @@ import { IdeaPlannerAgent } from '../src/agents/planner/planner.js';
 import { ReasoningCompiler } from '../src/agents/compiler/compiler.js';
 import { SseHub } from '../src/sse/hub.js';
 import { ToolRegistry, type ToolAdapter } from '../src/application/execution-ports.js';
+import { CedarAuthorizer } from '../src/policy/authorizer.js';
+import { CedarToolPolicy } from '../src/policy/tool-authorizer.js';
 import { computeCostUsd } from '../src/llm/pricing.js';
 import { buildLeafManifest, buildManifest, buildSubCapability } from '../test/helpers/manifest.js';
 import { countingObserver, NO_USAGE, ObservedModel } from './models.js';
@@ -96,6 +98,13 @@ async function runExecutor(evalCase: ExecutorEvalCase, config: AppConfig, source
   }
 }
 
+/** The repository's Cedar tool policy, as production runs use it: eval runs are authorized the same way. */
+function productionToolPolicy(): CedarToolPolicy {
+  const authorizer = new CedarAuthorizer({});
+  authorizer.load();
+  return new CedarToolPolicy(authorizer);
+}
+
 async function runExecutorWith(
   evalCase: ExecutorEvalCase,
   config: AppConfig,
@@ -140,13 +149,14 @@ async function runExecutorWith(
   });
   const executor = new ManifestGraphExecutor({
     config, hub, canaryStrings: evalCase.canaries,
+    toolPolicy: productionToolPolicy(),
     modelFactory: (node) => source(node.id),
   });
   let trace: ExecutionTrace;
   try {
     trace = await executor.execute('eval-manifest', manifest, {
       executionId: `${evalCase.id}-t${trial}`, inputs: evalCase.inputs, organizationId: EVAL_ORG_ID,
-      toolRegistry: registry, toolAuthorizer: { authorize: () => true },
+      toolRegistry: registry,
     });
   } finally {
     hub.destroy();

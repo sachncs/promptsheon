@@ -37,6 +37,12 @@ export interface CedarResult {
   allow: boolean;
   /** Diagnostics from the engine — empty on a clean allow/deny. */
   reasons: string[];
+  /**
+   * Ids (from each policy's `@id` annotation) of the policies that decided
+   * the request: the permits that allowed it, or the forbids that denied
+   * it. Empty when nothing matched and the default deny applied.
+   */
+  policies: string[];
 }
 
 interface LoadedPolicy {
@@ -69,7 +75,7 @@ export class CedarAuthorizer {
   load(): void {
     if (this.cached) return;
     const source = readFileSync(this.policyPath, 'utf-8');
-    const policySet: cedar.PolicySet = { staticPolicies: source };
+    const policySet: cedar.PolicySet = { staticPolicies: namedPolicies(source, this.policyPath) };
     const probe = cedar.checkParsePolicySet(policySet);
     if (probe.type !== 'success') {
       throw new Error(
@@ -113,13 +119,14 @@ export class CedarAuthorizer {
     };
     const result = cedar.isAuthorized(call);
     if (result.type !== 'success') {
-      return { allow: false, reasons: result.errors.map(diagnosticString) };
+      return { allow: false, reasons: result.errors.map(diagnosticString), policies: [] };
     }
     return {
       allow: result.response.decision === 'allow',
       reasons: result.response.diagnostics.errors.map(
         (e) => `${e.error.message}${e.policyId ? ` (policy ${e.policyId})` : ''}`,
       ),
+      policies: result.response.diagnostics.reason,
     };
   }
 
@@ -134,6 +141,29 @@ export class CedarAuthorizer {
     }
     return cedar.isAuthorized(call);
   }
+}
+
+/**
+ * Splits a policy file into its policies keyed by their `@id` annotation,
+ * so a decision names the policies that made it. Every policy must carry a
+ * unique `@id`: a decision that cannot say why is not auditable.
+ */
+function namedPolicies(source: string, policyPath: string): Record<string, string> {
+  const parts = cedar.policySetTextToParts(source);
+  if (parts.type !== 'success') {
+    throw new Error(`failed to parse Cedar policy at ${policyPath}: ${JSON.stringify(parts.errors)}`);
+  }
+  const named: Record<string, string> = {};
+  for (const policy of parts.policies) {
+    const json = cedar.policyToJson(policy);
+    const id = json.type === 'success' ? json.json.annotations?.['id'] : undefined;
+    if (typeof id !== 'string' || id.length === 0) {
+      throw new Error(`every policy in ${policyPath} needs an @id annotation: ${policy.slice(0, 80)}`);
+    }
+    if (id in named) throw new Error(`duplicate policy @id "${id}" in ${policyPath}`);
+    named[id] = policy;
+  }
+  return named;
 }
 
 /** The request's entities: those it supplies, then a bare entity for each of its UIDs not among them. */
@@ -198,10 +228,20 @@ function wrapAsEntity(uid: cedar.EntityUidJson): cedar.EntityJson {
  */
 const PROMPTSHEON_SCHEMA = `
 namespace promptsheon {
-  // Principal types
+  // Principal types. An Agent is one agent's run: the organization it
+  // runs in, the tools it declared, and how far it may reach the network,
+  // the filesystem and secrets (ranked: 0 is none). See
+  // src/policy/tool-authorizer.ts for the ranks.
   entity Role;
   entity User in [Role];
-  entity Agent;
+  entity Agent = {
+    org: String,
+    tools: Set<String>,
+    network: Long,
+    filesystem: Long,
+    secrets: Long,
+    delegation: Bool,
+  };
   entity System;
 
   // Org / team entities
@@ -213,16 +253,24 @@ namespace promptsheon {
   entity Budget;
   entity Audit;
   entity Trace;
-  entity Tool;
+  // A tool, with the reach its code needs, ranked like an Agent's.
+  entity Tool = {
+    name: String,
+    network: Long,
+    filesystem: Long,
+    secrets: Long,
+  };
   entity Resource;
+
+  type RunContext = { organizationId: String };
 
   action "Agent::Read" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Agent, Resource] };
   action "Agent::Write" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Agent, Resource] };
   action "Agent::Publish" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Agent, Resource] };
-  action "Agent::Invoke" appliesTo { principal: [Agent, System, Role], resource: [Org, Agent, Resource] };
+  action "Agent::Invoke" appliesTo { principal: [Agent], resource: [Agent], context: RunContext };
   action "Agent::Resume" appliesTo { principal: [Agent, System, Role], resource: [Org, Agent, Resource] };
   action "Tool::Read" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Tool, Resource] };
-  action "Tool::Call" appliesTo { principal: [Agent, System, Role], resource: [Org, Tool, Resource] };
+  action "Tool::Call" appliesTo { principal: [Agent], resource: [Tool], context: RunContext };
   action "Tool::Register" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Tool, Resource] };
   action "Memory::Read" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Agent, Memory, Resource] };
   action "Memory::Write" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Agent, Memory, Resource] };

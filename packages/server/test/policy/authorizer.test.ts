@@ -39,7 +39,7 @@ describe('CedarAuthorizer', () => {
   it('returns allow=true for a System principal (system actor)', () => {
     const result = auth.authorize({
       principal: { __entity: { type: 'promptsheon::System', id: 'api' } },
-      action: { __entity: { type: 'promptsheon::Action', id: 'Tool::Call' } },
+      action: { __entity: { type: 'promptsheon::Action', id: 'Agent::Publish' } },
       resource: { __entity: { type: 'promptsheon::Resource', id: 'default' } },
     });
     expect(result.allow).toBe(true);

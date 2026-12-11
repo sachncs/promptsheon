@@ -164,60 +164,6 @@
       "expected": "allow"
     },
     {
-      "name": "agent can call tools",
-      "principal": {
-        "type": "Agent",
-        "id": "a-1",
-        "orgId": "org-1",
-        "classification": "internal"
-      },
-      "action": {
-        "type": "promptsheon::Action",
-        "id": "Tool::Call"
-      },
-      "resource": {
-        "type": "promptsheon::Resource",
-        "id": "default"
-      },
-      "expected": "allow"
-    },
-    {
-      "name": "agent can read memory",
-      "principal": {
-        "type": "Agent",
-        "id": "a-1",
-        "orgId": "org-1",
-        "classification": "internal"
-      },
-      "action": {
-        "type": "promptsheon::Action",
-        "id": "Memory::Read"
-      },
-      "resource": {
-        "type": "promptsheon::Resource",
-        "id": "default"
-      },
-      "expected": "allow"
-    },
-    {
-      "name": "agent cannot publish agents",
-      "principal": {
-        "type": "Agent",
-        "id": "a-1",
-        "orgId": "org-1",
-        "classification": "internal"
-      },
-      "action": {
-        "type": "promptsheon::Action",
-        "id": "Agent::Publish"
-      },
-      "resource": {
-        "type": "promptsheon::Resource",
-        "id": "default"
-      },
-      "expected": "deny"
-    },
-    {
       "name": "system can do anything",
       "principal": {
         "type": "System",
@@ -392,6 +338,261 @@
       "resource": {
         "type": "promptsheon::Resource",
         "id": "default"
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "an agent calls a tool it declared",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "json.parse"
+          ],
+          "network": "none",
+          "filesystem": "none",
+          "secrets": "none",
+          "delegation": false
+        },
+        "tool": {
+          "name": "json.parse",
+          "reach": {
+            "network": "none",
+            "filesystem": "none",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "name": "an agent cannot call a tool it did not declare",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "json.parse"
+          ],
+          "network": "none",
+          "filesystem": "none",
+          "secrets": "none",
+          "delegation": false
+        },
+        "tool": {
+          "name": "text.length",
+          "reach": {
+            "network": "none",
+            "filesystem": "none",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "an agent with no network cannot call a tool that reaches the network",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "web.fetch"
+          ],
+          "network": "none",
+          "filesystem": "none",
+          "secrets": "none",
+          "delegation": false
+        },
+        "tool": {
+          "name": "web.fetch",
+          "reach": {
+            "network": "restricted",
+            "filesystem": "none",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "an agent with restricted network calls a tool that needs restricted network",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "web.fetch"
+          ],
+          "network": "restricted",
+          "filesystem": "none",
+          "secrets": "none",
+          "delegation": false
+        },
+        "tool": {
+          "name": "web.fetch",
+          "reach": {
+            "network": "restricted",
+            "filesystem": "none",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "name": "an agent with restricted network cannot call a tool that needs unrestricted network",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "web.fetch"
+          ],
+          "network": "restricted",
+          "filesystem": "none",
+          "secrets": "none",
+          "delegation": false
+        },
+        "tool": {
+          "name": "web.fetch",
+          "reach": {
+            "network": "unrestricted",
+            "filesystem": "none",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "an agent without filesystem reach cannot call a tool that writes the workspace",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "file.write"
+          ],
+          "network": "none",
+          "filesystem": "restricted",
+          "secrets": "none",
+          "delegation": false
+        },
+        "tool": {
+          "name": "file.write",
+          "reach": {
+            "network": "none",
+            "filesystem": "workspace",
+            "secrets": "none"
+          }
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "an agent without secrets cannot call a tool that reads secrets",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "vault.read"
+          ],
+          "network": "none",
+          "filesystem": "none",
+          "secrets": "none",
+          "delegation": false
+        },
+        "tool": {
+          "name": "vault.read",
+          "reach": {
+            "network": "none",
+            "filesystem": "none",
+            "secrets": "declared"
+          }
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "a tool that declares no reach is treated as reaching everything",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "legacy.tool"
+          ],
+          "network": "restricted",
+          "filesystem": "workspace",
+          "secrets": "declared",
+          "delegation": false
+        },
+        "tool": {
+          "name": "legacy.tool"
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "a fully trusted agent may call a tool that declares no reach",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "legacy.tool"
+          ],
+          "network": "unrestricted",
+          "filesystem": "workspace",
+          "secrets": "declared",
+          "delegation": false
+        },
+        "tool": {
+          "name": "legacy.tool"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "name": "a tool that declares no reach is assumed to need the whole workspace",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "legacy.tool"
+          ],
+          "network": "unrestricted",
+          "filesystem": "restricted",
+          "secrets": "declared",
+          "delegation": false
+        },
+        "tool": {
+          "name": "legacy.tool"
+        }
+      },
+      "expected": "deny"
+    },
+    {
+      "name": "a tool that declares no reach is assumed to need secrets",
+      "toolCall": {
+        "organizationId": "org-1",
+        "agentId": "agent-hash",
+        "permissions": {
+          "tools": [
+            "legacy.tool"
+          ],
+          "network": "unrestricted",
+          "filesystem": "workspace",
+          "secrets": "none",
+          "delegation": false
+        },
+        "tool": {
+          "name": "legacy.tool"
+        }
       },
       "expected": "deny"
     }

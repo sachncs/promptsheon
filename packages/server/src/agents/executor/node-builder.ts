@@ -2,7 +2,6 @@ import {
   Agent,
   AfterInvocationEvent,
   BeforeInvocationEvent,
-  BeforeToolCallEvent,
   ConstantBackoff,
   DefaultModelRetryStrategy,
   ExponentialBackoff,
@@ -182,15 +181,7 @@ function configureNodeAgent(agent: Agent, node: SubCapabilityManifest, options: 
       agent.addHook(BeforeInvocationEvent, cb as HookCallback<BeforeInvocationEvent>);
     }
   }
-  const allowedTools = node.manifest.metadata['allowedTools'];
-  if (Array.isArray(allowedTools)) {
-    // The model calls tools by their model-facing names; compare in that space.
-    const allowed = new Set(allowedTools.filter((tool): tool is string => typeof tool === 'string').map(modelToolName));
-    agent.addHook(BeforeToolCallEvent, (event) => {
-      if (!allowed.has(event.toolUse.name)) event.cancel = `tool permission denied: ${event.toolUse.name}`;
-    });
-  }
-
+  // Tool calls are decided by the executor's tool policy when the tool is invoked, not here.
 }
 
 /**

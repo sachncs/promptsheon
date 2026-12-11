@@ -11,6 +11,14 @@ export class ToolEgressDeniedError extends Error {
   }
 }
 
+/** Raised when the tool policy, or the caller's narrowing check, refuses a tool call. */
+export class ToolPermissionDeniedError extends Error {
+  constructor(readonly toolName: string) {
+    super(`tool permission denied: ${toolName}`);
+    this.name = 'ToolPermissionDeniedError';
+  }
+}
+
 function collectStrings(value: unknown, into: string[], depth = 0): void {
   if (depth > 32) return;
   if (typeof value === 'string') into.push(value);

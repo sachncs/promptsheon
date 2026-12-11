@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BUILTIN_TOOL_SPECS } from '@promptsheon/shared';
-import type { ToolAdapter } from '../application/execution-ports.js';
+import { NO_REACH, type ToolAdapter } from '../application/execution-ports.js';
 
 const JsonParseInput = z.object({ value: z.string().max(1_000_000) }).strict();
 const TextLengthInput = z.object({ value: z.string().max(1_000_000) }).strict();
@@ -13,6 +13,7 @@ export function createBuiltinToolAdapters(): readonly ToolAdapter[] {
   return [
     {
       ...BUILTIN_TOOL_SPECS['json.parse'],
+      reach: NO_REACH,
       invoke: async (input) => {
         const parsed = JsonParseInput.safeParse(input);
         if (!parsed.success) throw new Error('json.parse requires a string value');
@@ -25,6 +26,7 @@ export function createBuiltinToolAdapters(): readonly ToolAdapter[] {
     },
     {
       ...BUILTIN_TOOL_SPECS['text.length'],
+      reach: NO_REACH,
       invoke: async (input) => {
         const parsed = TextLengthInput.safeParse(input);
         if (!parsed.success) throw new Error('text.length requires a string value');

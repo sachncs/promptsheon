@@ -8,7 +8,8 @@ import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
 import { EvidenceRepo, type AppendEvidenceInput } from '../src/repos/evidence.js';
 import { TraceRepo } from '../src/repos/trace.js';
 import { UserQuotaRepo } from '../src/repos/user-quota.js';
-import { ToolRegistry, type ToolAuthorizer } from '../src/application/execution-ports.js';
+import { NO_REACH, ToolRegistry, type AgentPermissions, type ToolAuthorizer } from '../src/application/execution-ports.js';
+import { productionToolPolicy } from './helpers/executor-harness.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,7 +80,7 @@ describe('DurableExecutionService', () => {
     expect(runBudgetUsd).toBe(specification.resourceBudget.maxCostUsd);
   });
 
-  it('authorizes only the tools the specification allows, for its own job, narrowed by an organization authorizer', async () => {
+  it('hands the executor the specification\'s permissions and the organization\'s narrowing check', async () => {
     const agentHash = 'e'.repeat(64);
     const specification = AgentSpecificationSchema.parse({
       role: 'Tool user',
@@ -89,20 +90,15 @@ describe('DurableExecutionService', () => {
       permissions: { allowedTools: ['kb_search', 'send_email'] },
       lifecycle: { owner: 'test-team' },
     });
-    const decide = async (organizationAuthorizer?: ToolAuthorizer) => {
-      const decisions: Record<string, boolean> = {};
+    /** Runs one job and returns the permissions and narrowing check the runner was handed. */
+    const handed = async (organizationAuthorizer?: ToolAuthorizer) => {
+      let seen: { permissions: unknown; toolAuthorizer: ToolAuthorizer | undefined } | undefined;
       const service = new DurableExecutionService(
         new ExecutionJobRepo(db),
         { get: async () => ({ hash: agentHash, workspaceId: 'ws1', schemaVersion: '1.0', parentHash: null, author: 'test', changeReason: 'test', status: 'published' as const, createdAt: '2026-01-01', publishedAt: '2026-01-01', specification }) },
         {
           execute: async (_hash, _manifest, options) => {
-            const authorizer = options.toolAuthorizer;
-            if (!authorizer) throw new Error('no tool authorizer was supplied');
-            for (const tool of ['kb_search', 'send_email', 'issue_refund']) {
-              decisions[tool] = await authorizer.authorize(tool, options.organizationId ?? '', options.executionId);
-            }
-            decisions['other-job'] = await authorizer.authorize('kb_search', options.organizationId ?? '', 'another-job');
-            decisions['other-org'] = await authorizer.authorize('kb_search', 'org2', options.executionId);
+            seen = { permissions: options.permissions, toolAuthorizer: options.toolAuthorizer };
             return { totalTokens: 0, totalCost: 0, totalLatencyMs: 1 };
           },
         },
@@ -115,12 +111,16 @@ describe('DurableExecutionService', () => {
       worker.start();
       await waitFor(() => new ExecutionJobRepo(db).get('org1', job.id).state === 'completed');
       await worker.stop();
-      return decisions;
+      return seen;
     };
 
-    expect(await decide()).toEqual({ kb_search: true, send_email: true, issue_refund: false, 'other-job': false, 'other-org': false });
-    const narrowed = await decide({ authorize: async (tool) => tool !== 'send_email' });
-    expect(narrowed).toMatchObject({ kb_search: true, send_email: false, issue_refund: false });
+    const permissions: AgentPermissions = { tools: ['kb_search', 'send_email'], network: 'none', filesystem: 'none', secrets: 'none', delegation: false };
+    expect(await handed()).toEqual({ permissions, toolAuthorizer: undefined });
+    const narrowing: ToolAuthorizer = { authorize: async (tool) => tool !== 'send_email' };
+    expect(await handed(narrowing)).toEqual({ permissions, toolAuthorizer: narrowing });
+    // Those permissions, decided by the production policy: only the allowed tools, and only within reach.
+    const decide = (name: string, reach = NO_REACH) => productionToolPolicy().decide({ organizationId: 'org1', agentId: agentHash, permissions, tool: { name, reach } }).allow;
+    expect([decide('kb_search'), decide('send_email'), decide('issue_refund'), decide('kb_search', { ...NO_REACH, network: 'restricted' })]).toEqual([true, true, false, false]);
   });
 
   it('samples completed traces for asynchronous automatic evaluation', async () => {
@@ -265,8 +265,11 @@ describe('DurableExecutionService', () => {
       lifecycle: { owner: 'test-team' },
     });
 
-    /** Runs one job whose runner reports a node that called a model and kb_search, recording what `record` says. */
-    const runRecorded = async (record: { model: boolean; tool: boolean }) => {
+    /**
+     * Runs one job whose runner, standing in for the executor, reports a node
+     * that called a model and kb_search, recording what `record` says.
+     */
+    const runRecorded = async (record: { model: boolean; tool: boolean; permission?: boolean }) => {
       const evidence = new EvidenceRepo(db);
       const sink = new AsyncEvidenceSink(evidence);
       const service = new DurableExecutionService(
@@ -275,7 +278,7 @@ describe('DurableExecutionService', () => {
         {
           execute: async (_hash, _manifest, options) => {
             const scope = { organizationId: 'org1', workspaceId: 'ws1', correlationId: options.executionId, traceId: options.traceRunId ?? null, stepId: 'answer' };
-            if (!(await options.toolAuthorizer?.authorize('kb_search', 'org1', options.executionId))) throw new Error('kb_search was not authorized');
+            if (record.permission ?? true) sink.record({ ...scope, eventType: 'permission.decided', payload: { toolName: 'kb_search', allowed: true, policies: ['agent-calls-declared-tool'] } });
             if (record.model) sink.record({ ...scope, eventType: 'model.called', payload: { model: 'claude-haiku-5-5' } });
             if (record.tool) sink.record({ ...scope, eventType: 'tool.called', payload: { name: 'kb_search', success: true } });
             return {
@@ -300,7 +303,7 @@ describe('DurableExecutionService', () => {
         evidence,
       );
       const worker = service.createWorker({ workerId: 'record-test', pollMs: 2, leaseMs: 500, maxBackoffMs: 1, random: () => 0 });
-      const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash, inputs: { input: 'hi' }, idempotencyKey: `record-${record.model}-${record.tool}` });
+      const job = service.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash, inputs: { input: 'hi' }, idempotencyKey: `record-${record.model}-${record.tool}-${record.permission ?? true}` });
       worker.start();
       await waitFor(() => ['completed', 'failed'].includes(new ExecutionJobRepo(db).get('org1', job.id).state));
       await worker.stop();
@@ -317,6 +320,12 @@ describe('DurableExecutionService', () => {
       expect(job.state).toBe('failed');
       expect(job.error).toContain('run record incomplete: node answer called kb_search 1 times but 0 were recorded');
       expect(observed.map((event) => event.payload)).toContainEqual({ kind: 'record.incomplete', gaps: ['node answer called kb_search 1 times but 0 were recorded'] });
+    });
+
+    it('quarantines a run whose tool ran with no allowing permission decision', async () => {
+      const { job } = await runRecorded({ model: true, tool: true, permission: false });
+      expect(job.state).toBe('failed');
+      expect(job.error).toContain('tool kb_search ran with no allowing permission.decided event');
     });
 
     it('quarantines a run whose model call left no record', async () => {

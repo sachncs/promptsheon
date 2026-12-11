@@ -10,12 +10,13 @@ import { buildNodePrompt } from '../src/agents/executor/prompt.js';
 import { ProviderError } from '../src/llm/provider-error.js';
 import { computeCostUsd } from '../src/llm/pricing.js';
 import { hashTelemetry } from '../src/observability/redaction.js';
-import type { ModelAdapter } from '../src/application/execution-ports.js';
+import { NO_REACH, type ModelAdapter } from '../src/application/execution-ports.js';
 import {
   HARNESS_ORG, MemoryCheckpoints, RecordingEvidence, buildExecutorHarness, buildTool, buildToolRegistry, claudeAdapter, claudeDeps, claudeNode, withTool,
 } from './helpers/executor-harness.js';
 import { EvidenceRepo } from '../src/repos/evidence.js';
-import { MAX_IDENTICAL_TOOL_CALLS } from '../src/agents/executor/executor.js';
+import { MAX_IDENTICAL_TOOL_CALLS, ManifestGraphExecutor } from '../src/agents/executor/executor.js';
+import { SseHub } from '../src/sse/hub.js';
 import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
 import { recordGaps } from '../src/application/record-completeness.js';
 import { CLAUDE_MODEL_ID, startClaude } from './helpers/claude.js';
@@ -84,6 +85,86 @@ describe('ManifestGraphExecutor node construction', () => {
 
     expect(trace.error).toBeUndefined();
     expect(trace.nodeResults['n1']?.output).toMatch(/^ok\.?$/i);
+  });
+});
+
+describe('ManifestGraphExecutor tool policy', () => {
+  /** A lookup tool whose code reaches allowlisted hosts on the network. */
+  const networkLookup = () => ({ ...buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA), reach: { ...NO_REACH, network: 'restricted' as const } });
+
+  it('refuses a tool beyond the agent\'s reach before journaling it, records the deciding policy, and never runs it', async () => {
+    const tool = networkLookup();
+    const { registry } = buildToolRegistry([tool]);
+    const evidence = new RecordingEvidence();
+    const checkpoints = new MemoryCheckpoints();
+    const { executor } = buildExecutorHarness({ ...claudeDeps(replay), evidence });
+
+    // A manifest without a specification grants its nodes no network reach.
+    const trace = await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, checkpoints,
+    });
+
+    expect(trace.status).toBe('completed');
+    expect(tool.calls).toEqual([]);
+    expect(evidence.payloads('permission.decided')).toEqual([{ toolName: 'lookup', allowed: false, policies: ['tool-network-beyond-agent'] }]);
+    expect(evidence.payloads('tool.called')).toEqual([expect.objectContaining({ name: 'lookup', success: false, denied: true, reason: 'permission' })]);
+    expect(checkpoints.saved.filter((entry) => entry.stepId.startsWith('tool:'))).toEqual([]);
+    expect(JSON.stringify(replay.requests.at(-1)?.body.messages)).toContain('tool permission denied: lookup');
+  });
+
+  it('runs the same tool for an agent whose permissions reach that far, recording the permit first', async () => {
+    const tool = networkLookup();
+    const { registry } = buildToolRegistry([tool]);
+    const evidence = new RecordingEvidence();
+    const { executor } = buildExecutorHarness({ ...claudeDeps(replay), evidence });
+
+    await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry,
+      permissions: { tools: ['lookup'], ...NO_REACH, network: 'restricted', delegation: false },
+    });
+
+    expect(tool.calls).toHaveLength(1);
+    const order = evidence.events.map((event) => event.eventType).filter((type) => type === 'permission.decided' || type === 'tool.called');
+    expect(order).toEqual(['permission.decided', 'tool.called']);
+    expect(evidence.payloads('permission.decided')).toEqual([{ toolName: 'lookup', allowed: true, policies: ['agent-calls-declared-tool'] }]);
+  });
+
+  it('refuses every tool call when no tool policy is configured', async () => {
+    const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
+    const { registry } = buildToolRegistry([tool]);
+    const evidence = new RecordingEvidence();
+    const executor = new ManifestGraphExecutor({ ...claudeDeps(replay), hub: new SseHub(), evidence });
+
+    await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry,
+    });
+
+    expect(tool.calls).toEqual([]);
+    expect(evidence.payloads('permission.decided')).toEqual([{ toolName: 'lookup', allowed: false, policies: ['tool-policy-unavailable'] }]);
+  });
+
+  it('lets a caller\'s check refuse a call the policy allowed, and never allow one it refused', async () => {
+    const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
+    const { registry } = buildToolRegistry([tool]);
+    const evidence = new RecordingEvidence();
+    const { executor } = buildExecutorHarness({ ...claudeDeps(replay), evidence });
+
+    await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, toolAuthorizer: { authorize: () => false },
+    });
+    const denied = networkLookup();
+    const allowAll = vi.fn(() => true);
+    await buildExecutorHarness({ ...claudeDeps(replay), evidence }).executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), {
+      executionId: 'e2', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: buildToolRegistry([denied]).registry, toolAuthorizer: { authorize: allowAll },
+    });
+
+    expect(tool.calls).toEqual([]);
+    expect(denied.calls).toEqual([]);
+    expect(allowAll).not.toHaveBeenCalled();
+    expect(evidence.payloads('permission.decided')).toEqual([
+      { toolName: 'lookup', allowed: false, policies: ['agent-calls-declared-tool'], narrowedBy: 'caller' },
+      { toolName: 'lookup', allowed: false, policies: ['tool-network-beyond-agent'] },
+    ]);
   });
 });
 

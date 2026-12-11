@@ -40,6 +40,31 @@ judge, which is not implemented, so such a guardrail could only fail every
 run. `tool` guardrails are enforced by `permissions.allowedTools` and may be
 free text.
 
+## Tool permissions
+
+Every tool call an agent's run makes is decided by the Cedar policy in
+`packages/server/policies/promptsheon.cedar` before anything about the call
+is journaled or run. The run is an `Agent` entity carrying its organization,
+the tools it may call (`permissions.allowedTools`), its reach and
+`capabilities.delegation`; the tool is a `Tool` entity carrying the reach its
+code needs. The policy permits a call only to a listed tool, and forbids it
+when the tool reaches further than the agent may in any of:
+
+| Reach | Least to most |
+|---|---|
+| `network` | `none`, `restricted` (allowlisted hosts), `unrestricted` |
+| `filesystem` | `none`, `restricted` (named paths), `workspace` |
+| `secrets` | `none`, `declared` |
+
+A tool that does not declare its reach is treated as reaching everything. A
+manifest run without a specification may call the tools its nodes declare,
+with no reach. Each decision is recorded as a `permission.decided` event
+naming the deciding policies (`agent-calls-declared-tool`,
+`tool-network-beyond-agent`, ...); a refused call goes back to the model as
+`tool permission denied: <name>` and does not count against the tool's
+circuit breaker. No platform path lets one agent invoke another yet; the
+policy's `agent-delegates` rule is what such a path must ask.
+
 The repository keeps a bounded 1,024-entry parsed-value cache, but still reads
 and verifies CAS bytes on every request so cache hits cannot hide disk
 corruption.

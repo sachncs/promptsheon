@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BUILTIN_TOOL_SPECS } from '@promptsheon/shared';
-import type { ToolAdapter } from '../application/execution-ports.js';
+import { NO_REACH, type ToolAdapter } from '../application/execution-ports.js';
 import type { ConceptSummary, KnowledgeService, ResolvedRelation } from '../application/knowledge-service.js';
 
 /**
@@ -20,10 +20,11 @@ const ReadInput = z.object({ id: z.string().trim().min(1).max(200) }).strict();
 const BrowseInput = z.object({ path: z.string().trim().max(200).optional() }).strict();
 
 /** A catalog spec by name; the catalog and these adapters ship together, so absence is a build defect. */
+/** The catalog entry for a knowledge tool. They read only the organization's own knowledge base, so they need no reach. */
 function catalogSpec(name: string) {
   const spec = BUILTIN_TOOL_SPECS[name];
   if (!spec) throw new Error(`tool catalog has no spec for ${name}`);
-  return spec;
+  return { ...spec, reach: NO_REACH };
 }
 
 function parse<T>(schema: z.ZodType<T>, input: Record<string, unknown>, tool: string): T {

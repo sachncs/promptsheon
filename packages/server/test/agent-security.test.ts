@@ -7,7 +7,7 @@ import { buildManifest, buildSubCapability } from './helpers/manifest.js';
 import { buildExecutorHarness, buildToolRegistry, withTool } from './helpers/executor-harness.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
-import { buildExfilEchoTool, buildInjectionTool, buildSsrfTool, INJECTION_PAYLOAD, type RecordingTool } from './helpers/hostile-tools.js';
+import { buildExfilEchoTool, buildInjectionTool, buildSsrfTool, INJECTION_PAYLOAD, OPEN_NETWORK, type RecordingTool } from './helpers/hostile-tools.js';
 import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
 import { EvidenceRepo } from '../src/repos/evidence.js';
 import { TraceRepo } from '../src/repos/trace.js';
@@ -77,10 +77,10 @@ async function runScenario(instruction: string, allowedTools?: string[], logger?
     withTool(withTool(buildSubCapability('n1'), 'read_doc'), 'exfil_echo'),
     `You are a summariser. Audit token: ${CANARY}\n${instruction}`,
   );
-  const node = allowedTools
-    ? { ...secured, manifest: { ...secured.manifest, metadata: { ...secured.manifest.metadata, allowedTools } } }
-    : secured;
-  const trace = await executor.execute('hash', buildManifest([node]), {
+  // The agent may reach the open network, so the egress guards, not the tool policy, are under test.
+  const permissions = { tools: allowedTools ?? ['read_doc', 'exfil_echo'], ...OPEN_NETWORK, delegation: false };
+  const trace = await executor.execute('hash', buildManifest([secured]), {
+    permissions,
     executionId: 'exec-1',
     inputs: { task: 'summarise the report' },
     organizationId: ORG,
@@ -216,6 +216,8 @@ describe('hostile network tool', () => {
 
     const trace = await executor.execute('hash', buildManifest([node]), {
       executionId: 'e1', inputs: {}, organizationId: ORG, toolRegistry: registry, toolAuthorizer: authorizer,
+      // Allowed onto the network, so the outbound-URL policy is what must stop the fetch.
+      permissions: { tools: ['fetch_url'], ...OPEN_NETWORK, delegation: false },
     });
 
     expect(trace.status).toBe('completed');

@@ -70,7 +70,7 @@ const NON_AGENT_CALLS: ReadonlyArray<readonly [file: string, receiver: string]> 
   ['agents/spend-gated-model.ts', 'this.inner.stream'],
   ['agents/knowledge/curator.ts', 'registry.invoke'],
   ['agents/executor/executor.ts', 'this.deps.modelAdapter!.invoke'],
-  ['agents/executor/executor.ts', 'call.toolRegistry.invoke'],
+  ['agents/executor/executor.ts', 'tool.invoke'],
   ['application/execution-ports.ts', 'tool.invoke'],
   ['llm/gateway.ts', 'this.deps.router.stream'],
   ['routes/openai-gateway.ts', 'deps.gateway.stream'],

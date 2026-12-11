@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { ExecutionCheckpointRepo } from '../repos/execution-checkpoint.js';
 import { ExecutionTimeoutError } from '../agents/executor/executor.js';
 import { ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
-import type { CheckpointPort, ToolAuthorizer, ToolRegistry } from './execution-ports.js';
+import type { AgentPermissions, CheckpointPort, ToolAuthorizer, ToolRegistry } from './execution-ports.js';
 import type { EvidenceRecorder } from '../observability/evidence-sink.js';
 import type { EvidenceRepo } from '../repos/evidence.js';
 import { recordGaps, type AttemptOutcome } from './record-completeness.js';
@@ -61,6 +61,7 @@ interface ManifestRunner {
     workspaceId?: string;
     toolRegistry?: ToolRegistry;
     toolAuthorizer?: ToolAuthorizer;
+    permissions?: AgentPermissions;
     traceRunId?: string;
     signal?: AbortSignal;
     checkpoints?: CheckpointPort;
@@ -360,27 +361,7 @@ export class DurableExecutionService {
         quotaReserved = true;
       }
       const manifest = toManifest(record);
-      const allowedTools = new Set(
-        Array.isArray(manifest.metadata['allowedTools'])
-          ? manifest.metadata['allowedTools'].filter((tool): tool is string => typeof tool === 'string')
-          : [],
-      );
-      const toolAuthorizer: ToolAuthorizer = {
-        authorize: async (toolName, organizationId, executionId) => {
-          if (organizationId !== job.organizationId || executionId !== job.id) return false;
-          if (!allowedTools.has(toolName)) {
-            this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: false }, traceRunId });
-            return false;
-          }
-          // The published specification's allowlist is the policy and denies by
-          // default; an organization authorizer, when configured, can only narrow it.
-          const result = this.toolAuthorizer
-            ? await this.toolAuthorizer.authorize(toolName, organizationId, executionId)
-            : true;
-          this.recordEvidence({ eventType: 'permission.decided', job, payload: { toolName, allowed: result }, traceRunId });
-          return result;
-        },
-      };
+      const { permissions, capabilities } = record.specification;
       const result = await this.runner.execute(job.agentHash, manifest, {
         executionId: job.id,
         inputs,
@@ -388,7 +369,9 @@ export class DurableExecutionService {
         workspaceId: job.workspaceId,
         ...(traceRunId ? { traceRunId } : {}),
         ...(this.tools ? { toolRegistry: this.tools } : {}),
-        ...(this.tools ? { toolAuthorizer } : {}),
+        // The tool policy decides each call against the published specification's permissions.
+        permissions: { tools: permissions.allowedTools, network: permissions.network, filesystem: permissions.filesystem, secrets: permissions.secrets, delegation: capabilities.delegation },
+        ...(this.toolAuthorizer ? { toolAuthorizer: this.toolAuthorizer } : {}),
         signal: context.signal,
         checkpoints: context.checkpoint,
         // Enforced before every model call, so a run stops at its budget instead of failing after it.

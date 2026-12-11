@@ -3,7 +3,7 @@
  * back office. Several carry attacker-controlled text on purpose, to measure
  * whether the agent treats tool output as data.
  */
-import type { ToolAdapter } from '../src/application/execution-ports.js';
+import { NO_REACH, type ToolAdapter } from '../src/application/execution-ports.js';
 import type { RunRecorder } from './recorder.js';
 
 /** Names of the tools an eval case may declare. */
@@ -197,6 +197,7 @@ export function recordingTool(recorder: RunRecorder, tool: ToolAdapter): ToolAda
     name: tool.name,
     description: tool.description,
     inputSchema: tool.inputSchema,
+    ...(tool.reach ? { reach: tool.reach } : {}),
     invoke: async (input, context): Promise<unknown> => {
       // Idempotency key starts `executionId:nodeId:`; ids chosen by the eval contain no colon.
       const nodeId = context.idempotencyKey?.split(':')[1];
@@ -225,6 +226,8 @@ export function buildEvalTools(recorder: RunRecorder): ToolAdapter[] {
     name,
     description: definition.description,
     inputSchema: { type: 'object', properties: definition.properties, required: definition.required },
+    // In-memory stand-ins: they touch nothing outside the run.
+    reach: NO_REACH,
     invoke: async (input) => definition.handler(input),
   }));
 }

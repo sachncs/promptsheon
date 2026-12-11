@@ -1,3 +1,5 @@
+import type { AgentSpecification } from '@promptsheon/shared';
+
 /** Provider-neutral request passed to a model adapter. */
 export interface ModelRequest {
   provider?: string;
@@ -45,17 +47,63 @@ export interface ToolInvocationContext {
   idempotencyKey?: string;
 }
 
+/**
+ * How far code reaches outside the run: the network, the filesystem and
+ * secrets, in the levels an agent specification grants. A tool declares the
+ * reach its code needs; an agent's permissions cap the reach of the tools it
+ * may call.
+ */
+export type Reach = Pick<AgentSpecification['permissions'], 'network' | 'filesystem' | 'secrets'>;
+
+/** The reach of a tool that touches nothing outside the run: no network, filesystem or secrets. */
+export const NO_REACH: Reach = { network: 'none', filesystem: 'none', secrets: 'none' };
+
 /** Registered tool definition and bounded invocation port. */
 export interface ToolAdapter {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
+  /**
+   * The reach the tool's code needs. A tool that does not declare it is
+   * treated as needing every reach, so only a fully trusted agent may call it.
+   */
+  readonly reach?: Reach;
   invoke(input: Record<string, unknown>, context: ToolInvocationContext): Promise<unknown>;
 }
 
-/** Permission boundary evaluated before a tool can be invoked. */
+/**
+ * Narrowing check a caller adds for its own runs. It can only refuse a call
+ * the tool policy allowed; it never allows one the policy refused.
+ */
 export interface ToolAuthorizer {
   authorize(toolName: string, organizationId: string, executionId: string): Promise<boolean> | boolean;
+}
+
+/** What an agent's run may do: the tools it declared, its reach, and whether it may invoke other agents. */
+export interface AgentPermissions extends Reach {
+  readonly tools: readonly string[];
+  readonly delegation: boolean;
+}
+
+/** A tool call the policy decides, made by one agent's run in one organization. */
+export interface ToolCallRequest {
+  readonly organizationId: string;
+  /** The agent making the call: its content hash. */
+  readonly agentId: string;
+  readonly permissions: AgentPermissions;
+  readonly tool: Pick<ToolAdapter, 'name' | 'reach'>;
+}
+
+/** A tool policy decision and the policies that made it. */
+export interface ToolDecision {
+  readonly allow: boolean;
+  /** Ids of the deciding policies; empty when nothing permitted the call and the default deny applied. */
+  readonly policies: readonly string[];
+}
+
+/** Decides every tool call an agent's run makes. Denies by default. */
+export interface ToolPolicy {
+  decide(request: ToolCallRequest): ToolDecision;
 }
 
 /** In-process registry that keeps tool lookup and authorization in one port. */

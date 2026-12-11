@@ -11,6 +11,7 @@
 // implicit Action type. `action` (unbound) matches any action;
 // enumerated lists are used when the role's reach is limited.
 
+@id("admin-all")
 permit (
     principal in promptsheon::Role::"admin",
     action,
@@ -18,6 +19,7 @@ permit (
 );
 
 // Org-scoped read for human users in the same org.
+@id("viewer-read")
 permit (
     principal in promptsheon::Role::"viewer",
     action in [
@@ -31,6 +33,7 @@ permit (
 );
 
 // Editor + admin can mutate manifests + agent registry.
+@id("editor-write")
 permit (
     principal in promptsheon::Role::"editor",
     action in [
@@ -49,6 +52,7 @@ permit (
 );
 
 // Approver + admin can publish agents + manage budgets.
+@id("approver-publish")
 permit (
     principal in promptsheon::Role::"approver",
     action in [
@@ -71,26 +75,61 @@ permit (
     resource
 );
 
-// Agent principal: can invoke tools + read/write its own memory
-// scoped to its classification. Cross-agent actions require
-// `target.classification` ≤ principal's `classification` (enforced
-// at the gateway).
+// An agent's run calls a tool only if it declared that tool and runs in
+// the organization the call is made for; nothing else an agent does is
+// permitted. The forbids below then cap what a declared tool may reach.
+@id("agent-calls-declared-tool")
 permit (
     principal is promptsheon::Agent,
-    action in [
-        promptsheon::Action::"Agent::Invoke",
-        promptsheon::Action::"Agent::Resume",
-        promptsheon::Action::"Tool::Call",
-        promptsheon::Action::"Memory::Read",
-        promptsheon::Action::"Memory::Write",
-        promptsheon::Action::"Gateway::Invoke",
-        promptsheon::Action::"Observability::Export"
-    ],
-    resource
-);
+    action == promptsheon::Action::"Tool::Call",
+    resource is promptsheon::Tool
+)
+when {
+    principal.org == context.organizationId &&
+    principal.tools.contains(resource.name)
+};
+
+@id("tool-network-beyond-agent")
+forbid (
+    principal is promptsheon::Agent,
+    action == promptsheon::Action::"Tool::Call",
+    resource is promptsheon::Tool
+)
+when { resource.network > principal.network };
+
+@id("tool-filesystem-beyond-agent")
+forbid (
+    principal is promptsheon::Agent,
+    action == promptsheon::Action::"Tool::Call",
+    resource is promptsheon::Tool
+)
+when { resource.filesystem > principal.filesystem };
+
+@id("tool-secrets-beyond-agent")
+forbid (
+    principal is promptsheon::Agent,
+    action == promptsheon::Action::"Tool::Call",
+    resource is promptsheon::Tool
+)
+when { resource.secrets > principal.secrets };
+
+// An agent invokes another agent only when its specification allows
+// delegation, and only within its own organization.
+@id("agent-delegates")
+permit (
+    principal is promptsheon::Agent,
+    action == promptsheon::Action::"Agent::Invoke",
+    resource is promptsheon::Agent
+)
+when {
+    principal.delegation &&
+    principal.org == context.organizationId &&
+    resource.org == principal.org
+};
 
 // System principal: full reach, used for bootstrap + replication.
 // Disabled unless PROMPTSHEON_ALLOW_SYSTEM_ACTOR=true.
+@id("system-all")
 permit (
     principal is promptsheon::System,
     action,

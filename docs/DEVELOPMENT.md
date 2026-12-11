@@ -75,10 +75,10 @@ completion chunk.
 ### Credential-free built-in tools
 
 The server registers two deterministic, credential-free tools: `json.parse`
-and `text.length`. A manifest must still declare the tool and include its
-name in `metadata.allowedTools`; the durable executor applies organization,
-execution, and allowlist authorization before invocation. These tools never
-make network calls and cap input at one million characters.
+and `text.length`. A manifest must still declare the tool; the executor then
+asks the Cedar tool policy before every call (see
+[tool permissions](architecture/agent-specification.md#tool-permissions)).
+These tools never make network calls and cap input at one million characters.
 
 Set `PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE` to a decimal between `0` and `1` to
 sample completed durable executions for asynchronous deterministic evaluation.

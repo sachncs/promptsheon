@@ -47,6 +47,7 @@ import { importLegacySessionFiles } from './sessions/legacy-import.js';
 import { SnapshotStore } from './snapshots/store.js';
 import { liveAgentLookup } from './routes/snapshots.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
+import { CedarToolPolicy } from './policy/tool-authorizer.js';
 import { IncomingWebhookService } from './application/incoming-webhook-service.js';
 import {
   buildChaosConfig,
@@ -96,15 +97,16 @@ declare module 'fastify' {
 }
 
 /**
- * Load the Cedar policy file at boot and install the singleton
- * authorizer. The policy file is the single source of truth for
+ * Load the Cedar policy file at boot, install it as the route gates'
+ * authorizer and return it for the tool policy. The policy file is the single source of truth for
  * every authorization decision in the platform; failing to load
  * it is a fatal error.
  */
-async function setupPolicy(policyPath?: string): Promise<void> {
+function setupPolicy(policyPath?: string): CedarAuthorizer {
   const authorizer = new CedarAuthorizer({ ...(policyPath ? { policyPath } : {}) });
   authorizer.load();
   installDefaultAuthorizer(authorizer);
+  return authorizer;
 }
 
 /**
@@ -219,7 +221,7 @@ async function main() {
   await casStore.init();
   repos.agentSpecification = new AgentSpecificationRepo(db, casStore);
 
-  await setupPolicy(config.server.policyFile);
+  const policy = setupPolicy(config.server.policyFile);
 
   const cutoverReport = repos.manifest.ensureCutover({ createdBy: 'system-cutover' });
   app.log.info(
@@ -249,7 +251,7 @@ async function main() {
   const knowledgeService = new KnowledgeService({ repo: repos.knowledge });
   for (const tool of [...createBuiltinToolAdapters(), ...createKnowledgeToolAdapters(knowledgeService)]) toolRegistry.register(tool);
   const chaosConfig = buildChaosConfig(config);
-  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, evidence: evidenceSink, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
+  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy: new CedarToolPolicy(policy), evidence: evidenceSink, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider }, spend: spendGate });
   const durableExecution = new DurableExecutionService(
     repos.executionJob,

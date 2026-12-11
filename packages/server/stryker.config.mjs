@@ -12,6 +12,7 @@ export default {
     'src/application/eval-suite-service.ts',
     'src/application/record-completeness.ts',
     'src/application/alert-evaluator.ts',
+    'src/policy/tool-authorizer.ts',
   ],
   coverageAnalysis: 'perTest',
   reporters: ['clear-text', 'progress'],

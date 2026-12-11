@@ -28,6 +28,7 @@ export default defineConfig({
       'test/llm-router-pricing.test.ts',
       'test/outbound-url.test.ts',
       'test/playground-route.test.ts',
+      'test/policy/regression.test.ts',
       'test/record-completeness.test.ts',
       'test/suite-pass-rule.test.ts',
     ],

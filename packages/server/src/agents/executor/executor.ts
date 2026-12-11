@@ -19,12 +19,12 @@ import { ChaosConfig, ChaosFailureError } from '../../hardening/chaos.js';
 import { SpendGate, estimateCallCostUsd, promptUsageOfCompletion, promptUsageOfStrands, type CostLimitConfig, type PromptTokenUsage, type SpendHold } from '../../hardening/cost-caps.js';
 import { findRedTeamMatches } from '../../hardening/redteam.js';
 import { CircuitBreaker, ConcurrencyLimiter } from '../../application/execution-resilience.js';
-import type { CheckpointPort, ModelAdapter, ToolAuthorizer, ToolRegistry } from '../../application/execution-ports.js';
+import type { AgentPermissions, CheckpointPort, ModelAdapter, ToolAdapter, ToolAuthorizer, ToolPolicy, ToolRegistry } from '../../application/execution-ports.js';
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { scanToolOutput } from '../../firewall/tool-output.js';
-import { findEgressLeak, labelUntrustedToolOutput, ToolEgressDeniedError } from './tool-boundary.js';
+import { findEgressLeak, labelUntrustedToolOutput, ToolEgressDeniedError, ToolPermissionDeniedError } from './tool-boundary.js';
 import { isPriced, unpricedModelMessage, type TokenUsage } from '../../llm/pricing.js';
 
 /** Outcome of one DAG execution, including per-node results and aggregate spend. */
@@ -154,7 +154,10 @@ interface ToolCall {
   options: ExecuteOptions;
   manifestHash: string;
   toolRegistry: ToolRegistry;
-  toolAuthorizer: ToolAuthorizer;
+  /** What the agent making the call may do. */
+  permissions: AgentPermissions;
+  /** The caller's narrowing check, when it has one. */
+  toolAuthorizer: ToolAuthorizer | undefined;
   /** Serialized results of tool calls already completed in an earlier attempt, by journal step id. */
   toolJournal: ReadonlyMap<string, string>;
   /** Journal step ids of tool calls an earlier attempt started but never finished. */
@@ -165,6 +168,15 @@ interface ToolCall {
   trajectory: ToolCallRecord[];
   /** Set by the loop watchdog when the node repeats an identical call; the node then ends. */
   watchdog: { loopReason: string | undefined };
+}
+
+/**
+ * What a node may do when its run carries no specification: call the tools
+ * its manifest declares, with no network, filesystem or secret reach and no
+ * delegation.
+ */
+function declaredPermissions(node: Manifest['nodes'][number]): AgentPermissions {
+  return { tools: node.manifest.tools.map((tool) => tool.name), network: 'none', filesystem: 'none', secrets: 'none', delegation: false };
 }
 
 /** Raised when the immutable execution wall-clock budget is exhausted. */
@@ -201,7 +213,17 @@ export interface ExecuteOptions {
   organizationId?: string;
   workspaceId?: string;
   toolRegistry?: ToolRegistry;
+  /**
+   * A further check on each tool call for this run. It can only refuse a
+   * call the tool policy allowed.
+   */
   toolAuthorizer?: ToolAuthorizer;
+  /**
+   * What the agent may do, from its specification. Without it each node may
+   * call the tools its manifest declares, with no network, filesystem or
+   * secret reach and no delegation.
+   */
+  permissions?: AgentPermissions;
   /**
    * Optional trace_run id. If supplied, the metrics hooks mirror
    * per-node span rows under this trace; otherwise the execution
@@ -303,7 +325,8 @@ export class ManifestGraphExecutor {
       traceRepo?: import('../../repos/trace.js').TraceRepo;
       modelAdapter?: ModelAdapter;
       toolRegistry?: ToolRegistry;
-      toolAuthorizer?: ToolAuthorizer;
+      /** Decides every tool call. Without one, every tool call is refused. */
+      toolPolicy?: ToolPolicy;
       providerConcurrencyLimit?: number;
       toolConcurrencyLimit?: number;
       evidence?: EvidenceRecorder;
@@ -650,7 +673,6 @@ export class ManifestGraphExecutor {
           outputText = response.text;
         } else {
           const toolRegistry = options.toolRegistry ?? this.deps.toolRegistry;
-          const toolAuthorizer = options.toolAuthorizer ?? this.deps.toolAuthorizer;
           const toolAdapters = toolRegistry
             ? node.manifest.tools.map((tool) => toolRegistry.get(tool.name)).filter((tool): tool is NonNullable<typeof tool> => tool !== null)
             : [];
@@ -670,9 +692,10 @@ export class ManifestGraphExecutor {
             ...(perNodeHookCtx ? { metricsHookCtx: perNodeHookCtx } : {}),
             toolAdapters,
             onToolOutputTruncated: (signal) => publishLoss('tool_output_truncated', signal),
-            ...(toolRegistry && toolAuthorizer && options.organizationId ? {
+            ...(toolRegistry && options.organizationId ? {
               invokeTool: (name, input, signal) => this.invokeTool({
-                name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry, toolAuthorizer, toolJournal, unfinishedToolCalls, callOrdinals, trajectory, watchdog,
+                name, input, signal, node, organizationId: tenant, provider, options, manifestHash, toolRegistry,
+                permissions: options.permissions ?? declaredPermissions(node), toolAuthorizer: options.toolAuthorizer, toolJournal, unfinishedToolCalls, callOrdinals, trajectory, watchdog,
               }),
             } : {}),
           });
@@ -939,7 +962,7 @@ export class ManifestGraphExecutor {
    * before its result is handed back to the model.
    */
   private invokeTool(call: ToolCall): Promise<unknown> {
-    const { name, input, signal, node, organizationId, provider, options, manifestHash } = call;
+    const { name, input, node, options, manifestHash } = call;
     const inputHash = hashTelemetry(input);
     const callKey = toolCallKey(call, inputHash);
     const repeats = call.callOrdinals.get(`${name}:${inputHash.slice(0, 32)}`) ?? 0;
@@ -963,8 +986,52 @@ export class ManifestGraphExecutor {
       this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, reason: `egress:${leak}`, inputHash });
       return Promise.reject(new ToolEgressDeniedError(name, leak));
     }
-    const journaled = call.toolJournal.get(journalStep);
-    if (journaled !== undefined) return this.replayJournaledTool(call, journaled, inputHash);
+    return this.authorizeTool(call, inputHash).then((tool) => {
+      const journaled = call.toolJournal.get(journalStep);
+      if (journaled !== undefined) return this.replayJournaledTool(call, journaled, inputHash);
+      return this.runTool(call, tool, journalStep, callKey, inputHash);
+    });
+  }
+
+  /**
+   * Decides a tool call before anything about it is journaled or run: the
+   * tool policy must allow it, then the caller's narrowing check, if any.
+   * Every decision is recorded as `permission.decided`. A refusal goes back
+   * to the model as an error; it is not a tool failure, so it never counts
+   * against the tool's circuit breaker. A journaled result is decided again
+   * too: a permission revoked since an earlier attempt must not keep feeding
+   * the model that tool's output.
+   */
+  private async authorizeTool(call: ToolCall, inputHash: string): Promise<ToolAdapter> {
+    const { name, node, organizationId, options, manifestHash } = call;
+    const tool = call.toolRegistry.get(name);
+    if (!tool) throw new Error(`tool not found: ${name}`);
+    const decision = this.deps.toolPolicy
+      ? this.deps.toolPolicy.decide({ organizationId, agentId: manifestHash, permissions: call.permissions, tool })
+      : { allow: false, policies: ['tool-policy-unavailable'] };
+    let allowed = decision.allow;
+    let narrowed = false;
+    if (allowed && call.toolAuthorizer) {
+      try {
+        allowed = await call.toolAuthorizer.authorize(name, organizationId, options.executionId);
+      } catch {
+        // A check that cannot answer has not allowed the call.
+        allowed = false;
+      }
+      narrowed = !allowed;
+    }
+    this.recordEvidence(options, manifestHash, node.id, 'permission.decided', {
+      toolName: name, allowed, policies: decision.policies, ...(narrowed ? { narrowedBy: 'caller' } : {}),
+    });
+    if (!allowed) {
+      this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, reason: 'permission', inputHash });
+      throw new ToolPermissionDeniedError(name);
+    }
+    return tool;
+  }
+
+  private runTool(call: ToolCall, tool: ToolAdapter, journalStep: string, callKey: string, inputHash: string): Promise<unknown> {
+    const { name, input, signal, node, organizationId, provider, options, manifestHash } = call;
     const toolKey = `${organizationId}:${provider}:${name}`;
     const toolBreaker = this.toolCircuitBreakers.get(toolKey) ?? new CircuitBreaker(`durable-tool:${toolKey}`);
     this.toolCircuitBreakers.set(toolKey, toolBreaker);
@@ -982,12 +1049,10 @@ export class ManifestGraphExecutor {
         const toolStartedAt = Date.now();
         const toolSpan = this.openSpan(options, node.id, 'tool', { name });
         try {
-          const result = await toolBreaker.execute(() => call.toolRegistry.invoke(name, input, {
-            organizationId,
-            executionId: options.executionId,
-            signal,
-            idempotencyKey,
-          }, call.toolAuthorizer));
+          const result = await toolBreaker.execute(() => {
+            if (signal.aborted) throw new Error(`tool invocation cancelled: ${name}`);
+            return tool.invoke(input, { organizationId, executionId: options.executionId, signal, idempotencyKey });
+          });
           const serialized = JSON.stringify(result) ?? 'null';
           call.trajectory.push({ tool: name, args: input, result });
           const journalWritten = await this.journalToolResult(options, journalStep, name, serialized);
@@ -1008,18 +1073,9 @@ export class ManifestGraphExecutor {
     );
   }
 
-  /**
-   * Hands back a result journaled by an earlier attempt instead of calling
-   * the tool again. The call is authorized again first: a permission revoked
-   * since the earlier attempt must not keep feeding the model that tool's
-   * output.
-   */
-  private async replayJournaledTool(call: ToolCall, journaled: string, inputHash: string): Promise<unknown> {
-    const { name, input, node, organizationId, options, manifestHash } = call;
-    if (!(await call.toolAuthorizer.authorize(name, organizationId, options.executionId))) {
-      this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, replayed: true, reason: 'permission', inputHash });
-      throw new Error(`tool permission denied: ${name}`);
-    }
+  /** Hands back a result journaled by an earlier attempt, already authorized again, instead of calling the tool again. */
+  private replayJournaledTool(call: ToolCall, journaled: string, inputHash: string): unknown {
+    const { name, input, node, options, manifestHash } = call;
     const replayed: unknown = JSON.parse(journaled);
     call.trajectory.push({ tool: name, args: input, result: replayed });
     this.recordEvidence(options, manifestHash, node.id, 'tool.called', {
@@ -1093,7 +1149,7 @@ export class ManifestGraphExecutor {
     options: ExecuteOptions,
     agentHash: string,
     stepId: string,
-    eventType: 'model.called' | 'tool.called' | 'guardrail.decided' | 'context.lost' | 'watchdog.tripped' | 'error.observed',
+    eventType: 'model.called' | 'tool.called' | 'permission.decided' | 'guardrail.decided' | 'context.lost' | 'watchdog.tripped' | 'error.observed',
     payload: Record<string, unknown>,
   ): void {
     try {

@@ -3,7 +3,9 @@ import type { AppConfig, Manifest, SubCapabilityManifest, SseEvent } from '@prom
 import type { Model, BaseModelConfig } from '@strands-agents/sdk';
 import { ManifestGraphExecutor, type ExecuteOptions, type ExecutionTrace } from '../../src/agents/executor/executor.js';
 import { SseHub } from '../../src/sse/hub.js';
-import { ToolRegistry, type ModelAdapter, type ToolAdapter, type ToolAuthorizer } from '../../src/application/execution-ports.js';
+import { NO_REACH, ToolRegistry, type ModelAdapter, type ToolAdapter, type ToolAuthorizer, type ToolPolicy } from '../../src/application/execution-ports.js';
+import { CedarAuthorizer } from '../../src/policy/authorizer.js';
+import { CedarToolPolicy } from '../../src/policy/tool-authorizer.js';
 import { RouterModelAdapter } from '../../src/application/provider-adapters.js';
 import { LlmRouter } from '../../src/llm/router.js';
 import type { ClaudeReplay } from '../../evals/claude-replay.js';
@@ -43,13 +45,25 @@ export function buildExecutorHarness(deps: Partial<Deps> = {}): {
   const hub = new SseHub();
   const events: SseEvent[] = [];
   hub.subscribe(HARNESS_ORG, { id: 'c', send: (event: SseEvent) => { events.push(event); }, close: () => undefined });
-  const executor = new ManifestGraphExecutor({ config: buildTestConfig(), hub, ...deps });
+  const executor = new ManifestGraphExecutor({ config: buildTestConfig(), hub, toolPolicy: productionToolPolicy(), ...deps });
   return {
     executor,
     events,
     hub,
     kinds: () => events.map((event) => String((event.data as { kind?: string }).kind ?? event.type)),
   };
+}
+
+let toolPolicy: ToolPolicy | undefined;
+
+/** The tool policy production runs use: the repository's Cedar policy file. Harness executors get it by default. */
+export function productionToolPolicy(): ToolPolicy {
+  if (!toolPolicy) {
+    const authorizer = new CedarAuthorizer({});
+    authorizer.load();
+    toolPolicy = new CedarToolPolicy(authorizer);
+  }
+  return toolPolicy;
 }
 
 /** Registry holding the given tools plus a authorizer that allows all of them for any org. */
@@ -73,6 +87,7 @@ export function buildTool(
     name,
     description: `tool ${name}`,
     inputSchema,
+    reach: NO_REACH,
     calls,
     invoke: async (input, context) => {
       calls.push({ input, organizationId: context.organizationId, idempotencyKey: context.idempotencyKey });
