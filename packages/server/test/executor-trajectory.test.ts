@@ -540,6 +540,29 @@ describe('ManifestGraphExecutor tool calls', () => {
     expect(JSON.stringify(replay.requests[crashedRequests + 1]?.body.messages)).toContain('sent');
   });
 
+  it('does not replay a journaled tool result once the tool\'s permission has been revoked', async () => {
+    const tool = buildTool('lookup', () => ({ sent: true }), TO_SCHEMA);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+    checkpoints.failSaveAfter = 1;
+    const manifest = buildManifest([lookupNode('n1', SEND_ONCE)]);
+    const options = { executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
+
+    const crashed = await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', manifest, options);
+    expect(crashed.status).toBe('failed');
+    const crashedRequests = replay.requests.length;
+
+    // An operator revokes the tool before the run resumes.
+    checkpoints.failSaveAfter = Number.POSITIVE_INFINITY;
+    const revoked = { authorize: () => false };
+    await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', manifest, { ...options, toolAuthorizer: revoked });
+
+    const resumedToolTurn = JSON.stringify(replay.requests[crashedRequests + 1]?.body.messages);
+    expect(resumedToolTurn).toContain('tool permission denied: lookup');
+    expect(resumedToolTurn).not.toContain('\\"sent\\":true');
+    expect(tool.calls).toHaveLength(1);
+  });
+
   it('reports cancelled and hands the tool an aborted signal when the caller aborts mid-tool', async () => {
     let toolSignal: AbortSignal | undefined;
     let toolStarted = false;

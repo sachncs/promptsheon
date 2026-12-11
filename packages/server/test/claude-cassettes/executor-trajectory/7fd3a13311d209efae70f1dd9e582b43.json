@@ -1,0 +1,72 @@
+{
+  "name": "7fd3a13311d209efae70f1dd9e582b43",
+  "recordedAt": "2026-12-11T01:09:14.736Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "You have a lookup tool. Call lookup exactly once with to set to \"x\". After its result, reply with exactly: all sent\n\n# User input\n{}"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_01MbwdWqANosfjnBoK1aJJop",
+              "name": "lookup",
+              "input": {
+                "to": "x"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01MbwdWqANosfjnBoK1aJJop",
+              "content": "Error: tool permission denied: lookup",
+              "is_error": true
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "system": "You have a lookup tool. Call lookup exactly once with to set to \"x\". After its result, reply with exactly: all sent",
+      "tools": [
+        {
+          "name": "lookup",
+          "description": "tool lookup",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011Chu3bHKTnFN36UoVANCJh\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":517,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}              }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}               }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSmgkKEAgUGAI4AUIIdGhpbmtpbmcSDISqD44bKdYjZLUO5xoMIAhMH81mckIUODscIjD+pSjW85BQG/Y3oz6vZ42myXGRm02p7pmCW3F+mikjbfCgWofrSuhPxVNYVn9RaWcqtwg/amsw0ZLbv2lqcboWcYBmaO0jkWS9l8wk1vYSIZoXIAoLXeZjDRSuzMzjh25ex/YoNWg4D3zYKCTw4INbDVuPkgxXSjPh6vZpGGvWu6ucWk6bSkciMbHOnIxJv4Wr0pxPsj1VQ71Qll2xy92kKa39JjesFge5yNcTKxFpNxTowxY6UakpGwuM6ivhRYtN4lOhTlFJ3DJjT/lfdU/29Pua+lVx4spTlHiZg7I6Z4F5pImdFq7krIA7STLFDR6cY1/xSbKT6OmD5XRkURH6zORvO2xzQJZpiasJFyWMz7/ECnaax5vEHoyi1gEWyiH2MDtRe30m6hHGzlS5i2jgxT1mhbZdz4xXykF/snkROkQ8BGrmyzFhjID+arDLRxexoH5XUYMvj1Tg2AYM1Uh7wDtDoPNmQBDVXVlpB+3lnG0bSWLYi/W5/xC9kpNhzdvJ3uPxWUXbh1zzi5ZdrWg8XQmSQdJClc45r88ayww285zaVBYsdgEMWvkzZZPqi9SJzUKwkbXi4L+vKIt5lXaBqk8vULaW4RsbobeUDAq3WMtJkUohUkR3fsu+cRYnJc5fbUZ6eiAvN21NNU+u58jZhI+GHthq4BRR94hAHyF4wCOjeBeP78bYt7iSgSYVSBLT6CaUVJU8Z2Cpppg7x1O/zWrR8NwD5rYum7cC6US0UZEX6P95pcJEXEbj11Uu54PSUw27oZ6rZTQ9wetd4EBUR9rWHrGCuKw4AF4y97HSpijjVg76OL073ilMW15Wplb7qAN5wgGoYm3mzG9yJ27UJQ9jM0fHmG9BSaJ3C01kWyFxKCsc3p8BZqL0M9Vx9Cx5IO5yiyH6XT1f9mEP5xUQHC6CuR7NgUIb82RQtjKpgpXOzp/wuiNwNGEd0ZjMXOOIZhMPHZ/JhOA/UoUbb/BH/ll7TpVyyiTZuFSS8sfzWfMETs0mO80oobo3F5rrIt7DIoqrgUZNwUVVRJ2Ontl7G2Lgfy3Gx3zQBOHCK7VqQyPZgS0QGhYv+yIuFF66aQqSA85gYrxek9E7yASR5fx7Msztev0z5y67GTDYjnLSVWZg/HjcNPAKKFNO98Kzlgl/aWSJu5Tj1E9OECznB6CPWzkKENpRSgWUuhrNUMIYE8QbCY7Jupm0V3Wv6wTL3zSZdRIeybxThHHjrmQzV/fR7Jy1QsPGzVNWgd1CYLpaDaugxpza02irNVYicKahMGzTyU90FOH+hlaU/R+nD2aLTCBOfReNO/p0UUvvXS5i7rApp+1rCjNr9LcVrQ7iUTn/FKsyFAR/+D5rtOcqVoGKy/96PauBi2K5YLtH8T4pY2S3NwYFqnYfGZR5aKWMGJWLRTCL4KugLDENfbvhCkHcZxuQCqI74w/OXMyzTyPxANqi04xD2YIHK21lwZ/UzzcJVYFn2jKYzm9B8bUSsBpGT0NgRZTyNMBvohgB\"}       }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0           }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"The\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" lookup fail\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ed with a\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" \\\"tool permission denied\\\"\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" error, so I couldn't\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" confirm that an\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ything was sent. I called\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" it\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" once,\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" as you asked, and\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" didn't retry.\"}    }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1        }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":517,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":238,\"output_tokens_details\":{\"thinking_tokens\":185}} }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"               }\n\n"
+  }
+}

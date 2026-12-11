@@ -801,14 +801,7 @@ export class ManifestGraphExecutor {
       return Promise.reject(new ToolEgressDeniedError(name, leak));
     }
     const journaled = call.toolJournal.get(journalStep);
-    if (journaled !== undefined) {
-      const replayed: unknown = JSON.parse(journaled);
-      call.trajectory.push({ tool: name, args: input, result: replayed });
-      this.recordEvidence(options, manifestHash, node.id, 'tool.called', {
-        name, success: true, replayed: true, inputHash, outputHash: hashTelemetry(replayed), outputLength: journaled.length,
-      });
-      return Promise.resolve(this.screenToolResult(call, replayed, journaled));
-    }
+    if (journaled !== undefined) return this.replayJournaledTool(call, journaled, inputHash);
     const toolKey = `${organizationId}:${provider}:${name}`;
     const toolBreaker = this.toolCircuitBreakers.get(toolKey) ?? new CircuitBreaker(`durable-tool:${toolKey}`);
     this.toolCircuitBreakers.set(toolKey, toolBreaker);
@@ -842,6 +835,26 @@ export class ManifestGraphExecutor {
       },
       signal,
     );
+  }
+
+  /**
+   * Hands back a result journaled by an earlier attempt instead of calling
+   * the tool again. The call is authorized again first: a permission revoked
+   * since the earlier attempt must not keep feeding the model that tool's
+   * output.
+   */
+  private async replayJournaledTool(call: ToolCall, journaled: string, inputHash: string): Promise<unknown> {
+    const { name, input, node, organizationId, options, manifestHash } = call;
+    if (!(await call.toolAuthorizer.authorize(name, organizationId, options.executionId))) {
+      this.recordEvidence(options, manifestHash, node.id, 'tool.called', { name, success: false, denied: true, replayed: true, reason: 'permission', inputHash });
+      throw new Error(`tool permission denied: ${name}`);
+    }
+    const replayed: unknown = JSON.parse(journaled);
+    call.trajectory.push({ tool: name, args: input, result: replayed });
+    this.recordEvidence(options, manifestHash, node.id, 'tool.called', {
+      name, success: true, replayed: true, inputHash, outputHash: hashTelemetry(replayed), outputLength: journaled.length,
+    });
+    return this.screenToolResult(call, replayed, journaled);
   }
 
   /**

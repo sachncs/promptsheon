@@ -89,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A resumed execution replayed a tool result journaled by its earlier
+  attempt without authorizing the call again, so a tool whose permission had
+  been revoked in between kept feeding its output to the model. A replayed
+  call is now authorized like a live one.
 - A server that started marked failed every self-evolve cycle then running,
   including cycles that another live replica sharing the database was still
   running. A running cycle now beats a heartbeat every 15 seconds, and only a
