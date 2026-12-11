@@ -101,6 +101,14 @@ its prompt in reading order, with its source (`system-prompt`, `user-input`,
 tool result), its length and its hash, never its text. A run whose nodes
 called a model without this record fails the evidence-completeness check.
 
+Each model call is held to the node's input budget (`limits.inputTokens`;
+an agent specification sets it from `resourceBudget.maxInputTokens`). Before
+a tool-loop call, Strands projects its input with the provider's token count
+(Anthropic's count_tokens endpoint, or an estimate when that is unavailable);
+a single-call node estimates its prompt. A call projected over the budget is
+not sent: the node fails and a `watchdog.tripped` event of kind
+`input-budget` records the projected count and the limit.
+
 To see what a set of permissions would allow before giving them to an
 agent, open **Permissions** in the app, or `POST /api/permissions/simulate`
 with `tools`, `network`, `filesystem` and `secrets`: it returns the decision

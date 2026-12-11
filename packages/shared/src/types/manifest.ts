@@ -115,6 +115,8 @@ export interface RetrySpec {
  */
 export interface LimitsSpec {
   turns?: number;
+  /** Most input tokens one model call may send; a call projected above it is refused before it is made. */
+  inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
 }

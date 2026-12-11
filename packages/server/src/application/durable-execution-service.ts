@@ -607,7 +607,7 @@ function toManifest(record: AgentSpecificationRecord): Manifest {
       manifest: leaf, dependsOn: [], preGuardrails: leaf.guardrails.pre, postGuardrails: leaf.guardrails.post,
       observability: { logInputs: true, logOutputs: true, trackLatency: true, trackCost: true },
       hooks: {}, retry: { kind: 'exponential', maxAttempts: specification.executionPolicy.maxAttempts, baseDelayMs: 100, maxDelayMs: 10_000 },
-      conversationManager: { kind: 'sliding-window', windowSize: 20 }, state: { enabled: false, type: 'stateless' }, limits: { outputTokens: specification.resourceBudget.maxOutputTokens, totalTokens: specification.resourceBudget.maxInputTokens + specification.resourceBudget.maxOutputTokens },
+      conversationManager: { kind: 'sliding-window', windowSize: 20 }, state: { enabled: false, type: 'stateless' }, limits: { inputTokens: specification.resourceBudget.maxInputTokens, outputTokens: specification.resourceBudget.maxOutputTokens, totalTokens: specification.resourceBudget.maxInputTokens + specification.resourceBudget.maxOutputTokens },
     }],
   };
 }

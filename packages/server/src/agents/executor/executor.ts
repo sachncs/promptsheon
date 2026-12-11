@@ -23,6 +23,7 @@ import type { AgentPermissions, CheckpointPort, ModelAdapter, ToolAdapter, ToolA
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { hashTelemetry } from '../../observability/redaction.js';
+import { estimateTokens } from '../../llm/completion-types.js';
 import { scanToolOutput } from '../../firewall/tool-output.js';
 import { findEgressLeak, labelUntrustedToolOutput, ToolEgressDeniedError, ToolPermissionDeniedError } from './tool-boundary.js';
 import { isPriced, unpricedModelMessage, type TokenUsage } from '../../llm/pricing.js';
@@ -214,6 +215,15 @@ export class ExecutionTimeoutError extends Error {
 }
 
 /** A policy check (guardrail, red-team, cost cap) stopped a node; carries the reason shown to operators. */
+/**
+ * The refusal for a model call whose projected input exceeds the node's
+ * `limits.inputTokens`, or undefined when the call fits or no limit is set.
+ */
+function inputBudgetRefusal(limit: number | undefined, projectedInputTokens: number | undefined): string | undefined {
+  if (limit === undefined || projectedInputTokens === undefined || projectedInputTokens <= limit) return undefined;
+  return `input budget: the model call would send ${projectedInputTokens} input tokens, over the node's limit of ${limit}`;
+}
+
 class NodeBlockedError extends Error {
   constructor(message: string) {
     super(message);
@@ -660,7 +670,16 @@ export class ManifestGraphExecutor {
         const providerLimiter = this.providerLimiters.get(providerKey) ?? new ConcurrencyLimiter(this.deps.providerConcurrencyLimit ?? 8);
         this.providerLimiters.set(providerKey, providerLimiter);
         let outputText: string;
+        // Every refusal of a model call over the input budget is recorded the same way.
+        const refuseInput = (projectedInputTokens: number, reason: string): NodeBlockedError => {
+          this.recordEvidence(options, manifestHash, node.id, 'watchdog.tripped', { kind: 'input-budget', projectedInputTokens, limit: node.limits.inputTokens });
+          return new NodeBlockedError(reason);
+        };
         if (this.deps.modelAdapter && node.manifest.tools.length === 0 && (this.deps.modelAdapter.provider === '*' || this.deps.modelAdapter.provider === provider)) {
+          // This path does not run through Strands, so its input is estimated before the call.
+          const projectedInputTokens = estimateTokens(prompt);
+          const inputRefusal = inputBudgetRefusal(node.limits.inputTokens, projectedInputTokens);
+          if (inputRefusal !== undefined) throw refuseInput(projectedInputTokens, inputRefusal);
           const modelStartedAt = Date.now();
           const modelSpan = this.openSpan(options, node.id, 'llm', {
             provider,
@@ -759,8 +778,19 @@ export class ManifestGraphExecutor {
             }),
           }) : undefined;
           // Once the watchdog has seen a loop, no further model call is made.
+          // Strands projects each call's input with the provider's token count
+          // (Anthropic's count_tokens), so the budget holds as the loop grows.
+          let inputOverrun: { projectedInputTokens: number; reason: string } | undefined;
           agent.addHook(BeforeModelCallEvent, (event) => {
-            if (watchdog.loopReason !== undefined) event.cancel = `watchdog: ${watchdog.loopReason}`;
+            if (watchdog.loopReason !== undefined) {
+              event.cancel = `watchdog: ${watchdog.loopReason}`;
+              return;
+            }
+            const reason = inputBudgetRefusal(node.limits.inputTokens, event.projectedInputTokens);
+            if (reason !== undefined && event.projectedInputTokens !== undefined) {
+              inputOverrun ??= { projectedInputTokens: event.projectedInputTokens, reason };
+              event.cancel = reason;
+            }
           });
           attachLossSignals(agent, {
             onContextReduced: (signal) => publishLoss('context_reduced', signal),
@@ -785,6 +815,7 @@ export class ManifestGraphExecutor {
             settleOnce({ costUsd: costMeter.spentUsd(), totalTokens: usage?.totalTokens ?? 0, ...(usage ? { prompt: promptUsageOfStrands(usage) } : {}) });
           }
           if (watchdog.loopReason !== undefined) throw new NodeBlockedError(`watchdog: ${watchdog.loopReason}`);
+          if (inputOverrun !== undefined) throw refuseInput(inputOverrun.projectedInputTokens, inputOverrun.reason);
           const blockedReason = spendGuard?.blockedReason();
           if (blockedReason !== undefined) throw new NodeBlockedError(`cost-cap: ${blockedReason}`);
           if (invocation.stopReason === 'limitTurns') {

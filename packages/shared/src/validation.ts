@@ -160,6 +160,8 @@ export const RetrySpecSchema = z.object({
 /** Zod schema validating a limits spec. */
 export const LimitsSpecSchema = z.object({
   turns: z.number().int().min(1).optional(),
+  /** Most input tokens one model call may send; a call projected above it is refused before it is made. */
+  inputTokens: z.number().int().min(1).optional(),
   outputTokens: z.number().int().min(1).optional(),
   totalTokens: z.number().int().min(1).optional(),
 });

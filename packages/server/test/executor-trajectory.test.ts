@@ -256,6 +256,35 @@ describe('ManifestGraphExecutor tool loop', () => {
     expect(replay.requests).toHaveLength(MAX_IDENTICAL_TOOL_CALLS + 1);
   });
 
+  it('refuses a model call whose input is over the node\'s input budget, before it is sent', async () => {
+    const evidence = new RecordingEvidence();
+    const { executor } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay), evidence });
+    const node = claudeNode('a', SAY_OK, { node: { limits: { inputTokens: 5 } } });
+
+    const trace = await executor.execute('hash', buildManifest([node]), { executionId: 'e1', inputs: { topic: 'x' } });
+
+    expect(trace.nodeResults['a']).toMatchObject({ status: 'failed', error: expect.stringContaining("over the node's limit of 5") });
+    expect(replay.requests).toHaveLength(0);
+    expect(evidence.payloads('watchdog.tripped')).toEqual([{ kind: 'input-budget', projectedInputTokens: expect.any(Number), limit: 5 }]);
+  });
+
+  it('refuses a tool-loop model call over the input budget with the count Strands projects', async () => {
+    const tool = buildTool('lookup', () => ({ found: 'nothing yet' }), Q_SCHEMA);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const evidence = new RecordingEvidence();
+    const { executor } = buildExecutorHarness({ ...claudeDeps(replay), evidence });
+    const node = { ...lookupNode('n1', LOOKUP_ONCE), limits: { inputTokens: 5 } };
+
+    const trace = await executor.execute('hash', buildManifest([node]), {
+      executionId: 'e1', inputs: {}, organizationId: 'org-1', toolRegistry: registry, toolAuthorizer: authorizer,
+    });
+
+    expect(trace.nodeResults['n1']).toMatchObject({ status: 'failed', error: expect.stringContaining("over the node's limit of 5") });
+    expect(replay.requests).toHaveLength(0);
+    expect(tool.calls).toHaveLength(0);
+    expect(evidence.payloads('watchdog.tripped')).toEqual([{ kind: 'input-budget', projectedInputTokens: expect.any(Number), limit: 5 }]);
+  });
+
   it('reports a tool result cut to fit the context window as an alert and as evidence', async () => {
     const tool = buildTool('lookup', () => 'z'.repeat(MAX_TOOL_OUTPUT_CHARS + 500), Q_SCHEMA);
     const { registry, authorizer } = buildToolRegistry([tool]);
