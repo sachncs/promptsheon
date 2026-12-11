@@ -111,8 +111,9 @@ describe('ExecutionJobRepo', () => {
   it('requeues expired leases and fails exhausted jobs', () => {
     const retryable = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: 'request-3', maxAttempts: 2 });
     const exhausted = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'b'.repeat(64), inputHash: 'j'.repeat(64), inputJson: '{}', idempotencyKey: 'request-4', maxAttempts: 1 });
-    const first = repo.claimNext('worker-1', 1);
-    const second = repo.claimNext('worker-1', 1);
+    // Leases long enough to outlive the claims; expiry is forced below.
+    const first = repo.claimNext('worker-1', 60_000);
+    const second = repo.claimNext('worker-1', 60_000);
     expect(first?.id).toBe(retryable.id);
     expect(second?.id).toBe(exhausted.id);
     db.prepare("UPDATE execution_jobs SET lease_expires_at = '2020-01-01T00:00:00.000Z'").run();
