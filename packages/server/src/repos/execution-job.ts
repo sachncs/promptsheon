@@ -108,7 +108,7 @@ export class ExecutionLeaseLostError extends Error {
 }
 
 /** How an attempt ended; `retried` means it failed and the job went back to the queue. */
-export type ExecutionAttemptOutcome = 'completed' | 'failed' | 'timed-out' | 'retried' | 'cancelled' | 'lease-expired';
+export type ExecutionAttemptOutcome = 'completed' | 'failed' | 'timed-out' | 'retried' | 'cancelled' | 'lease-expired' | 'paused';
 
 /** One claimed attempt of a job: the worker that ran it, when, and how it ended (null while running). */
 export interface ExecutionAttempt {
@@ -127,6 +127,7 @@ const ATTEMPT_OUTCOME_OF: Partial<Record<ExecutionState, ExecutionAttemptOutcome
   'timed-out': 'timed-out',
   queued: 'retried',
   cancelled: 'cancelled',
+  paused: 'paused',
 };
 
 /** Raised when an unfinished job of the organization already holds the exclusive key a new job asked for. */
@@ -143,6 +144,7 @@ export class ExclusiveJobConflictError extends Error {
 export interface ExecutionQueueMetrics {
   queued: number;
   running: number;
+  paused: number;
   completed: number;
   failed: number;
   cancelled: number;
@@ -294,6 +296,7 @@ export class ExecutionJobRepo {
     return {
       queued: counts.get('queued') ?? 0,
       running: counts.get('running') ?? 0,
+      paused: counts.get('paused') ?? 0,
       completed: counts.get('completed') ?? 0,
       failed: counts.get('failed') ?? 0,
       cancelled: counts.get('cancelled') ?? 0,
@@ -430,6 +433,19 @@ export class ExecutionJobRepo {
     return rows.map((row) => ({
       attempt: row.attempt, workerId: row.worker_id, startedAt: row.started_at, endedAt: row.ended_at, outcome: row.outcome, error: row.error,
     }));
+  }
+
+  /**
+   * Stops the running attempt fenced by `lease` and holds the job for a
+   * person: it keeps its checkpoints and tool journal, and `reason` says why.
+   */
+  pause(organizationId: string, id: string, lease: ExecutionLease, reason: string): ExecutionJob {
+    return this.transition(organizationId, id, 'running', 'paused', { error: reason, lease });
+  }
+
+  /** Puts a paused job back in the queue, due now; it continues from its checkpoints. */
+  resume(organizationId: string, id: string): ExecutionJob {
+    return this.transition(organizationId, id, 'paused', 'queued', { availableAt: new Date().toISOString() });
   }
 
   cancel(organizationId: string, id: string): ExecutionJob {

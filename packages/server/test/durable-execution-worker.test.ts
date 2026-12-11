@@ -4,7 +4,7 @@ import { applyMigrations, type MigrationSql } from '@promptsheon/shared';
 import { ExecutionJobRepo, ExecutionLeaseLostError } from '../src/repos/execution-job.js';
 import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
 import { ProviderError } from '../src/llm/provider-error.js';
-import { DurableExecutionWorker, ExecutionWorkError } from '../src/application/durable-execution-worker.js';
+import { DurableExecutionWorker, ExecutionPausedError, ExecutionWorkError } from '../src/application/durable-execution-worker.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -191,6 +191,48 @@ describe('DurableExecutionWorker', () => {
     await worker.stop();
     expect(calls).toBe(2);
     expect(jobs.get('org1', job.id).attempts).toBe(2);
+  });
+
+  it('pauses a run its handler stops, and resumes it from its checkpoints without spending a retry', async () => {
+    const checkpoints = new ExecutionCheckpointRepo(db);
+    const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: hash('pause'), inputJson: '{}', idempotencyKey: 'pause', maxAttempts: 1 });
+    const seen: string[][] = [];
+    const worker = new DurableExecutionWorker(jobs, {
+      async run(claimed, context) {
+        const done = (await context.checkpoint.list(claimed.id)).map((entry) => entry.stepId);
+        seen.push(done);
+        if (done.length === 0) {
+          await context.checkpoint.save({ executionId: claimed.id, stepId: 'first', state: 'completed', output: '{}', metadata: {} });
+          throw new ExecutionPausedError('drifted from the intent');
+        }
+        return { resumed: done };
+      },
+    }, { workerId: 'worker-1', maxConcurrency: 1, pollMs: 2, leaseMs: 500, maxBackoffMs: 1, random: () => 0 }, checkpoints);
+    worker.start();
+    await waitFor(() => jobs.get('org1', job.id).state === 'paused');
+    const paused = jobs.get('org1', job.id);
+    expect({ error: paused.error, lease: paused.leaseOwner, outcome: jobs.listAttempts('org1', job.id).map((attempt) => attempt.outcome) })
+      .toEqual({ error: 'drifted from the intent', lease: null, outcome: ['paused'] });
+    // A paused job stays out of the queue until a person resumes it.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(jobs.get('org1', job.id).state).toBe('paused');
+
+    jobs.resume('org1', job.id);
+    await waitFor(() => jobs.get('org1', job.id).state === 'completed');
+    await worker.stop();
+    expect(seen).toEqual([[], ['first']]);
+    expect(JSON.parse(jobs.get('org1', job.id).resultJson ?? 'null')).toEqual({ resumed: ['first'] });
+  });
+
+  it('cancels a paused run, and refuses to resume one that is not paused', () => {
+    const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: hash('pc'), inputJson: '{}', idempotencyKey: 'pc' });
+    expect(() => jobs.resume('org1', job.id)).toThrow('was not in expected state paused');
+    const claimed = jobs.claimNext('worker-1', 500);
+    expect(claimed?.id).toBe(job.id);
+    expect(() => jobs.pause('org1', job.id, { owner: 'worker-2', attempt: 1 }, 'stale')).toThrow(ExecutionLeaseLostError);
+    jobs.pause('org1', job.id, { owner: 'worker-1', attempt: 1 }, 'drifted');
+    expect(jobs.metrics('org1')).toMatchObject({ paused: 1, running: 0, queued: 0 });
+    expect(jobs.cancel('org1', job.id).state).toBe('cancelled');
   });
 
   it('retries a retryable ProviderError and waits at least the provider-requested delay', async () => {

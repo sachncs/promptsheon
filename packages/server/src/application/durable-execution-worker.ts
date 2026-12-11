@@ -71,6 +71,19 @@ export class ExecutionWorkError extends Error {
 }
 
 /**
+ * Thrown by a handler to stop its run for a person to decide on. The worker
+ * pauses the job instead of failing or retrying it: the job keeps its
+ * checkpoints, and resuming it continues from them.
+ */
+export class ExecutionPausedError extends Error {
+  /** @param reason why the run stopped, shown to the person who decides */
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = 'ExecutionPausedError';
+  }
+}
+
+/**
  * Normalises a handler failure. A {@link ProviderError} carries its own
  * retry verdict (transient 429/5xx/network are retryable, 4xx/refusal are
  * not), so it is trusted over the generic non-retryable default.
@@ -223,6 +236,10 @@ export class DurableExecutionWorker {
       }
       this.safeComplete(job, result);
     } catch (error) {
+      if (error instanceof ExecutionPausedError) {
+        this.safePause(job, error.reason);
+        return;
+      }
       if (this.stopping) {
         this.requeue(job, 'worker shutdown');
         return;
@@ -264,6 +281,14 @@ export class DurableExecutionWorker {
     }
     try {
       this.jobs.transition(job.organizationId, job.id, 'running', 'completed', { resultJson, lease: this.leaseOf(job) });
+    } catch {
+      // A concurrent cancellation or lease recovery owns the state now.
+    }
+  }
+
+  private safePause(job: ExecutionJob, reason: string): void {
+    try {
+      this.jobs.pause(job.organizationId, job.id, this.leaseOf(job), reason);
     } catch {
       // A concurrent cancellation or lease recovery owns the state now.
     }

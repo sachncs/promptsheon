@@ -1825,6 +1825,7 @@ export const executionApi = {
 export interface ExecutionQueueMetrics {
   queued: number;
   running: number;
+  paused: number;
   completed: number;
   failed: number;
   cancelled: number;
@@ -1833,7 +1834,7 @@ export interface ExecutionQueueMetrics {
   oldestQueuedAt: string | null;
 }
 
-export type ExecutionJobState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed-out' | 'partially-completed';
+export type ExecutionJobState = 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'timed-out' | 'partially-completed';
 
 export interface ExecutionJob {
   id: string;
@@ -1864,7 +1865,7 @@ const ExecutionJobSchema = z.object({
   inputHash: z.string().regex(/^[0-9a-f]{64}$/),
   inputJson: z.string(),
   idempotencyKey: z.string(),
-  state: z.enum(['queued', 'running', 'completed', 'failed', 'cancelled', 'timed-out', 'partially-completed']),
+  state: z.enum(['queued', 'running', 'paused', 'completed', 'failed', 'cancelled', 'timed-out', 'partially-completed']),
   attempts: z.number().int().nonnegative(),
   maxAttempts: z.number().int().positive(),
   availableAt: z.string(),
@@ -1937,11 +1938,17 @@ export const executionJobApi = {
     const r = await client.post<unknown>(`/workspaces/${encodeURIComponent(workspaceId)}/execution-jobs/${encodeURIComponent(id)}/cancel`);
     return { data: parseExecutionJob(r.data) };
   },
+  /** Puts a job a watchdog paused back in the queue; it continues from its checkpoints. */
+  resume: async (workspaceId: string, id: string): Promise<{ data: ExecutionJob }> => {
+    const r = await client.post<unknown>(`/workspaces/${encodeURIComponent(workspaceId)}/execution-jobs/${encodeURIComponent(id)}/resume`);
+    return { data: parseExecutionJob(r.data) };
+  },
   metrics: async (): Promise<{ data: ExecutionQueueMetrics }> => {
     const r = await client.get<unknown>('/execution-jobs/metrics');
     return { data: z.object({
       queued: z.number().int().nonnegative(),
       running: z.number().int().nonnegative(),
+      paused: z.number().int().nonnegative(),
       completed: z.number().int().nonnegative(),
       failed: z.number().int().nonnegative(),
       cancelled: z.number().int().nonnegative(),

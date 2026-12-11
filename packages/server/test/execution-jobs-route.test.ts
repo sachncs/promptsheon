@@ -7,6 +7,7 @@ import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
 import { DurableExecutionService } from '../src/application/durable-execution-service.js';
 import { registerExecutionJobRoutes } from '../src/routes/execution-jobs.js';
 import { WorkspaceRepo } from '../src/repos/workspace.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,7 @@ describe('execution job routes', () => {
     app.addHook('preHandler', async (request: FastifyRequest) => {
       request.orgContext = { userId: 'user1', orgId: 'org1', role: 'admin' };
     });
+    registerErrorHandler(app);
     registerExecutionJobRoutes(app, { service, workspaceRepo: new WorkspaceRepo(db) });
     await app.ready();
   });
@@ -86,6 +88,27 @@ describe('execution job routes', () => {
       partiallyCompleted: 0,
       oldestQueuedAt: null,
     });
+  });
+
+  it('resumes a paused job into the queue, and refuses one that is not paused', async () => {
+    const workspace = '11111111-1111-4111-8111-111111111111';
+    const create = await app.inject({ method: 'POST', url: `/api/workspaces/${workspace}/execution-jobs`, payload: { agentHash: 'a'.repeat(64), inputs: {}, idempotencyKey: 'pause' } });
+    const jobId: string = create.json().id;
+    const resume = () => app.inject({ method: 'POST', url: `/api/workspaces/${workspace}/execution-jobs/${jobId}/resume` });
+
+    const early = await resume();
+    expect(early.statusCode).toBe(409);
+    expect(early.json()).toEqual({ error: { code: 'APP_ERROR', message: `execution ${jobId} is queued, not paused` } });
+
+    const jobs = new ExecutionJobRepo(db);
+    const claimed = jobs.claimNext('worker-1', 60_000);
+    jobs.pause('org1', jobId, { owner: 'worker-1', attempt: claimed?.attempts ?? 0 }, 'drifted');
+    const resumed = await resume();
+    expect(resumed.statusCode).toBe(200);
+    expect(resumed.json()).toMatchObject({ id: jobId, state: 'queued' });
+
+    const foreign = await app.inject({ method: 'POST', url: `/api/workspaces/22222222-2222-4222-8222-222222222222/execution-jobs/${jobId}/resume` });
+    expect(foreign.statusCode).toBe(404);
   });
 
   it('returns a conflict for an idempotency key with different content', async () => {

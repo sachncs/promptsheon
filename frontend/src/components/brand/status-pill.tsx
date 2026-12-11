@@ -33,6 +33,7 @@ export function statusKindOf(value: unknown, fallback: StatusKind = 'neutral'): 
   if (value === 'passed') return 'active';
   if (value === 'failed') return 'rejected';
   if (value === 'running') return 'pending';
+  if (value === 'paused') return 'warning';
   return Object.prototype.hasOwnProperty.call(styles, value) ? (value as StatusKind) : fallback;
 }
 

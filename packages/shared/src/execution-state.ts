@@ -2,6 +2,8 @@
 export type ExecutionState =
   | 'queued'
   | 'running'
+  /** Stopped by a watchdog for a person to resume or cancel; keeps its checkpoints. */
+  | 'paused'
   | 'completed'
   | 'failed'
   | 'cancelled'
@@ -10,7 +12,8 @@ export type ExecutionState =
 
 const transitions: Readonly<Record<ExecutionState, readonly ExecutionState[]>> = {
   queued: ['running', 'cancelled'],
-  running: ['queued', 'completed', 'failed', 'cancelled', 'timed-out', 'partially-completed'],
+  running: ['queued', 'paused', 'completed', 'failed', 'cancelled', 'timed-out', 'partially-completed'],
+  paused: ['queued', 'cancelled'],
   'partially-completed': ['queued', 'running', 'completed', 'failed', 'cancelled'],
   completed: [],
   failed: [],

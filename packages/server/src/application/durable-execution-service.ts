@@ -31,6 +31,16 @@ export class UserQuotaExceededError extends Error {
   get used(): number { return this.violation.used; }
 }
 
+/** Raised when a job that is not paused is asked to resume. HTTP 409. */
+export class ExecutionNotPausedError extends Error {
+  readonly statusCode = 409;
+
+  constructor(id: string, state: string) {
+    super(`execution ${id} is ${state}, not paused`);
+    this.name = 'ExecutionNotPausedError';
+  }
+}
+
 /** Raised when an agent specification is not visible from the workspace a job was submitted under. */
 export class ExecutionWorkspaceScopeError extends Error {
   constructor(jobId: string, workspaceId: string) {
@@ -235,6 +245,16 @@ export class DurableExecutionService {
 
   metrics(organizationId: string): ExecutionQueueMetrics {
     return this.jobs.metrics(organizationId);
+  }
+
+  /**
+   * Puts a job a watchdog paused back in the queue; it continues from its
+   * checkpoints. A job that is not paused is a 409.
+   */
+  resume(organizationId: string, workspaceId: string, id: string): ExecutionJob {
+    const job = this.get(organizationId, workspaceId, id);
+    if (job.state !== 'paused') throw new ExecutionNotPausedError(id, job.state);
+    return this.jobs.resume(organizationId, id);
   }
 
   cancel(organizationId: string, workspaceId: string, id: string): ExecutionJob {
