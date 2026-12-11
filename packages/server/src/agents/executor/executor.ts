@@ -429,14 +429,21 @@ export class ManifestGraphExecutor {
       try {
         assertWithinBudget();
         runSignal.throwIfAborted();
-        const upstream = upstreamFor(node);
+        const upstreamRaw = upstreamFor(node);
+        // An upstream node's output is untrusted input to this node: it gets the
+        // same pre-guardrails (and their redaction) and red-team scan as the
+        // run's inputs, so an injection cannot ride across an edge.
         const preCheck = runAllGuardrails(node.preGuardrails, {
           manifest,
           nodeId: node.id,
           executionId: options.executionId,
-          values: [JSON.stringify(options.inputs)],
+          values: [JSON.stringify(options.inputs), ...upstreamRaw.map((entry) => entry.text)],
           phase: 'pre',
         }, broadcast);
+        const upstream = upstreamRaw.map((entry, index) => {
+          const redacted = preCheck.redactedValues[index + 1];
+          return { name: entry.name, text: typeof redacted === 'string' ? redacted : entry.text };
+        });
         this.recordEvidence(options, manifestHash, node.id, 'guardrail.decided', {
           phase: 'pre',
           allowed: preCheck.allowed,
@@ -446,10 +453,11 @@ export class ManifestGraphExecutor {
         const redactedInputs = preCheck.redactedValues[0];
         const prompt = buildNodePrompt(node, typeof redactedInputs === 'string' ? redactedInputs : JSON.stringify(options.inputs), upstream);
 
-        // Red-team scan: any configured pattern matching the inputs blocks
+        // Red-team scan: any configured pattern matching the inputs or an upstream output blocks
         // the node. The pattern set is global — see `hardening/redteam.ts` —
         // so the scan never depends on optional cost-cap configuration.
-        const redteamHits = findRedTeamMatches(JSON.stringify(options.inputs)).map((hit) => hit.pattern.name);
+        const redteamHits = [...new Set([JSON.stringify(options.inputs), ...upstreamRaw.map((entry) => entry.text)]
+          .flatMap((value) => findRedTeamMatches(value).map((hit) => hit.pattern.name)))];
         if (redteamHits.length > 0) {
           publish({
             type: 'error',

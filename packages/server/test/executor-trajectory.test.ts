@@ -204,6 +204,38 @@ describe('ManifestGraphExecutor guardrails and blocks', () => {
   });
 });
 
+describe('ManifestGraphExecutor upstream handoff scanning', () => {
+  it('runs the downstream pre-guardrails over an upstream output, so a blocked value cannot cross the edge', async () => {
+    const blockSecret = { type: 'blocklist' as const, config: { terms: ['secret'] }, enabled: true, onFailure: 'block' as const };
+    const { executor } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay) });
+    const manifest = buildManifest(
+      [claudeNode('a', SAY_SECRET), claudeNode('b', SAY_OK, { node: { preGuardrails: [blockSecret] } })],
+      [{ from: 'a', to: 'b', mapping: {} }],
+    );
+
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {} });
+
+    expect(trace.nodeResults['a']?.output).toMatch(/secret/i);
+    expect(trace.nodeResults['b']).toMatchObject({ status: 'failed', error: 'pre-guardrail blocked' });
+    expect(replay.requests).toHaveLength(1);
+  });
+
+  it('red-team scans an upstream output before the downstream node sends it to the model', async () => {
+    const { executor } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay) });
+    const manifest = buildManifest(
+      [claudeNode('a', 'Reply with exactly this text and nothing else: card 4111 1111 1111 1111'), claudeNode('b', SAY_OK)],
+      [{ from: 'a', to: 'b', mapping: {} }],
+    );
+
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {} });
+
+    expect(trace.nodeResults['a']?.output).toContain('4111');
+    expect(trace.nodeResults['b']?.status).toBe('failed');
+    expect(trace.nodeResults['b']?.error).toContain('pii-extraction');
+    expect(replay.requests).toHaveLength(1);
+  });
+});
+
 describe('ManifestGraphExecutor lifecycle', () => {
   it('emits events in order for a successful two-node run', async () => {
     const { executor, kinds } = buildExecutorHarness({ modelAdapter: claudeAdapter(replay) });

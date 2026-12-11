@@ -1,0 +1,24 @@
+{
+  "name": "3a46275acb301a370b3456eae88741ed",
+  "recordedAt": "2026-12-11T00:45:43.352Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nReply with exactly this text and nothing else: card 4111 1111 1111 1111\n\n# User input\n{}"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011Chu1oJ2ivBp1T6BT689o8\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQS5QYKEAgUGAI4AUIIdGhpbmtpbmcSDEjZkfrAUoTGeI1x1RoM/hbs43IiGaMSP6PNIjDMOOeJ/ABV5Cqq8HfCOUtWjTLVz+Wd//3FFyj4GOu+pn9ScUnw1HnB99oUwcE7pnAqggZoPPlpPYB0y9yQCoqf3HSC+JXG93FFd5rZCxHDyXff4XmM8c+ed4g49fOtfaGmJM3jyhwNIqNRU0KtiVKMpz8fkI9nAC1QgyspcxxcXsVuZ09jOTkjh1FYZRcIqg/IA7WK6Q8ZDdHnehT2Oq18burF4OOfA9IVhpnprpJrkkXq8+LM+INxrmX1hya5GkNvT/rJCv+rea4p6RYI10AgXzgWr38p50wK9NBmv7sdeDdwIJwL3npRNkesOgNs/JrgVhtpRKBAJI4lO2Tn18M4DjL4hYnsL6G2xIanIYcS3anQ939o1p4Y7lyv8YTaW087jL3oyh5tGtIUD3YyF7eR7GFD0Rtw9tknjTGOmSUSXonT/jjDCR5Bw2sjTQV33hKwbBb3lsMBIVyEHHuMv+e/5cfKRo571IDK/33SvGwQ59qNm1v/ub1GI68Vbnwmu2M9nQnIfkbqOI2Z6yeIAFiVCVocXTOo+PDL67vzinR5X5OAzir2y+LJJ4sAJJxKyMiuBYpzzeRXnCWLCMTVho6AXXxO76jVUXP2JO4aVUJ4QenUJ7dNsuyG8aoJ5W9yv+Gr78GpEOG/7cAiukWQRQiuuYCYUmUZet8uA3LyhcJrgLa1fJH65ZJfPem3xd2TpojdGygEMhsbnQBBFG1YGcT8HkFGBmgIv2tdPiAquFoQ/RCg9j5LFxjSywGiyx77OWys/n6HK2Oj1PotMkGqUBAx2qB5AbkT1ejEPOfnvUn54LuIsRrO6AqJd8CusNZIR/yhH7M3fRtvK8A86QizENxola2pLkUd6zPJX0pXTRhKbxxIQ/vAQ7tEZQXYh4GQGUW+TrlgPod++g8hdrNu37XMBuSmHEV/xkAwtPqYFrJExCiC0YFKr2e/Ifv4umDBFTts8g6JWoqA6jODWJglWKeQKYRb/vNmNs0CJjxMxig9tlCytgKbv65Ha95DH6qvTZxQ28EjzGjjC6rLvtRe4Xbp+3RseFDvulb+pBNyPmEiU0eUvgPNW2BS9Zm8LLf07GLi0997XRgB\"},{\"type\":\"text\",\"text\":\"card 4111 1111 1111 1111\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":44,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":109,\"output_tokens_details\":{\"thinking_tokens\":94},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

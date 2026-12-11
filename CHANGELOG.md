@@ -89,6 +89,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- An upstream node's output reached the downstream node's prompt without
+  that node's pre-guardrails or the red-team scan, which covered only the
+  run's inputs, so a prompt injection or blocked value produced by one node
+  crossed the edge into the next. Upstream outputs are now scanned and
+  redacted like inputs.
 - A durable execution worker whose lease had expired could still complete,
   fail or requeue the job, and overwrite its checkpoints, after another
   worker had claimed it, so the live attempt was aborted or resumed from
