@@ -76,6 +76,11 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
     const parsedParams = parseParams(reply, DatasetParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
+    // A sealed dataset is the held-out test: whoever builds or tunes agents must not see what grades them.
+    const dataset = repo.findByIdInOrg(id, organizationId);
+    if (dataset?.sealed && request.orgContext?.role !== 'admin') {
+      return reply.code(403).send({ error: { code: 'DATASET_SEALED', message: 'the cases of a sealed dataset are visible to admins only' } });
+    }
     const cases = repo.findCasesInOrg(id, organizationId);
     if (!cases) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'dataset not found' } });
     return reply.send(cases);
