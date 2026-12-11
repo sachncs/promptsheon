@@ -12,6 +12,7 @@ import { ApiKeyRepo } from '../src/repos/api-key.js';
 import { MembershipRepo } from '../src/repos/org.js';
 import { generateSvidSigningKey } from '../src/identity/svid.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { CedarAuthorizer, installDefaultAuthorizer } from '../src/policy/gate.js';
 import { buildDbAtVersion, migrateToLatest, seedTenant, type SeededTenant } from './tenancy-fixtures.js';
 
 const config: AppConfig = {
@@ -35,6 +36,10 @@ describe('SVID revocation through the auth chain and identity routes', () => {
   let tenant: SeededTenant;
 
   beforeEach(async () => {
+    // Identity routes are Cedar-gated, as in production, where the boot sequence installs the policy.
+    const authorizer = new CedarAuthorizer({});
+    authorizer.load();
+    installDefaultAuthorizer(authorizer);
     db = buildDbAtVersion(0);
     migrateToLatest(db);
     tenant = seedTenant(db, 'a');

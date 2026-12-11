@@ -6,6 +6,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CedarAuthorizer, installDefaultAuthorizer } from '../src/policy/gate.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { testOrgContext } from './helpers/org-context.js';
 
@@ -24,6 +25,9 @@ function loadAllMigrations() {
     .sort((a, b) => a.version - b.version);
 }
 
+/** The organization whose admin creates the organizations under test. */
+const HOME_ORG = 'org-home';
+
 describe('Org/Team CRUD routes', () => {
   let app: FastifyInstance;
   let db: ReturnType<typeof import('better-sqlite3')>;
@@ -35,6 +39,7 @@ describe('Org/Team CRUD routes', () => {
 
   /** Creates an org through the API and authenticates later requests as its admin. */
   async function createOrgAsCaller(slug: string): Promise<{ id: string }> {
+    callerOrgId = HOME_ORG;
     const created = (await app.inject({ method: 'POST', url: '/api/orgs', payload: { name: slug.toUpperCase(), slug } })).json() as { id: string };
     callerOrgId = created.id;
     return created;
@@ -49,6 +54,10 @@ describe('Org/Team CRUD routes', () => {
     teamRepo = new TeamRepo(db);
     membershipRepo = new MembershipRepo(db);
     callerOrgId = undefined;
+    // The routes are Cedar-gated, as in production, where the boot sequence installs the policy.
+    const authorizer = new CedarAuthorizer({});
+    authorizer.load();
+    installDefaultAuthorizer(authorizer);
     app = Fastify();
     registerErrorHandler(app);
     app.addHook('preHandler', async (request) => {
@@ -66,7 +75,9 @@ describe('Org/Team CRUD routes', () => {
   });
 
   describe('POST /api/orgs', () => {
-    it('creates an org', async () => {
+    it('creates an org for an admin, and for no one without a verified caller', async () => {
+      expect((await app.inject({ method: 'POST', url: '/api/orgs', payload: { name: 'Acme', slug: 'acme' } })).statusCode).toBe(401);
+      callerOrgId = HOME_ORG;
       const response = await app.inject({ method: 'POST', url: '/api/orgs', payload: { name: 'Acme', slug: 'acme' } });
       expect(response.statusCode).toBe(201);
       const body = response.json() as { slug: string };
@@ -74,12 +85,14 @@ describe('Org/Team CRUD routes', () => {
     });
 
     it('rejects duplicate slug with 409', async () => {
+      callerOrgId = HOME_ORG;
       await app.inject({ method: 'POST', url: '/api/orgs', payload: { name: 'A', slug: 'same' } });
       const response = await app.inject({ method: 'POST', url: '/api/orgs', payload: { name: 'B', slug: 'same' } });
       expect(response.statusCode).toBe(409);
     });
 
     it('returns 422 for invalid slug pattern', async () => {
+      callerOrgId = HOME_ORG;
       const response = await app.inject({ method: 'POST', url: '/api/orgs', payload: { name: 'A', slug: 'INVALID!' } });
       expect(response.statusCode).toBe(422);
     });

@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { resolve } from 'node:path';
 import { registerOrgTeamRoutes } from '../../src/routes/org-team.js';
 import { OrgRepo, TeamRepo, MembershipRepo } from '../../src/repos/org.js';
-import { CedarAuthorizer, installDefaultAuthorizer } from '../../src/policy/gate.js';
+import { CedarAuthorizer, cedarGate, installDefaultAuthorizer } from '../../src/policy/gate.js';
 import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -101,13 +101,14 @@ describe('Cedar preHandler on /api/orgs', () => {
     expect(body.error.code).toBe('FORBIDDEN');
   });
 
-  it('no principal + no system actor falls through (POST /api/orgs → 201, preserving old behaviour)', async () => {
+  it('refuses a request with no principal instead of letting it through', async () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/orgs',
       payload: { name: 'Acme', slug: 'acme' },
     });
-    expect(response.statusCode).toBe(201);
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: { code: 'UNAUTHENTICATED', message: 'authentication required' } });
   });
 
   it('System principal (override on) passes the gate', async () => {
@@ -123,6 +124,62 @@ describe('Cedar preHandler on /api/orgs', () => {
     } finally {
       if (prev !== undefined) process.env['PROMPTSHEON_ALLOW_SYSTEM_ACTOR'] = prev;
       else delete process.env['PROMPTSHEON_ALLOW_SYSTEM_ACTOR'];
+    }
+  });
+});
+
+describe('Cedar gate for signed-in members', () => {
+  const policyPath = resolve(process.cwd(), 'policies/promptsheon.cedar');
+
+  /** Runs a gate for a member with `role`, resolved by the org context as in production. */
+  async function decide(gate: ReturnType<typeof cedarGate>, role: 'admin' | 'editor' | 'approver' | 'viewer' | undefined): Promise<{ code: number; body: unknown }> {
+    const app = Fastify();
+    app.addHook('preHandler', async (request) => {
+      if (role) {
+        request.userId = 'user-1';
+        request.orgContext = { userId: 'user-1', orgId: 'org-1', role };
+      }
+    });
+    app.post('/gated', { preHandler: gate }, async () => ({ ok: true }));
+    await app.ready();
+    const response = await app.inject({ method: 'POST', url: '/gated' });
+    await app.close();
+    return { code: response.statusCode, body: response.json() };
+  }
+
+  it('lets a member through by the role they hold, and stops the roles the policy does not permit', async () => {
+    const authorizer = new CedarAuthorizer({ policyPath });
+    authorizer.load();
+    const orgAdmin = cedarGate({ action: 'Org::Manage', authorizer });
+    const mint = cedarGate({ action: 'Identity::Mint', authorizer });
+    const sign = cedarGate({ action: 'Registry::Sign', authorizer });
+
+    expect((await decide(orgAdmin, 'admin')).code).toBe(200);
+    // Only an admin manages the organization and its members: an approver who could add members could make themselves admin.
+    expect((await decide(orgAdmin, 'approver')).code).toBe(403);
+    expect((await decide(orgAdmin, 'editor')).code).toBe(403);
+    expect((await decide(mint, 'admin')).code).toBe(200);
+    expect((await decide(mint, 'approver')).code).toBe(403);
+    expect((await decide(sign, 'approver')).code).toBe(200);
+    expect((await decide(sign, 'viewer')).code).toBe(403);
+    // A user id that happens to equal a role name gains nothing from it.
+    const named = Fastify();
+    named.addHook('preHandler', async (request) => { request.orgContext = { userId: 'admin', orgId: 'org-1', role: 'viewer' }; });
+    named.post('/gated', { preHandler: orgAdmin }, async () => ({ ok: true }));
+    expect((await named.inject({ method: 'POST', url: '/gated' })).statusCode).toBe(403);
+    await named.close();
+  });
+
+  it('denies every request while no policy is loaded', async () => {
+    vi.resetModules();
+    const fresh = await import('../../src/policy/gate.js');
+    const previous = process.env['PROMPTSHEON_POLICY_FILE'];
+    delete process.env['PROMPTSHEON_POLICY_FILE'];
+    try {
+      const result = await decide(fresh.cedarGate({ action: 'Budget::Create' }), 'admin');
+      expect(result).toEqual({ code: 503, body: { error: { code: 'POLICY_UNAVAILABLE', message: 'authorization policy is not loaded' } } });
+    } finally {
+      if (previous !== undefined) process.env['PROMPTSHEON_POLICY_FILE'] = previous;
     }
   });
 });

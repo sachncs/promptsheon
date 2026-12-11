@@ -63,7 +63,7 @@ describe('identity routes', () => {
   });
 
   describe('POST /api/identity/keys', () => {
-    it('mints a psk_ token for an admin principal (no principal → fall through)', async () => {
+    it('mints a psk_ token for an admin member', async () => {
       const response = await app.inject({
         method: 'POST',
         url: '/api/identity/keys',

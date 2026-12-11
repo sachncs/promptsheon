@@ -1,6 +1,6 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { CedarAuthorizer } from './authorizer.js';
-import type { Principal } from './principal.js';
+import { principalEntities, principalToUid, type Principal } from './principal.js';
 
 export { CedarAuthorizer } from './authorizer.js';
 
@@ -30,27 +30,28 @@ export interface CedarGateOptions {
  * Build a Fastify preHandler that gates the request on a Cedar
  * decision. The principal must already be established by the
  * authentication middleware; raw headers are never interpreted by
- * the policy layer. Requests without an authenticated principal
- * are left to the authentication/org-context hooks to reject.
+ * the policy layer. A user is evaluated as a User entity whose
+ * parent is their role in the request's organization. A request
+ * without a principal is refused (401), and so is every request
+ * while no policy is loaded (503): the gate never falls open.
  */
 export function cedarGate(opts: CedarGateOptions) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const principal = extractPrincipal(request);
     if (principal === null) {
-      // Authentication and org-context middleware own unauthenticated
-      // request handling; Cedar only evaluates verified identities.
-      return;
+      // A gated route never runs for an unverified caller, even if an earlier hook let it through.
+      return reply.code(401).send({ error: { code: 'UNAUTHENTICATED', message: 'authentication required' } });
     }
     const authorizer = opts.authorizer ?? loadDefaultAuthorizer();
     if (authorizer === null) {
-      // Authorizer configuration is handled at the composition root;
-      // isolated tests may intentionally omit it.
-      return;
+      // Without a loaded policy there is no decision to trust: deny rather than fall open.
+      return reply.code(503).send({ error: { code: 'POLICY_UNAVAILABLE', message: 'authorization policy is not loaded' } });
     }
     const decision = authorizer.authorize({
-      principal: { __entity: { type: principalType(principal), id: principal.id } },
+      principal: principalToUid(principal),
       action: { __entity: { type: 'promptsheon::Action', id: opts.action } },
       resource: { __entity: { type: 'promptsheon::Resource', id: opts.resource ?? 'default' } },
+      entities: principalEntities(principal),
     });
     if (!decision.allow) {
       return reply.code(403).send({
@@ -64,13 +65,15 @@ export function cedarGate(opts: CedarGateOptions) {
   };
 }
 
-function principalType(p: Principal): string {
-  if (p.type === 'User') return 'promptsheon::Role';
-  return `promptsheon::${p.type}`;
-}
-
+/**
+ * The verified caller: an established principal, else the member the org
+ * context resolved (whose role in the organization is authoritative), else
+ * an authenticated user with their account role.
+ */
 function extractPrincipal(request: FastifyRequest): Principal | null {
   if (request.principal) return request.principal;
+  const context = request.orgContext;
+  if (context) return { type: 'User', id: context.userId, orgId: context.orgId, role: context.role };
   if (request.userId) {
     const orgId = request.agentOrgId ?? request.orgContext?.orgId ?? 'unscoped';
     return {

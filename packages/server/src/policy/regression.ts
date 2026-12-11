@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CedarAuthorizer } from './authorizer.js';
-import { principalToUid, type Principal } from './principal.js';
+import { principalEntities, principalToUid, type Principal } from './principal.js';
 
 /**
  * The Cedar action entity UID. The authorizer matches the
@@ -56,6 +56,7 @@ export async function evaluatePolicy(
   for (const c of cases) {
     const result = authorizer.authorize({
       principal: principalToUid(c.principal),
+      entities: principalEntities(c.principal),
       action: { __entity: { type: c.action.type, id: c.action.id } },
       resource: { __entity: { type: c.resource.type, id: c.resource.id } },
       context: c.context,

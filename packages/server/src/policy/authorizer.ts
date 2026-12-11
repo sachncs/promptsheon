@@ -20,6 +20,12 @@ export interface CedarRequest {
   /** Optional context. Cedar evaluates `when`/`unless` clauses
    * against this record; pass it through as JSON. */
   context?: Record<string, unknown>;
+  /**
+   * Entities with attributes or parents, such as a user whose parent is
+   * their role. A principal, action or resource not listed here is
+   * evaluated as a bare entity.
+   */
+  entities?: cedar.EntityJson[];
 }
 
 /** Cedar decision: whether the request is allowed and the policies that determined it. */
@@ -102,7 +108,7 @@ export class CedarAuthorizer {
       resource: request.resource,
       context: contextToJson(request.context ?? {}),
       policies: this.cached.policySet,
-      entities: [wrapAsEntity(request.principal), wrapAsEntity(request.action), wrapAsEntity(request.resource)],
+      entities: entitiesOf(request),
       schema: this.cached.schema as cedar.Schema,
     };
     const result = cedar.isAuthorized(call);
@@ -128,6 +134,17 @@ export class CedarAuthorizer {
     }
     return cedar.isAuthorized(call);
   }
+}
+
+/** The request's entities: those it supplies, then a bare entity for each of its UIDs not among them. */
+function entitiesOf(request: CedarRequest): cedar.EntityJson[] {
+  const supplied = request.entities ?? [];
+  const key = (uid: cedar.EntityUidJson): string => JSON.stringify(wrapAsEntity(uid).uid);
+  const known = new Set(supplied.map((entity) => key(entity.uid)));
+  const bare = [request.principal, request.action, request.resource]
+    .filter((uid) => !known.has(key(uid)))
+    .map(wrapAsEntity);
+  return [...supplied, ...bare];
 }
 
 function diagnosticString(d: cedar.DetailedError): string {
@@ -182,12 +199,12 @@ function wrapAsEntity(uid: cedar.EntityUidJson): cedar.EntityJson {
 const PROMPTSHEON_SCHEMA = `
 namespace promptsheon {
   // Principal types
-  entity User;
+  entity Role;
+  entity User in [Role];
   entity Agent;
   entity System;
 
-  // Role / org / team entities
-  entity Role;
+  // Org / team entities
   entity Org;
   entity Team;
 
@@ -218,6 +235,9 @@ namespace promptsheon {
   action "Budget::Delete" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Budget, Resource] };
   action "Armor::Configure" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Resource] };
   action "Registry::Sign" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Agent, Resource] };
+  action "Org::Manage" appliesTo { principal: [User, System, Role], resource: [Org, Resource] };
+  action "Identity::Mint" appliesTo { principal: [User, System, Role], resource: [Org, Resource] };
+  action "Identity::Revoke" appliesTo { principal: [User, System, Role], resource: [Org, Resource] };
   action "Gateway::Invoke" appliesTo { principal: [User, Agent, System, Role], resource: [Org, Resource] };
 }
 `;

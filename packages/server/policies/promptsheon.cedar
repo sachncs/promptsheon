@@ -3,23 +3,23 @@
 // evaluated by every route + every tool invocation + every
 // SVID issuance.
 //
-// Default deny. Permit rules scope principals to the same org
-// and require team-membership where the doc names it (Agent
-// publishing, agent registry signing).
+// Default deny. A user is a User entity whose parent is the Role it
+// holds in the organization the request is scoped to, so role permits
+// match with `principal in Role::"..."`.
 //
 // Cedar 4.x does not support `Action::"..."` wildcards for the
 // implicit Action type. `action` (unbound) matches any action;
 // enumerated lists are used when the role's reach is limited.
 
 permit (
-    principal == promptsheon::Role::"admin",
+    principal in promptsheon::Role::"admin",
     action,
     resource
 );
 
 // Org-scoped read for human users in the same org.
 permit (
-    principal == promptsheon::Role::"viewer",
+    principal in promptsheon::Role::"viewer",
     action in [
         promptsheon::Action::"Agent::Read",
         promptsheon::Action::"Tool::Read",
@@ -32,7 +32,7 @@ permit (
 
 // Editor + admin can mutate manifests + agent registry.
 permit (
-    principal == promptsheon::Role::"editor",
+    principal in promptsheon::Role::"editor",
     action in [
         promptsheon::Action::"Agent::Read",
         promptsheon::Action::"Agent::Write",
@@ -50,7 +50,7 @@ permit (
 
 // Approver + admin can publish agents + manage budgets.
 permit (
-    principal == promptsheon::Role::"approver",
+    principal in promptsheon::Role::"approver",
     action in [
         promptsheon::Action::"Agent::Read",
         promptsheon::Action::"Agent::Write",

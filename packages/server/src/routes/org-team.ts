@@ -37,12 +37,13 @@ const OrganizationMemberParamsSchema = z.object({
 });
 
 /**
- * Cedar preHandler factory. Replaces the old role-based
- * `rolePreHandler`; the policy file's role clauses (Role::"admin"
- * etc.) make the same decision, so behavior is preserved for
- * every existing test fixture.
+ * Cedar gates. The caller is a User whose parent is the Role they hold
+ * in their current organization. `Org::Manage` (organizations and their
+ * members) admits admins only, so no other role can grant itself admin;
+ * `Registry::Sign` (teams) admits admins and approvers. See
+ * `policies/promptsheon.cedar`.
  */
-const adminOnly = cedarGate({ action: 'Budget::Create', resource: 'default' });
+const adminOnly = cedarGate({ action: 'Org::Manage', resource: 'default' });
 const adminOrApprover = cedarGate({ action: 'Registry::Sign', resource: 'default' });
 
 /**

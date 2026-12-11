@@ -49,3 +49,17 @@ function uid(principal: Principal): cedar.EntityUidJson {
 export function principalToUid(principal: Principal): cedar.EntityUidJson {
   return uid(principal);
 }
+
+/**
+ * The entities a principal brings to a decision: a user is a User whose
+ * parent is the Role they hold, so role permits written as
+ * `principal in Role::"..."` match them; other principals bring none.
+ */
+export function principalEntities(principal: Principal): cedar.EntityJson[] {
+  if (principal.type !== 'User') return [];
+  return [{
+    uid: uid(principal),
+    attrs: {},
+    parents: [{ __entity: { type: `${NAMESPACE}::Role`, id: principal.role } }],
+  }];
+}
