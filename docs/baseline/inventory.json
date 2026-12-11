@@ -1594,6 +1594,7 @@
     "packages/server/src/repos/idempotency.ts",
     "packages/server/src/repos/incident.ts",
     "packages/server/src/repos/incoming-webhook.ts",
+    "packages/server/src/repos/install-metrics.ts",
     "packages/server/src/repos/intent.ts",
     "packages/server/src/repos/knowledge.ts",
     "packages/server/src/repos/llm-response-cache.ts",

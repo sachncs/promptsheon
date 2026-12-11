@@ -27,7 +27,7 @@ function unused(): never {
 }
 
 /** Optional settings the composition reads as plain values rather than collaborators. */
-const UNSET_SETTINGS = new Set<string>(['auditReplicaIngestToken']);
+const UNSET_SETTINGS = new Set<string>(['auditReplicaIngestToken', 'metricsToken']);
 
 /**
  * Registers every route through the real composition (`registerRoutes`) over

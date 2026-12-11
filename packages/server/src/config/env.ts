@@ -153,7 +153,13 @@ export function loadConfig(): AppConfig {
       cycleBudgetUsd: envFloat('PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD', 1),
     },
     auditReplica: loadAuditReplica(),
+    ...loadMetrics(),
   };
+}
+
+function loadMetrics(): Pick<AppConfig, 'metrics'> {
+  const token = process.env['PROMPTSHEON_METRICS_TOKEN'];
+  return token ? { metrics: { token } } : {};
 }
 
 function loadAuditReplica(): NonNullable<AppConfig['auditReplica']> {

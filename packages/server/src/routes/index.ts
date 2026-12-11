@@ -19,6 +19,7 @@ import type { SelfEvolveService } from '../application/self-evolve-service.js';
 import { registerApprovalRoutes } from './approval.js';
 import { registerCompilerRoutes } from './compiler.js';
 import { registerHealthRoutes } from './health.js';
+import { registerMetricsRoutes, type MetricsSources } from './metrics.js';
 import { registerIdeaRoutes } from './idea.js';
 import { registerGoalEvolveRoutes } from './goal-evolve.js';
 import { registerManifestApprovalRoutes } from './manifest-approval.js';
@@ -128,6 +129,10 @@ export interface AppDeps {
   scimBearerToken?: string;
   /** Token the primary's audit replicator presents; set only on an audit replica, whose ingest routes it enables. */
   auditReplicaIngestToken?: string;
+  /** Bearer token for `GET /metrics`; absent means the route does not exist. */
+  metricsToken?: string;
+  /** Install-wide figures the metrics endpoint exports. */
+  metricsSources: MetricsSources;
   scimOrganizationId?: string;
   authEnabled: boolean;
   db: Database.Database;
@@ -292,6 +297,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerSelfEvolveRoutes(app, deps.selfEvolve);
   registerApprovalRoutes(app, { releaseRepo: deps.releaseRepo, manifestRepo: deps.manifestRepo });
   registerCompilerRoutes(app, deps.compiler);
+  registerMetricsRoutes(app, deps.metricsToken, deps.metricsSources);
   registerHealthRoutes(
     app,
     new HealthService(new SqliteHealthProbe(deps.db), deps.isAcceptingTraffic),

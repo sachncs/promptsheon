@@ -1,4 +1,5 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import { METRICS_PATH } from '../routes/metrics.js';
 import { createHash } from 'node:crypto';
 import type { ApiKey, AppConfig } from '@promptsheon/shared';
 import type { ApiKeyRepo } from '../repos/api-key.js';
@@ -114,6 +115,13 @@ export function authMiddleware(
     // key; the replication routes verify it, and exist only when it is set.
     if (config.auditReplica?.ingestToken && AUDIT_REPLICATION_PATHS.has(path)) {
       request.userId = 'audit-replicator';
+      request.orgContextBypass = true;
+      return;
+    }
+    // A scraper presents the metrics token, not an API key; the metrics route
+    // verifies it, and exists only when it is set.
+    if (config.metrics && path === METRICS_PATH) {
+      request.userId = 'metrics-scraper';
       request.orgContextBypass = true;
       return;
     }

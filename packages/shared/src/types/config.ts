@@ -135,6 +135,17 @@ export interface AppConfig {
     cycleBudgetUsd?: number;
   };
   /**
+   * Prometheus scrape settings. Absent means `GET /metrics` does not exist.
+   */
+  metrics?: {
+    /**
+     * Shared secret a scraper presents as `Authorization: Bearer <token>`
+     * (`PROMPTSHEON_METRICS_TOKEN`). A system credential, never an
+     * organization's API key; loaded only at the composition root.
+     */
+    token: string;
+  };
+  /**
    * Audit replication settings of a server that receives the audit chain from a primary.
    * Optional so hand-built configs stay valid; absent means the server is not a replica.
    */

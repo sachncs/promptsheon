@@ -23,6 +23,7 @@ import { CanaryRollbackMonitor } from './scheduler/canary-rollback-monitor.js';
 import { AlertRuleMonitor } from './scheduler/alert-rule-monitor.js';
 import { AlertEvaluator } from './application/alert-evaluator.js';
 import { AlertSignalRepo } from './repos/alert-signal.js';
+import { InstallMetricsRepo } from './repos/install-metrics.js';
 import { SelfEvolveMonitor } from './scheduler/self-evolve-monitor.js';
 import { buildSelfEvolveScheduleHandler } from './scheduler/self-evolve-schedule.js';
 import { buildEvalScheduleHandler, buildReleaseRotationScheduleHandler } from './scheduler/release-schedules.js';
@@ -416,6 +417,12 @@ async function main() {
     isAcceptingTraffic: () => acceptingTraffic,
     scimBearerToken: config.auth.scimBearerToken,
     ...(config.auditReplica?.ingestToken === undefined ? {} : { auditReplicaIngestToken: config.auditReplica.ingestToken }),
+    ...(config.metrics === undefined ? {} : { metricsToken: config.metrics.token }),
+    metricsSources: {
+      installMetrics: new InstallMetricsRepo(db),
+      evidence: () => evidenceSink.metrics(),
+      alertEvaluationFailures: () => alertRuleMonitor.failedEvaluations(),
+    },
     scimOrganizationId: config.auth.scimOrganizationId,
     authEnabled: config.auth.enabled,
     db,

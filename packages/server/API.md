@@ -12,6 +12,14 @@ All endpoints live under `/api/`. Endpoints with `:id` style parameters expect a
 |--------|------|---------|------|----------|
 | `GET` | `/api/health` | Liveness probe; verifies SQLite connectivity | — | `200 { status, db, timestamp }` / `503 { status, db, error, timestamp }` |
 
+## Metrics (`routes/metrics.ts`)
+
+Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Bearer <metrics token>`; organization API keys are refused. Every figure is a total across the install; no organization, workspace or user identifier is exported.
+
+| Method | Path | Purpose | Body | Response |
+|--------|------|---------|------|----------|
+| `GET` | `/metrics` | Prometheus scrape: evidence events accepted/dropped/failed and queue depth, execution jobs by state, oldest due job age, active alerts by severity, alert evaluation failures, process memory and uptime | — | `200` `text/plain; version=0.0.4` / `401 { error }` |
+
 ---
 
 ## Workspaces (`routes/workspace.ts`)

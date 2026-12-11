@@ -12,6 +12,7 @@ export interface AlertRuleMonitorLogger {
 /** Periodically evaluates every enabled alert rule and stops cleanly during shutdown. */
 export class AlertRuleMonitor {
   private interval: ReturnType<typeof setInterval> | null = null;
+  private failures = 0;
 
   constructor(
     private readonly evaluator: Pick<AlertEvaluator, 'evaluate'>,
@@ -26,6 +27,11 @@ export class AlertRuleMonitor {
     this.poll();
   }
 
+  /** Rule evaluations and whole passes that have failed since the server started. */
+  failedEvaluations(): number {
+    return this.failures;
+  }
+
   stop(): void {
     if (this.interval) clearInterval(this.interval);
     this.interval = null;
@@ -35,8 +41,10 @@ export class AlertRuleMonitor {
   poll(): void {
     try {
       const result = this.evaluator.evaluate();
+      this.failures += result.failed;
       for (const alert of result.fired) this.logger.warn({ alertId: alert.id, ruleId: alert.ruleId, severity: alert.severity }, `alert fired: ${alert.message}`);
     } catch (error) {
+      this.failures += 1;
       this.logger.error({ error }, 'alert rule evaluation pass failed');
     }
   }

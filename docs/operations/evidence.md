@@ -95,8 +95,12 @@ type measures one signal over the rule's `window` (seconds, default 300):
 | `canary-drift` | canary score against the active release it replaces | drop above threshold | 0.1 | hold or roll back the canary |
 | `approval-window` | releases waiting in review | older than the window | window 86400 s | chase the reviewers |
 
-Evidence writer drops and write failures are counted by the evidence sink,
-not measured by an alert rule. These are starting thresholds, not universal
+Evidence writer drops and write failures are counted by the evidence sink and
+exported on `GET /metrics` as `promptsheon_evidence_events_total{outcome="dropped"}`
+and `{outcome="write_failed"}`; alert on any increase in your Prometheus. The
+endpoint exists when `PROMPTSHEON_METRICS_TOKEN` is set and also exports queue
+depth by state, the oldest due job's age and active alerts by severity, all as
+install-wide totals. These are starting thresholds, not universal
 SLOs. Alert rule changes should be reviewed with the owning team and recorded
 with the release or incident that motivated them.
 

@@ -85,3 +85,23 @@ describe('validateConfig audit replica settings', () => {
       .toThrow('PROMPTSHEON_AUDIT_REPLICA');
   });
 });
+
+describe('metrics token settings', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('loads the metrics token from the environment, and leaves metrics off without one', () => {
+    vi.stubEnv('PROMPTSHEON_METRICS_TOKEN', '');
+    expect(loadConfig().metrics).toBeUndefined();
+    vi.stubEnv('PROMPTSHEON_METRICS_TOKEN', 'k'.repeat(32));
+    expect(loadConfig().metrics).toEqual({ token: 'k'.repeat(32) });
+  });
+
+  it('refuses a metrics token shorter than a secret must be, in every environment', () => {
+    for (const nodeEnv of ['development', 'production']) {
+      expect(() => validateConfig({ ...configFor(nodeEnv), metrics: { token: 'short' } })).toThrow('PROMPTSHEON_METRICS_TOKEN must be at least 32 characters');
+      expect(() => validateConfig({ ...configFor(nodeEnv), metrics: { token: 'k'.repeat(32) } })).not.toThrow();
+    }
+  });
+});

@@ -128,6 +128,9 @@ export function validateConfig(config: AppConfig): void {
     throw new Error('PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD must be a positive finite number');
   }
   validateAuditReplica(config.auditReplica, isProduction);
+  if (config.metrics !== undefined && config.metrics.token.length < MIN_SECRET_LENGTH) {
+    throw new Error(`PROMPTSHEON_METRICS_TOKEN must be at least ${MIN_SECRET_LENGTH} characters`);
+  }
 }
 
 /**

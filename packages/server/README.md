@@ -31,6 +31,7 @@ pnpm --filter @promptsheon/server build
 | `PROMPTSHEON_COST_ORG_DAILY_USD` | 100 | Rolling 24 h spend cap per organization |
 | `PROMPTSHEON_COST_CAPABILITY_DAILY_USD` | 50 | Rolling 24 h spend cap per capability |
 | `PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE` | 0 | Fraction (0 to 1) of live traces scored by the LLM judge |
+| `PROMPTSHEON_METRICS_TOKEN` | — | Bearer token (≥ 32 characters) for `GET /metrics`; unset, the route does not exist |
 | `PROMPTSHEON_SELF_EVOLVE_ENABLED` | false | Allow self-evolve cycles (capabilities opt in separately) |
 | `PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD` | 1 | Spend cap of one self-evolve cycle |
 | `PROMPTSHEON_SELF_EVOLVE_COOLDOWN_SEC` | 900 | Default cooldown between cycles |
