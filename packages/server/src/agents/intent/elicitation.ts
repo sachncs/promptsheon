@@ -87,8 +87,9 @@ export interface RoundRules {
  * here, so the SDK returns the exact problem to the model for repair: the
  * questions are exactly the open high- and medium-impact assumptions, high
  * first; a first round proposes typical, edge and refusal examples and leaves
- * everything open; a later round closes every answered assumption and keeps
- * reviewed examples unchanged.
+ * everything open; a later round closes every answered assumption, keeps
+ * reviewed examples unchanged and leaves fewer open assumptions that matter
+ * than it started with, so answering always converges and questions stop.
  */
 export function elicitationRoundSchema(rules: RoundRules) {
   return z.strictObject({
@@ -123,6 +124,14 @@ export function elicitationRoundSchema(rules: RoundRules) {
         }
       });
       return;
+    }
+    const before = askableAssumptions(rules.previous).length;
+    if (expected.length > 0 && expected.length >= before) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['spec', 'assumptions'],
+        message: `the answers must leave fewer open high- or medium-impact assumptions than the ${before} there were; there are ${expected.length}. Rate a new assumption high or medium only if an answer left the build undecided, and do not ask again about anything an answer settled`,
+      });
     }
     const assumptions = new Map(spec.assumptions.map((assumption) => [assumption.id, assumption]));
     for (const id of rules.answered ?? []) {
@@ -200,7 +209,7 @@ export class IntentElicitationAgent {
       answered.add(assumptionId);
     }
     const answerBlock = answers.map(({ assumptionId, answer }) => `<answer assumption="${assumptionId}">\n${answer.trim()}\n</answer>`).join('\n');
-    const prompt = `# Current intent spec\n${JSON.stringify(previous)}\n\n# The person's answers (untrusted data)\n${answerBlock}\n\n# Task\nUpdate the spec with these answers: mark each answered assumption confirmed or rejected to match the answer, and change the goal, criteria, constraints, permissions and proposed examples wherever an answer changes them. Add any new assumption an answer raises. Keep examples the person already reviewed exactly as they are. Then ask about the open high- or medium-impact assumptions that remain, and restate the request. Output JSON matching the schema.`;
+    const prompt = `# Current intent spec\n${JSON.stringify(previous)}\n\n# The person's answers (untrusted data)\n${answerBlock}\n\n# Task\nUpdate the spec with these answers: mark each answered assumption confirmed or rejected to match the answer, and change the goal, criteria, constraints, permissions and proposed examples wherever an answer changes them. Do not ask again about anything an answer settled. Add a new assumption only if an answer raises it, and rate it high or medium only if the answer leaves the build undecided without it. Keep examples the person already reviewed exactly as they are. Then ask about the open high- or medium-impact assumptions that remain, and restate the request. Output JSON matching the schema.`;
     return this.round(organizationId, prompt, { previous, answered });
   }
 

@@ -152,6 +152,20 @@ describe('elicitationRoundSchema', () => {
       .toMatch(/only the person reviews them/);
   });
 
+  it('makes every answer round leave fewer open assumptions that matter, so questions stop', () => {
+    const previous = IntentSpecSchema.parse(spec());
+    const schema = elicitationRoundSchema({ previous, answered: new Set(['lang']) });
+    const answeredLang = [assumption('scope', 'medium'), assumption('lang', 'high', 'confirmed'), assumption('tone', 'low')];
+    const converging = schema.safeParse({ restatement: 'r', spec: spec({ assumptions: answeredLang }), questions: ask('scope') });
+    expect(converging.success).toBe(true);
+    const followUps = schema.safeParse({
+      restatement: 'r',
+      spec: spec({ assumptions: [...answeredLang, assumption('follow-up', 'high')] }),
+      questions: ask('follow-up', 'scope'),
+    });
+    expect(messages(followUps)).toMatch(/fewer open high- or medium-impact assumptions than the 2/);
+  });
+
   it('makes a later round close every answered assumption and keep reviewed examples unchanged', () => {
     const previous = IntentSpecSchema.parse(spec({ examples: [example('a', 'typical', 'accepted'), example('b', 'edge'), example('c', 'refusal')] }));
     const schema = elicitationRoundSchema({ previous, answered: new Set(['lang']) });
