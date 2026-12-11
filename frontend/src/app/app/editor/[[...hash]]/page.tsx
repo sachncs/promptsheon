@@ -35,44 +35,13 @@ import { ThemedSelect } from '@/components/brand/themed-select';
 import { Input } from '@/components/ui/input';
 import type { Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 import type { Edge } from '@xyflow/react';
-import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS } from '@promptsheon/shared/config';
+import { blankManifest, leafManifest } from '@promptsheon/shared/manifest-draft';
 
-const blankManifest: Manifest = {
-  id: '',
-  version: 1,
-  prompt: { systemPrompt: 'You are a helpful assistant.', userTemplate: '{{input}}' },
-  model: { provider: DEFAULT_LLM_PROVIDER, modelId: DEFAULT_LLM_MODEL, temperature: 0.7, maxTokens: 4096 },
-  runtime: { timeoutMs: 30000, nodeTimeoutMs: DEFAULT_NODE_TIMEOUT_MS, totalTimeoutMs: 300000, maxRetries: 3, canaryPercent: 0, concurrencyLimit: 10 },
-  context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
-  memory: { enabled: false, type: 'stateless' },
-  guardrails: { pre: [], post: [] },
-  tools: [],
-  mcpServers: [],
-  evaluation: { datasets: [], scorers: [], passThreshold: 0.7 },
-  nodes: [],
-  edges: [],
-  metadata: { capabilityId: '' },
-  createdAt: new Date().toISOString(),
-  updatedAt: new Date().toISOString(),
-};
+/** A fresh draft, timestamped when the editor loads. */
+const initialManifest: Manifest = blankManifest(new Date().toISOString());
 
 function makeLeafManifest(id: string, name: string, goal: string): SubCapabilityManifest {
-  return {
-    id,
-    name,
-    description: '',
-    goal,
-    manifest: { ...blankManifest, id: `${id}-leaf`, version: 1 },
-    dependsOn: [],
-    preGuardrails: [],
-    postGuardrails: [],
-    observability: { logInputs: true, logOutputs: true, trackLatency: true, trackCost: true },
-    hooks: { beforeInvocation: false, afterInvocation: false, beforeModelCall: false, afterModelCall: false, beforeToolCall: false, afterToolCall: false },
-    retry: { kind: 'exponential', maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 10000 },
-    conversationManager: { kind: 'sliding-window', windowSize: 20 },
-    state: { enabled: false, type: 'stateless' },
-    limits: {},
-  };
+  return leafManifest({ id, name, goal }, new Date().toISOString());
 }
 
 export default function ManifestEditorPage() {
@@ -83,7 +52,7 @@ export default function ManifestEditorPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [manifest, setManifest] = React.useState<Manifest>(blankManifest);
+  const [manifest, setManifest] = React.useState<Manifest>(initialManifest);
   const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = React.useState('');
   const [selectedCapabilityId, setSelectedCapabilityId] = React.useState('');
@@ -320,7 +289,7 @@ export default function ManifestEditorPage() {
       label: 'Customer support triage',
       description: '4-node pipeline: classify → retrieve → decide → respond.',
       build: () => ({
-        ...blankManifest,
+        ...blankManifest(new Date().toISOString()),
         nodes: [
           makeLeafManifest('n1', 'Classify', 'Classify the inbound ticket into intent + urgency.'),
           makeLeafManifest('n2', 'Retrieve', 'Look up the customer record and recent tickets.'),
@@ -339,7 +308,7 @@ export default function ManifestEditorPage() {
       label: 'Doc Q&A',
       description: '3-node pipeline: classify → retrieve → answer.',
       build: () => ({
-        ...blankManifest,
+        ...blankManifest(new Date().toISOString()),
         nodes: [
           makeLeafManifest('n1', 'Classify', 'Identify whether the question is in scope.'),
           makeLeafManifest('n2', 'Retrieve', 'Pull relevant docs from the index.'),
@@ -355,7 +324,7 @@ export default function ManifestEditorPage() {
       id: 'blank',
       label: 'Blank canvas',
       description: 'Start from an empty DAG.',
-      build: () => blankManifest,
+      build: () => blankManifest(new Date().toISOString()),
     },
   ];
 

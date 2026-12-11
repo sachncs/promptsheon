@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { casesFromIntent, IntentPlanSchema } from './intent-plan.js';
 import { IntentSpecSchema } from './intent-spec.js';
+import { manifestFromIntentPlan } from './manifest-draft.js';
+import { ManifestSchema } from './validation.js';
 
 const spec = (examples: unknown[]) => IntentSpecSchema.parse({ goal: 'Tag reviews.', budget: { maxCostUsdPerRun: 0.01 }, examples });
 const example = (id: string, status: string, extra: Record<string, unknown> = {}) =>
@@ -55,5 +57,33 @@ describe('IntentPlanSchema', () => {
       splitReasons: { two: 'r' },
       edges: [{ from: 'one', to: 'two', mapping: {} }, { from: 'two', to: 'one', mapping: {} }],
     })).success).toBe(false);
+  });
+});
+
+describe('manifestFromIntentPlan', () => {
+  const now = '2026-12-11T00:00:00.000Z';
+  const node = (id: string) => ({ id, name: id, description: `d ${id}`, goal: `do ${id}`, suggestedPrompt: `You ${id}.` });
+  const plan = IntentPlanSchema.parse({
+    intentId: 'i', intentSeq: 3, intentHash: 'a'.repeat(64),
+    nodes: [node('read'), node('tag')], edges: [{ from: 'read', to: 'tag', mapping: {} }], splitReasons: { tag: 'needs write access' },
+    devCases: [], sealedCases: [], grantRequests: [],
+  });
+  const spec = IntentSpecSchema.parse({
+    goal: 'Tag reviews.', budget: { maxCostUsdPerRun: 0.01 },
+    criteria: [{ id: 'c', given: 'a review', when: 'tagged', then: 'one tag' }],
+  });
+
+  it('builds a valid manifest that evaluates on the dev cases only and records the intent version', () => {
+    const manifest = manifestFromIntentPlan(plan, spec, { capabilityId: 'cap', id: 'cap-v1', devDatasetId: 'dev', now });
+    expect(ManifestSchema.safeParse(manifest).success).toBe(true);
+    expect(manifest.nodes.map((n) => [n.id, n.manifest.prompt.systemPrompt])).toEqual([['read', 'You read.'], ['tag', 'You tag.']]);
+    expect(manifest.edges).toEqual(plan.edges);
+    expect(manifest.evaluation.datasets).toEqual(['dev']);
+    expect(manifest.metadata).toEqual({
+      capabilityId: 'cap', goal: 'Tag reviews.',
+      acceptanceCriteria: ['Given a review, when tagged, then one tag.'],
+      intent: { id: 'i', seq: 3, hash: 'a'.repeat(64) },
+    });
+    expect(manifestFromIntentPlan(plan, spec, { capabilityId: 'cap', id: 'cap-v1', devDatasetId: null, now }).evaluation.datasets).toEqual([]);
   });
 });

@@ -30,6 +30,11 @@
       "import": "./dist/src/intent-plan.js",
       "default": "./dist/src/intent-plan.js"
     },
+    "./manifest-draft": {
+      "types": "./dist/src/manifest-draft.d.ts",
+      "import": "./dist/src/manifest-draft.js",
+      "default": "./dist/src/manifest-draft.js"
+    },
     "./builtin-tools": {
       "types": "./dist/src/builtin-tools.d.ts",
       "import": "./dist/src/builtin-tools.js",
