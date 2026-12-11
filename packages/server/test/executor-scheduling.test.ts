@@ -49,3 +49,34 @@ describe('ManifestGraphExecutor dependsOn', () => {
     expect(finished).toEqual(['second', 'first']);
   });
 });
+
+describe('ManifestGraphExecutor node timeout', () => {
+  it('fails a node that outlives nodeTimeoutMs without stopping the run or its other nodes', async () => {
+    let hungSignal: AbortSignal | undefined;
+    const adapter: ModelAdapter = {
+      provider: 'anthropic',
+      invoke(request: ModelRequest) {
+        if (!request.input.startsWith('hang')) return Promise.resolve({ text: 'ok', promptTokens: 1, completionTokens: 1, costUsd: 0 });
+        hungSignal = request.signal;
+        return new Promise((_resolve, reject) => {
+          request.signal.addEventListener('abort', () => reject(request.signal.reason));
+        });
+      },
+    };
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+    const manifest = buildManifest(
+      [claudeNode('slow', 'hang'), claudeNode('fast', 'answer')],
+      [],
+      { runtime: { timeoutMs: 1000, nodeTimeoutMs: 50, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 4 } },
+    );
+
+    const startedAt = Date.now();
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {} });
+
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+    expect(hungSignal?.aborted).toBe(true);
+    expect(trace.nodeResults['slow']).toMatchObject({ status: 'failed', error: 'node timed out after 50ms' });
+    expect(trace.nodeResults['fast']?.status).toBe('completed');
+    expect(trace.timedOut).toBeUndefined();
+  });
+});

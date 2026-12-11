@@ -35,14 +35,14 @@ import { ThemedSelect } from '@/components/brand/themed-select';
 import { Input } from '@/components/ui/input';
 import type { Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 import type { Edge } from '@xyflow/react';
-import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from '@promptsheon/shared/config';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS } from '@promptsheon/shared/config';
 
 const blankManifest: Manifest = {
   id: '',
   version: 1,
   prompt: { systemPrompt: 'You are a helpful assistant.', userTemplate: '{{input}}' },
   model: { provider: DEFAULT_LLM_PROVIDER, modelId: DEFAULT_LLM_MODEL, temperature: 0.7, maxTokens: 4096 },
-  runtime: { timeoutMs: 30000, nodeTimeoutMs: 10000, totalTimeoutMs: 300000, maxRetries: 3, canaryPercent: 0, concurrencyLimit: 10 },
+  runtime: { timeoutMs: 30000, nodeTimeoutMs: DEFAULT_NODE_TIMEOUT_MS, totalTimeoutMs: 300000, maxRetries: 3, canaryPercent: 0, concurrencyLimit: 10 },
   context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
   memory: { enabled: false, type: 'stateless' },
   guardrails: { pre: [], post: [] },

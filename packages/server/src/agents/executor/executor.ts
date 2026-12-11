@@ -426,9 +426,13 @@ export class ManifestGraphExecutor {
         settleSpend(node, spend, hold);
       };
 
+      // A node gets at most the manifest's node timeout of the run's time; when
+      // it expires, only this node's calls (and their tools) are aborted.
+      const nodeDeadline = AbortSignal.timeout(manifest.runtime.nodeTimeoutMs);
+      const nodeSignal = AbortSignal.any([runSignal, nodeDeadline]);
       try {
         assertWithinBudget();
-        runSignal.throwIfAborted();
+        nodeSignal.throwIfAborted();
         const upstreamRaw = upstreamFor(node);
         // An upstream node's output is untrusted input to this node: it gets the
         // same pre-guardrails (and their redaction) and red-team scan as the
@@ -540,8 +544,8 @@ export class ManifestGraphExecutor {
               input: prompt,
               maxOutputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
               temperature: node.manifest.model.temperature ?? 0,
-              signal: runSignal,
-            })), runSignal);
+              signal: nodeSignal,
+            })), nodeSignal);
             this.closeSpan(modelSpan, 'ok', {
               model: node.manifest.model.modelId,
               promptTokens: response.promptTokens,
@@ -620,8 +624,8 @@ export class ManifestGraphExecutor {
           let invocation: AgentResult | undefined;
           try {
             invocation = await providerLimiter.run(
-              () => breaker.execute(() => agent.invoke(prompt, { ...(limits ? { limits } : {}), cancelSignal: runSignal })),
-              runSignal,
+              () => breaker.execute(() => agent.invoke(prompt, { ...(limits ? { limits } : {}), cancelSignal: nodeSignal })),
+              nodeSignal,
             );
           } finally {
             this.liveAgents.delete(agentKey);
@@ -639,7 +643,7 @@ export class ManifestGraphExecutor {
         // The SDK ends a cancelled tool loop with a normal-looking result, so
         // cancellation is checked explicitly rather than inferred from errors.
         assertWithinBudget();
-        runSignal.throwIfAborted();
+        nodeSignal.throwIfAborted();
 
         const postCheck = runAllGuardrails(node.postGuardrails, {
           manifest,
@@ -696,6 +700,8 @@ export class ManifestGraphExecutor {
           settleFailure(node, 'failed', new ExecutionTimeoutError().message, nodeStartedAt);
         } else if (options.signal?.aborted) {
           settleFailure(node, 'cancelled', 'execution cancelled', nodeStartedAt);
+        } else if (nodeDeadline.aborted) {
+          settleFailure(node, 'failed', `node timed out after ${manifest.runtime.nodeTimeoutMs}ms`, nodeStartedAt);
         } else {
           settleFailure(node, 'failed', message, nodeStartedAt);
           transientFailures.push(isTransientProviderError(e));

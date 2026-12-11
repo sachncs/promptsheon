@@ -19,6 +19,13 @@ export const DEFAULT_LLM_PROVIDER = 'anthropic';
 /** Model used when neither the environment nor a manifest names one: the cheapest priced Claude model. */
 export const DEFAULT_LLM_MODEL = 'claude-haiku-5-5';
 
+/**
+ * Default time one manifest node may run, model calls and tool loop
+ * included, before it fails. Long enough for a Claude tool loop of several
+ * turns; a node that needs longer sets `runtime.nodeTimeoutMs`.
+ */
+export const DEFAULT_NODE_TIMEOUT_MS = 120_000;
+
 /** Provider credentials held in memory; never logged or returned by the API. */
 export interface LlmCredentials {
   openaiApiKey?: string;

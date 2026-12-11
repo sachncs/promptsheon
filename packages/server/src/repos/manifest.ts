@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import type { Manifest, SubCapabilityManifest } from '@promptsheon/shared';
-import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, NotFoundError } from '@promptsheon/shared';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS, NotFoundError } from '@promptsheon/shared';
 
 /**
  * Compute deterministic SHA-256 hash of a Manifest DAG.
@@ -289,7 +289,7 @@ export class ManifestRepo {
         },
         runtime: {
           timeoutMs: 30000,
-          nodeTimeoutMs: 10000,
+          nodeTimeoutMs: DEFAULT_NODE_TIMEOUT_MS,
           totalTimeoutMs: 300000,
           maxRetries: 3,
           canaryPercent: 0,

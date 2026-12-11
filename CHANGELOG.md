@@ -89,6 +89,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- A manifest's `runtime.nodeTimeoutMs` was never enforced, so one node could
+  use the run's whole time budget. A node that outlives it now fails with
+  "node timed out" and its model and tool calls are aborted, while the rest
+  of the run goes on. The default rises from 10 to 120 seconds, enough for a
+  Claude tool loop. **Upgrade note:** stored manifests keep the value they
+  were saved with, so a node saved with the old 10-second default is now
+  held to it; raise `nodeTimeoutMs` on manifests whose nodes run longer.
 - Manifest fields the runtime accepted and then ignored now take effect or
   are refused. A node's `dependsOn` orders it after the named nodes (and is
   checked for missing nodes and cycles like an edge); a `summarizing`

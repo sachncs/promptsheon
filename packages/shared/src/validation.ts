@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { validateRegexPattern } from './regex-safety.js';
-import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, LLM_PROVIDERS } from './types/config.js';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS, LLM_PROVIDERS } from './types/config.js';
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 import { RELATION_TYPES, isValidActor, isValidConceptId } from './knowledge/okf.js';
 
@@ -59,7 +59,7 @@ export const ModelPolicySchema = z.object({
 /** Zod schema validating a runtime policy. */
 export const RuntimePolicySchema = z.object({
   timeoutMs: z.number().int().min(1).max(600000).default(30000),
-  nodeTimeoutMs: z.number().int().min(1).max(300000).default(10000),
+  nodeTimeoutMs: z.number().int().min(1).max(300000).default(DEFAULT_NODE_TIMEOUT_MS),
   totalTimeoutMs: z.number().int().min(1).max(3600000).default(300000),
   maxRetries: z.number().int().min(0).max(10).default(3),
   canaryPercent: z.number().int().min(0).max(100).default(0),
@@ -522,7 +522,7 @@ export function mergeDraftManifest(input: unknown): Record<string, unknown> {
   const runtime = (out['runtime'] ?? {}) as Record<string, unknown>;
   out['runtime'] = {
     timeoutMs: runtime['timeoutMs'] ?? 30000,
-    nodeTimeoutMs: runtime['nodeTimeoutMs'] ?? 10000,
+    nodeTimeoutMs: runtime['nodeTimeoutMs'] ?? DEFAULT_NODE_TIMEOUT_MS,
     totalTimeoutMs: runtime['totalTimeoutMs'] ?? 300000,
     maxRetries: runtime['maxRetries'] ?? 3,
     canaryPercent: runtime['canaryPercent'] ?? 0,

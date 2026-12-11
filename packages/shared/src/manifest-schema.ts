@@ -1,6 +1,6 @@
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 import { ManifestSchema } from './validation.js';
-import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from './types/config.js';
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS } from './types/config.js';
 
 /** Fields a test can override when building a valid manifest. */
 export type BuildManifestOverrides = {
@@ -34,7 +34,7 @@ export function buildValidManifest(overrides: BuildManifestOverrides = {}): Reco
   };
   const runtime = {
     timeoutMs: 30000,
-    nodeTimeoutMs: 10000,
+    nodeTimeoutMs: DEFAULT_NODE_TIMEOUT_MS,
     totalTimeoutMs: 300000,
     maxRetries: 3,
     canaryPercent: 0,

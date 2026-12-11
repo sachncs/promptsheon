@@ -87,7 +87,7 @@ export type { LineageEdge, LineageSource } from './lineage.js';
 export type { FeatureFlag } from './feature-flag.js';
 export type { SystemConfig } from './system-config.js';
 export type { AppConfig, LlmCredentials, LlmProvider } from './config.js';
-export { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, LLM_PROVIDERS, isLlmProvider } from './config.js';
+export { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS, LLM_PROVIDERS, isLlmProvider } from './config.js';
 export type { CapabilityContract } from './capability-contract.js';
 export type { EnforcerState } from './enforcer.js';
 export type { UserQuota } from './user-quota.js';
