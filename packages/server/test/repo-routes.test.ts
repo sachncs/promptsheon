@@ -54,6 +54,9 @@ describe('repository / branch / file / commit round-trip', () => {
     db.prepare(
       `INSERT INTO users (id, email, name, role, created_at, updated_at) VALUES ('system', 's@s.l', 'system', 'admin', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
     ).run();
+    db.prepare(`INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'Org A', 'org-a', ?, ?)`)
+      .run(ORG_A, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+    db.prepare('UPDATE workspaces SET org_id = ? WHERE id = ?').run(ORG_A, WS_ID);
     repoRepo = new RepoRepo(db);
     branchRepo = new BranchRepo(db);
     tagRepo = new TagRepo(db);
@@ -64,8 +67,17 @@ describe('repository / branch / file / commit round-trip', () => {
     registerErrorHandler(app);
     await app.register(async (instance) => {
       instance.addHook('onRequest', async (request) => {
-        const orgId = request.headers['x-test-org'];
-        if (typeof orgId === 'string') {
+        // Requests act for the workspace's organization unless a test names another, or none.
+        // An agent credential (SVID) carries only its organization, no member context.
+        const agentOrg = request.headers['x-test-agent-org'];
+        if (typeof agentOrg === 'string') {
+          request.agentOrgId = agentOrg;
+          request.orgContextBypass = true;
+          return;
+        }
+        const header = request.headers['x-test-org'];
+        const orgId = header === undefined ? ORG_A : header;
+        if (typeof orgId === 'string' && orgId !== 'none') {
           request.orgContext = { userId: 'tester', orgId, role: 'admin' };
         }
       });
@@ -119,10 +131,6 @@ describe('repository / branch / file / commit round-trip', () => {
   });
 
   it('does not expose a repository through a different organization context', async () => {
-    db.prepare(`INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'Org A', 'org-a', ?, ?)`)
-      .run(ORG_A, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
-    db.prepare('UPDATE workspaces SET org_id = ? WHERE id = ?').run(ORG_A, WS_ID);
-
     const created = await app.inject({
       method: 'POST',
       url: '/api/repos',
@@ -138,6 +146,34 @@ describe('repository / branch / file / commit round-trip', () => {
       headers: { 'x-test-org': ORG_B },
     });
     expect(hidden.statusCode).toBe(404);
+  });
+
+  it("confines an agent credential to its own organization's repositories", async () => {
+    const created = await app.inject({ method: 'POST', url: '/api/repos', payload: { workspaceId: WS_ID, name: 'tenant-repo' } });
+    const repo = created.json() as { id: string };
+
+    const foreign = await app.inject({ method: 'GET', url: `/api/repos/${repo.id}`, headers: { 'x-test-agent-org': ORG_B } });
+    const foreignList = await app.inject({ method: 'GET', url: `/api/repos?workspaceId=${WS_ID}`, headers: { 'x-test-agent-org': ORG_B } });
+    const own = await app.inject({ method: 'GET', url: `/api/repos/${repo.id}`, headers: { 'x-test-agent-org': ORG_A } });
+
+    expect([foreign.statusCode, foreignList.statusCode, own.statusCode]).toEqual([404, 404, 200]);
+  });
+
+  it('refuses every repository route to a caller without an organization', async () => {
+    const created = await app.inject({ method: 'POST', url: '/api/repos', payload: { workspaceId: WS_ID, name: 'tenant-repo' } });
+    expect(created.statusCode).toBe(201);
+    const repo = created.json() as { id: string };
+    const anonymous = { 'x-test-org': 'none' };
+
+    const responses = await Promise.all([
+      app.inject({ method: 'GET', url: `/api/repos/${repo.id}`, headers: anonymous }),
+      app.inject({ method: 'GET', url: `/api/repos?workspaceId=${WS_ID}`, headers: anonymous }),
+      app.inject({ method: 'PATCH', url: `/api/repos/${repo.id}`, headers: anonymous, payload: { description: 'x' } }),
+      app.inject({ method: 'POST', url: '/api/repos', headers: anonymous, payload: { workspaceId: WS_ID, name: 'other' } }),
+      app.inject({ method: 'GET', url: `/api/repos/${repo.id}/contents`, headers: anonymous }),
+      app.inject({ method: 'GET', url: `/api/repos/${repo.id}/commits?ref=main`, headers: anonymous }),
+    ]);
+    expect(responses.map((response) => response.statusCode)).toEqual([404, 404, 404, 404, 404, 404]);
   });
 
   it('rejects malformed repository route parameters before repository access', async () => {

@@ -11,6 +11,7 @@ import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
 import type { FastifyRequest } from 'fastify';
 import type { RepositoryService } from '../application/repository-service.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const CreateRepoSchema = z.object({
   workspaceId: z.string().uuid(),
@@ -69,8 +70,9 @@ export interface RepoDeps {
   tagRepo: TagRepo;
 }
 
-function orgId(request: FastifyRequest): string | undefined {
-  return request.orgContext?.orgId;
+/** The caller's organization, a member's or an agent credential's; null refuses every repository. */
+function orgId(request: FastifyRequest): string | null {
+  return organizationIdOf(request);
 }
 
 function repositoryForRequest(repositoryService: RepositoryService, request: FastifyRequest, id: string) {

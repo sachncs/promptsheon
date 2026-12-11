@@ -7,6 +7,7 @@ import { CommitRepo } from '../repos/commit.js';
 import type { RepositoryService } from '../application/repository-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const CreateCommitSchema = z.object({
   ref: z.string().min(1),
@@ -29,7 +30,7 @@ export interface CommitDeps {
 }
 
 function repositoryForRequest(repositoryService: RepositoryService, request: FastifyRequest, id: string) {
-  return repositoryService.get(id, request.orgContext?.orgId);
+  return repositoryService.get(id, organizationIdOf(request));
 }
 
 /**

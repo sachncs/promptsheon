@@ -19,7 +19,6 @@ const repository: Repository = {
 function store(): RepositoryStore {
   return {
     listByWorkspace: vi.fn(() => [repository]),
-    findById: vi.fn(() => repository),
     findByIdInOrg: vi.fn((_id, orgId) => orgId === 'org-a' ? repository : null),
     workspaceBelongsToOrg: vi.fn((_workspaceId, orgId) => orgId === 'org-a'),
     create: vi.fn(() => repository),
@@ -34,8 +33,21 @@ describe('RepositoryService', () => {
 
     expect(service.get(repository.id, 'org-b')).toBeNull();
     expect(service.listByWorkspace(repository.workspaceId, 'org-b')).toBeNull();
-    expect(persistence.findById).not.toHaveBeenCalled();
     expect(persistence.listByWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller without an organization instead of reading unscoped', () => {
+    const persistence = store();
+    const service = new RepositoryService(persistence);
+
+    expect(service.get(repository.id, null)).toBeNull();
+    expect(service.listByWorkspace(repository.workspaceId, null)).toBeNull();
+    expect(service.create({ workspaceId: repository.workspaceId, name: 'Other' }, null)).toBeNull();
+    expect(service.update(repository.id, { name: 'Renamed' }, null)).toBeNull();
+    expect(persistence.findByIdInOrg).not.toHaveBeenCalled();
+    expect(persistence.listByWorkspace).not.toHaveBeenCalled();
+    expect(persistence.create).not.toHaveBeenCalled();
+    expect(persistence.update).not.toHaveBeenCalled();
   });
 
   it('does not create a repository in a workspace outside the active organization', () => {

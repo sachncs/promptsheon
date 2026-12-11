@@ -7,6 +7,7 @@ import type { BranchRepo } from '../repos/branch.js';
 import type { RepositoryService } from '../application/repository-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const PutFileSchema = z.object({
   path: z.string().min(1).max(500),
@@ -44,7 +45,7 @@ export interface ContentsDeps {
 }
 
 function repositoryForRequest(repositoryService: RepositoryService, request: FastifyRequest, id: string) {
-  return repositoryService.get(id, request.orgContext?.orgId);
+  return repositoryService.get(id, organizationIdOf(request));
 }
 
 /**

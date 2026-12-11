@@ -5,6 +5,7 @@ import type { ApiKeyRepo } from '../repos/api-key.js';
 import { parseBody, parseParams } from './validate.js';
 import { AuditChain } from '../audit/chain.js';
 import { requireAdmin, getOrgContext } from '../middleware/admin.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 
 const CreateApiKeySchema = z.object({
   name: z.string().min(1).max(255),
@@ -28,11 +29,10 @@ export function registerApiKeyRoutes(
 ) {
   app.get('/api/api-keys', { preHandler: requireAdmin() }, async (_request, reply) => {
     const request = _request;
-    const orgId = request.orgContext?.orgId;
-    const keys = orgId
-      ? deps.apiKeyRepo.listForOrg(orgId)
-      : deps.apiKeyRepo.findMany({ page: 1, pageSize: 100 }).items;
-    return reply.send({ keys });
+    // Never list across organizations: a caller without one gets 401, not every tenant's keys.
+    const orgId = requireOrganizationId(request, reply);
+    if (!orgId) return;
+    return reply.send({ keys: deps.apiKeyRepo.listForOrg(orgId) });
   });
 
   app.post('/api/api-keys', { preHandler: requireAdmin() }, async (request, reply) => {
@@ -63,10 +63,9 @@ export function registerApiKeyRoutes(
     const parsedParams = parseParams(reply, ApiKeyParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    const orgId = request.orgContext?.orgId;
-    const ok = orgId
-      ? deps.apiKeyRepo.revokeInOrg(id, orgId)
-      : deps.apiKeyRepo.revoke(id);
+    const orgId = requireOrganizationId(request, reply);
+    if (!orgId) return;
+    const ok = deps.apiKeyRepo.revokeInOrg(id, orgId);
     if (!ok) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'API key not found' } });
     }

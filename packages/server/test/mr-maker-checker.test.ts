@@ -37,6 +37,8 @@ const REPO_ID = 'b11f3228-eb7e-49f8-b887-a6b3ee8ee9e9';
 const ALICE = '11111111-1111-1111-1111-111111111111';
 const BOB = '22222222-2222-2222-2222-222222222222';
 
+const ORG = '00000000-0000-4000-8000-0000000000c1';
+
 describe('merge request maker-checker', () => {
   let app: FastifyInstance;
   let db: Database.Database;
@@ -61,6 +63,9 @@ describe('merge request maker-checker', () => {
       `INSERT INTO repositories (id, workspace_id, name, slug, description, default_branch, visibility, min_approvers, require_signed_releases, created_at, updated_at)
        VALUES (?, ?, 'r', 'r', '', 'main', 'private', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
     ).run(REPO_ID, WS);
+    db.prepare(`INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'Org', 'org', ?, ?)`)
+      .run(ORG, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+    db.prepare('UPDATE workspaces SET org_id = ? WHERE id = ?').run(ORG, WS);
 
     repoRepo = new RepoRepo(db);
     branchRepo = new BranchRepo(db);
@@ -69,6 +74,8 @@ describe('merge request maker-checker', () => {
     app = Fastify();
     registerErrorHandler(app);
     await app.register(async (i) => {
+      // An agent credential of the repository's organization; the actor stays the unset user.
+      i.addHook('onRequest', async (request) => { request.agentOrgId = ORG; });
       await registerMergeRequestRoutes(i, {
         repositoryService: new RepositoryService(repoRepo),
         branchRepo,

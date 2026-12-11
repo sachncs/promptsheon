@@ -6,6 +6,7 @@ import type { MergeRequestRepo } from '../repos/mr.js';
 import type { RepositoryService } from '../application/repository-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
+import { organizationIdOf } from '../middleware/org-context.js';
 
 const OpenMRSchema = z.object({
   title: z.string().min(1).max(200),
@@ -45,7 +46,7 @@ export interface MRDeps {
 }
 
 function repositoryForRequest(repositoryService: RepositoryService, request: FastifyRequest, id: string) {
-  return repositoryService.get(id, request.orgContext?.orgId);
+  return repositoryService.get(id, organizationIdOf(request));
 }
 
 /**
@@ -191,7 +192,7 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'merge request not found' } });
     }
     const approvals = deps.mrRepo.listApprovals(id).filter((a) => a.decision === 'approve');
-    const repo = deps.repositoryService.get(mr.repositoryId, request.orgContext?.orgId);
+    const repo = deps.repositoryService.get(mr.repositoryId, organizationIdOf(request));
     if (!repo) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
     if (approvals.length < repo.minApprovers) {
       return reply.code(422).send({

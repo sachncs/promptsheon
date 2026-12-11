@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Repository, branch, tag, contents, commit and merge-request routes served
+  any organization's repositories to a caller without a member context,
+  which included every agent (SVID) credential: the lookup fell back to an
+  unscoped query. They are now always scoped to the caller's organization,
+  an agent's included, and refuse a caller without one. The API-key list and
+  revoke routes no longer fall back to every tenant's keys either.
 - `POST /api/bootstrap/llm` and `/api/bootstrap/validate-llm` were open to
   anyone after onboarding, so a caller who could reach the server could
   replace its model provider and key, or make it probe arbitrary model
