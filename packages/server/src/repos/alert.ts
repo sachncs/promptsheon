@@ -30,6 +30,8 @@ const AlertRowSchema = z.object({
   acknowledged_by: z.string().nullable(),
 });
 
+const OrganizationRowSchema = z.object({ organization_id: z.string() });
+
 function toAlertRule(row: unknown): AlertRule {
   const value = AlertRuleRowSchema.parse(row);
   return {
@@ -135,6 +137,27 @@ export class AlertRepo {
   /** Deletes the organization's rule; false when it does not exist in that organization. */
   deleteRuleInOrg(id: string, organizationId: string): boolean {
     return this.db.prepare('DELETE FROM alert_rules WHERE id = ? AND organization_id = ?').run(id, organizationId).changes > 0;
+  }
+
+  /** Every enabled rule of every organization, for the evaluator's sweep. */
+  listEnabledRules(): Array<{ organizationId: string; rule: AlertRule }> {
+    return this.db.prepare('SELECT * FROM alert_rules WHERE enabled = 1 AND organization_id IS NOT NULL ORDER BY organization_id, created_at, id')
+      .all()
+      .map((row) => ({ organizationId: OrganizationRowSchema.parse(row).organization_id, rule: toAlertRule(row) }));
+  }
+
+  /** The rule's alert that is still active in the organization, or null. */
+  findActiveAlertForRuleInOrg(ruleId: string, organizationId: string): Alert | null {
+    const row = this.db.prepare("SELECT * FROM alerts WHERE rule_id = ? AND organization_id = ? AND status = 'active' ORDER BY triggered_at DESC, id LIMIT 1")
+      .get(ruleId, organizationId);
+    return row ? toAlert(row) : null;
+  }
+
+  /** Marks the organization's active alert resolved; null when it is not active there. */
+  resolveAlertInOrg(id: string, organizationId: string): Alert | null {
+    const result = this.db.prepare("UPDATE alerts SET status = 'resolved', resolved_at = ? WHERE id = ? AND organization_id = ? AND status = 'active'")
+      .run(new Date().toISOString(), id, organizationId);
+    return result.changes > 0 ? this.findAlertByIdInOrg(id, organizationId) : null;
   }
 
   /** The organization's alerts, optionally filtered by status. */

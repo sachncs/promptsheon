@@ -46,6 +46,15 @@ describe('alert rules and alerts across organizations', () => {
     return (response.json() as { id: string }).id;
   }
 
+  it('refuses a rule of a type nothing evaluates, on create and on update', async () => {
+    const id = await createRuleAs(asA);
+    const created = await app.inject({ method: 'POST', url: '/api/alert-rules', payload: { ...RULE, type: 'queue-depth' } });
+    expect(created.statusCode).toBe(422);
+    const changed = await app.inject({ method: 'PUT', url: `/api/alert-rules/${id}`, payload: { type: 'queue-depth' } });
+    expect(changed.statusCode).toBe(422);
+    expect(repo.findRuleByIdInOrg(id, 'org-a')?.type).toBe('latency');
+  });
+
   it('lists only the caller organization\'s rules', async () => {
     await createRuleAs(asA);
     caller = asB;

@@ -1526,6 +1526,7 @@
     }
   ],
   "applicationServices": [
+    "packages/server/src/application/alert-evaluator.ts",
     "packages/server/src/application/audit-replication-service.ts",
     "packages/server/src/application/canary-rollback-service.ts",
     "packages/server/src/application/canary-rotation-service.ts",
@@ -1567,6 +1568,7 @@
   "repositories": [
     "packages/server/src/repos/agent-identity.ts",
     "packages/server/src/repos/agent-specification.ts",
+    "packages/server/src/repos/alert-signal.ts",
     "packages/server/src/repos/alert.ts",
     "packages/server/src/repos/api-key.ts",
     "packages/server/src/repos/base.ts",
@@ -2134,6 +2136,7 @@
     "packages/server/src/agents/utils.ts"
   ],
   "schedulersAndJobs": [
+    "packages/server/src/scheduler/alert-rule-monitor.ts",
     "packages/server/src/scheduler/canary-rollback-monitor.ts",
     "packages/server/src/scheduler/cron.ts",
     "packages/server/src/scheduler/release-schedules.ts",

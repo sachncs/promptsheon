@@ -12,16 +12,24 @@ import { EmptyState } from '@/components/brand/empty-state';
 import { ThemedSelect } from '@/components/brand/themed-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import type { AlertRuleType } from '@promptsheon/shared';
 import { Badge } from '@/components/ui/badge';
 import { QueryError } from '@/components/brand/query-error';
 
+/** Every rule type the server evaluates, with what its threshold means and a sensible starting value. */
 const TYPE_OPTIONS = [
-  { value: 'eval-regression', label: 'Eval regression' },
-  { value: 'latency', label: 'Latency' },
-  { value: 'error-rate', label: 'Error rate' },
-  { value: 'approval-window', label: 'Approval window' },
-  { value: 'canary-drift', label: 'Canary drift' },
-] as const;
+  { value: 'eval-regression', label: 'Eval regression', threshold: '0.85', hint: 'Fires when a canary or active release scores below this on its newest evaluation (0–1).' },
+  { value: 'canary-drift', label: 'Canary drift', threshold: '0.1', hint: 'Fires when a canary scores more than this below the active release it would replace.' },
+  { value: 'error-rate', label: 'Error rate', threshold: '0.2', hint: 'Fires when more than this share of runs (0–1) failed within the window.' },
+  { value: 'latency', label: 'Latency', threshold: '30000', hint: 'Fires when the p95 run duration within the window exceeds this many milliseconds.' },
+  { value: 'queue-age', label: 'Queue age', threshold: '60', hint: 'Fires when a job due to start has waited longer than this many seconds. The window is not used.' },
+  { value: 'spend-burn', label: 'Spend burn', threshold: '5', hint: 'Fires when model spend within the window exceeds this many US dollars.' },
+  { value: 'watchdog-trip', label: 'Watchdog trips', threshold: '0', hint: 'Fires when a watchdog stopped part of more than this many runs within the window.' },
+  { value: 'context-loss', label: 'Context loss', threshold: '0', hint: 'Fires when nodes lost context, retried or had tool output cut more than this many times within the window.' },
+  { value: 'approval-window', label: 'Approval window', threshold: '0', hint: 'Fires when a release has waited in review for longer than the window. The threshold is not used.' },
+] as const satisfies ReadonlyArray<{ value: AlertRuleType; label: string; threshold: string; hint: string }>;
+
+type RuleType = typeof TYPE_OPTIONS[number]['value'];
 
 const SEVERITY_OPTIONS = ['info', 'warning', 'critical'] as const;
 
@@ -36,7 +44,8 @@ export default function AlertRulesPage() {
   const rows: AlertRule[] = rules.data ?? [];
 
   const [name, setName] = useState('');
-  const [type, setType] = useState<typeof TYPE_OPTIONS[number]['value']>('eval-regression');
+  const [type, setType] = useState<RuleType>('eval-regression');
+  const selected = TYPE_OPTIONS.find((option) => option.value === type) ?? TYPE_OPTIONS[0];
   const [severity, setSeverity] = useState<typeof SEVERITY_OPTIONS[number]>('warning');
   const [threshold, setThreshold] = useState('0.85');
   const [window, setWindow] = useState('120');
@@ -57,7 +66,7 @@ export default function AlertRulesPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['alert-rules'] });
       setName('');
-      setThreshold('0.85');
+      setThreshold(selected.threshold);
       setWindow('120');
     },
   });
@@ -75,11 +84,11 @@ export default function AlertRulesPage() {
       <PageHeader
         eyebrow="Release"
         title="Alert rules"
-        subtitle="Define when alerts fire: eval regression thresholds, latency, error rate, approval-window breaches."
+        subtitle="Define when alerts fire: eval regressions, canary drift, error rate, latency, spend, watchdog trips and approval-window breaches."
       />
 
       <Surface>
-        <SurfaceHeader title="New rule" description="Fires once per window when condition holds." />
+        <SurfaceHeader title="New rule" description="Rules are checked every minute. A rule raises one alert while its condition holds and resolves it when the condition clears." />
         <div className="grid gap-3 sm:grid-cols-5">
           <div className="sm:col-span-2">
             <label className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
@@ -95,7 +104,12 @@ export default function AlertRulesPage() {
             <div className="mt-2">
               <ThemedSelect
                 value={type}
-                onValueChange={(v) => setType(v as typeof TYPE_OPTIONS[number]['value'])}
+                onValueChange={(v) => {
+                  const option = TYPE_OPTIONS.find((candidate) => candidate.value === v);
+                  if (!option) return;
+                  setType(option.value);
+                  setThreshold(option.threshold);
+                }}
                 options={TYPE_OPTIONS.map((t) => ({ value: t.value, label: t.label }))}
                 ariaLabel="Alert type"
                 triggerClassName="w-full"
@@ -132,7 +146,8 @@ export default function AlertRulesPage() {
               className="mt-2 font-mono"
             />
           </div>
-          <div className="col-span-4 flex items-end justify-end">
+          <p className="col-span-3 self-end text-xs text-text-muted" data-testid="rule-type-hint">{selected.hint}</p>
+          <div className="flex items-end justify-end">
             <Button onClick={() => create.mutate()} disabled={!name || create.isPending}>
               <Plus className="mr-1.5 size-3.5" />
               {create.isPending ? 'Creating…' : 'Create rule'}

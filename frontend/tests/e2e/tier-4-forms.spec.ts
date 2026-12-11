@@ -87,6 +87,48 @@ test.describe('tier 4: forms submit and rows appear', () => {
     await expect(page.locator('h1', { hasText: 'Projects' })).toBeVisible();
   });
 
+  test('alert rules: a new rule type explains its threshold and is created', async ({ page, baseURL }) => {
+    if (!baseURL) throw new Error('baseURL not provided');
+
+    const { userId, orgId, apiKey } = await bootstrap();
+
+    await page.goto('/');
+    await establishBrowserSession(page, apiKey);
+    await page.evaluate(
+      ([u, o, key]) => {
+        window.localStorage.setItem(
+          'promptsheon:session:v1',
+          JSON.stringify({
+            userId: u,
+            userName: 'T4',
+            userEmail: 't4@promptsheon.test',
+            orgId: o,
+            orgName: 'T4 Org',
+            apiKey: key,
+            completedAt: new Date().toISOString(),
+          }),
+        );
+      },
+      [userId, orgId, apiKey],
+    );
+    await page.reload();
+    await page.goto('/app/alerts/rules');
+    const ruleName = `spend-${Date.now()}`;
+    await page.getByPlaceholder('eval-score-drop').fill(ruleName);
+    await page.getByRole('combobox', { name: 'Alert type' }).click();
+    await page.getByRole('option', { name: 'Spend burn' }).click();
+    await expect(page.getByTestId('rule-type-hint')).toHaveText(/model spend within the window exceeds this many US dollars/);
+
+    const createResponse = page.waitForResponse(
+      (response) => response.request().method() === 'POST' && response.url().endsWith('/api/alert-rules'),
+    );
+    await page.getByRole('button', { name: /create rule/i }).click();
+    const created = await createResponse;
+    expect(created.status()).toBe(201);
+    expect(await created.json()).toMatchObject({ name: ruleName, type: 'spend-burn', threshold: 5 });
+    await expect(page.getByText(ruleName)).toBeVisible({ timeout: 10_000 });
+  });
+
   test('api-keys: create key and list', async ({ page, baseURL }) => {
     if (!baseURL) throw new Error('baseURL not provided');
 

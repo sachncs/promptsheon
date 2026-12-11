@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { validateRegexPattern } from './regex-safety.js';
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS, LLM_PROVIDERS } from './types/config.js';
+import { ALERT_RULE_TYPES } from './types/alert.js';
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 import { RELATION_TYPES, isValidActor, isValidConceptId } from './knowledge/okf.js';
 
@@ -336,7 +337,7 @@ export const CreateEvalRunSchema = z.object({
 /** Zod schema validating the request body that creates an alert rule. */
 export const CreateAlertRuleSchema = z.object({
   name: z.string().min(1).max(255),
-  type: z.string().min(1),
+  type: z.enum(ALERT_RULE_TYPES),
   severity: z.enum(['info', 'warning', 'critical']),
   enabled: z.boolean().default(true),
   threshold: z.number().default(0),

@@ -77,21 +77,28 @@ backlog.
 
 ## Alerting baseline
 
-Configure alert rules for the operational summary and execution queue with
-thresholds appropriate to the organization. The minimum production baseline
-is:
+Alert rules are created on **Alerts → Rules** (or `POST /api/alert-rules`) and
+evaluated by the server every minute. A rule raises one alert once its
+condition has held for the rule's `duration` seconds and resolves it when the
+condition clears; active alerts are listed on **Alerts → Active**. Each rule
+type measures one signal over the rule's `window` (seconds, default 300):
 
-| Signal | Starting threshold | Response |
-| --- | ---: | --- |
-| Queue age | 60 s | inspect worker capacity and provider latency |
-| Error rate | 5% over 5 min | inspect the evidence failure events and provider/model split |
-| Average latency | 2 s over 5 min | inspect model, tool, and guardrail spans |
-| Cost spike | 2× seven-day baseline | check routing changes and token budgets |
-| Evidence lag/drops | any sustained drop or writer failure | inspect sink metrics and database throughput |
+| Rule type | Measure | Fires when | Starting threshold | Response |
+| --- | --- | --- | ---: | --- |
+| `queue-age` | wait of the oldest job due to start | above threshold (s) | 60 | inspect worker capacity and provider latency |
+| `error-rate` | share of finished runs that failed | above threshold (0–1) | 0.05 over 300 s | inspect the evidence failure events and provider/model split |
+| `latency` | p95 run duration | above threshold (ms) | 2000 over 300 s | inspect model, tool, and guardrail spans |
+| `spend-burn` | model spend booked | above threshold (USD) | your hourly budget over 3600 s | check routing changes and token budgets |
+| `watchdog-trip` | runs a watchdog stopped part of | above threshold (count) | 0 | open the run's trace; the `watchdog.tripped` evidence names the node and tool |
+| `context-loss` | context drops, retries and truncated tool output | above threshold (count) | 0 | open the run's trace; the `context.lost` evidence names what was lost |
+| `eval-regression` | newest completed evaluation of each canary or active release | below threshold (0–1) | 0.85 | review the release's evaluation before promoting |
+| `canary-drift` | canary score against the active release it replaces | drop above threshold | 0.1 | hold or roll back the canary |
+| `approval-window` | releases waiting in review | older than the window | window 86400 s | chase the reviewers |
 
-These are starting thresholds, not universal SLOs. Alert rule changes should
-be reviewed with the owning team and recorded with the release or incident
-that motivated them.
+Evidence writer drops and write failures are counted by the evidence sink,
+not measured by an alert rule. These are starting thresholds, not universal
+SLOs. Alert rule changes should be reviewed with the owning team and recorded
+with the release or incident that motivated them.
 
 ## Verification checklist
 

@@ -20,6 +20,9 @@ import { MutationPromotionService } from './application/mutation-promotion-servi
 import { MutationEvaluationService } from './application/mutation-evaluation-service.js';
 import { CanaryRollbackService } from './application/canary-rollback-service.js';
 import { CanaryRollbackMonitor } from './scheduler/canary-rollback-monitor.js';
+import { AlertRuleMonitor } from './scheduler/alert-rule-monitor.js';
+import { AlertEvaluator } from './application/alert-evaluator.js';
+import { AlertSignalRepo } from './repos/alert-signal.js';
 import { SelfEvolveMonitor } from './scheduler/self-evolve-monitor.js';
 import { buildSelfEvolveScheduleHandler } from './scheduler/self-evolve-schedule.js';
 import { buildEvalScheduleHandler, buildReleaseRotationScheduleHandler } from './scheduler/release-schedules.js';
@@ -149,6 +152,10 @@ async function main() {
   const app = Fastify({ loggerInstance, bodyLimit: 2_097_152 });
   let acceptingTraffic = true;
   const canaryRollbackMonitor = new CanaryRollbackMonitor(repos.release, canaryRollbackService, app.log);
+  const alertRuleMonitor = new AlertRuleMonitor(
+    new AlertEvaluator(repos.alert, new AlertSignalRepo(db), repos.eval, repos.release, app.log),
+    app.log,
+  );
 
   if (config.server.fipsMode) {
     app.log.warn('PROMPTSHEON_FIPS_MODE=true — audit chain requires a FIPS-validated Node build');
@@ -577,6 +584,7 @@ async function main() {
   }));
   scheduler.start();
   canaryRollbackMonitor.start();
+  alertRuleMonitor.start();
   selfEvolveMonitor.start();
 
   const port = config.server.port;
@@ -592,6 +600,7 @@ async function main() {
     app.log.info({ event: 'server.stopping', signal }, 'server.stopping');
     scheduler.stop();
     canaryRollbackMonitor.stop();
+    alertRuleMonitor.stop();
     selfEvolveMonitor.stop();
     // Running cycles and jobs record their outcome before the database closes.
     await Promise.all([selfEvolve.stop(), durableWorker.stop()]);
