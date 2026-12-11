@@ -266,6 +266,14 @@ export class ExecutionJobRepo {
     return result.changes === 1;
   }
 
+  /** Whether the attempt fenced by `lease` still runs the job (it was not cancelled, finished or taken over). */
+  holdsLease(organizationId: string, id: string, lease: ExecutionLease): boolean {
+    return this.db.prepare(`
+      SELECT 1 FROM execution_jobs
+      WHERE organization_id = ? AND id = ? AND state = 'running' AND lease_owner = ? AND attempts = ?
+    `).get(organizationId, id, lease.owner, lease.attempt) !== undefined;
+  }
+
   cancel(organizationId: string, id: string): ExecutionJob {
     const current = this.get(organizationId, id);
     if (['cancelled', 'completed', 'failed', 'timed-out'].includes(current.state)) return current;

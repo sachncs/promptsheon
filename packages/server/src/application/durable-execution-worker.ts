@@ -19,8 +19,18 @@ export interface ExecutionWorkerOptions {
   shutdownTimeoutMs?: number;
   maxBackoffMs: number;
   maxConcurrencyPerOrganization?: number;
+  /**
+   * How often a running attempt checks, with one read, that it still holds
+   * its job. A cancellation or takeover made by another process is noticed
+   * within this interval instead of at the next lease renewal. Defaults to
+   * one second, and never exceeds a third of the lease.
+   */
+  ownershipCheckMs?: number;
   random?: () => number;
 }
+
+/** Default interval of the ownership check of a running attempt. */
+const DEFAULT_OWNERSHIP_CHECK_MS = 1_000;
 
 /**
  * Port the worker calls to run one claimed job. A thrown {@link ExecutionWorkError} decides whether
@@ -93,6 +103,9 @@ export class DurableExecutionWorker {
       throw new Error('shutdownTimeoutMs must be positive');
     }
     if (!Number.isSafeInteger(options.maxBackoffMs) || options.maxBackoffMs < 0) throw new Error('maxBackoffMs must be non-negative');
+    if (options.ownershipCheckMs !== undefined && (!Number.isSafeInteger(options.ownershipCheckMs) || options.ownershipCheckMs < 1)) {
+      throw new Error('ownershipCheckMs must be positive');
+    }
     if (options.maxConcurrencyPerOrganization !== undefined &&
       (!Number.isInteger(options.maxConcurrencyPerOrganization) || options.maxConcurrencyPerOrganization < 1)) {
       throw new Error('maxConcurrencyPerOrganization must be positive');
@@ -164,6 +177,17 @@ export class DurableExecutionWorker {
         controller.abort();
       }
     }, Math.max(1, Math.floor(this.options.leaseMs / 3)));
+    // Renewing is a write, so it runs rarely; this read runs often, so a
+    // cancellation from another process stops the attempt (and its tool
+    // calls) within about a second.
+    const ownershipCheck = setInterval(() => {
+      if (this.stopping || controller.signal.aborted) return;
+      try {
+        if (!this.jobs.holdsLease(job.organizationId, job.id, lease)) controller.abort();
+      } catch {
+        controller.abort();
+      }
+    }, Math.max(1, Math.min(this.options.ownershipCheckMs ?? DEFAULT_OWNERSHIP_CHECK_MS, Math.floor(this.options.leaseMs / 3))));
     try {
       const result = await this.handler.run(job, {
         signal: controller.signal,
@@ -209,6 +233,7 @@ export class DurableExecutionWorker {
     } finally {
       clearTimeout(timeout);
       clearInterval(heartbeat);
+      clearInterval(ownershipCheck);
       this.controllers.delete(job.id);
     }
   }

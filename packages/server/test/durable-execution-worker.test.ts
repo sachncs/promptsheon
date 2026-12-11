@@ -82,6 +82,32 @@ describe('DurableExecutionWorker', () => {
     expect(checkpoints.list(job.id).map((checkpoint) => checkpoint.output)).toEqual(['live']);
   });
 
+  it('stops an attempt soon after another process cancels its job', async () => {
+    const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: hash('remote-cancel'), inputJson: '{}', idempotencyKey: 'remote-cancel' });
+    let abortedAt = 0;
+    const worker = new DurableExecutionWorker(jobs, {
+      run: async (_claimed, context) => new Promise((resolve) => {
+        context.signal.addEventListener('abort', () => { abortedAt = Date.now(); resolve({}); });
+      }),
+    }, { workerId: 'worker-1', maxConcurrency: 1, pollMs: 2, leaseMs: 300_000, ownershipCheckMs: 10, maxBackoffMs: 1, random: () => 0 });
+    worker.start();
+    await waitFor(() => jobs.get('org1', job.id).state === 'running');
+
+    // Another process cancels through its own repo; this worker's in-memory controller is not involved.
+    const cancelledAt = Date.now();
+    new ExecutionJobRepo(db).cancel('org1', job.id);
+    await waitFor(() => abortedAt > 0);
+    await worker.stop();
+
+    expect(abortedAt - cancelledAt).toBeLessThan(250);
+    expect(jobs.get('org1', job.id).state).toBe('cancelled');
+  });
+
+  it('rejects a non-positive ownership check interval', () => {
+    const base = { workerId: 'worker-1', maxConcurrency: 1, pollMs: 2, leaseMs: 500, maxBackoffMs: 1 };
+    expect(() => new DurableExecutionWorker(jobs, { run: async () => ({}) }, { ...base, ownershipCheckMs: 0 })).toThrow('ownershipCheckMs');
+  });
+
   it('refuses the result of a superseded attempt that finishes without checkpointing', async () => {
     const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: hash('late'), inputJson: '{}', idempotencyKey: 'late' });
     let takeOver!: () => void;

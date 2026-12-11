@@ -89,6 +89,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments are refused, and spend is accounted on every path.
 
 ### Fixed
+- Cancelling a durable execution that a worker in another process was
+  running took effect only at that worker's next lease renewal, up to about
+  100 seconds later, and the agent kept calling tools meanwhile. A running
+  attempt now checks every second that it still holds its job and stops as
+  soon as it is cancelled or taken over.
 - Capping a long tool output or error message could cut an emoji or other
   astral character in half, leaving a lone surrogate that strict JSON and
   UTF-8 encoders, model APIs among them, reject. Truncation now keeps
