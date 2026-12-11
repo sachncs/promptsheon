@@ -81,6 +81,39 @@ export function requireRole(allowedRoles: OrgRole[]) {
   };
 }
 
+/** Methods that only read. */
+const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Routes a viewer may call with a writing method: signing in and out, and
+ * calls that only compute an answer from their input without changing state
+ * or spending on a model.
+ */
+export const VIEWER_WRITE_ROUTES: ReadonlySet<string> = new Set([
+  '/api/auth/session',
+  '/api/auth/logout',
+  '/api/eval/calibrate',
+  '/api/manifests/validate',
+  '/api/permissions/simulate',
+  '/api/workspaces/:workspaceId/agent-specifications/diff',
+  '/api/workspaces/:workspaceId/agent-specifications/validate',
+]);
+
+/**
+ * Keeps viewers read-only across every route. A member whose role in the
+ * organization is `viewer` may read, but any request that could change state
+ * or spend is refused with 403 unless its route is in `allowed`. Requests
+ * with no organization member (sign-in, signed webhooks) are left to their
+ * own checks. Install after {@link orgContextMiddleware}.
+ */
+export function viewerReadOnly(allowed: ReadonlySet<string> = VIEWER_WRITE_ROUTES) {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    if (request.orgContext?.role !== 'viewer' || READ_METHODS.has(request.method)) return;
+    if (allowed.has(request.routeOptions.url ?? '')) return;
+    return reply.code(403).send({ error: { code: 'INSUFFICIENT_ROLE', message: 'viewers have read-only access' } });
+  };
+}
+
 /**
  * Returns the request's organization context. Throws when authentication did not establish one, so
  * a handler can never run unscoped.

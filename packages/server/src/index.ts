@@ -10,7 +10,7 @@ import { buildRepos, type Repos } from './repos/factory.js';
 import { registerRoutes } from './routes/index.js';
 import { registerErrorHandler } from './routes/error-handler.js';
 import { authMiddleware } from './middleware/index.js';
-import { orgContextMiddleware } from './middleware/org-context.js';
+import { orgContextMiddleware, viewerReadOnly } from './middleware/org-context.js';
 import { SseHub } from './sse/hub.js';
 import { SettingsResolver } from './settings/resolver.js';
 import { AuditChain } from './audit/chain.js';
@@ -408,6 +408,7 @@ async function main() {
     membershipRepo: repos.membership,
     systemOrganizationId: () => repos.org.findLatest()?.id,
   }));
+  app.addHook('preHandler', viewerReadOnly());
   app.addHook('preHandler', createPrincipalRateLimitHook(app, rateLimitPerMinute));
 
   registerErrorHandler(app);
