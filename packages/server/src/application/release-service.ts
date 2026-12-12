@@ -43,6 +43,11 @@ export class ReleasePromotionConflictError extends Error {
 export interface ReleaseServiceDependencies {
   createId?: () => string;
   now?: () => string;
+  /**
+   * Told of each release that becomes a candidate (moves to `review`), after
+   * the move is recorded. It must not throw; red teaming starts here.
+   */
+  onCandidate?: (release: Release, organizationId: string) => void;
 }
 
 /** Input required to transition a release in an organization. */
@@ -129,6 +134,7 @@ export function approvalGate(
 export class ReleaseService {
   private readonly createId: () => string;
   private readonly now: () => string;
+  private readonly onCandidate: ((release: Release, organizationId: string) => void) | undefined;
 
   constructor(
     private readonly repo: ReleaseStore,
@@ -140,6 +146,7 @@ export class ReleaseService {
   ) {
     this.createId = dependencies.createId ?? randomUUID;
     this.now = dependencies.now ?? (() => new Date().toISOString());
+    this.onCandidate = dependencies.onCandidate;
   }
 
   /** Transition a release and record its history and audit event. */
@@ -212,6 +219,7 @@ export class ReleaseService {
       resourceKind: 'release',
       resourceId: input.releaseId,
     });
+    if (input.to === 'review') this.onCandidate?.(updated, input.organizationId);
     return updated;
   }
 }

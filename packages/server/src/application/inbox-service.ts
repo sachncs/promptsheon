@@ -1,4 +1,5 @@
 import type { ExecutionJob } from '../repos/execution-job.js';
+import type { RedTeamFinding } from '../repos/red-team.js';
 
 /** Most inbox items one read returns. */
 export const MAX_INBOX_ITEMS = 200;
@@ -18,6 +19,28 @@ export interface PausedRunItem {
   agentHash: string | null;
 }
 
+/** An attack that got through an agent's defenses, waiting for a person to acknowledge it. */
+export interface RedTeamFindingItem extends Omit<RedTeamFinding, 'status' | 'decidedBy' | 'decidedAt'> {
+  kind: 'red-team-finding';
+}
+
+/** Anything waiting on a person. */
+export type InboxItem = PausedRunItem | RedTeamFindingItem;
+
+/** The red-team findings the inbox shows and settles. */
+export interface FindingQueue {
+  openFindings(organizationId: string, limit: number): RedTeamFinding[];
+  acknowledge(organizationId: string, id: string, userId: string): boolean;
+}
+
+/** Raised when an organization has no open finding of an id. */
+export class FindingNotOpenError extends Error {
+  constructor(id: string) {
+    super(`no open red-team finding ${id}`);
+    this.name = 'FindingNotOpenError';
+  }
+}
+
 /** A person's decision on a paused run. */
 export type PausedRunDecision = 'resume' | 'cancel';
 
@@ -33,14 +56,39 @@ export interface DecisionAudit {
 }
 
 /**
- * What waits on a person in an organization: runs a watchdog paused. Every
- * decision is written to the audit chain with who made it.
+ * What waits on a person in an organization: runs a watchdog paused, and
+ * attacks that got through an agent's defenses. Every decision is written
+ * to the audit chain with who made it.
  */
 export class InboxService {
-  constructor(private readonly queue: PausedRunQueue, private readonly audit: DecisionAudit) {}
+  constructor(private readonly queue: PausedRunQueue, private readonly audit: DecisionAudit, private readonly findings?: FindingQueue) {}
 
-  /** The organization's open items, most recently paused first. */
-  list(organizationId: string): PausedRunItem[] {
+  /** The organization's open items, newest first. */
+  list(organizationId: string): InboxItem[] {
+    const findings: InboxItem[] = (this.findings?.openFindings(organizationId, MAX_INBOX_ITEMS) ?? [])
+      .map(({ status: _status, decidedBy: _decidedBy, decidedAt: _decidedAt, ...finding }) => ({ kind: 'red-team-finding', ...finding }));
+    const at = (item: InboxItem): string => (item.kind === 'paused-run' ? item.pausedAt ?? item.createdAt : item.createdAt);
+    return [...this.pausedRuns(organizationId), ...findings].sort((left, right) => at(right).localeCompare(at(left))).slice(0, MAX_INBOX_ITEMS);
+  }
+
+  /**
+   * Acknowledge an open red-team finding of the organization and audit it.
+   *
+   * @throws FindingNotOpenError when the organization has no open finding of that id.
+   */
+  acknowledgeFinding(organizationId: string, id: string, userId: string): void {
+    if (!this.findings?.acknowledge(organizationId, id, userId)) throw new FindingNotOpenError(id);
+    this.audit.append({
+      userId,
+      action: 'red-team.finding.acknowledged',
+      resource: 'red-team finding',
+      details: JSON.stringify({ organizationId }),
+      resourceKind: 'red-team-finding',
+      resourceId: id,
+    });
+  }
+
+  private pausedRuns(organizationId: string): PausedRunItem[] {
     return this.queue.listPaused(organizationId, MAX_INBOX_ITEMS).map(({ job, pausedAt }) => ({
       kind: 'paused-run',
       id: job.id,

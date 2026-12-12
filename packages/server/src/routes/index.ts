@@ -53,6 +53,7 @@ import { registerVaultRoutes, type VaultRouteDeps } from './vault.js';
 import { registerFallbackRouteDoc, registerOpenApiRoutes } from '../openapi.js';
 import { registerRetentionRoutes, type RetentionRouteDeps } from './retention.js';
 import { registerRedteamRoutes, type RedteamDeps } from './redteam.js';
+import { registerRedTeamRoutes, type RedTeamRouteDeps } from './red-team.js';
 import { registerExperimentRoutes, type ExperimentDeps } from './experiment.js';
 import { registerIncidentRoutes, type IncidentDeps } from './incident.js';
 import { registerOrgSettingsRoutes, type OrgSettingsRouteDeps } from './org-settings.js';
@@ -203,6 +204,7 @@ export interface AppDeps {
   vaultDeps: VaultRouteDeps;
   retentionDeps: RetentionRouteDeps;
   redteamDeps: RedteamDeps;
+  redTeamDeps: RedTeamRouteDeps;
   experimentDeps: ExperimentDeps;
   incidentDeps: IncidentDeps;
   orgSettingsDeps: OrgSettingsRouteDeps;
@@ -404,6 +406,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerOpenApiRoutes(app);
   registerRetentionRoutes(app, deps.retentionDeps);
   registerRedteamRoutes(app, deps.redteamDeps);
+  registerRedTeamRoutes(app, deps.redTeamDeps);
   registerExperimentRoutes(app, deps.experimentDeps);
   registerIncidentRoutes(app, deps.incidentDeps);
   registerOrgSettingsRoutes(app, deps.orgSettingsDeps);
@@ -452,6 +455,6 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     allowUnpricedModels: deps.allowUnpricedModels,
   });
   registerExecutionJobRoutes(app, { service: deps.durableExecutionService, workspaceRepo: deps.workspaceRepo });
-  registerInboxRoutes(app, new InboxService(deps.durableExecutionService, deps.auditChain));
+  registerInboxRoutes(app, new InboxService(deps.durableExecutionService, deps.auditChain, deps.redTeamDeps.store));
   registerPermissionRoutes(app, deps.permissionSimulator);
 }

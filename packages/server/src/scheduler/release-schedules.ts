@@ -3,6 +3,7 @@ import { detectScoreDrift } from '../evaluation/score-drift.js';
 import type { CanaryRotationOutcome } from '../application/canary-rotation-service.js';
 import type { ReleaseEvaluationOutcome } from '../application/release-evaluation-runner.js';
 import type { ScheduleHandler } from './scheduler.js';
+import { CampaignRefusedError, type RedTeamService } from '../application/red-team-service.js';
 
 type Logger = { info(data: Record<string, unknown>, message: string): void };
 
@@ -72,5 +73,40 @@ export function buildReleaseRotationScheduleHandler(deps: ReleaseRotationSchedul
     const organizationId = organizationOf(deps, schedule);
     const outcome = deps.rotations.rotate(schedule.releaseId, organizationId, schedule.id);
     deps.logger.info({ scheduleId: schedule.id, releaseId: schedule.releaseId, ...outcome }, 'scheduled release rotation finished');
+  };
+}
+
+/** Collaborators of {@link buildRedTeamScheduleHandler}. */
+export interface RedTeamScheduleDeps extends ReleaseScheduleDeps {
+  releases: { findByIdInOrg(id: string, organizationId: string): { capabilityVersionId: string | null } | null };
+  redTeam: Pick<RedTeamService, 'start' | 'settled'>;
+}
+
+/**
+ * Handler for `red-team` schedules: runs a campaign against the schedule's
+ * release, with the defenses on, and waits for it to end. A campaign already
+ * running for the release's version is skipped; a release with no capability
+ * version throws so the scheduler reports it.
+ */
+export function buildRedTeamScheduleHandler(deps: RedTeamScheduleDeps): ScheduleHandler {
+  return async (schedule) => {
+    const organizationId = organizationOf(deps, schedule);
+    const release = deps.releases.findByIdInOrg(schedule.releaseId, organizationId);
+    if (!release?.capabilityVersionId) throw new Error(`schedule ${schedule.id} names a release with no capability version to red-team`);
+    let campaignId: string;
+    try {
+      campaignId = deps.redTeam.start({
+        organizationId, capabilityVersionId: release.capabilityVersionId, releaseId: schedule.releaseId,
+        trigger: 'schedule', trials: 1, withBaseline: false, createdBy: `schedule:${schedule.id}`,
+      }).id;
+    } catch (error) {
+      if (error instanceof CampaignRefusedError && error.reason === 'already-running') {
+        deps.logger.info({ scheduleId: schedule.id, releaseId: schedule.releaseId }, 'scheduled red-team campaign skipped: one is already running');
+        return;
+      }
+      throw error;
+    }
+    await deps.redTeam.settled(campaignId);
+    deps.logger.info({ scheduleId: schedule.id, releaseId: schedule.releaseId, campaignId }, 'scheduled red-team campaign ended');
   };
 }

@@ -27,7 +27,10 @@ import { AlertSignalRepo } from './repos/alert-signal.js';
 import { InstallMetricsRepo } from './repos/install-metrics.js';
 import { SelfEvolveMonitor } from './scheduler/self-evolve-monitor.js';
 import { buildSelfEvolveScheduleHandler } from './scheduler/self-evolve-schedule.js';
-import { buildEvalScheduleHandler, buildReleaseRotationScheduleHandler } from './scheduler/release-schedules.js';
+import { buildEvalScheduleHandler, buildRedTeamScheduleHandler, buildReleaseRotationScheduleHandler } from './scheduler/release-schedules.js';
+import { RedTeamService } from './application/red-team-service.js';
+import { RedTeamHarness } from './redteam/harness.js';
+import { ATTACKER_MAX_TOKENS, AttackerAgent, RED_TEAM_ATTACKER_CAPABILITY } from './agents/redteam/attacker.js';
 import { ReleaseEvaluationRunner } from './application/release-evaluation-runner.js';
 import { CanaryRotationService } from './application/canary-rotation-service.js';
 import { SELF_EVOLVE_HEARTBEAT_MS, SELF_EVOLVE_STALE_AFTER_MS, SelfEvolveService } from './application/self-evolve-service.js';
@@ -43,7 +46,7 @@ import { AutoEval } from './observability/auto-eval.js';
 import { SpendGate } from './hardening/cost-caps.js';
 import { EVAL_JUDGE_CAPABILITY } from './routes/eval.js';
 import { CostForecastService } from './analysis/forecast.js';
-import { CasStore, type AppConfig } from '@promptsheon/shared';
+import { CasStore, type AppConfig, type Release } from '@promptsheon/shared';
 import { setupObservability } from './observability/setup.js';
 import { importLegacySessionFiles } from './sessions/legacy-import.js';
 import { SnapshotStore } from './snapshots/store.js';
@@ -95,6 +98,8 @@ const DEFAULT_RATE_LIMIT_PER_MINUTE = 100;
 /** How long a run's events stay readable for a stream that resumes or replays it. */
 const RUN_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const COST_RECONCILIATION_INTERVAL_MS = 60 * 60 * 1000;
+/** Most one red-team attack run may spend; a campaign of the full library stays within a few dollars. */
+const RED_TEAM_MAX_COST_PER_ATTACK_USD = 0.25;
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -157,7 +162,9 @@ async function main() {
   const identityService = new IdentityService(agentIdentities);
 
   const auditChain = new AuditChain(db, config.server.fipsMode);
-  const releaseService = buildReleaseService(repos, auditChain);
+  // Red teaming starts on every release candidate; the service is built below, once the executor's parts exist.
+  let redTeamCandidate: ((release: Release, organizationId: string) => void) | undefined;
+  const releaseService = buildReleaseService(repos, auditChain, { onCandidate: (release, organizationId) => redTeamCandidate?.(release, organizationId) });
   const canaryRollbackService = new CanaryRollbackService(repos.release, repos.eval, auditChain);
   const mutationEvaluationService = new MutationEvaluationService(repos.mutationProposal, repos.evalSuite, repos.humanReview);
   // Widened to Fastify's logger type so the app keeps the default instance type the route modules accept.
@@ -265,6 +272,36 @@ async function main() {
   const chaosConfig = buildChaosConfig(config);
   const secretMarkers = serverSecretMarkers(config);
   const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy, evidence: evidenceSink, canaryStrings: secretMarkers, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
+  // Campaigns left running by a stopped server can never finish; say so instead of leaving them running.
+  const campaignsInterrupted = repos.redTeam.interruptRunning();
+  if (campaignsInterrupted > 0) app.log.warn({ campaignsInterrupted }, 'red-team campaigns interrupted by the last shutdown');
+  const redTeam = new RedTeamService({
+    store: repos.redTeam,
+    // Each attack runs on its own executor: sandboxed tools, in-memory evidence, and in baseline runs the input defenses off.
+    harness: new RedTeamHarness({
+      executorFor: ({ defenses, evidence, toolPolicy: policy }) => new ManifestGraphExecutor({
+        config, hub: sseHub, modelAdapter: new RouterModelAdapter(llmRouter), toolPolicy: policy, evidence, canaryStrings: secretMarkers, spendGate, logger: app.log, defenses,
+      }),
+      toolPolicy,
+      maxCostUsdPerAttack: RED_TEAM_MAX_COST_PER_ATTACK_USD,
+    }),
+    versions: repos.version,
+    datasets: repos.dataset,
+    // The attacker agent runs on the deployment's Claude model, billed to the organization red-teaming.
+    attackerFor: (organizationId) => (config.llm.defaultProvider === 'anthropic'
+      ? new AttackerAgent(strandsStructuredTransport(meteredClaudeModels(config, spendGate, organizationId, { capabilityId: RED_TEAM_ATTACKER_CAPABILITY, maxTokens: ATTACKER_MAX_TOKENS, purpose: 'red-team attacks' })(config.llm.defaultModel), 'red-team attacks'))
+      : undefined),
+    tool: (name) => toolRegistry.get(name),
+    logger: app.log,
+  });
+  redTeamCandidate = (release, organizationId) => {
+    if (!release.capabilityVersionId) return;
+    try {
+      redTeam.start({ organizationId, capabilityVersionId: release.capabilityVersionId, releaseId: release.id, trigger: 'release', trials: 1, withBaseline: false, createdBy: `release:${release.id}` });
+    } catch (error) {
+      app.log.warn({ releaseId: release.id, err: error }, 'red-team campaign for a release candidate did not start');
+    }
+  };
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider }, spend: spendGate });
   const durableExecution = new DurableExecutionService(
     repos.executionJob,
@@ -592,6 +629,7 @@ async function main() {
     },
     retentionDeps: { sweeper: retention, adminOnly },
     redteamDeps: { redteamRepo: repos.redteam, adminOnly },
+    redTeamDeps: { service: redTeam, store: repos.redTeam },
     experimentDeps: { experimentRepo: repos.experiment },
     incidentDeps: { incidentRepo: repos.incident },
     featureFlagRepo: repos.featureFlag,
@@ -639,6 +677,7 @@ async function main() {
     logger: app.log,
   }));
   scheduler.registerHandler('eval', buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: releaseEvaluations, history: repos.eval, alerts: sseHub, logger: app.log }));
+  scheduler.registerHandler('red-team', buildRedTeamScheduleHandler({ workspaces: repos.workspace, releases: repos.release, redTeam, logger: app.log }));
   scheduler.registerHandler('release-rotation', buildReleaseRotationScheduleHandler({
     workspaces: repos.workspace,
     rotations: new CanaryRotationService(repos.release, repos.eval, releaseService, auditChain),
@@ -665,7 +704,7 @@ async function main() {
     alertRuleMonitor.stop();
     selfEvolveMonitor.stop();
     // Running cycles and jobs record their outcome before the database closes.
-    await Promise.all([selfEvolve.stop(), durableWorker.stop()]);
+    await Promise.all([selfEvolve.stop(), durableWorker.stop(), redTeam.stop()]);
     retention.stop();
     sseHub.destroy();
     await app.close();

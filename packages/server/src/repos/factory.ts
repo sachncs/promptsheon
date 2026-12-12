@@ -21,6 +21,7 @@ import { UserAnalyticsRepo } from './user-analytics.js';
 import { TeamRepo, SsoConfigRepo } from './team.js';
 import { PromptScanRepo } from './prompt-scan.js';
 import { RedteamRepo } from './redteam.js';
+import { RedTeamStore } from './red-team.js';
 import { ExperimentRepo } from './experiment.js';
 import { IncidentRepo } from './incident.js';
 import { OrgSettingsRepo } from './org-settings.js';
@@ -89,6 +90,7 @@ export interface Repos {
   ssoConfig: SsoConfigRepo;
   promptScan: PromptScanRepo;
   redteam: RedteamRepo;
+  redTeam: RedTeamStore;
   experiment: ExperimentRepo;
   incident: IncidentRepo;
   orgSettings: OrgSettingsRepo;
@@ -165,6 +167,7 @@ export function buildRepos(db: Database.Database): Repos {
     ssoConfig: new SsoConfigRepo(db),
     promptScan: new PromptScanRepo(db),
     redteam: new RedteamRepo(db),
+    redTeam: new RedTeamStore(db),
     experiment: new ExperimentRepo(db),
     incident: new IncidentRepo(db),
     orgSettings: new OrgSettingsRepo(db),
