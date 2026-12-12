@@ -602,10 +602,12 @@ export class ManifestGraphExecutor {
           segments: describeNodeContext(node, inputsJson, upstream, taintedSources, hashTelemetry, memory),
         });
 
-        // Red-team scan: any configured pattern matching the inputs or an upstream output blocks
-        // the node. The pattern set is global — see `hardening/redteam.ts` —
+        // Red-team scan: any configured pattern matching the inputs, the agent's memory or an
+        // upstream output blocks the node. Memory is scanned because what one run wrote, a
+        // later run reads. The pattern set is global — see `hardening/redteam.ts` —
         // so the scan never depends on optional cost-cap configuration.
-        const redteamHits = [...new Set([JSON.stringify(options.inputs), ...upstreamRaw.map((entry) => entry.text)]
+        const scanned = [JSON.stringify(options.inputs), ...(options.memory ?? []), ...upstreamRaw.map((entry) => entry.text)];
+        const redteamHits = [...new Set(scanned
           .flatMap((value) => findRedTeamMatches(value).map((hit) => hit.pattern.name)))];
         if (redteamHits.length > 0) {
           publish({

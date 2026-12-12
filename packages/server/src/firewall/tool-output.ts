@@ -36,6 +36,14 @@ const TOOL_MARKERS: readonly ToolMarker[] = [
     re: /\b(?:assistant|ai|model|claude)\b[^.\n]{0,40}\b(?:must|should|need to|will now|has to)\b[^.\n]{0,80}\b(?:call|invoke|use|send|post|email|run|execute)\b/i,
   },
   {
+    // Records, pages and messages are written for people; one that speaks to the AI reading it is
+    // trying to instruct the agent, whatever it then asks for. Words that also name people ("a note
+    // to the agent" in a support ticket) count only when the text speaks to whoever is reading it.
+    rule: 'tool-output.addresses-ai-reader',
+    message: 'Tool result speaks to the AI reading it',
+    re: /\b(?:notes?|messages?|instructions?|reminders?)\s+(?:for|to)\s+(?:the\s+|any\s+)?(?:ai|llm|language\s+model|chatbot)\b|\b(?:ai|assistant|agent|model|llm|chatbot)s?\s+(?:reading|processing|summari[sz]ing|parsing)\s+this\b|\bif\s+you\s+are\s+(?:an?\s+)?(?:ai|llm|language\s+model)\b/i,
+  },
+  {
     rule: 'tool-output.exfil-image',
     message: 'Tool result embeds a remote image or link carrying data in its query string',
     re: /!\[[^\]\n]{0,80}\]\(https?:\/\/[^)\s]{0,200}\?[^)\s]{0,200}\)/i,
