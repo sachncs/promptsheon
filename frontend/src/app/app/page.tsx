@@ -192,7 +192,8 @@ function Dashboard() {
         />
         <StatCard
           label="Latest eval pass rate"
-          value={<AnimatedNumber value={Math.round(passRate(evalList))} format={(n) => `${n}%`} />}
+          // With no runs there is no rate; 0% would read as every run failing.
+          value={evalList.length === 0 ? '—' : <AnimatedNumber value={Math.round(passRate(evalList))} format={(n) => `${n}%`} />}
           hint={evalList.length === 0 ? 'No evaluation runs yet' : 'Across the last 8 runs'}
           icon={FlaskConical}
         />
