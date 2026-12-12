@@ -51,6 +51,28 @@ describe('the cases of a sealed dataset', () => {
     expect((await cases(openId)).statusCode).toBe(200);
   });
 
+  it.each(['editor', 'approver'] as const)('cannot be added to, removed or deleted by a %s, who may still change open datasets', async (role) => {
+    await build(role);
+    const [sealedCase] = new DatasetRepo(db).findCasesInOrg(sealedId, 'org-1')!;
+    const added = await app.inject({ method: 'POST', url: `/api/datasets/${sealedId}/cases`, payload: { inputs: '{"q":"planted"}', expected: '"x"' } });
+    expect(added.statusCode).toBe(403);
+    expect(added.json()).toEqual({ error: { code: 'DATASET_SEALED', message: 'only admins may change a sealed dataset' } });
+    expect((await app.inject({ method: 'DELETE', url: `/api/datasets/${sealedId}/cases/${sealedCase!.id}` })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'DELETE', url: `/api/datasets/${sealedId}` })).statusCode).toBe(403);
+    const sealed = new DatasetRepo(db);
+    expect(sealed.findByIdInOrg(sealedId, 'org-1')).not.toBeNull();
+    expect(sealed.findCasesInOrg(sealedId, 'org-1')!.map((item) => item.inputs)).toEqual(['{"q":"secret test"}']);
+
+    expect((await app.inject({ method: 'POST', url: `/api/datasets/${openId}/cases`, payload: { inputs: '{"q":"more"}', expected: '"c"' } })).statusCode).toBe(201);
+  });
+
+  it('may be changed by an admin', async () => {
+    await build('admin');
+    expect((await app.inject({ method: 'POST', url: `/api/datasets/${sealedId}/cases`, payload: { inputs: '{"q":"new"}', expected: '"d"' } })).statusCode).toBe(201);
+    expect((await app.inject({ method: 'DELETE', url: `/api/datasets/${sealedId}` })).statusCode).toBe(204);
+    expect(new DatasetRepo(db).findByIdInOrg(sealedId, 'org-1')).toBeNull();
+  });
+
   it('are visible to an admin', async () => {
     await build('admin');
     const sealed = await cases(sealedId);

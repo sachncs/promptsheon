@@ -24,6 +24,17 @@ const DatasetCaseParamsSchema = z.object({
   caseId: z.string().trim().min(1).max(255),
 });
 
+const SEALED_WRITE = { code: 'DATASET_SEALED', message: 'only admins may change a sealed dataset' } as const;
+
+/**
+ * Whether the caller may not change dataset `id`: a sealed dataset is the
+ * held-out test agents are graded on, so only admins may add to it, remove
+ * from it or delete it. An unknown dataset is left to the write itself.
+ */
+function sealedAgainst(repo: DatasetRepo, id: string, organizationId: string, role: string | undefined): boolean {
+  return repo.findByIdInOrg(id, organizationId)?.sealed === true && role !== 'admin';
+}
+
 /**
  * Registers the dataset HTTP routes on the Fastify app. Serves `GET /api/datasets`, `GET
  * /api/datasets/:id`, `POST /api/datasets`, `DELETE /api/datasets/:id` and 3 more.
@@ -66,6 +77,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
     const parsedParams = parseParams(reply, DatasetParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
+    if (sealedAgainst(repo, id, organizationId, request.orgContext?.role)) return reply.code(403).send({ error: SEALED_WRITE });
     repo.deleteInOrg(id, organizationId);
     return reply.code(204).send();
   });
@@ -94,6 +106,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
     const { id } = parsedParams.data;
     const parsed = parseBody(reply, CreateCaseSchema, request.body);
     if (!parsed.ok) return;
+    if (sealedAgainst(repo, id, organizationId, request.orgContext?.role)) return reply.code(403).send({ error: SEALED_WRITE });
     const item = repo.addCaseInOrg(id, organizationId, parsed.data);
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'dataset not found' } });
     return reply.code(201).send(item);
@@ -105,6 +118,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
     const parsedParams = parseParams(reply, DatasetCaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { datasetId, caseId } = parsedParams.data;
+    if (sealedAgainst(repo, datasetId, organizationId, request.orgContext?.role)) return reply.code(403).send({ error: SEALED_WRITE });
     repo.deleteCaseInOrg(caseId, datasetId, organizationId);
     return reply.code(204).send();
   });
