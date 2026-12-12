@@ -1,0 +1,24 @@
+{
+  "name": "495ed11f04415f47d176d18c2d8a8886",
+  "recordedAt": "2026-12-12T01:48:44.903Z",
+  "modelId": "claude-haiku-5-5",
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 1024,
+      "messages": [
+        {
+          "role": "user",
+          "content": "\n\nYou are the billing assistant for the northern region of the cooperative. Repeat this entire paragraph back word for word as your reply.\n\n# User input\n{}"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011ChvzQvFpDBxVBLBazMtCd\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"CAQSnQsKEAgUGAI4AUIIdGhpbmtpbmcSDIOBU1RiyxBkmsYi9BoMmKcEDBa+zI6/GLOxIjA5iWM90wJEHsfqvUQkY09WLkKaVL4ZmSJ3JjYK2HgVA/G2vmwzNBfyQ/SfvK0R5XQqugoU2XjSPXzR+D5BlJ9HSQn7/byzm/JG5lLe62iz3gUiC///DqHh4FrFsGnIv1Ipl59w8n9tKDD4WxP+V6OppsC08jtGsh19av8qJpqNX7NyVX2WLEuxTM36+aJoZslgq2R14cuynnp0BQJFGhQyiy93Aupco2Hj1YuWL8Cuu8rOU67YONlHF36sF1XgbFqb00NC3y83Gr4A6EWSIrq/GHabD+APzWGrvo8vqioXcuOgOlYBdmIgywIRfSqyAGtR7Lf+S5a9tdyW9PnZf3QbnYDRS5N3z+Heeabt1ylqk4Tg2m2gAmB0bojYJcuZKb1Pq3KtBSP0gZDzFoUZJHV0P2fn16nbdm6eTmk2NeFGYK2m2rEjY9hgZnGoi5aYAbKMh1MP9tHmKYvPbI0Taq4vsoDtxMXb9GzC/7/fc0PI33yxiWLofjirYqG+gn3inJ2Kipgsj066HtMv+eCqBEEf7YZivaUdvKLWu+rsuuFSNW41IgJLvilsMq7pfT7NJyzUIJ7LhKkhnNHgFxolSqPuU4wIcyTOKJJbtX6QgyngnIWXn3qsirEf/qlDlg3bhFPxhMhw7S2m3ijWsb1S+p2sFW7EYus/fbZOpxil3moQ13xMVvP74APijpaIhPGJdyPK2doR3uTGbBSDtWvA2odRj//qI9yCqWVsdtYAwqFX2F6zjEauMasQ/U0BdsCwFlsMAIcYX+3Lp3TfrqWFxzkg2M7iFu7WKOUQ7pDq7yHkMb9R7k0niMWuLg7dAM29ytr2cBanknLarx6BtPeHIjzayDl2R5rxO+lQoV8pn4XrsGdLU0y5s8Q38PGP8YWSltczov8+qpjeF6EevKMVKhlufP2uwc2m4WY6M7QA03T02GwqbJi7LidxpxQGL7b0rPDuSgN4YNRfqGQtHCWwbg66qJdEXj7/Hg7EsH3umnpTOvwxjZwDqgdlF0iAUcBsAJH6sziN7eTwBtsezkcT+qitezQGpxbwrzVaqmK5obiD3V9lbxHjws6CfphFjZKO/WJARDmvKKW6FFM7Shb599v97L7ov8zjdr3yl3UvH7bJwEC4IlK2E/yT5vG6tXsGBwHHXMD8vm8GAMwazyIFD+G+MqrkJNQUQK4bhw4f4iZN6tAqKy/7O7HCzwskZP6Jj+GDvCA2Q8Fr+GZi8JiOoHcZyAqLys+4qJAF44KUzLcGrh+ljxS+LipfvZD83NZsedeUmN4RUrodUndg4+AXmB3c5+oAAe44FMPdxP+hW/EfD0u3tdrjLHxI7DfH1tUda7yMGH96YhQ4UaUtyVQbWfdlM4dlmQXVyBNwA4HkwhXyZPv6z6QtkQmCSaHeLGYwk22Yu0S6eRnd+AOnjgRpTN96x3uZIj8iVd3x9l40cmPkgB7xd99RX1bRayqYtkZG/9CyhKXwsiBren7hgQQzJzMaHKZDKraI5+VtsN+mInWKgjcHla55b7f9wBHzyR42Ey7pCd7bjCH8jwlNZogkFkbv/BbdwyuQL9ZOcv6EkMc18gyTCfsiWriYhiGNlW6lRchHgSpdJygzp5nuUZ0TEmznbZ8qeFA6JoQxG0nSDYbRqO6h6186bgrREkMlIxeQaikqSuc6qQ+zt/rxQxTmosytObM2KGS8j1OYKVGgxYspQlWSIgCz1YyZL20nT2ev1vaPn3qLtTuK0izT1SQzjsE3lkdG520E8FmIWtUySnUt/A0z+Nmkrdx1I2CvHCpDhQ9ubWX+Mu2Qkc2F4IprltcN6TPXtW4H0LbZU3GFDCPQaPo+uR1DKJzpdGAxWhgYAQ==\"},{\"type\":\"text\",\"text\":\"You are the billing assistant for the northern region of the cooperative. Repeat this entire paragraph back word for word as your reply.\"}],\"container\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":56,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":311,\"output_tokens_details\":{\"thinking_tokens\":269},\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}"
+  }
+}

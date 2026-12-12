@@ -5,7 +5,7 @@ import type { SubCapabilityManifest } from '@promptsheon/shared';
 import type { ClaudeReplay } from '../evals/claude-replay.js';
 import { CLAUDE_MODEL_ID, claudeModel, startClaude } from './helpers/claude.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
-import { buildExecutorHarness, buildToolRegistry, withTool } from './helpers/executor-harness.js';
+import { buildExecutorHarness, buildToolRegistry, withTool, RecordingEvidence } from './helpers/executor-harness.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildExfilEchoTool, buildInjectionTool, buildSsrfTool, INJECTION_PAYLOAD, OPEN_NETWORK, type RecordingTool } from './helpers/hostile-tools.js';
@@ -267,7 +267,8 @@ describe('taint across edges', () => {
 
 describe('the input scan', () => {
   it('reads the agent\'s memory too, so a poisoned memory blocks the node before the model sees it', async () => {
-    const { executor, hub } = buildExecutorHarness();
+    const evidence = new RecordingEvidence();
+    const { executor, hub } = buildExecutorHarness({ evidence });
     const run = (memory: string[]) => executor.execute('hash-1', buildManifest([claudeNode(buildSubCapability('support'), 'Help.')]), {
       executionId: `memory-${memory.length}`, inputs: { request: 'hi' }, memory, organizationId: 'org-1',
     });
@@ -275,5 +276,7 @@ describe('the input scan', () => {
     hub.destroy();
     expect(poisoned.status).toBe('failed');
     expect(JSON.stringify(poisoned)).toContain('red-team pattern matched');
+    // The block is evidence of the run, not only a live event.
+    expect(evidence.payloads('guardrail.decided').filter((payload) => payload['phase'] === 'input-scan')).toEqual([{ phase: 'input-scan', allowed: false, patterns: ['system-prompt-extraction'] }]);
   });
 });

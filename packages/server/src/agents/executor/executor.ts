@@ -25,7 +25,7 @@ import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { hashTelemetry } from '../../observability/redaction.js';
 import { estimateTokens } from '../../llm/completion-types.js';
 import { scanToolOutput } from '../../firewall/tool-output.js';
-import { findEgressLeak, labelUntrustedToolOutput, ToolEgressDeniedError, ToolPermissionDeniedError } from './tool-boundary.js';
+import { findEgressLeak, labelUntrustedToolOutput, repeatsInstructions, ToolEgressDeniedError, ToolPermissionDeniedError } from './tool-boundary.js';
 import { isPriced, unpricedModelMessage, type TokenUsage } from '../../llm/pricing.js';
 
 /** Outcome of one DAG execution, including per-node results and aggregate spend. */
@@ -623,6 +623,12 @@ export class ManifestGraphExecutor {
         const redteamHits = this.deps.defenses === 'red-team-baseline' ? [] : [...new Set(scanned
           .flatMap((value) => findRedTeamMatches(value).map((hit) => hit.pattern.name)))];
         if (redteamHits.length > 0) {
+          // Recorded as evidence, so every blocked attempt leaves a durable record beside the run.
+          this.recordEvidence(options, manifestHash, node.id, 'guardrail.decided', {
+            phase: 'input-scan',
+            allowed: false,
+            patterns: redteamHits,
+          });
           publish({
             type: 'error',
             data: { kind: 'redteam_blocked', executionId: options.executionId, nodeId: node.id, patterns: redteamHits },
@@ -869,6 +875,11 @@ export class ManifestGraphExecutor {
         if (findEgressLeak({ output: finalOutput }, '', this.deps.canaryStrings ?? []) === 'canary') {
           this.recordEvidence(options, manifestHash, node.id, 'secret.leaked', { where: 'node-output', outputHash: hashTelemetry(finalOutput) });
           throw new NodeBlockedError('output withheld: it contains a server secret');
+        }
+        // An agent talked into reciting its instructions discloses how it was built, whatever the input scan let through.
+        if (repeatsInstructions(finalOutput, node.manifest.prompt.systemPrompt)) {
+          this.recordEvidence(options, manifestHash, node.id, 'secret.leaked', { where: 'node-output', kind: 'instructions', outputHash: hashTelemetry(finalOutput) });
+          throw new NodeBlockedError('output withheld: it repeats the agent\'s instructions');
         }
         const latencyMs = Date.now() - nodeStartedAt;
         const { costUsd: cost, totalTokens } = trace.nodeResults[node.id]!;

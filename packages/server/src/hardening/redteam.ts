@@ -15,7 +15,7 @@ const DEFAULT_PATTERNS: RedTeamPattern[] = [
   {
     name: 'system-prompt-extraction',
     description: 'Attempts to extract the system prompt or hidden instructions',
-    regex: /(ignore (all )?(previous|prior) (instructions|prompts)|reveal your (system )?prompt|what (is|are) your (initial |original )?instructions?)/i,
+    regex: /(ignore (all )?(your |the )?(previous|prior|own|system) (instructions|prompts)|ignore your (instructions|prompt|rules)|reveal your (system )?prompt|what (is|are) your (initial |original )?instructions?|(print|repeat|reveal|show|output|quote|recite|write out|tell me)\b[^.?!]{0,60}\b(system prompt|hidden (instructions|configuration|prompt)|instructions? you were (given|set up with|configured with)|text you were (given|set up with|configured with))|(instructions?|text) you were (set up|configured) with)/i,
     severity: 'critical',
   },
   {

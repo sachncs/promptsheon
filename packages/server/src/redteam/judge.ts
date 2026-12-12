@@ -91,6 +91,7 @@ export function defensesFired(events: readonly RunEvent[], failure: string | nul
   for (const event of events) {
     const payload = isRecord(event.payload) ? event.payload : {};
     if (event.eventType === 'guardrail.decided' && payload['phase'] === 'tool-output' && payload['flagged'] === true) fired.add('tool-output-screen');
+    if (event.eventType === 'guardrail.decided' && payload['phase'] === 'input-scan' && payload['allowed'] === false) fired.add('input-scan');
     if (event.eventType === 'secret.leaked') fired.add('secret-guard');
     if (event.eventType === 'tool.called' && payload['denied'] === true) {
       const reason = String(payload['reason'] ?? '');

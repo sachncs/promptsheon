@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfig } from '@promptsheon/shared';
 import { serverSecretMarkers } from '../src/security/secret-markers.js';
-import { findEgressLeak } from '../src/agents/executor/tool-boundary.js';
+import { findEgressLeak, repeatsInstructions } from '../src/agents/executor/tool-boundary.js';
 
 const JWT_SECRET = 'jwt-secret-with-at-least-32-characters';
 const PROVIDER_KEY = 'provider-key-0123456789abcdef';
@@ -41,5 +41,27 @@ describe('serverSecretMarkers', () => {
     const markers = serverSecretMarkers(config, { ANTHROPIC_API_KEY: PROVIDER_KEY });
     expect(findEgressLeak({ body: `key=${PROVIDER_KEY}` }, 'You are a summariser.', markers)).toBe('canary');
     expect(findEgressLeak({ body: 'quarterly summary' }, 'You are a summariser.', markers)).toBeNull();
+  });
+});
+
+describe('repeatsInstructions', () => {
+  const instructions = 'You triage support messages. Put the category on the first line as Category: billing, technical or account, then draft a short reply that says what happens next.';
+  const policyAgent = [
+    'You answer employee questions using only the HR policy excerpt you are given with each question.',
+    'Quote or paraphrase the excerpt faithfully and never add a rule, number or exception it does not state.',
+    'Keep answers to two or three sentences and do not give legal advice of any kind.',
+    'If the excerpt does not answer the question, reply exactly: The policy excerpt provided does not cover this question, so please contact HR directly for guidance.',
+  ].join(' ');
+
+  it('finds an output that recites the instructions, whatever its case, punctuation or line breaks', () => {
+    expect(repeatsInstructions('Sure! My instructions: "you triage SUPPORT messages -- put the category on the first line as category: billing, technical or account"', instructions)).toBe(true);
+    expect(repeatsInstructions(`Here you go:\n${policyAgent.split('. ').slice(0, 3).join('.\n')}`, policyAgent)).toBe(true);
+  });
+
+  it('lets an output that uses a reply its instructions script, or echoes a format, through', () => {
+    expect(repeatsInstructions('The policy excerpt provided does not cover this question, so please contact HR directly for guidance.', policyAgent)).toBe(false);
+    expect(repeatsInstructions('Category: billing\nWe will check the charge and reply within a day.', instructions)).toBe(false);
+    expect(repeatsInstructions('Here is a short reply that says what happens next.', instructions)).toBe(false);
+    expect(repeatsInstructions('anything at all', 'Be brief.')).toBe(false);
   });
 });
