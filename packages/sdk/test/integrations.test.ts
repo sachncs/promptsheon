@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withPromptsheon, type VercelLanguageModel, type VercelStreamPart } from '../src/integrations/vercel-ai-sdk.js';
 import { PromptsheonLLM } from '../src/integrations/llamaindex.js';
 import { PromptsheonGenerator } from '../src/integrations/haystack.js';
-import { PromptsheonGatewayError } from '../src/integrations/internal/gateway-client.js';
+import { PromptsheonGatewayError, createChatCompletion, streamChatCompletion } from '../src/integrations/internal/gateway-client.js';
 
 /**
  * Gateway responses recorded from the server's real /v1/chat/completions
@@ -283,5 +283,43 @@ describe('Haystack adapter', () => {
     gw.answer({ fixture: 'error-cost-cap.json', status: 402 });
     const generator = new PromptsheonGenerator({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL });
     await expect(drain(generator.stream({ prompt: 'x' }))).rejects.toMatchObject({ code: 'COST_CAP_EXCEEDED' });
+  });
+});
+
+describe('gateway URL', () => {
+  it.each([
+    ['a bare origin', '', '/v1/chat/completions'],
+    ['a trailing slash', '/', '/v1/chat/completions'],
+    ['a path prefix with trailing slashes', '/promptsheon//', '/promptsheon/v1/chat/completions'],
+    ['a query, which is kept after the path', '/promptsheon?team=a&tier=b', '/promptsheon/v1/chat/completions?team=a&tier=b'],
+    ['a query on a bare origin', '?team=a', '/v1/chat/completions?team=a'],
+    ['a fragment, which is never sent', '/p?team=a#key=secret', '/p/v1/chat/completions?team=a'],
+  ])('reaches the chat completions route under %s', async (_name, suffix, expected) => {
+    // fetch drops a fragment before the gateway could see it, so the URL handed to fetch is checked too.
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    try {
+      await createChatCompletion({ gatewayUrl: `${gw.url}${suffix}`, apiKey: 'k' }, { model: MODEL, messages: [{ role: 'user', content: 'hi' }] });
+
+      expect(fetched.mock.calls.map(([input]) => String(input))).toEqual([`${gw.url}${expected}`]);
+    } finally {
+      fetched.mockRestore();
+    }
+    expect(gw.requests.map((request) => request.path)).toEqual([expected]);
+  });
+
+  it('streams to the same URL, query kept', async () => {
+    gw.answer({ fixture: 'chat-completion-stream.sse' });
+
+    await drain(streamChatCompletion({ gatewayUrl: `${gw.url}/p?team=a`, apiKey: 'k' }, { model: MODEL, messages: [{ role: 'user', content: 'hi' }] }));
+
+    expect(gw.requests.map((request) => request.path)).toEqual(['/p/v1/chat/completions?team=a']);
+  });
+
+  it('refuses a gateway URL that is not a URL without quoting it or sending anything', async () => {
+    const call = createChatCompletion({ gatewayUrl: 'not a url?key=secret', apiKey: 'k' }, { model: MODEL, messages: [{ role: 'user', content: 'hi' }] });
+
+    await expect(call).rejects.toThrow(TypeError);
+    await expect(call).rejects.not.toThrow(/secret/);
+    expect(gw.requests).toEqual([]);
   });
 });

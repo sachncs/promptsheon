@@ -27,6 +27,7 @@ import {
 import type { Dispatcher } from 'undici';
 import { pinnedDispatcher, validateOutboundUrl, type OutboundUrlPolicy } from '../security/outbound-url.js';
 import { parseAnthropicStream, parseOpenAiStream } from './streams.js';
+import { isAnthropicStyleEndpoint, openAiKeyHeader } from './provider-endpoint.js';
 
 export type { ChatTurn, LlmStopReason, LlmStreamChunk } from './completion-types.js';
 
@@ -207,11 +208,6 @@ function conversationOf(req: LlmCompleteRequest): readonly ChatTurn[] {
   return req.turns ?? [{ role: 'user', content: req.prompt }];
 }
 
-/** Custom endpoints that speak the Anthropic Messages protocol are recognised by host name. */
-function isAnthropicStyleBase(baseUrl: string): boolean {
-  return /anthropic|minimax/i.test(baseUrl);
-}
-
 /** Provider API resources the router calls, relative to a versioned API root. */
 type ProviderResource = 'chat/completions' | 'messages' | 'models';
 
@@ -369,15 +365,17 @@ export class LlmRouter {
   async probe(req: LlmProbeRequest): Promise<LlmProbeResult> {
     const started = Date.now();
     switch (req.provider) {
-      case 'openai':
+      case 'openai': {
+        const base = req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? OPENAI_API_BASE;
         await this.probeHttp({
           provider: 'openai',
           label: 'OpenAI',
-          url: providerUrl('openai', req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? OPENAI_API_BASE, 'models'),
+          url: providerUrl('openai', base, 'models'),
           method: 'GET',
-          headers: { Authorization: `Bearer ${req.apiKey}` },
+          headers: openAiKeyHeader(req.apiKey ?? '', base),
         }, req.baseUrl);
         return { latencyMs: Date.now() - started, model: req.model };
+      }
       case 'anthropic': {
         // baseUrl lets operators point at any Anthropic-compatible endpoint
         // (LiteLLM, MiniMax, custom proxy); then ANTHROPIC_BASE_URL, then the API.
@@ -546,7 +544,7 @@ export class LlmRouter {
         const base = req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? OPENAI_API_BASE;
         const apiKey = req.apiKey ?? this.liveCredentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'] ?? '';
         if (!apiKey) throw configurationError('openai', 'OpenAI API key missing');
-        return { provider: 'openai', format: 'openai', label: 'OpenAI', url: providerUrl('openai', base, 'chat/completions'), headers: openAiHeaders(apiKey) };
+        return { provider: 'openai', format: 'openai', label: 'OpenAI', url: providerUrl('openai', base, 'chat/completions'), headers: openAiHeaders(apiKey, base) };
       }
       case 'anthropic': {
         const base = req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? ANTHROPIC_API_BASE;
@@ -558,9 +556,9 @@ export class LlmRouter {
         const base = req.baseUrl ?? this.liveBaseUrl ?? '';
         const apiKey = req.apiKey ?? this.liveCredentials?.customApiKey ?? '';
         if (!base || !apiKey) throw configurationError('custom', 'Custom provider requires baseUrl + apiKey');
-        return isAnthropicStyleBase(base)
+        return isAnthropicStyleEndpoint(base)
           ? { provider: 'custom', format: 'anthropic', label: 'Custom', url: providerUrl('custom', base, 'messages'), headers: anthropicHeaders(apiKey) }
-          : { provider: 'custom', format: 'openai', label: 'Custom', url: providerUrl('custom', base, 'chat/completions'), headers: openAiHeaders(apiKey) };
+          : { provider: 'custom', format: 'openai', label: 'Custom', url: providerUrl('custom', base, 'chat/completions'), headers: openAiHeaders(apiKey, base) };
       }
     }
   }
@@ -705,7 +703,7 @@ export class LlmRouter {
     // Custom providers use the Anthropic probe format (POST /v1/messages
     // with x-api-key) or the OpenAI-compatible model-list probe; see
     // providerUrl for the base URLs accepted.
-    if (isAnthropicStyleBase(base)) {
+    if (isAnthropicStyleEndpoint(base)) {
       await this.probeHttp(this.anthropicProbe('custom', 'Custom endpoint', providerUrl('custom', base, 'messages'), req), req.baseUrl);
     } else {
       await this.probeHttp({
@@ -713,7 +711,7 @@ export class LlmRouter {
         label: 'Custom endpoint',
         url: providerUrl('custom', base, 'models'),
         method: 'GET',
-        headers: { Authorization: `Bearer ${req.apiKey}` },
+        headers: openAiKeyHeader(req.apiKey ?? '', base),
       }, req.baseUrl);
     }
     return { latencyMs: Date.now() - started, model: req.model };
@@ -726,8 +724,9 @@ const ANTHROPIC_API_BASE = 'https://api.anthropic.com';
 /** OpenAI's own API, used when no compatible endpoint is configured. */
 const OPENAI_API_BASE = 'https://api.openai.com';
 
-function openAiHeaders(apiKey: string): Record<string, string> {
-  return { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' };
+/** Headers of an OpenAI-format call: the key in the header `baseUrl`'s endpoint takes it in, and a JSON body. */
+function openAiHeaders(apiKey: string, baseUrl: string): Record<string, string> {
+  return { ...openAiKeyHeader(apiKey, baseUrl), 'content-type': 'application/json' };
 }
 
 function anthropicHeaders(apiKey: string): Record<string, string> {

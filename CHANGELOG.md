@@ -219,6 +219,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Azure OpenAI endpoints, recognised by host (`*.openai.azure.com`,
+  `*.cognitiveservices.azure.com`, `*.services.ai.azure.com`) or an
+  `/openai/deployments/<name>` path, get their key in the `api-key` header
+  instead of `Authorization: Bearer`: completions, streams, the gateway
+  upstream, the playground's custom endpoint and connection tests. Azure agent
+  models never send a Bearer header, so a server's own OpenAI key cannot reach
+  a custom Azure endpoint.
+- Agent models keep a base URL's query (such as Azure's `api-version`) by
+  passing it to the provider SDK as a default query; a custom Azure endpoint
+  gets an OpenAI Chat Completions model.
+- A custom endpoint counts as Anthropic-style only when its host or path names
+  Anthropic or MiniMax, not its query.
+- The SDK's framework integrations build the gateway URL with the URL API,
+  keeping a path prefix and a query and never sending a fragment.
 - The eval run page shows a loading state, or the purged state, while results
   load after a resume or a retention purge, instead of "0 of N".
 - Every page of a paged audit report downloads under page 1's date, so pages

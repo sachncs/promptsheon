@@ -181,9 +181,10 @@ Evaluation:
   request shape, buffered and streamed parsing, error mapping, the outbound
   URL policy, timeouts and cancellation, with vault-held keys from the
   provider settings. Provider URLs keep a base's query (Azure `api-version`)
-  and add the API path to its path (`llm-router-provider-url.test.ts`); an
-  Azure key is still sent as a bearer token rather than an `api-key` header,
-  so key-based Azure deployments are unverified. The SDK's Vercel AI SDK,
+  and add the API path to its path (`llm-router-provider-url.test.ts`); Azure
+  OpenAI endpoints get their key in the `api-key` header everywhere, and agent
+  models pass a base URL's query to the SDK (`llm-provider-endpoint.test.ts`);
+  a live Azure resource and Entra ID tokens are unverified. The SDK's Vercel AI SDK,
   LlamaIndex and Haystack
   adapters are tested against gateway responses recorded from the route, and
   browser tier 22 drives the provider settings and the playground's custom

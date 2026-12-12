@@ -2462,6 +2462,7 @@
     "packages/server/src/llm/completion-types.ts",
     "packages/server/src/llm/gateway.ts",
     "packages/server/src/llm/pricing.ts",
+    "packages/server/src/llm/provider-endpoint.ts",
     "packages/server/src/llm/provider-error.ts",
     "packages/server/src/llm/provider-http.ts",
     "packages/server/src/llm/router.ts",

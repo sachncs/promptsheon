@@ -128,8 +128,28 @@ function errorOf(status: number, body: unknown): PromptsheonGatewayError | undef
   });
 }
 
+/** The gateway's OpenAI-compatible route, relative to the server's base URL. */
+const CHAT_COMPLETIONS_PATH = '/v1/chat/completions';
+
+/**
+ * The chat completions URL under the gateway URL: the path goes on the gateway
+ * URL's own path, so a server mounted under a prefix is reached there and a
+ * query on the gateway URL (a proxy's routing or auth parameter) is kept rather
+ * than swallowing the path. A fragment is never sent.
+ *
+ * @throws TypeError when `gatewayUrl` is not a URL.
+ */
 function endpointOf(connection: GatewayConnection): string {
-  return `${connection.gatewayUrl.replace(/\/+$/, '')}/v1/chat/completions`;
+  let url: URL;
+  try {
+    url = new URL(connection.gatewayUrl);
+  } catch {
+    // Neither the URL nor the parser's error, which quotes it, is passed on: its query may carry a credential.
+    throw new TypeError('gatewayUrl is not a valid URL');
+  }
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}${CHAT_COMPLETIONS_PATH}`;
+  url.hash = '';
+  return url.href;
 }
 
 async function post(connection: GatewayConnection, body: JsonObject, signal: AbortSignal | undefined): Promise<Response> {

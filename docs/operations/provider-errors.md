@@ -51,6 +51,22 @@ the address the socket actually uses, so DNS that changes after the check
 the same way. Private addresses are allowed outside production, so a local
 model server works in development.
 
+A base URL may carry a query, such as Azure OpenAI's `?api-version=`: the API
+path is added to the base's path and the query is kept, on gateway and
+playground calls, connection tests and agent models alike. A custom endpoint
+speaks the Anthropic Messages protocol when its host or path (never its
+query) names `anthropic` or `minimax`, and the OpenAI protocol otherwise.
+An OpenAI-protocol endpoint gets its API key as `Authorization: Bearer`,
+except an Azure OpenAI endpoint, which gets it in the `api-key` header that
+Azure documents for keys. An endpoint is Azure OpenAI when its host ends in
+`.openai.azure.com`, `.cognitiveservices.azure.com` or
+`.services.ai.azure.com`, or its path contains `/openai/deployments/<name>`
+(as behind API Management), unless its path is Anthropic-style (Claude on
+AI Foundry). Microsoft Entra ID bearer tokens are not supported: they expire
+within hours and the provider settings hold a static key. An agent model on
+an Azure endpoint uses Chat Completions, and a custom Azure endpoint gets an
+OpenAI model rather than the Anthropic one other custom endpoints get.
+
 ## Stop reasons
 
 The gateway maps provider stop reasons to the OpenAI `finish_reason` on
