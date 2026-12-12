@@ -39,8 +39,8 @@ Line coverage shows that code ran, not that a test would notice it change.
 where an unnoticed change costs money or security: cost caps, the tool-loop
 spend guard, the outbound URL policy and the eval-suite pass rule and gate.
 It runs only the tests that cover them (`vitest.mutation.config.ts`), takes
-under a minute, runs in the Server Tests CI job, and fails below an 85%
-mutation score.
+about 15 minutes in CI in its own Mutation Testing job, and fails below an
+85% mutation score.
 
 The mutants that survive are equivalent or cosmetic. Examples are a
 bracket-stripping pattern that behaves the same on every valid address, and
