@@ -95,10 +95,21 @@ export const MODEL_TASKS = ['knowledge-curation', 'compile', 'decompile', 'playg
 /** One of {@link MODEL_TASKS}. */
 export type ModelTaskName = typeof MODEL_TASKS[number];
 
-/** What a model-task job runs: the task's name. Its request is the job's input. */
+/**
+ * What a model-task job runs: the task's name. Its request is the job's
+ * input; a caller's own endpoint key in it is kept sealed at
+ * {@link MODEL_TASK_SEALED_KEY_PATH} only until the job ends.
+ */
 export interface ModelTaskRun {
   task: ModelTaskName;
 }
+
+/**
+ * Where a model task's input keeps a caller's sealed endpoint key (a
+ * playground run's stored target). The key is erased once the job ends, so
+ * it outlives the run only as long as a restart could still need it.
+ */
+export const MODEL_TASK_SEALED_KEY_PATH = '$.target.sealedApiKey';
 
 const ModelTaskRunSchema = z.strictObject({ task: z.enum(MODEL_TASKS) });
 
@@ -579,10 +590,28 @@ export class ExecutionJobRepo {
           WHERE job_id = ? AND ended_at IS NULL
         `).run(now, outcome, fields.error ?? null, id);
       }
+      if (isTerminalExecutionState(to)) this.eraseEndedModelTaskKey(organizationId, id);
       const job = this.get(organizationId, id);
       fields.afterTransition?.(job);
       return job;
     })();
+  }
+
+  /**
+   * Erase the caller's sealed endpoint key ({@link MODEL_TASK_SEALED_KEY_PATH})
+   * from the input of the organization's model-task job once the job has
+   * ended, keeping the rest of its input (provider, model, endpoint) to show
+   * it. A job that may still run keeps its key, so a run after a restart can
+   * reach the caller's endpoint. The job's input hash is left as it was.
+   * Every transition to an ended state calls this; it returns whether a key
+   * was erased.
+   */
+  eraseEndedModelTaskKey(organizationId: string, id: string): boolean {
+    return this.db.prepare(`
+      UPDATE execution_jobs SET input_json = json_remove(input_json, ?)
+      WHERE organization_id = ? AND id = ? AND kind = 'model-task' AND state NOT IN ('queued', 'running', 'paused')
+        AND json_type(input_json, ?) IS NOT NULL
+    `).run(MODEL_TASK_SEALED_KEY_PATH, organizationId, id, MODEL_TASK_SEALED_KEY_PATH).changes === 1;
   }
 
   /**
@@ -701,6 +730,11 @@ export class ExecutionJobRepo {
     });
   }
 
+  /**
+   * Requeue every running job whose lease expired by `now` and that has
+   * attempts left; fail the rest, erasing a failed model task's sealed key as
+   * {@link eraseEndedModelTaskKey} does. Returns how many were requeued.
+   */
   requeueExpired(now = new Date()): number {
     return this.db.transaction(() => {
       this.db.prepare(`
@@ -718,9 +752,10 @@ export class ExecutionJobRepo {
       `).run(now.toISOString(), now.toISOString()).changes;
       this.db.prepare(`
         UPDATE execution_jobs
-        SET state = 'failed', completed_at = ?, lease_owner = NULL, lease_expires_at = NULL, error = 'worker lease expired after maximum attempts'
+        SET state = 'failed', completed_at = ?, lease_owner = NULL, lease_expires_at = NULL, error = 'worker lease expired after maximum attempts',
+            input_json = CASE WHEN kind = 'model-task' THEN json_remove(input_json, ?) ELSE input_json END
         WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? AND attempts >= max_attempts
-      `).run(now.toISOString(), now.toISOString());
+      `).run(now.toISOString(), MODEL_TASK_SEALED_KEY_PATH, now.toISOString());
       return requeued;
     })();
   }

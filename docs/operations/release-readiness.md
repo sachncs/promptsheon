@@ -75,7 +75,8 @@ Product gaps:
   deterministic evaluators, measured at about 80 ms on 10,000 spans with a
   1.5 s test ceiling; its LLM judge (worst case about 220 s) is API-only.
   So are playground runs and sweeps (`playground-route.test.ts`); a caller's
-  own endpoint key is kept with its job, sealed by the vault. No surface is
+  own endpoint key is kept with its job, sealed by the vault, only while the
+  job may still run, and erased once it ends. No surface is
   still tied to one request. Goal evolutions,
   self-evolve cycles and red-team campaigns can be cancelled by the member
   who started them or an admin, from any server; the cancel is kept in the

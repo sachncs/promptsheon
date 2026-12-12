@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ModelTaskView } from '../src/application/model-task-service.js';
-import { playgroundSweepTask } from '../src/application/playground-tasks.js';
+import { PlaygroundKeyUnavailableError, playgroundSweepTask } from '../src/application/playground-tasks.js';
 import { CostCapExceededError, SpendGate } from '../src/hardening/cost-caps.js';
 import { FallbackChain, Gateway, RateLimiter, ResponseCache, type GatewayCallOptions, type GatewayRequest, type GatewayResponse } from '../src/llm/gateway.js';
 import { ProviderError } from '../src/llm/provider-error.js';
@@ -95,6 +95,26 @@ describe('playground calls as durable model tasks', () => {
     await expect.poll(() => calls.length).toBe(1);
     return jobId;
   };
+  /** The target a job keeps in its stored input. */
+  const storedTarget = (jobId: string): Record<string, unknown> => {
+    const row = playground.db.prepare('SELECT input_json FROM execution_jobs WHERE id = ?').get(jobId) as { input_json: string };
+    return (JSON.parse(row.input_json) as { target: Record<string, unknown> }).target;
+  };
+  /** What an ended job keeps of its target: enough to show it, and no key. */
+  const shownTarget = { model: 'test-model', provider: 'custom', baseUrl: CUSTOM_URL };
+  /** Make the vault key that seals callers' keys from now on one that {@link retireSealingKey} can retire. */
+  const useRetirableSealingKey = (): void => {
+    const active = playground.vault.listKeyring().find((key) => key.active);
+    if (!active) throw new Error('the test vault has no active key');
+    playground.vault.rotate(active.fingerprint, 'retirable');
+  };
+  /** Rotate away from the key that sealed callers' keys, and purge it, so what it sealed can no longer be read. */
+  const retireSealingKey = (): void => {
+    const sealing = playground.vault.listKeyring().find((key) => key.active);
+    if (!sealing) throw new Error('the test vault has no active key');
+    playground.vault.rotate(sealing.fingerprint, 'successor');
+    playground.db.prepare('DELETE FROM vault_keyring WHERE fingerprint = ?').run(sealing.fingerprint);
+  };
 
   it('answers a completion synchronously by default, billed to the caller under the playground capability', async () => {
     const response = await post('/api/playground/complete', completeBody);
@@ -109,8 +129,9 @@ describe('playground calls as durable model tasks', () => {
     expect(latest).toMatchObject({ task: 'playground-complete', state: 'completed', startedBy: 'starter', progress: { modelCalls: 1, spentUsd: 0.001 } });
   });
 
-  it('keeps the caller\'s API key sealed in the stored job, never in plain text', async () => {
-    await post('/api/playground/sweep', sweepBody);
+  it('keeps the caller\'s API key sealed in the stored job while it waits, never in plain text', async () => {
+    await playground.tasks.worker.stop();
+    await post('/api/playground/sweep', sweepBody, { prefer: 'respond-async' });
 
     const stored = playground.db.prepare('SELECT input_json FROM execution_jobs').all() as Array<{ input_json: string }>;
     expect(stored).toHaveLength(1);
@@ -203,8 +224,10 @@ describe('playground calls as durable model tasks', () => {
 
   it('runs a completion a shutdown interrupted again after the restart, still reaching the caller\'s endpoint', async () => {
     const jobId = await startHeld();
+    expect(storedTarget(jobId)).toHaveProperty('sealedApiKey');
     await playground.tasks.worker.stop();
     expect((await view(jobId)).state).toBe('queued');
+    expect(storedTarget(jobId)).toHaveProperty('sealedApiKey');
 
     script = async (request) => answer(`after restart: ${request.prompt}`);
     const next = playground.tasks.startWorker();
@@ -212,6 +235,7 @@ describe('playground calls as durable model tasks', () => {
       const ended = await waitFor(jobId, (task) => task.state === 'completed');
       expect(ended.result).toMatchObject({ content: 'after restart: hello' });
       expect(calls[1]?.request).toMatchObject({ baseUrl: CUSTOM_URL, apiKey: CUSTOM_KEY });
+      expect(storedTarget(jobId)).toEqual(shownTarget);
     } finally {
       await next.stop();
     }
@@ -246,6 +270,87 @@ describe('playground calls as durable model tasks', () => {
     await expect.poll(() => calls.every((call) => call.request.signal?.aborted)).toBe(true);
     const ended = await waitFor(jobId, (task) => task.state === 'cancelled');
     expect(ended.result).toBeNull();
+  });
+
+  it.each([
+    ['completed', async () => { await post('/api/playground/complete', completeBody); }],
+    ['failed', async () => {
+      script = async () => { throw new Error('socket hang up'); };
+      await post('/api/playground/complete', completeBody);
+    }],
+    ['completed as a sweep', async () => { await post('/api/playground/sweep', sweepBody); }],
+  ])('erases the caller\'s sealed key from a run that %s, keeping what shows the run', async (_state, run) => {
+    await run();
+
+    const [job] = playground.db.prepare('SELECT id, state FROM execution_jobs').all() as Array<{ id: string; state: string }>;
+    expect(job?.state).toMatch(/^(completed|failed)$/);
+    expect(storedTarget(job?.id ?? '')).toEqual(shownTarget);
+  });
+
+  it('keeps the sealed key while a run goes, and erases it once the run is cancelled', async () => {
+    const jobId = await startHeld();
+    expect(storedTarget(jobId)).toHaveProperty('sealedApiKey');
+
+    await post(`/api/model-tasks/${jobId}/cancel`, undefined);
+
+    expect(storedTarget(jobId)).toEqual(shownTarget);
+  });
+
+  it('erases the sealed key of a run cancelled before a worker picked it up', async () => {
+    await playground.tasks.worker.stop();
+    const jobId = (await post('/api/playground/complete', completeBody, { prefer: 'respond-async' })).json<ModelTaskView>().jobId;
+    expect(storedTarget(jobId)).toHaveProperty('sealedApiKey');
+
+    expect((await post(`/api/model-tasks/${jobId}/cancel`, undefined)).json()).toMatchObject({ state: 'cancelled' });
+
+    expect(storedTarget(jobId)).toEqual(shownTarget);
+  });
+
+  it('erases the sealed key of a run that ran out of time', async () => {
+    await playground.tasks.worker.stop();
+    const limited = playground.tasks.startWorker({ leaseMs: 300, maxExecutionMs: 300 });
+    try {
+      script = heldCall;
+      const jobId = (await post('/api/playground/complete', completeBody, { prefer: 'respond-async' })).json<ModelTaskView>().jobId;
+
+      await waitFor(jobId, (task) => task.state === 'timed-out');
+
+      expect(storedTarget(jobId)).toEqual(shownTarget);
+    } finally {
+      await limited.stop();
+    }
+  });
+
+  it('answers 409 PLAYGROUND_KEY_UNAVAILABLE when the vault key that sealed the caller\'s key is gone, without calling the model', async () => {
+    useRetirableSealingKey();
+    const sealing = playground.vault.listKeyring().find((key) => key.active)?.fingerprint ?? '';
+    // The KMS loses the sealing key as soon as the run is stored, before a worker unseals it.
+    playground.db.exec(`CREATE TEMP TRIGGER lose_sealing_key AFTER INSERT ON execution_jobs BEGIN DELETE FROM vault_keyring WHERE fingerprint = '${sealing}'; END`);
+
+    const response = await post('/api/playground/complete', completeBody);
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: { code: 'PLAYGROUND_KEY_UNAVAILABLE', message: 'The stored endpoint key can no longer be read; run again with the key.' } });
+    expect(calls).toHaveLength(0);
+    const latest = (await app.inject({ method: 'GET', url: '/api/model-tasks/latest?tasks=playground-complete' })).json<{ task: ModelTaskView }>().task;
+    expect(latest).toMatchObject({ state: 'failed', failure: { status: 409, code: 'PLAYGROUND_KEY_UNAVAILABLE' }, progress: { modelCalls: 0 } });
+  });
+
+  it('fails a picked-up sweep whose sealed key can no longer be read as PLAYGROUND_KEY_UNAVAILABLE', async () => {
+    useRetirableSealingKey();
+    await playground.tasks.worker.stop();
+    const jobId = (await post('/api/playground/sweep', sweepBody, { prefer: 'respond-async' })).json<ModelTaskView>().jobId;
+    retireSealingKey();
+    const next = playground.tasks.startWorker();
+    try {
+      const ended = await waitFor(jobId, (task) => task.state === 'failed');
+
+      expect(ended.failure).toMatchObject({ status: 409, code: 'PLAYGROUND_KEY_UNAVAILABLE' });
+      expect(ended.progress.modelCalls).toBe(0);
+      expect(calls).toHaveLength(0);
+    } finally {
+      await next.stop();
+    }
   });
 
   it.each([
@@ -325,6 +430,24 @@ describe('vault sealing', () => {
       db.close();
     }
   });
+
+  it('rotates to a fresh key, and still reads back what the retired key sealed', () => {
+    const db = buildTestDb();
+    try {
+      const vault = new VaultRepo(db, new LocalKms(db));
+      const retiring = vault.listKeyring().find((key) => key.active);
+      const sealed = vault.seal('secret');
+
+      const next = vault.rotate(retiring?.fingerprint ?? '', 'next');
+
+      expect(next).toMatchObject({ label: 'next', active: true });
+      expect(vault.listKeyring().filter((key) => key.active).map((key) => key.fingerprint)).toEqual([next.fingerprint]);
+      expect(vault.unseal(sealed)).toBe('secret');
+      expect(vault.unseal(vault.seal('fresh'))).toBe('fresh');
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe('playground sweep task', () => {
@@ -341,7 +464,7 @@ describe('playground sweep task', () => {
       variants: [{ prompt: 'a', temperature: 0 }, { prompt: 'b', temperature: 1 }],
     };
 
-    await expect(task.run(ORG, input, { signal: new AbortController().signal, onSpent: (cost) => spent.push(cost) })).rejects.toThrow('not sealed');
+    await expect(task.run(ORG, input, { signal: new AbortController().signal, onSpent: (cost) => spent.push(cost) })).rejects.toBeInstanceOf(PlaygroundKeyUnavailableError);
     expect(calls).toHaveLength(0);
     expect(spent).toHaveLength(0);
   });

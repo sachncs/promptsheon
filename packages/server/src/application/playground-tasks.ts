@@ -97,11 +97,42 @@ export interface PlaygroundTaskDeps {
   sealer: SecretSealer;
 }
 
+/** Error code of a run whose stored endpoint key could not be read back. */
+export const PLAYGROUND_KEY_UNAVAILABLE = 'PLAYGROUND_KEY_UNAVAILABLE';
+
+/**
+ * The caller's sealed endpoint key could not be read back: the vault key that
+ * sealed it was retired or is unavailable. Running again with the key is the
+ * only way on, so this is answered as a conflict rather than a provider error.
+ */
+export class PlaygroundKeyUnavailableError extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super('The stored endpoint key can no longer be read; run again with the key.', options);
+    this.name = 'PlaygroundKeyUnavailableError';
+  }
+}
+
+/** Status a run whose stored key cannot be read is answered with: the request conflicts with the vault's current keys. */
+const KEY_UNAVAILABLE_STATUS = 409;
+
+/**
+ * The caller's key, read back from `sealed`.
+ *
+ * @throws PlaygroundKeyUnavailableError when it cannot be.
+ */
+function unsealApiKey(sealed: string, sealer: SecretSealer): string {
+  try {
+    return sealer.unseal(sealed);
+  } catch (error) {
+    throw new PlaygroundKeyUnavailableError({ cause: error });
+  }
+}
+
 /**
  * The gateway request for a stored target, cancelled by `signal`, before its
  * prompt and temperature are set: the caller's key unsealed once per run.
  *
- * @throws Error when the target's sealed key cannot be read back.
+ * @throws PlaygroundKeyUnavailableError when the target's sealed key cannot be read back.
  */
 function targetRequestOf(target: StoredTarget, sealer: SecretSealer, signal: AbortSignal): Omit<GatewayRequest, 'prompt' | 'temperature'> {
   return {
@@ -109,7 +140,7 @@ function targetRequestOf(target: StoredTarget, sealer: SecretSealer, signal: Abo
     provider: target.provider,
     signal,
     ...(target.baseUrl === undefined ? {} : { baseUrl: target.baseUrl }),
-    ...(target.sealedApiKey === undefined ? {} : { apiKey: sealer.unseal(target.sealedApiKey) }),
+    ...(target.sealedApiKey === undefined ? {} : { apiKey: unsealApiKey(target.sealedApiKey, sealer) }),
   };
 }
 
@@ -122,12 +153,14 @@ function callOptionsOf(organizationId: string, actorId: string): GatewayCallOpti
 const PROVIDER_FAILURE_STATUS = 502;
 
 /**
- * The failure a playground call is answered with: a cost-cap refusal (402),
- * a provider rate limit (429 `RATE_LIMITED`), or any other provider failure
- * (`PROVIDER_ERROR`, with the provider's status or 502). The provider's own
- * message is not passed on.
+ * The failure a playground call is answered with: a stored key that can no
+ * longer be read (409 `PLAYGROUND_KEY_UNAVAILABLE`), a cost-cap refusal
+ * (402), a provider rate limit (429 `RATE_LIMITED`), or any other provider
+ * failure (`PROVIDER_ERROR`, with the provider's status or 502). The
+ * provider's own message is not passed on.
  */
 export function playgroundFailureOf(error: unknown): ModelTaskFailure {
+  if (error instanceof PlaygroundKeyUnavailableError) return { status: KEY_UNAVAILABLE_STATUS, code: PLAYGROUND_KEY_UNAVAILABLE, message: error.message };
   const refusal = costCapRefusalOf(error);
   if (refusal) return { status: refusal.statusCode, code: refusal.code, message: refusal.message };
   const status = statusCodeOf(error, PROVIDER_FAILURE_STATUS);

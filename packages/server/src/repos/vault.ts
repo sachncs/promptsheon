@@ -199,6 +199,13 @@ export class VaultRepo {
     return this.resolve(orgId, name);
   }
 
+  /**
+   * Make a fresh key from the KMS the active one, retiring the key
+   * `activeFingerprint` names. Values sealed or stored under the retired key
+   * stay readable while the KMS still resolves it.
+   *
+   * @throws Error when the KMS does not produce a 32-byte key.
+   */
   rotate(activeFingerprint: string, label: string): VaultKeyringEntry {
     const next = this.kms.generate(label);
     if (!next.key || next.key.length !== 32) {
@@ -206,15 +213,18 @@ export class VaultRepo {
     }
     const tx = this.db.transaction(() => {
       this.db.prepare(`UPDATE vault_secrets SET rotated_at = ${SQL_NOW}`).run();
-      this.db
-        .prepare(
-          `INSERT INTO vault_keyring (label, fingerprint, ciphertext, active, created_at)
-           VALUES (?, ?, ?, 1, ${SQL_NOW})`,
-        )
-        .run(label, next.fingerprint, next.key.toString('base64'));
+      // The old key steps down first: at most one key may be active. A KMS that
+      // keeps its keys in the keyring (LocalKms) has already added the new one.
       this.db
         .prepare(`UPDATE vault_keyring SET active = 0, rotated_at = ${SQL_NOW} WHERE fingerprint = ?`)
         .run(activeFingerprint);
+      this.db
+        .prepare(
+          `INSERT INTO vault_keyring (label, fingerprint, ciphertext, active, created_at)
+           VALUES (?, ?, ?, 1, ${SQL_NOW})
+           ON CONFLICT(fingerprint) DO UPDATE SET active = 1, label = excluded.label`,
+        )
+        .run(label, next.fingerprint, next.key.toString('base64'));
     });
     tx();
     return this.listKeyring().find((k) => k.fingerprint === next.fingerprint)!;

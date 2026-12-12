@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- A playground run's sealed endpoint key is erased from its stored job as soon
+  as the run completes, fails, is cancelled or times out; a run still queued or
+  running keeps it, so it can be picked up after a restart.
 - Durable jobs hold a 30 s lease, renewed every 10 s
   (`PROMPTSHEON_EXECUTION_LEASE_MS`, 1000 to 600000; `PROMPTSHEON_EXECUTION_HEARTBEAT_MS`,
   at most half the lease, a third of it when unset). A job left by a killed
@@ -101,6 +104,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- A playground run or sweep whose stored endpoint key can no longer be read
+  answers 409 `PLAYGROUND_KEY_UNAVAILABLE` instead of 502 `PROVIDER_ERROR`, makes
+  no model call, and the playground page asks for the key again.
 - `POST /api/eval-runs/:id/resume` (body `{ getActualUrl }`) resumes an
   interrupted external eval run as a new run that scores only the cases left,
   answering like `POST /api/eval/run`; the two are linked by `EvalRun.resumedFrom`
@@ -158,6 +164,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Rotating the vault key (`POST /api/vault/keys/rotate`) always failed: the
+  new key was made active before the old one was retired. Values sealed under
+  the retired key still read back.
 - A lease renewal or ownership check that hit a locked database aborted a live
   job; it is retried on the next heartbeat, and the job is given up only once a
   whole lease passes without renewal. A job's completion, failure, requeue or

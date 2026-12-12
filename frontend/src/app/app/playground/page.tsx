@@ -63,6 +63,22 @@ function playgroundActivity(task: ModelTask, sweep: boolean): string {
   return `${modelCalls} variant${modelCalls === 1 ? '' : 's'} answered, ${spent} spent`;
 }
 
+/** Failure code of a run whose stored endpoint key the server could no longer read. */
+const KEY_UNAVAILABLE = 'PLAYGROUND_KEY_UNAVAILABLE';
+
+/**
+ * Why a playground task failed, as the page tells it. A run picked up again
+ * (after a restart or a reload) whose endpoint key could no longer be read
+ * says to enter the key and run again, since running again without it fails
+ * the same way.
+ */
+function playgroundFailure(task: ModelTask): string | null {
+  if (task.failure?.code === KEY_UNAVAILABLE) {
+    return 'its endpoint API key could no longer be read (the vault key that sealed it was retired or is unavailable). Enter the API key and run again.';
+  }
+  return task.failure?.message ?? null;
+}
+
 /** A completed task's result, or why it cannot be read; both null while it goes or when it ended without one. */
 function resultOf<T>(task: ModelTask | null, read: (task: ModelTask) => T): { value: T | null; error: string | null } {
   if (task?.state !== 'completed') return { value: null, error: null };
@@ -211,7 +227,7 @@ export default function PlaygroundPage() {
             job={single.task}
             noun="run"
             activity={playgroundActivity(single.task, false)}
-            failure={single.task.failure?.message ?? null}
+            failure={playgroundFailure(single.task)}
             cancelling={single.cancel.isPending}
             cancelError={single.cancel.isError ? getErrorMessage(single.cancel.error) : null}
             onCancel={() => { if (single.task) single.cancel.mutate(single.task.jobId); }}
@@ -290,7 +306,7 @@ export default function PlaygroundPage() {
               job={sweep.task}
               noun="sweep"
               activity={playgroundActivity(sweep.task, true)}
-              failure={sweep.task.failure?.message ?? null}
+              failure={playgroundFailure(sweep.task)}
               cancelling={sweep.cancel.isPending}
               cancelError={sweep.cancel.isError ? getErrorMessage(sweep.cancel.error) : null}
               onCancel={() => { if (sweep.task) sweep.cancel.mutate(sweep.task.jobId); }}

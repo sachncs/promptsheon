@@ -201,3 +201,47 @@ describe('ExecutionJobRepo', () => {
     expect(repo.claimNext('load-worker', 10_000)).toBeNull();
   });
 });
+
+describe('ExecutionJobRepo: a model task\'s sealed endpoint key', () => {
+  let db: Database.Database;
+  let repo: ExecutionJobRepo;
+  const sealedInput = JSON.stringify({ actorId: 'user-1', target: { model: 'm', provider: 'custom', baseUrl: 'https://llm.example.test', sealedApiKey: 'fp:sealed' }, prompt: 'p', temperature: 0 });
+  const storedInput = (id: string): { target: Record<string, unknown> } => JSON.parse(repo.get('org1', id).inputJson) as { target: Record<string, unknown> };
+  const modelTask = (key: string) => repo.enqueue({ organizationId: 'org1', modelTask: { task: 'playground-complete' }, inputHash: key.padEnd(64, '0'), inputJson: sealedInput, idempotencyKey: key, maxAttempts: 1 });
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    applyMigrations(db, migrations);
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org1', 'One', 'one', '2026-01-01', '2026-01-01')").run();
+    repo = new ExecutionJobRepo(db);
+  });
+
+  it('keeps the key while the job may still run, and erases only the key once it ends', () => {
+    const job = modelTask('task-1');
+    expect(repo.eraseEndedModelTaskKey('org1', job.id)).toBe(false);
+    repo.claimNext('worker-1', 60_000);
+    expect(repo.eraseEndedModelTaskKey('org1', job.id)).toBe(false);
+    expect(storedInput(job.id).target).toHaveProperty('sealedApiKey', 'fp:sealed');
+
+    const ended = repo.transition('org1', job.id, 'running', 'completed', { resultJson: '{}' });
+
+    expect((JSON.parse(ended.inputJson) as { target: unknown }).target).toEqual({ model: 'm', provider: 'custom', baseUrl: 'https://llm.example.test' });
+    expect(storedInput(job.id)).toMatchObject({ actorId: 'user-1', prompt: 'p', temperature: 0 });
+  });
+
+  it('erases the key of a model task failed for an expired lease, and leaves other jobs\' input alone', () => {
+    db.prepare("INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES ('ws1', 'Workspace', '', 'org1', '2026-01-01', '2026-01-01')").run();
+    const task = modelTask('task-2');
+    const agent = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'i'.repeat(64), inputJson: sealedInput, idempotencyKey: 'agent-1', maxAttempts: 1 });
+    repo.claimNext('worker-1', 60_000);
+    repo.claimNext('worker-1', 60_000);
+    db.prepare("UPDATE execution_jobs SET lease_expires_at = '2020-01-01T00:00:00.000Z'").run();
+
+    repo.requeueExpired(new Date('2026-01-01T00:00:00.000Z'));
+
+    expect(repo.get('org1', task.id).state).toBe('failed');
+    expect(storedInput(task.id).target).not.toHaveProperty('sealedApiKey');
+    expect(repo.get('org1', agent.id).inputJson).toBe(sealedInput);
+  });
+});
