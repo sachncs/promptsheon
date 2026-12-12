@@ -7,19 +7,19 @@ production-capacity claim for any particular deployment.
 
 ## Verified on 2026-12-12
 
-CI run `48959024431` on commit `f5d1247a` passed every job:
+CI run `49012971606` on commit `539c2b88` passed every job:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `48959024431`, TypeScript Type-Check job |
-| Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 41 fully evidenced, 275/345 endpoints and 63/83 pages evidenced, 90 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
-| Server and shared tests, recorded Claude replays included | Pass: 2,493 server tests in 268 files, plus the shared and SDK packages | CI `48959024431`, Server Tests job |
-| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 86.93% (gate 85%) | CI `48959024431`, Server Tests job |
-| Production build and smoke test of the built server | Pass | CI `48959024431`, Build and Built Server Smoke jobs |
-| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 212 on each of Chromium, Firefox and WebKit | CI `48959024431`, three Browser Tests jobs |
-| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `48959024431`, Visual Baselines job |
-| Container build and readiness check | Pass | CI `48959024431`, Docker Build job |
-| Credential-free reliability baselines | Pass | CI `48959024431` |
+| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `49012971606`, TypeScript Type-Check job |
+| Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 41 fully evidenced, 287/357 endpoints and 63/83 pages evidenced, 90 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
+| Server and shared tests, recorded Claude replays included | Pass: 2,672 server tests in 273 files, plus the shared and SDK packages | CI `49012971606`, Server Tests job |
+| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 92.55% (gate 85%) | CI `49012971606`, Server Tests job |
+| Production build and smoke test of the built server | Pass | CI `49012971606`, Build and Built Server Smoke jobs |
+| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 229 on each of Chromium, Firefox and WebKit | CI `49012971606`, three Browser Tests jobs |
+| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `49012971606`, Visual Baselines job |
+| Container build and readiness check | Pass | CI `49012971606`, Docker Build job |
+| Credential-free reliability baselines | Pass | CI `49012971606` |
 | No model credential in CI | Holds | Every model call in CI replays an exchange recorded from the real Claude API; a request with no recording fails. Live evals run only when dispatched by hand ([testing policy](../TESTING-POLICY.md)) |
 
 ## Local runs against a real server
