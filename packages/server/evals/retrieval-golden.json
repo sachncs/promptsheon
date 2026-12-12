@@ -1,0 +1,810 @@
+{
+  "concepts": [
+    {
+      "id": "policies/returns",
+      "title": "Returns policy",
+      "description": "Conditions, time limits and refund handling for change-of-mind returns of goods bought in store or online.",
+      "body": "# Returns policy\n\nThis policy covers change-of-mind returns. Faulty goods are handled under the Faulty goods and warranty claims policy; size or colour swaps are handled under the Exchanges policy.\n\n## Return window\n\n- Standard window: **60 days** from the date of purchase (store) or the date of delivery (online).\n- Ridge and Summit Trailpoints members: **90 days**. The tier is checked at the time of the return, not the time of purchase.\n- Seasonal extension: goods purchased between 1 November and 24 December may be returned until **31 January** of the following year, or within the standard window if that ends later.\n\n## Condition of goods\n\nGoods must be unused, in their original packaging and with all swing tags attached. Footwear is accepted only if the soles show no outdoor wear. The following are non-returnable unless faulty:\n\n- gas canisters, liquid fuel and fire lighting products\n- opened hygiene items (hydration bladders, bite valves, underwear and socks)\n- personalised or embroidered goods\n- items labelled \"Final Sale\" at clearance\n- gift cards and e-gift cards\n\n## Proof of purchase\n\nA till receipt, e-receipt, order number or Trailpoints purchase history is accepted as proof of purchase. Where no proof exists, the colleague may offer a refund to a store credit card at the lowest selling price in the previous 30 days. Photo ID is required and receipt-less returns are limited to three per customer in any rolling 12 months; RetailOS enforces the limit automatically.\n\n## Returning online orders\n\nThe customer raises a **return authorisation (RA)** under My Account > Orders. The RA number is valid for 14 days and generates a prepaid label for UK mainland addresses. Oversized items (kayaks, paddleboards, roof boxes) require a collection booked through Customer Care; a £15 collection fee is deducted from the refund unless the item is faulty. Online orders may also be returned to any store.\n\n## Refunds\n\nRefunds are made to the original payment method within 3 working days of the item being received at a store or at the Returns Centre in Kettering. Card refunds typically take a further 5–10 working days to appear. The original delivery charge is refunded only when the whole order is returned within 14 days of delivery. Refunds of Klarna purchases are applied to the customer's instalment plan by Klarna."
+    },
+    {
+      "id": "policies/exchanges",
+      "title": "Exchanges policy",
+      "description": "How customers swap an item for a different size, colour or product, in store or online.",
+      "body": "# Exchanges policy\n\nAn exchange is the replacement of an unwanted item with a different size, colour or product. Faulty items are not exchanged under this policy; raise a warranty claim instead.\n\n## Eligibility\n\nExchanges follow the same time windows and condition rules as the Returns policy (60 days, or 90 days for Ridge and Summit Trailpoints members). Footwear that has been worn outdoors cannot be exchanged, except under the Fit Promise described in the Boot fitting service document. Each item may be exchanged once; the replacement keeps the original purchase date for the purposes of any later return.\n\n## Exchanges in store\n\nAny Fernhill store can exchange goods bought online or in another store. Scan the original receipt or order number and use the Till \"Exchange\" function so that stock and Trailpoints are adjusted correctly.\n\n- If the replacement costs more, the customer pays the difference.\n- If the replacement costs less, the difference is refunded to the original payment method or, at the customer's choice, to a store credit card.\n- If the required size is out of stock, place a **Stock Reservation** in RetailOS from another store. Reserved stock is held for 5 days; if it cannot be sourced, process the transaction as a return.\n\n## Exchanges for online orders\n\nCustomers may raise an **Exchange Request** in My Account > Orders for the same product in a different size or colour. The replacement is dispatched once the original is scanned at the Returns Centre, usually within 3 working days of the customer posting it. Different products cannot be ordered through an Exchange Request; the customer should return the original and place a new order.\n\n## Advance exchanges\n\nSummit Trailpoints members may request an advance exchange through Customer Care. The replacement is dispatched immediately and a pre-authorisation equal to the item value is placed on the customer's card. The pre-authorisation is released when the original is received; if it is not received within 21 days, the card is charged."
+    },
+    {
+      "id": "policies/price-match",
+      "title": "Price adjustment and competitor price match",
+      "description": "When Fernhill refunds a later price reduction and when staff may match a competitor's price.",
+      "body": "# Price adjustment and competitor price match\n\n## Price adjustment on Fernhill reductions\n\nIf Fernhill reduces the price of an item within **14 days** of the customer's purchase, the customer may request a refund of the difference. The request may be made in any store or through Customer Care, and the original proof of purchase is required. The adjustment is refunded to the original payment method.\n\nPrice adjustments are not given for:\n\n- clearance reductions on items labelled \"Final Sale\"\n- Trailpoints member-only events and personalised offers\n- multi-buy promotions (for example \"3 for 2\" on base layers)\n- items bought with a staff discount or an education account discount\n\n## Competitor price match\n\nStores and Customer Care may match a lower price from an approved UK retailer at the point of sale. The approved list is published on the Store Hub and currently includes Cragline, Fieldsport Direct, Moorland Supply and Peak & Valley Outdoors. The following conditions apply:\n\n- the item must be identical: same brand, model, colour and size\n- the competitor must have the item in stock and available to buy now\n- the competitor's price is compared including its delivery charge\n- marketplace sellers, auction sites, outlet stores and membership-only prices are excluded\n- a maximum of two units per customer per transaction\n\nThe colleague verifies the price on the competitor's website. A difference of more than £50 requires approval from the Store Manager or Duty Manager, recorded with override code PM-02 in RetailOS.\n\n## Online orders\n\nFor online orders, the customer must contact Customer Care before ordering; a price match cannot be applied retrospectively to an online order. Fernhill's own 14-day price adjustment still applies to online purchases."
+    },
+    {
+      "id": "policies/warranty",
+      "title": "Faulty goods and warranty claims",
+      "description": "Statutory rights, the Fernhill Workmanship Guarantee and how to raise a warranty claim for faulty goods.",
+      "body": "# Faulty goods and warranty claims\n\n## Statutory rights\n\nCustomers' statutory rights are not affected by any Fernhill guarantee. Goods found faulty within 30 days of purchase are eligible for a full refund. After 30 days, Fernhill will offer a repair or replacement, or a refund if that is not possible.\n\n## Fernhill Workmanship Guarantee\n\nFernhill own-brand products (Fernhill, Fernhill Kids and Ridgeline) are guaranteed against defects in materials and manufacture:\n\n- **5 years** for tents, rucksacks and sleeping bags\n- **2 years** for clothing, footwear and all other own-brand products\n- **6 months** for ex-rental goods sold through the ex-rental sale\n\nCovered defects include seam and stitching failure, delamination, manufacturing zip failure and pole sections that fracture under normal pitching. The guarantee does not cover fair wear and tear; accidental damage (for example a pole that is stood on, shut in a car door or bent in high winds); damage from failing to follow the care label; or rental equipment. Goods used by education or club accounts for group activities are covered for 12 months only.\n\n## Third-party brands\n\nThird-party products carry the manufacturer's warranty. During the first 12 months after purchase, Fernhill handles the claim on the customer's behalf. After 12 months, the customer should contact the manufacturer directly; staff can provide the manufacturer's contact details from the Brand Directory on the Store Hub.\n\n## Raising a claim\n\n1. Confirm proof of purchase (receipt, order number or Trailpoints purchase history).\n2. Complete **Form WC-1** (Warranty Claim) in RetailOS, attaching at least two photographs of the fault.\n3. Send the item to the Sheffield workshop with the WC-1 reference attached.\n4. The workshop assesses the item and records a decision within 10 working days: repair, replacement or refund.\n\nWarranty repairs are free of charge, including return postage. If the workshop finds the damage is not covered, the customer is offered a chargeable repair at standard workshop prices."
+    },
+    {
+      "id": "policies/gift-cards",
+      "title": "Gift cards and store credit",
+      "description": "Validity, use, balance checks and replacement rules for Fernhill gift cards, e-gift cards and store credit cards.",
+      "body": "# Gift cards and store credit\n\n## Card types\n\n- **Gift card**: a physical card sold in store, loaded with £10 to £500.\n- **E-gift card**: sent by email, loaded with £10 to £500, redeemed with its 16-digit number and PIN.\n- **Store credit card**: issued for refunds without proof of purchase and for price differences on exchanges where the customer chooses store credit.\n\n## Validity\n\nGift cards and e-gift cards are valid for **36 months** from the date of purchase. Store credit cards are valid for **24 months** from the date of issue. The expiry date is printed on the receipt and shown on the balance check. Expired balances cannot be reinstated except where the card was issued in error.\n\n## Using cards\n\nCards can be used online and in all 12 stores. Up to five cards may be used in a single transaction. Cards cannot be used to buy other gift cards, to pay education account invoices or to pay rental security deposits. Cards cannot be exchanged for cash. Balances can be checked at any till, on the website or on the receipt from the last transaction.\n\n## Lost or stolen cards\n\nFernhill can replace a lost or stolen card only if:\n\n- the card was registered to the customer's Trailpoints account, or\n- the customer holds the original purchase receipt showing the card number.\n\nThe colleague cancels the original card in RetailOS (Gift Card > Block) and issues a replacement for the remaining balance. There is no fee. Unregistered cards without a receipt cannot be replaced because the balance cannot be protected.\n\n## Refunds of goods bought with a gift card\n\nThe value paid by gift card is refunded to a new gift card, not to cash or a bank card."
+    },
+    {
+      "id": "shipping/delivery-options",
+      "title": "Delivery options and charges",
+      "description": "Online delivery services, prices, free delivery thresholds, oversized and restricted items.",
+      "body": "# Delivery options and charges\n\nFernhill delivers to addresses in the United Kingdom and to BFPO addresses. We do not currently ship to any other country.\n\n## Standard and express delivery\n\n| Service | Timescale | Charge |\n|---|---|---|\n| Standard | 3–5 working days | £4.95, free on orders of £75 or more |\n| Express | Next working day if ordered by 2pm Monday to Friday | £7.95 |\n| Saturday | Saturday if ordered by 2pm Friday | £9.95 |\n\nThe £75 threshold applies to the order value after discounts and vouchers. Ridge and Summit Trailpoints members receive free standard delivery on every order.\n\n## Remote areas\n\nOrders to the Scottish Highlands and Islands, Northern Ireland, the Isle of Man and the Channel Islands are sent by standard delivery only, take 5–8 working days and carry a £9.95 remote-area surcharge. The free-delivery threshold still applies.\n\n## Oversized items\n\nKayaks, paddleboards, roof boxes and other items over 2 metres or 30 kg are delivered by our two-person courier, Haulwise. The charge is £29 per order and delivery takes 5–10 working days. Haulwise contacts the customer to book a delivery slot. Oversized items cannot be sent to remote-area addresses or BFPO.\n\n## Restricted items\n\nGas canisters, liquid fuels, firelighters and other dangerous goods cannot be delivered by any service. They are available in store and by click and collect only.\n\n## Dispatch\n\nOrders placed before 2pm on a working day are normally dispatched the same day. Orders with items from more than one location may arrive in separate parcels; the delivery charge is applied once per order."
+    },
+    {
+      "id": "shipping/click-and-collect",
+      "title": "Click and collect",
+      "description": "How online orders are prepared for store collection, how long they are held and what customers need to collect.",
+      "body": "# Click and collect\n\nClick and collect is free on all orders and is available at all 12 stores.\n\n## Preparation times\n\n- If every item is in stock at the chosen store, the order is picked in store and is usually ready **within 2 hours** of being placed during opening hours. Orders placed after 4pm are ready from 10am the next day.\n- If any item must be transferred from the distribution centre or another store, the order is ready in 2–4 working days.\n\nThe customer receives a \"Ready to collect\" email and SMS containing a collection QR code. Customers must not travel to the store until they have received it.\n\n## Holding period\n\nOrders are held for **10 days** from the \"Ready to collect\" notification. A reminder is sent on day 7. Uncollected orders are cancelled at the end of day 10 and refunded automatically to the original payment method.\n\n## Collecting an order\n\nThe customer must show the collection QR code or the order number together with photo ID matching the name on the order.\n\nSomeone else may collect on the customer's behalf if they are named as the nominated collector, either at checkout or by contacting Customer Care before collection. The nominated collector must show the order number and their own photo ID.\n\nOrders containing gas canisters or liquid fuel may only be handed to a person aged 18 or over. Apply Challenge 25.\n\n## Problems at collection\n\nIf items are missing or damaged at collection, raise a **Store Collection Discrepancy** in RetailOS. Offer the customer the available items and either a replacement from store stock or a refund for the missing items."
+    },
+    {
+      "id": "shipping/lost-or-damaged-parcels",
+      "title": "Lost and damaged parcels",
+      "description": "How Customer Care handles parcels that arrive damaged, are marked delivered but not received, or go missing in transit.",
+      "body": "# Lost and damaged parcels\n\n## Parcels arriving damaged\n\nCustomers should report damage within **48 hours** of delivery and send photographs of the outer packaging and the damaged item. Customer Care offers a replacement or a refund once photographs are received. If the damaged item is worth less than £30, the customer does not need to return it; otherwise a return authorisation is issued with a prepaid label.\n\n## Parcel marked as delivered but not received\n\n1. Ask the customer to check the delivery photograph in the tracking link, their safe place, neighbours and any parcel locker.\n2. Parcels are occasionally scanned as delivered early; ask the customer to wait 24 hours.\n3. If the parcel has still not been found, raise a **Carrier Claim** in RetailOS. The carrier investigation takes up to 5 working days.\n4. At the end of the investigation, or after 5 working days without a response, send a replacement or refund the order.\n\nWhere the same address reports three or more non-delivered parcels in 12 months, refer the case to the Loss Prevention team before reissuing.\n\n## Parcels with no tracking movement\n\nA parcel with no tracking update for 5 working days is treated as lost in transit. Raise a Carrier Claim and reissue the order immediately; the customer does not need to wait for the investigation.\n\n## Carrier claim deadlines\n\nCarrier claims must reach the carrier within 14 days of the dispatch date, or the cost cannot be recovered. Oversized deliveries by Haulwise must be signed for as \"unchecked\" by the customer; damage found later must still be reported within 48 hours."
+    },
+    {
+      "id": "orders/cancellations-and-changes",
+      "title": "Cancelling and amending online orders",
+      "description": "When an online order can be cancelled or changed and what to do once it has been picked or dispatched.",
+      "body": "# Cancelling and amending online orders\n\n## Order statuses\n\n| Status | Meaning | Can be cancelled? |\n|---|---|---|\n| Order received | Payment authorised, not yet sent to the warehouse | Yes |\n| Picking | Released to the warehouse or store for picking | No |\n| Dispatched | Handed to the carrier | No |\n\nOrders normally move from \"Order received\" to \"Picking\" within **30 minutes**. Orders placed between 10pm and 7am stay at \"Order received\" until 7am.\n\n## Cancelling an order\n\nWhile the order is at \"Order received\", the customer can cancel it in My Account > Orders, or Customer Care can cancel it in RetailOS. The card authorisation is released immediately, although some banks take up to 5 working days to show the funds as available.\n\nOnce the order is at \"Picking\" or later, it cannot be stopped. The customer may refuse the delivery or return the goods under the Returns policy. Under the Consumer Contracts Regulations, customers may cancel any online order within 14 days of delivery.\n\n## Changing an order\n\n- **Items, sizes or colours**: cannot be changed after the order is placed. Cancel and reorder if the order is still at \"Order received\"; otherwise use an Exchange Request.\n- **Delivery address**: can be changed by Customer Care only while the order is at \"Order received\". After dispatch, the customer must redirect the parcel through the carrier's own app or website; Customer Care cannot redirect parcels.\n- **Adding items**: items cannot be added to an existing order. Separate orders are charged delivery separately and are not combined towards the free delivery threshold.\n- **Click and collect store**: can be changed while the order is at \"Order received\" only."
+    },
+    {
+      "id": "orders/payment-methods",
+      "title": "Accepted payment methods",
+      "description": "Payment methods accepted online and in store, including buy-now-pay-later and the rules for cash.",
+      "body": "# Accepted payment methods\n\n## Online\n\n- Visa, Mastercard and American Express debit and credit cards\n- Apple Pay and Google Pay\n- PayPal\n- Klarna Pay in 3, for orders between £30 and £1,000\n- Fernhill gift cards and e-gift cards\n- Trailpoints Reward Vouchers\n\n## In store\n\nAll of the above except PayPal, plus cash in pounds sterling. Contactless card payments are accepted up to £100; above that the customer must insert the card and enter the PIN.\n\n## Not accepted\n\nCheques, foreign currency, Channel Islands notes, cryptocurrency and third-party store vouchers are not accepted. Scottish and Northern Irish banknotes are accepted. £50 notes are accepted only after a supervisor has checked the note with the UV pen.\n\n## When customers are charged\n\nOnline card payments are authorised when the order is placed and charged when the order is dispatched. If an order is dispatched in more than one parcel, each parcel is charged separately. Click and collect orders are charged when the order is ready to collect.\n\n## Klarna\n\nKlarna Pay in 3 splits the order into three interest-free instalments, the first taken at dispatch. Klarna, not Fernhill, manages the instalment plan, credit decisions and missed payments; refer customers to the Klarna app for these. Refunds of Klarna orders reduce the customer's outstanding balance with Klarna.\n\n## Education and club accounts\n\nApproved education and club accounts may pay by invoice against a purchase order. See the Education and club accounts document."
+    },
+    {
+      "id": "loyalty/trailpoints-earning",
+      "title": "Earning Trailpoints",
+      "description": "How Trailpoints loyalty members earn points, bonus points and how missing points are corrected.",
+      "body": "# Earning Trailpoints\n\nTrailpoints is Fernhill's free loyalty programme. Customers join in store, online or in the Fernhill app and must be 16 or over.\n\n## Standard earning\n\nMembers earn **1 Trailpoint for every £1** spent, calculated on the amount paid after discounts and rounded down to the nearest pound. Points are not earned on:\n\n- gift card purchases\n- delivery charges\n- education or club account orders\n- purchases made with a staff discount\n\n## Bonus points\n\n- **Double points** on workshop repairs and rental bookings.\n- **200 points** on the member's birthday, credited on the first day of their birthday month.\n- **50 points** for each verified product review, up to 10 reviews per year.\n- **50 points** for each item handed in to an in-store Gear Recycle bin, up to 4 items per membership year.\n\n## When points are credited\n\nStore purchases are credited at the till. Online purchases are shown as \"pending\" and confirmed 30 days after delivery so that returns can be deducted first. Points earned on items that are later returned are removed from the balance.\n\n## Missing points\n\nIf the member did not present their card or app at the till, a colleague can add the points in RetailOS (Customer > Trailpoints > Add Transaction) within **60 days** of the purchase using the receipt barcode. Between 60 and 90 days, the member must submit a **Points Adjustment Request** through Customer Care with a copy of the receipt. Purchases older than 90 days cannot be added."
+    },
+    {
+      "id": "loyalty/trailpoints-tiers",
+      "title": "Trailpoints membership tiers",
+      "description": "The Base Camp, Ridge and Summit tiers, how members qualify and the benefits of each tier.",
+      "body": "# Trailpoints membership tiers\n\n## Qualifying\n\n| Tier | Points earned in rolling 12 months |\n|---|---|\n| Base Camp | 0–499 |\n| Ridge | 500–1,499 |\n| Summit | 1,500 or more |\n\nOnly points earned count towards a tier; redeeming points does not reduce the tier calculation. Upgrades are applied the day after the threshold is reached. Downgrades happen only at the annual review on the member's joining anniversary, so a member keeps a tier for at least 12 months once reached.\n\n## Benefits\n\n**Base Camp**\n- standard point earning and birthday bonus\n- invitations to member events and store skills evenings\n\n**Ridge** (all Base Camp benefits, plus)\n- 90-day returns and exchanges\n- free standard delivery on every order, with no minimum spend\n- 10% off workshop labour charges\n\n**Summit** (all Ridge benefits, plus)\n- 20% off workshop labour charges, instead of 10%\n- priority workshop queue (repairs started within 2 working days of quote approval)\n- advance exchanges through Customer Care\n- one free rental day per membership year, for any single item\n\n## Notes for colleagues\n\nThe tier is shown on the customer screen in RetailOS and in the member's app. Workshop labour discounts are applied automatically to the workshop intake ticket when the customer's Trailpoints account is linked. Tier benefits are personal and cannot be transferred, although accounts belonging to the same person may be merged by Customer Care."
+    },
+    {
+      "id": "loyalty/trailpoints-redemption",
+      "title": "Redeeming Trailpoints and points expiry",
+      "description": "How members convert Trailpoints into Reward Vouchers, voucher rules, points expiry and account merges.",
+      "body": "# Redeeming Trailpoints and points expiry\n\n## Reward Vouchers\n\nTrailpoints are redeemed in blocks of **500 points for a £5 Reward Voucher**. Members generate vouchers in the Fernhill app or at a till; vouchers are not created automatically. A member may generate several vouchers at once if their balance allows.\n\n- Vouchers are valid for **90 days** from the date they are generated.\n- Vouchers are single use. If the transaction is less than the voucher value, the remaining value is lost; no change or credit is given.\n- Up to four vouchers may be used in one transaction.\n- Vouchers may be used online, in store, on workshop repairs and on rental bookings.\n- Vouchers cannot be used to buy gift cards or on education account orders.\n\n## Returns involving vouchers\n\nIf an item paid for partly with a Reward Voucher is returned, the voucher amount is reissued as a new voucher valid for 30 days. The remainder is refunded to the original payment method.\n\n## Points expiry\n\nPoints do not expire while the account is active. If a member has no earning or redeeming activity for **24 consecutive months**, the full points balance expires. Members are emailed 60 days and 14 days before expiry. Expired points cannot be reinstated by stores; Customer Care may reinstate them once where the member can show a system error.\n\n## Merging duplicate accounts\n\nMembers with two accounts (for example one created in store and one online) may ask Customer Care to merge them. Customer Care verifies that both accounts belong to the same person, transfers the points into the account the member wishes to keep and closes the other. The tier is recalculated from the combined points earned in the last 12 months."
+    },
+    {
+      "id": "workshop/repair-intake",
+      "title": "Workshop repair intake and turnaround",
+      "description": "How stores book gear into the repair workshop, how quotes are approved and how long repairs take.",
+      "body": "# Workshop repair intake and turnaround\n\nThe Fernhill repair workshop is based at the Sheffield store. Repair desks at Sheffield, Edinburgh, Keswick and Fort William can carry out small repairs on site; all other stores send items to Sheffield on the weekly workshop courier, which collects on Tuesdays.\n\n## Booking an item in\n\n1. Create a **workshop intake ticket** (WIT) in RetailOS and link the customer's Trailpoints account if they have one.\n2. Record the fault in the customer's words, the item's brand and colour, and any accessories handed over (stuff sacks, pegs, guylines). Accessories not needed for the repair should be returned to the customer.\n3. Take at least two photographs and attach them to the WIT.\n4. Attach the printed WIT tag to the item.\n\nItems must be clean and dry. Tents must be fully dry and free of mud; dirty items may be refused or charged a £10 cleaning fee. Stoves must have no fuel attached.\n\n## Assessment and quote\n\nAssessment is free. The workshop sends a quote by email and SMS within **3 working days** of receiving the item. Work starts only once the customer approves the quote; quotes over £40 require approval in writing (email reply or the link in the SMS). If a quote is declined, the item is returned to the store free of charge.\n\n## Turnaround\n\n- Standard: **10 working days** from quote approval.\n- Express: **3 working days** from quote approval, for a £15 surcharge. Not available for boot resoling or warranty repairs.\n- Between March and June the standard turnaround may extend to 15 working days; quote the longer time to customers during this period.\n\n## Collection and uncollected items\n\nThe customer is notified when the repair is ready at their chosen store. Items not collected within **90 days** of that notification, after two reminders, are donated to the Fernhill Kit Library charity scheme or recycled. Repairs are guaranteed for 6 months."
+    },
+    {
+      "id": "workshop/repair-price-list",
+      "title": "Workshop repair price list",
+      "description": "Standard prices for common repairs carried out by the Fernhill workshop.",
+      "body": "# Workshop repair price list\n\nPrices include VAT, labour and standard parts. Non-standard repairs are quoted individually after assessment. Trailpoints labour discounts (Ridge 10%, Summit 20%) and the staff repair discount apply to the labour element only. Repairs covered by the Workmanship Guarantee are free.\n\n## Tents\n\n| Repair | Price |\n|---|---|\n| Replace one pole section | £12 per section |\n| Rebuild a full pole set (shock cord and damaged sections) | £35 |\n| Replace a tent door zip | £45 |\n| Patch a flysheet or inner tear up to 10 cm | £15 |\n| Re-tape a seam | £18 per metre |\n| Replace an air beam bladder | £30 per beam |\n\n## Clothing\n\n| Repair | Price |\n|---|---|\n| Replace a zip slider or puller | £10 |\n| Replace a full-length jacket zip | £35 |\n| Patch repair up to 10 cm | £15 |\n| Re-tape seams on a waterproof jacket | from £25 |\n| Wash and reproof a waterproof garment | £15 |\n| Down jacket baffle repair | £20 |\n| Down top-up | £8 per 10 g |\n\n## Packs and sleeping equipment\n\n| Repair | Price |\n|---|---|\n| Replace a buckle | £8 |\n| Replace a hip belt or shoulder strap | £20 |\n| Sleeping mat puncture repair (self-inflating or air) | £12 |\n| Replace a sleeping bag zip | £30 |\n\n## Footwear\n\nBoot resoling is priced separately; see the Boot resoling service document. Replacement laces are free with any footwear repair."
+    },
+    {
+      "id": "workshop/boot-resoling",
+      "title": "Boot resoling service",
+      "description": "Which boots can be resoled, prices, turnaround and how the service works with Fernhill's resoling partner.",
+      "body": "# Boot resoling service\n\nFernhill offers boot resoling through its partner, Alder & Moss Bootmakers in Northampton. Stores book boots in using a workshop intake ticket with the repair type \"Resole\", and the Sheffield workshop forwards them to Alder & Moss.\n\n## Which boots can be resoled\n\nBoots can be resoled if:\n\n- the sole is stitched (Norwegian or Goodyear welted) or cemented to a separate midsole\n- the uppers are in sound condition with no cracking across the flex point\n- the boot has a defined heel\n\nBoots and shoes with injection-moulded soles cannot be resoled. This includes most trail running shoes, approach shoes and lightweight walking shoes. If a colleague is unsure, book the boots in for assessment; Alder & Moss will return boots they cannot resole at no charge.\n\n## Prices\n\n| Service | Price |\n|---|---|\n| Full resole | £65 |\n| Full resole with new rubber rand | £85 |\n| Heel only | £35 |\n| Re-stitching of uppers | from £20 |\n\nPrices are per pair. Trailpoints labour discounts do not apply to resoling because it is carried out by a partner.\n\n## Turnaround\n\nResoling takes **4 to 6 weeks** from the date the boots reach the Sheffield workshop. Express service is not available.\n\n## Preparing boots\n\nAsk the customer to clean the boots and remove insoles and laces before handing them over; Fernhill cannot be responsible for insoles. Leather boots should be dry and not freshly waxed."
+    },
+    {
+      "id": "rental/booking-and-collection",
+      "title": "Rental bookings, collection and cancellations",
+      "description": "Where equipment can be rented, how bookings, deposits and collection work, and the cancellation charges.",
+      "body": "# Rental bookings, collection and cancellations\n\n## Rental stores\n\nEquipment rental is available at five stores: **Keswick, Ambleside, Fort William, Aviemore and Betws-y-Coed**. Other stores cannot take rental bookings or accept rental returns.\n\n## What can be rented\n\nTents (2-person to 6-person), sleeping bags and mats, rucksacks, walking poles, child carriers, cooking kits (supplied without fuel), and winter kit: crampons, ice axes and helmets. Winter kit is available from 1 November to 30 April only.\n\n## Booking\n\nBookings are made online or in a rental store up to 6 months in advance. The minimum hire is one day.\n\n- Day rate: from collection until the return time the following day is one day.\n- Weekend rate: Friday afternoon to Monday 10am, charged as 2 days.\n- Week rate: 7 days, charged as 4 days.\n\n## Collection and return\n\nEquipment can be collected from 9am and must be returned by 5pm on the return date, or by store closing time if earlier. At collection, the hirer must show photo ID and a debit or credit card in their own name. Hirers must be 18 or over; under-18s may use equipment hired by an adult.\n\n## Security deposit\n\nA pre-authorisation is placed on the hirer's card at collection: **£100 per booking**, or **£250 per booking** if the booking includes winter kit. The deposit is released after the equipment has passed its return check, normally within 2 working days. Deposits cannot be paid with gift cards.\n\n## Cancellations\n\n| When cancelled | Charge |\n|---|---|\n| More than 48 hours before collection | Free |\n| Within 48 hours of collection | 50% of the hire charge |\n| No-show | 100% of the hire charge |\n\nBookings can be moved to new dates free of charge up to 48 hours before collection, subject to availability."
+    },
+    {
+      "id": "rental/damage-and-loss",
+      "title": "Rental damage, loss and the Damage Waiver",
+      "description": "How rental equipment is checked on return, what the Damage Waiver covers and how damage, loss and theft are charged.",
+      "body": "# Rental damage, loss and the Damage Waiver\n\n## Return check\n\nEvery item is inspected on return using the **Rental Return Check** in RetailOS, in front of the hirer where possible. The colleague records damage with photographs. Tents are pitched for inspection within 24 hours if returned packed; the hirer is told the outcome by email.\n\n## Damage Waiver\n\nThe Damage Waiver is an optional add-on costing **£4 per item per booking**. It covers accidental damage up to £150 per item, such as a torn flysheet, a snapped pole section or a burnt sleeping mat. It does not cover:\n\n- loss or theft\n- deliberate damage or negligence, such as using crampons on a tent groundsheet or carrying fuel inside a sleeping bag\n- excessive dirt (see cleaning charges)\n\n## Charges without the Damage Waiver\n\nDamage is charged at the standard workshop repair price for that repair, for example £12 for a replacement pole section or £15 for a patch. If the item is beyond economic repair, the hirer is charged the replacement value shown on the hire agreement. Charges are taken from the security deposit and any amount above the deposit is charged to the same card.\n\n## Loss and theft\n\nLost or stolen equipment is charged at the full replacement value on the hire agreement. If the hirer provides a police crime reference number within 7 days, the charge is reduced by 20%.\n\n## Cleaning\n\nTents returned wet are dried at no charge. Items returned with heavy mud, food residue or odour inside are charged a £15 cleaning fee per item.\n\n## Disputes\n\nA hirer who disagrees with a charge may ask for a Store Manager review. The review is completed within 5 working days and the outcome is final."
+    },
+    {
+      "id": "rental/late-returns",
+      "title": "Rental late returns, extensions and return location",
+      "description": "Grace period, late charges, how to extend a hire and where rental equipment may be returned.",
+      "body": "# Rental late returns, extensions and return location\n\n## Grace period\n\nEquipment returned within **1 hour** of the agreed return time is not charged as late.\n\n## Late return charges\n\nEquipment returned after the grace period is charged:\n\n- the full day rate for each additional day or part day, and\n- a £10 late return administration fee per booking.\n\nEquipment dropped in the rental returns box overnight and found when the store opens the next morning is charged as one additional day.\n\n## Extending a hire\n\nHirers may extend a booking by phoning the rental store or using the link in their booking confirmation before the original return time. Extensions are subject to availability and are charged at the normal rate with no administration fee. An extension requested after the return time has passed is treated as a late return.\n\n## Equipment not returned\n\nIf equipment has not been returned and the hirer cannot be contacted **7 days** after the return date, the equipment is treated as lost. The replacement value is charged to the hirer's card and the case is passed to the Loss Prevention team. If the equipment is later returned in good condition, the replacement charge is refunded less the late return charges.\n\n## Returning to a different store\n\nEquipment may be returned to any of the five rental stores (Keswick, Ambleside, Fort William, Aviemore, Betws-y-Coed) for a £20 transfer fee per booking. The hirer should tell the original store in advance. Non-rental stores cannot accept rental returns."
+    },
+    {
+      "id": "rental/ex-rental-sales",
+      "title": "Ex-rental equipment sales",
+      "description": "How retired rental equipment is graded and sold, and the guarantee and returns terms that apply.",
+      "body": "# Ex-rental equipment sales\n\n## When equipment is retired\n\nRental equipment is retired from the fleet after **three seasons** or **40 hires**, whichever comes first, or earlier if it no longer meets the rental standard. Retired items are cleaned, checked by the workshop and sold at the twice-yearly ex-rental sale.\n\n## Sale dates and locations\n\nEx-rental sales run in the five rental stores during the **second week of September** and the **second week of March**. Remaining stock is listed in the \"Ex-Rental\" section of the website from the following Monday while stocks last.\n\n## Grading and prices\n\n| Grade | Condition | Typical discount |\n|---|---|---|\n| A | Minimal signs of use, fully functional | 30% off current RRP |\n| B | Visible wear or small repaired areas, fully functional | 45% off current RRP |\n| C | Cosmetic marks, faded fabric or replaced parts, fully functional | 60% off current RRP |\n\nEvery item has a grade label listing any known repairs.\n\n## Guarantee and returns\n\nEx-rental goods carry a **6-month** Workmanship Guarantee instead of the standard guarantee for that product. Customers may return ex-rental goods for a change of mind within **14 days** if they are returned in the condition sold; the usual \"unused\" condition is not required. The extended Trailpoints returns windows do not apply.\n\n## Discounts\n\nTrailpoints are earned on ex-rental purchases. Staff discount and other promotions cannot be applied to ex-rental items."
+    },
+    {
+      "id": "products/tents/summit-2p",
+      "title": "Fernhill Summit 2P tent: product guide",
+      "description": "Specifications, intended use, pitching and spares for the Fernhill Summit 2P lightweight backpacking tent.",
+      "body": "# Fernhill Summit 2P tent: product guide\n\nThe Summit 2P is Fernhill's lightweight two-person backpacking tent, intended for three-season use by walkers, cyclists and Duke of Edinburgh groups.\n\n## Specifications\n\n| Feature | Detail |\n|---|---|\n| Berth | 2 |\n| Design | Freestanding semi-geodesic dome with a single hubbed pole set |\n| Minimum trail weight | 1.95 kg (tent, poles, fly) |\n| Packed weight | 2.2 kg including pegs and stuff sack |\n| Packed size | 45 × 15 cm |\n| Peak height | 105 cm |\n| Doors and porches | 2 doors, 2 porches |\n| Flysheet | 20D ripstop silnylon, 3,000 mm hydrostatic head |\n| Groundsheet | 40D nylon, 5,000 mm hydrostatic head |\n| Poles | Fernhill FX9 aluminium alloy |\n\n## Pitching\n\nThe Summit 2P pitches inner first. Because it is freestanding it stands without pegs and can be moved before pegging out, but it must be pegged and guyed in any wind. Fly-first pitching is possible with the optional Summit 2P footprint (SKU FH-SP2-FP, £35), which is recommended to protect the groundsheet.\n\n## Intended use and limitations\n\nThe Summit 2P is rated for spring, summer and autumn. It is not designed for snow loading or exposed winter camping; for winter use or high, exposed pitches recommend the Summit 2P XT, which has an additional cross pole and a 4,000 mm flysheet. As a double-wall tent it manages condensation well, but customers should vent both doors in still, humid conditions.\n\n## Spares and guarantee\n\nA spare pole section and an aluminium repair sleeve are supplied in the stuff sack. Replacement pole sections are available from the workshop. The Summit 2P carries the 5-year Fernhill Workmanship Guarantee."
+    },
+    {
+      "id": "products/tents/glenmore-4",
+      "title": "Fernhill Glenmore 4 family tent: product guide",
+      "description": "Specifications, layout, pitching and variants of the Fernhill Glenmore 4 tunnel family tent.",
+      "body": "# Fernhill Glenmore 4 family tent: product guide\n\nThe Glenmore 4 is a four-person tunnel tent designed for family campsite camping. It is available with conventional poles (Glenmore 4) or inflatable air beams (Glenmore 4 Air).\n\n## Layout\n\n- Two separate **blackout bedrooms**, each sleeping two, made from a dark inner fabric that blocks most early-morning light\n- Central living area with **2.0 m** standing height\n- Large front porch with a sewn-in groundsheet that can be rolled back\n- Electric hook-up port and two internal storage pockets per bedroom\n\n## Specifications\n\n| Feature | Glenmore 4 | Glenmore 4 Air |\n|---|---|---|\n| Packed weight | 12.4 kg | 15.1 kg |\n| Packed size | 70 × 35 × 35 cm | 75 × 40 × 40 cm |\n| Frame | 3 fibreglass poles | 3 inflatable beams |\n| Flysheet | 150D polyester, 4,000 mm HH | 150D polyester, 4,000 mm HH |\n| Groundsheet | Sewn-in, 10,000 mm HH | Sewn-in, 10,000 mm HH |\n\n## Pitching\n\nAs a tunnel tent, the Glenmore 4 is **not freestanding** and must be fully pegged out before it will stand. Pitching time is about **20 minutes** for two adults (about 12 minutes for the Air version). Pitch the tail end into the wind. A pump is supplied with the Air version; beams should be inflated to 7 psi.\n\n## Spares and repairs\n\nSpare fibreglass pole sections and replacement beam bladders for the Air version are available through the workshop. A puncture repair kit for the beams is supplied. The Glenmore 4 carries the 5-year Fernhill Workmanship Guarantee."
+    },
+    {
+      "id": "products/sleeping-bags/temperature-ratings",
+      "title": "Sleeping bag temperature ratings",
+      "description": "How to explain ISO temperature ratings and choose the right Fernhill sleeping bag.",
+      "body": "# Sleeping bag temperature ratings\n\n## The ISO 23537 ratings\n\nAdult sleeping bags sold by Fernhill are tested to ISO 23537, which gives three figures:\n\n- **Comfort**: the lowest temperature at which a standard adult who sleeps cold can sleep comfortably in a relaxed position.\n- **Limit**: the lowest temperature at which a standard adult who sleeps warm can sleep curled up for eight hours.\n- **Extreme**: a survival rating only; the risk of hypothermia at this temperature is high. Colleagues must never recommend a bag on its extreme rating.\n\nThe figures assume the sleeper uses a suitable sleeping mat and wears a base layer.\n\n## Choosing a bag\n\nRecommend a bag whose **comfort** rating is at or below the lowest night-time temperature the customer expects. Customers who sleep warm may use the limit rating as a guide. A liner adds roughly 2–5°C.\n\n## The Fernhill range\n\n| Bag | Fill | Comfort | Limit | Weight |\n|---|---|---|---|---|\n| Drift 5 | Synthetic | 5°C | 1°C | 1.1 kg |\n| Bothy 0 | Synthetic | 0°C | -5°C | 1.5 kg |\n| Cairn -7 | 650-fill down | -7°C | -14°C | 1.3 kg |\n\nThe number in the product name is the comfort rating. The Cairn is the warmest bag in the range.\n\n## Children's sleeping bags\n\nISO 23537 does not apply to children's bags. Fernhill Kids bags show a \"recommended minimum\" temperature only.\n\n## Care\n\nStore bags loose in the supplied storage sack, never compressed. Down bags may be tumble dried on low heat with dryer balls. Damage caused by long-term compressed storage is not covered by the guarantee."
+    },
+    {
+      "id": "products/footwear/boot-fitting",
+      "title": "Boot fitting service and Fit Promise",
+      "description": "The free boot fitting appointment, how fitters measure and the Fit Promise exchange for fitted footwear.",
+      "body": "# Boot fitting service and Fit Promise\n\n## The service\n\nFernhill offers free boot fitting by trained fitters in all 12 stores. Appointments last about 45 minutes and can be booked online or in store. Walk-in fittings are offered when a fitter is free, but customers are advised to book at weekends and in spring.\n\n## The fitting\n\n1. The fitter measures both feet for length and width while the customer is standing, using a Brannock device.\n2. The fitter discusses intended use (low-level walking, hill walking, scrambling, winter) and recommends a stiffness category.\n3. The customer tries boots with the socks they will walk in, using the in-store test ramp.\n4. Where needed, the fitter recommends a footbed or lacing technique and records the fitting in RetailOS against the customer's record.\n\nChildren's feet should be re-measured every 3 months.\n\n## Fit Promise\n\nBoots bought following a recorded fitting are covered by the **Fit Promise**. If they prove uncomfortable, the customer may exchange them within **30 days** of purchase even if they have been worn outdoors. Conditions:\n\n- the fitting must be recorded in RetailOS against the purchase\n- the boots must not be damaged or heavily soiled\n- one Fit Promise exchange per purchase\n- the exchange must be for footwear; a refund is not available under the Fit Promise\n\nBoots bought without a fitting follow the standard Exchanges and Returns policies, which require soles with no outdoor wear.\n\n## Breaking boots in\n\nAdvise customers to wear new boots around the house, then on short walks, before any long day. Leather boots typically need 20–30 miles."
+    },
+    {
+      "id": "products/care/waterproof-reproofing",
+      "title": "Waterproof garment care and reproofing",
+      "description": "How to wash and reproof waterproof jackets and trousers, and care mistakes that void the guarantee.",
+      "body": "# Waterproof garment care and reproofing\n\n## Why waterproofs \"wet out\"\n\nWaterproof garments have a breathable membrane protected by a durable water repellent (DWR) finish on the outer fabric. When the DWR wears off or is clogged by dirt, sweat and sun cream, the outer fabric soaks up water (\"wets out\"). The garment is usually still waterproof, but it stops breathing and feels damp inside. In most cases the remedy is to wash and reproof the garment, not to replace it.\n\n## Washing\n\n1. Close all zips and Velcro and empty the pockets.\n2. Wash at 30°C on a synthetics cycle using a technical cleaner such as Fernhill Tech Wash. Do not use ordinary detergent, biological powder or **fabric conditioner**, which coat the membrane and stop it working.\n3. Run an extra rinse cycle.\n4. Do not dry clean or wring the garment.\n\n## Reproofing\n\nReproof when water no longer beads on the outer fabric. Apply a wash-in or spray-on proofer (Fernhill Reproof Spray is recommended for garments with a wicking lining). Most DWR finishes are reactivated by heat: tumble dry on a low setting for 20 minutes, or iron on a low setting through a cloth, if the care label allows.\n\n## Workshop service\n\nCustomers who prefer not to reproof at home can book the workshop **wash and reproof service (£15)** at any store using a workshop intake ticket.\n\n## Guarantee implications\n\nDelamination or membrane failure caused by fabric conditioner, dry cleaning, ironing at high temperature or storing the garment wet is treated as damage from not following the care label and is not covered by the Workmanship Guarantee. Colleagues assessing a claim should check for these signs and record them on Form WC-1."
+    },
+    {
+      "id": "products/stoves/gas-canisters",
+      "title": "Selling and handling gas canisters and stove fuel",
+      "description": "Rules for selling, storing, transporting and disposing of gas canisters and liquid stove fuels.",
+      "body": "# Selling and handling gas canisters and stove fuel\n\nGas canisters (butane/propane mixes) and liquid fuels (methylated spirit, white gas, kerosene) are classified as dangerous goods. These rules apply in every store.\n\n## Selling\n\n- Fuel may be sold only to customers aged **18 or over**. Apply Challenge 25 and refuse the sale if acceptable ID is not shown. Record refusals in the Refusals Log on the till.\n- Fuel cannot be sent by post or courier. Online customers may buy fuel only by click and collect.\n- Fuel is not returnable once it has left the store, unless it is faulty (for example a leaking valve). Faulty canisters must not be brought back into the store; the customer should phone the store for advice.\n- Remind customers that gas canisters and liquid fuel cannot be carried on aircraft in either hand or hold luggage. Customers flying abroad should buy fuel at their destination.\n\n## Storage in store\n\n- Canisters must be kept in the locked fuel cabinet, with a maximum of 40 canisters on the shop floor at any time.\n- Stock above that level is stored in the designated stockroom fuel cage, away from heat sources and fire exits.\n- Damaged or dented canisters are removed from sale and placed in the quarantine bin for collection by the waste contractor.\n\n## Stoves for repair or return\n\nStoves must not be accepted for return or workshop repair with a canister attached or with fuel in the bottle or tank. Ask the customer to disconnect and empty them first.\n\n## Disposal advice for customers\n\nEmpty screw-thread canisters can be recycled with household metal recycling once fully empty and pierced with a canister recycling tool (sold in store). Partly full canisters should be taken to a household waste recycling centre."
+    },
+    {
+      "id": "b2b/education-accounts",
+      "title": "Education and club accounts",
+      "description": "How schools, youth groups and clubs open a trade account, the discounts available and invoice payment terms.",
+      "body": "# Education and club accounts\n\nFernhill offers trade accounts to schools, colleges, universities, Scout and Guide groups, Duke of Edinburgh Award centres, outdoor education centres and registered sports clubs.\n\n## Applying\n\nThe organisation completes **Form B2B-1** on the Fernhill website, providing evidence of its status:\n\n- schools: the school's URN or local authority reference\n- charities and uniformed groups: the registered charity number or district membership letter\n- clubs: the club constitution and national governing body affiliation\n\nThe B2B team reviews applications within **5 working days**. Accounts are opened in the organisation's name, not an individual's, and up to five named buyers may be added.\n\n## Discounts\n\n- **15%** off full-price goods\n- **10%** off goods that are already reduced\n- **20%** off rental bookings at the five rental stores\n- annual volume rebate of 2% on spend over £20,000 in the financial year, paid as account credit in May\n\nDiscounts do not combine with other promotions, and education accounts do not earn Trailpoints.\n\n## Paying on account\n\nApproved accounts may pay by invoice on **30-day terms**. The initial credit limit is £5,000 and can be reviewed after six months of on-time payment. Every order on account must quote the organisation's purchase order number; orders without one are held. Invoices are paid by BACS. Accounts with invoices more than 60 days overdue are suspended until payment is received. Organisations may alternatively pay by card at the time of order.\n\n## Placing orders\n\nOrders can be placed through the B2B portal, by emailing the B2B team or in any store by presenting the account card. Goods bought on account for group use carry a 12-month Workmanship Guarantee."
+    },
+    {
+      "id": "b2b/bulk-orders-and-branding",
+      "title": "Bulk orders and custom branding",
+      "description": "Minimum quantities, set-up fees, lead times and returns for branded and bulk orders for groups and organisations.",
+      "body": "# Bulk orders and custom branding\n\nFernhill supplies embroidered or printed clothing and equipment for schools, clubs, expeditions and businesses. The service is open to education and club account holders and to other organisations paying by card.\n\n## Minimum quantities\n\n- Embroidery or print: a minimum of **10 units** per design. Sizes and colours may be mixed within the same product.\n- Unbranded bulk orders: no minimum, but orders of 50 or more units of one product should be referred to the B2B team so stock can be reserved.\n\n## Artwork and set-up\n\nThe customer supplies a logo as a vector file (SVG, EPS or PDF). A one-off **set-up fee of £35 per logo** covers digitising; the logo is kept on file, so repeat orders do not incur the fee again. Embroidery is priced per item by stitch count, typically £6–£10 for a chest logo. The B2B team emails a digital proof, which must be approved in writing before production.\n\n## Lead times\n\nBranded orders are dispatched **15 working days** after proof approval. In June and July, when school and expedition orders peak, allow 20 working days. Unbranded bulk orders are dispatched within 5 working days if in stock.\n\n## Samples and stock holds\n\nOne unbranded sample of each product may be sent for size checking and returned within 14 days. Stock can be held for up to 30 days while a quote is approved.\n\n## Delivery\n\nBulk and branded orders are delivered to a single UK address. Split delivery to several addresses is charged at standard delivery rates per address.\n\n## Returns\n\nBranded goods are made to order and cannot be returned unless faulty or the branding does not match the approved proof. Unbranded bulk goods follow the standard Returns policy."
+    },
+    {
+      "id": "hr/parental-leave",
+      "title": "Parental leave policy",
+      "description": "Maternity, paternity, adoption and shared parental leave entitlements and enhanced pay for Fernhill employees.",
+      "body": "# Parental leave policy\n\nThis policy applies to all employees, including part-time and seasonal staff. Leave is requested and tracked in PeopleHub.\n\n## Notification\n\nEmployees expecting a baby must notify their line manager and People Team using **Form HR-7** no later than the **15th week before the expected week of childbirth** (EWC), together with the MATB1 certificate. Adopters must submit Form HR-7 within 7 days of being matched with a child.\n\n## Maternity and adoption leave\n\nThe birth parent or primary adopter may take up to **52 weeks** of leave, starting no earlier than the 11th week before the EWC.\n\nEnhanced pay applies to employees with **26 weeks' continuous service** by the 15th week before the EWC (or the week of matching):\n\n- 16 weeks at full pay\n- 23 weeks at Statutory Maternity or Adoption Pay\n- 13 weeks unpaid\n\nEmployees without 26 weeks' service receive statutory pay if eligible.\n\n## Paternity and partner leave\n\nThe partner of the birth parent or primary adopter is entitled to **2 weeks** of statutory paternity leave. Fernhill extends this to **4 weeks at full pay** for employees with 26 weeks' continuous service. The leave may be taken in one block or in separate weeks at any time within 52 weeks of the birth or placement. Partners may also take paid time off to attend up to two antenatal appointments.\n\n## Shared parental leave\n\nEligible parents may convert untaken maternity or adoption leave into shared parental leave using **Form HR-7S**, with at least 8 weeks' notice. Shared parental leave is paid at the statutory rate only.\n\n## Keeping in touch and return\n\nEmployees on leave may work up to 10 keeping-in-touch (KIT) days, paid at their normal rate. Requests to return on different hours are made using the flexible working request, Form HR-9. Peak-season leave restrictions do not apply to parental leave."
+    },
+    {
+      "id": "hr/annual-leave",
+      "title": "Annual leave policy",
+      "description": "Holiday entitlement, how to book leave, peak-season restrictions and carry-over rules for Fernhill employees.",
+      "body": "# Annual leave policy\n\n## Holiday year and entitlement\n\nThe Fernhill holiday year runs from **1 April to 31 March**. Full-time employees receive **25 days** of annual leave plus the 8 UK bank holidays. Entitlement increases by one day for each completed two years of service, to a maximum of 28 days. Part-time entitlement is calculated pro rata in hours and shown in PeopleHub.\n\nStore and workshop employees who work on a bank holiday receive a day off in lieu, to be taken within 3 months.\n\n## Booking leave\n\nLeave is requested in **PeopleHub** and must be approved by the line manager before travel is booked. Give notice of at least twice the length of the leave requested (for example, two weeks' notice for one week of leave). Managers respond within 5 working days.\n\n## Peak-season restrictions\n\nStore, workshop, rental and distribution centre employees may not take annual leave between **20 November and 31 December**, or over the Easter weekend, unless the Area Manager approves an exception. Head office teams are not restricted, except the Finance team during the final two weeks of March.\n\n## Carrying over leave\n\nUp to **5 days** of unused leave may be carried into the next holiday year and must be taken by **30 June**; any carried-over leave not used by then is lost. Leave above 5 days not taken by 31 March is lost unless the employee was prevented from taking it by sickness or parental leave.\n\n## Buying additional leave\n\nDuring the March window, employees may buy up to 5 additional days using **Form HR-12**. The cost is deducted from salary in equal instalments across the holiday year.\n\n## Leaving Fernhill\n\nAccrued but untaken leave is paid in the final salary. Leave taken in excess of accrued entitlement is deducted from the final salary."
+    },
+    {
+      "id": "hr/sickness-absence",
+      "title": "Sickness absence policy",
+      "description": "How employees report sickness, certification requirements, company sick pay and return-to-work arrangements.",
+      "body": "# Sickness absence policy\n\n## Reporting sickness\n\nEmployees who are unable to work because of illness must **phone their line manager** (or the Duty Manager if the line manager is unavailable). Text messages, emails and messages through colleagues are not accepted except in an emergency.\n\n- Store, rental and workshop employees: at least 1 hour before the shift starts.\n- Head office and distribution centre employees: by 9:30am on the first day of absence.\n\nThe manager records the absence in PeopleHub the same day. The employee should keep the manager updated on each day of absence unless a fit note covers the period.\n\n## Certification\n\n- Absences of up to **7 calendar days**: the employee completes a self-certification form in PeopleHub on return.\n- Absences of more than 7 calendar days: a fit note from a GP or hospital is required from day 8.\n\n## Company sick pay\n\n| Continuous service | Company sick pay in any rolling 12 months |\n|---|---|\n| Less than 1 year | Statutory Sick Pay only |\n| 1 to 3 years | 4 weeks at full pay, then SSP |\n| More than 3 years | 8 weeks at full pay, then SSP |\n\n## Returning to work\n\nThe line manager holds a short return-to-work conversation after every absence and records it in PeopleHub. Three separate absences or eight days of absence in a rolling 12 months triggers an attendance review meeting. Absences longer than 4 weeks are referred to occupational health.\n\n## Sickness during annual leave\n\nEmployees who fall ill while on annual leave may reclaim the affected days as sick leave if they notify their manager on the first day of illness and provide a fit note covering the days, even if the illness is shorter than 7 days. The reclaimed days are returned to their annual leave balance."
+    },
+    {
+      "id": "hr/staff-discount",
+      "title": "Staff discount scheme",
+      "description": "Discount rates, allowance, household cards and conditions of the employee discount scheme.",
+      "body": "# Staff discount scheme\n\nAll employees, including seasonal and part-time staff, are eligible for staff discount from their first day of employment. The digital discount card is in the PeopleHub app.\n\n## Discount rates\n\n| Purchase | Discount |\n|---|---|\n| Fernhill, Fernhill Kids and Ridgeline own-brand products | 30% |\n| Third-party brands | 20% |\n| Items already on sale (except Final Sale) | 10% |\n| Workshop repairs (labour only) | 15% |\n| Equipment rental, Monday to Thursday only | 50% |\n\nStaff discount cannot be combined with any other offer, voucher, price match or price adjustment, and does not apply to Final Sale clearance items, ex-rental goods, gift cards or boot resoling.\n\n## Allowance\n\nDiscounted purchases are capped at **£1,500 of full retail value per holiday year** (1 April to 31 March). The remaining allowance is shown in PeopleHub.\n\n## Household member card\n\nEach employee may nominate **one adult household member** to receive a second digital card. The household card shares the employee's annual allowance and receives the same discount rates. The nomination can be changed once per holiday year through PeopleHub.\n\n## Shopping online\n\nUse the personal discount code shown in PeopleHub at checkout. Staff online orders receive free standard delivery. Orders are delivered to the employee's home address or their own store.\n\n## Rules\n\nStaff discount is for personal and household use only. Buying goods for resale, or for people outside the household, is gross misconduct. Employees may not serve themselves or their household members at the till. Trailpoints are not earned on discounted purchases. Discount ends on the employee's last day of employment."
+    },
+    {
+      "id": "finance/expense-claims",
+      "title": "Expense claims and business travel",
+      "description": "What business expenses can be claimed, the limits for travel, hotels and meals, and how claims are submitted in Spendwise.",
+      "body": "# Expense claims and business travel\n\n## Submitting a claim\n\nExpenses are claimed in **Spendwise** (web or mobile app) within **60 days** of the expense being incurred. Every item needs a photograph of an itemised receipt; card terminal slips alone are not accepted. Claims are approved by the line manager and then checked by Finance. Claims fully approved by the 20th of the month are paid with that month's salary; later claims are paid the following month.\n\n## Mileage\n\nEmployees using their own vehicle for business journeys claim:\n\n- **45p per mile** for the first 10,000 business miles in the tax year, then 25p per mile\n- 5p per mile per colleague carried as a passenger\n- 24p per mile for a bicycle\n\nThe normal commute between home and the employee's usual place of work cannot be claimed. Where an employee travels directly from home to another site, claim only the miles in excess of the normal commute. Enter the start and end postcodes in Spendwise; it calculates the distance automatically.\n\n## Rail and air\n\nRail travel is standard class, booked at least 7 days ahead where possible through the travel portal. Domestic flights require Head of Department approval.\n\n## Hotels\n\nHotels are booked through the travel portal. Maximum room rates per night including breakfast:\n\n- London: **£150**\n- elsewhere in the UK: **£110**\n\n## Meals\n\n- Overnight stays: up to £25 per day for meals.\n- Day trips of more than 5 hours away from the usual workplace: up to £10 for lunch.\n- Alcohol is not reimbursed.\n\n## Company credit cards\n\nCard holders must reconcile and submit their card transactions in Spendwise by the 5th of the following month. Personal spending on a company card is not permitted. Client or supplier entertainment requires prior approval from a Head of Department."
+    },
+    {
+      "id": "finance/purchase-orders",
+      "title": "Purchase orders, approvals and new suppliers",
+      "description": "When a purchase order is required, approval limits, supplier onboarding and handling of supplier bank detail changes.",
+      "body": "# Purchase orders, approvals and new suppliers\n\n## When a purchase order is needed\n\nA purchase order (PO) must be raised in **Procure** before committing to any purchase of goods or services that are not retail stock, where the value is **£250 or more** excluding VAT. Purchases under £250 may be made on a company card or claimed through Spendwise. Retail stock is ordered by the Merchandising team only.\n\nFernhill operates a **\"no PO, no pay\"** rule: supplier invoices without a valid PO number are returned to the supplier unpaid.\n\n## Approval limits\n\n| Value (excluding VAT) | Approver |\n|---|---|\n| £250 to £2,500 | Line manager or Store Manager |\n| £2,500 to £25,000 | Head of Department (Area Manager for stores) |\n| Over £25,000 | Finance Director, with three competitive quotes attached |\n\nPurchases must not be split into smaller orders to stay below an approval limit. Capital items such as store fixtures or vehicles over £5,000 must also be included in the annual capital plan.\n\n## New suppliers\n\nNew suppliers are set up by Accounts Payable using **Form FIN-4**. The requester attaches the supplier's company details, VAT number, insurance certificate and bank details on headed paper. Accounts Payable verifies the bank details by phoning the supplier on a number obtained independently, not one given in the supplier's email.\n\n## Supplier bank detail changes\n\nRequests to change a supplier's bank details are a common fraud method. Any request, however it arrives, must be forwarded to Accounts Payable and must not be actioned by the recipient. Accounts Payable will confirm the change by a call-back to a known contact before updating the supplier record. Report any suspicious request to the IT ServiceDesk as a phishing incident.\n\n## Payment terms\n\nFernhill's standard supplier payment terms are 45 days from the end of the month of invoice."
+    },
+    {
+      "id": "finance/till-cash-handling",
+      "title": "Till and cash handling procedure",
+      "description": "Store procedures for till floats, safe drops, end-of-day cash-up, variances and cash refunds.",
+      "body": "# Till and cash handling procedure\n\n## Opening floats\n\nEach till starts the day with a **£150 float** made up as set out on the float sheet. The Duty Manager issues floats from the safe and both the Duty Manager and the till operator sign the float log.\n\n## During the day\n\n- When cash in a till drawer exceeds **£500**, make a safe drop. Two colleagues count the drop, seal it in a numbered bag and record the bag number in RetailOS.\n- Check every £20 and £50 note with the UV pen. £50 notes must be checked by a supervisor. Suspected counterfeit notes must be refused politely; if a counterfeit is discovered after the sale, record it in the Cash Log and inform the Store Manager.\n- Never leave a till drawer open or unattended.\n\n## Cash refunds\n\nCash refunds may be given only where the original purchase was paid in cash, and only up to **£100**. Larger refunds of cash purchases are made by bank transfer through Customer Care, using the Refund by BACS form.\n\n## End-of-day cash-up\n\n1. Run the **Z read** for each till in RetailOS.\n2. Two colleagues count the till cash, remove the float and record the takings.\n3. RetailOS calculates any variance against the expected cash.\n\n## Variances\n\n- Variances up to £10 are recorded in RetailOS with a short explanation.\n- Variances over **£10**, over or short, require a **Cash Variance Report** to be completed by the Duty Manager within **24 hours** and sent to the Area Manager.\n- Three variances over £10 on tills operated by the same colleague in any 4-week period are referred to the Loss Prevention team.\n\n## Banking\n\nTakings are collected by SecureCollect on Tuesdays and Fridays. Sealed bags must be stored in the time-delay safe until collection."
+    },
+    {
+      "id": "it/vpn-access",
+      "title": "FernConnect VPN remote access",
+      "description": "Who can use the FernConnect VPN, how to request access and how to fix common connection problems.",
+      "body": "# FernConnect VPN remote access\n\nFernConnect is Fernhill's VPN. It is required to reach internal systems such as Procure, the Store Hub file shares and RetailOS Admin from outside a Fernhill site. PeopleHub, Spendwise and email do not require the VPN.\n\n## Who can use it\n\nHead office employees, Area Managers and workshop administrators are given VPN access by default. Other employees may request access by raising a **Remote Access Request** on the IT ServiceDesk portal; their line manager must approve the request. Access is set up within 2 working days.\n\nFernConnect works only on **Fernhill-managed laptops**. Personal computers, tablets and phones cannot connect.\n\n## Connecting\n\n1. Connect to the internet. On hotel, train or café Wi-Fi, open a web browser first and accept the network's terms page.\n2. Open the FernConnect client from the system tray and select the \"UK-Primary\" gateway.\n3. Sign in with your Fernhill network username and password.\n4. Approve the sign-in request in the Microsoft Authenticator app on your phone.\n\nSessions disconnect automatically after 12 hours.\n\n## Troubleshooting\n\n| Problem | What to do |\n|---|---|\n| \"Authentication failed\" | Your password may have expired. Reset it through the self-service password portal, then try again. |\n| No approval request on your phone | Open the Authenticator app manually and check notifications are allowed. If you have a new phone, see the Password reset and MFA guide. |\n| \"Certificate not valid\" | The laptop's device certificate has expired. Bring the laptop into a Fernhill office, connect to the wired network for 30 minutes, or contact the ServiceDesk. |\n| Connects but internal sites do not load | Disconnect, switch to the \"UK-Secondary\" gateway and reconnect. |\n| Home router blocks the connection | Restart the router; if the problem continues, try a phone hotspot to confirm. |\n\nIf the problem continues, contact the IT ServiceDesk on **extension 4400** (0114 496 0400 from outside) between 7am and 9pm, seven days a week."
+    },
+    {
+      "id": "it/password-reset-and-mfa",
+      "title": "Password reset and multi-factor authentication",
+      "description": "Password rules, self-service resets, account lockouts and what to do when changing or losing the phone used for MFA.",
+      "body": "# Password reset and multi-factor authentication\n\n## Password rules\n\nFernhill network passwords must be at least **14 characters** long and must not contain your name or username. Passwords expire every **180 days**; you will be prompted to change it 14 days before expiry. The last 10 passwords cannot be reused.\n\nTill PINs for RetailOS are separate from network passwords. Till PINs are reset by the Store Manager in RetailOS Admin, not by the ServiceDesk.\n\n## Self-service password reset\n\nIf you know your password has expired or you have forgotten it, use the self-service password portal (linked from the Store Hub sign-in page). You will need to approve a request in the Microsoft Authenticator app. Self-service reset only works if you have already registered for MFA.\n\n## Account lockouts\n\nAfter **5 failed sign-in attempts** the account is locked for 30 minutes and then unlocks automatically. If you need access sooner, contact the ServiceDesk.\n\n## Multi-factor authentication (MFA)\n\nAll employees with a network account must register the Microsoft Authenticator app within 7 days of starting.\n\n### New or lost phone\n\nIf you have changed, lost or reset your phone, the Authenticator registration does not transfer automatically.\n\n1. Contact the IT ServiceDesk on **extension 4400** (0114 496 0400 from outside).\n2. The ServiceDesk verifies your identity using your employee number and a call-back to your line manager.\n3. The ServiceDesk clears your old MFA registration and issues a **Temporary Access Pass**, valid for 8 hours.\n4. Sign in with the Temporary Access Pass and register the Authenticator app on your new phone.\n\nIf the phone was lost or stolen, also report it as a security incident so the device can be wiped if it held company data.\n\n## Never share your password\n\nThe ServiceDesk will never ask for your password. Report any request for it as a phishing incident."
+    },
+    {
+      "id": "it/pos-troubleshooting",
+      "title": "Till and card terminal troubleshooting",
+      "description": "How store colleagues fix common till, card terminal and printer problems and use RetailOS offline mode.",
+      "body": "# Till and card terminal troubleshooting\n\n## Till frozen or unresponsive\n\n1. Wait 60 seconds; RetailOS may be syncing.\n2. If the screen is still frozen, hold the power button for 10 seconds, wait 30 seconds and restart.\n3. Sign in again; suspended transactions can be recalled from the \"Parked\" menu.\n\n## Card terminal not working\n\n- Check the terminal's cable and that the terminal shows \"Ready\".\n- Restart the terminal by holding the red cancel key and the yellow clear key together.\n- If it still fails, switch to the **backup terminal** kept in the cash office and pair it in RetailOS (Settings > Payment Device > Pair).\n- If no terminal works, serve customers by cash only and display the \"Card payments temporarily unavailable\" sign. Do not write down card numbers.\n\n## RetailOS offline mode\n\nIf the store loses its connection to head office, RetailOS switches to offline mode automatically and an orange banner appears. In offline mode:\n\n- cash and card sales continue; transactions are stored for up to 24 hours and uploaded when the connection returns\n- card payments over £100 are declined by the terminal and must be split or paid another way\n- returns, exchanges, gift card sales and gift card redemptions cannot be processed\n- Trailpoints cannot be looked up; scan the member's card and points are added when the till reconnects\n\n## Receipt printer\n\nReplace paper with the shiny side facing the print head. Paper jams are cleared by opening the cover and removing the roll; do not use tools inside the printer.\n\n## Escalating\n\nReport faults to the IT ServiceDesk on **extension 4400**. Log a **Priority 1** call by phone if all tills or all card terminals in a store are down; the ServiceDesk aims to respond within 30 minutes. Single-till faults are Priority 3."
+    },
+    {
+      "id": "stores/health-and-safety-incidents",
+      "title": "Accident and incident reporting in stores",
+      "description": "How store and workshop colleagues report accidents, injuries, near misses and product safety incidents.",
+      "body": "# Accident and incident reporting in stores\n\n## What must be reported\n\nReport every one of the following, whether it involves a colleague, customer, contractor or visitor:\n\n- any injury, however minor, including cuts from box cutters and slips or trips\n- near misses: events that could have caused injury but did not\n- dangerous occurrences, such as a falling shelf, a fuel leak or a fire alarm activation\n- incidents where a customer reports being injured by a product they bought from Fernhill\n\n## Immediate action\n\n1. Make the area safe and call a trained first aider. Each store's first aiders are listed on the staffroom noticeboard.\n2. Call 999 if the injury is serious.\n3. For spills, place a wet-floor sign immediately and do not leave the spill unattended until it is cleaned.\n4. Keep any product involved in an injury out of sale; label it \"Quarantine – do not sell\" and keep it in the cash office.\n\n## Recording the incident\n\nComplete **Form HS-2** in **SafeTrack** within **24 hours** of the incident. Include the time, exact location, what happened, names and contact details of witnesses and photographs of the area. Do not admit liability to the injured person or make any offer of compensation; pass any claim to the Health and Safety team.\n\nCCTV footage of the incident must be saved by the Store Manager within 7 days, before it is overwritten.\n\n## Serious incidents\n\nThe Store Manager must phone the Health and Safety team on the same day if:\n\n- the injured person is taken to hospital\n- a colleague is likely to be unable to do their normal work for more than 7 days\n- there is a fracture, loss of consciousness or a dangerous occurrence\n\nThe Health and Safety team decides whether the incident is reportable to the Health and Safety Executive under RIDDOR and makes the report.\n\n## Accident book\n\nSafeTrack replaces the paper accident book. Colleagues without SafeTrack access may ask any manager to complete Form HS-2 on their behalf."
+    },
+    {
+      "id": "stores/opening-hours-and-locations",
+      "title": "Store locations, opening hours and services",
+      "description": "The 12 Fernhill stores, their standard opening hours and which services each store offers.",
+      "body": "# Store locations, opening hours and services\n\n## Store list and services\n\n| Store | Rental | Repair desk | Notes |\n|---|---|---|---|\n| Sheffield (Kelham Island) | No | Yes | Flagship store and central workshop |\n| Manchester | No | No | |\n| Leeds | No | No | |\n| York | No | No | |\n| Bristol | No | No | |\n| Glasgow | No | No | |\n| Edinburgh | No | Yes | |\n| Keswick | Yes | Yes | |\n| Ambleside | Yes | No | |\n| Fort William | Yes | Yes | |\n| Aviemore | Yes | No | |\n| Betws-y-Coed | Yes | No | |\n\nAll 12 stores offer click and collect, boot fitting and workshop intake. Stores without a repair desk send items to the Sheffield workshop.\n\n## Standard opening hours\n\n**City stores** (Sheffield, Manchester, Leeds, York, Bristol, Glasgow, Edinburgh)\n- Monday to Saturday: 9:30am – 6:00pm (Thursday until 8:00pm)\n- Sunday: 11:00am – 5:00pm in England; 10:00am – 5:00pm in Scotland\n\n**Mountain stores** (Keswick, Ambleside, Fort William, Aviemore, Betws-y-Coed)\n- 1 April – 31 October: 8:30am – 6:00pm, seven days a week\n- 1 November – 31 March: 9:00am – 5:30pm, seven days a week\n\n## Bank holidays and closures\n\nOn bank holidays all stores open 10:00am – 4:00pm. All stores close on Christmas Day, Boxing Day and New Year's Day. Mountain stores open from 9:00am on 2 January.\n\nTemporary changes to hours are published on each store's page on the website and on the Store Hub."
+    }
+  ],
+  "queries": [
+    {
+      "id": "q01",
+      "query": "can I send back a jacket I bought 7 weeks ago? never worn, still has the tags on",
+      "relevant": [
+        "policies/returns"
+      ]
+    },
+    {
+      "id": "q02",
+      "query": "lost my receipt, can I still get my money back for some walking trousers",
+      "relevant": [
+        "policies/returns"
+      ]
+    },
+    {
+      "id": "q03",
+      "query": "got a sleeping bag as a present in early december, is it too late to take it back in mid january?",
+      "relevant": [
+        "policies/returns"
+      ]
+    },
+    {
+      "id": "q04",
+      "query": "ordered a fleece online in medium but need a large, how do I swap it",
+      "relevant": [
+        "policies/exchanges"
+      ]
+    },
+    {
+      "id": "q05",
+      "query": "bought a rucksack in the Leeds shop, can I swap it for a bigger one at York and just pay the extra",
+      "relevant": [
+        "policies/exchanges"
+      ]
+    },
+    {
+      "id": "q06",
+      "query": "saw the same stove cheaper on another outdoor shop's website, will you match the price?",
+      "relevant": [
+        "policies/price-match"
+      ]
+    },
+    {
+      "id": "q07",
+      "query": "my jacket dropped in price a week after I bought it, can I get the difference back",
+      "relevant": [
+        "policies/price-match"
+      ]
+    },
+    {
+      "id": "q08",
+      "query": "my kid's tent pole snapped on the first trip, can you fix it for free?",
+      "relevant": [
+        "policies/warranty"
+      ]
+    },
+    {
+      "id": "q09",
+      "query": "zip went on a jacket from another brand I got here about 18 months ago, who do I contact",
+      "relevant": [
+        "policies/warranty"
+      ]
+    },
+    {
+      "id": "q10",
+      "query": "found a gift card from two years ago, can I still spend it",
+      "relevant": [
+        "policies/gift-cards"
+      ]
+    },
+    {
+      "id": "q11",
+      "query": "customer has lost their gift card, is there any way to replace it",
+      "relevant": [
+        "policies/gift-cards"
+      ]
+    },
+    {
+      "id": "q12",
+      "query": "how much is postage and when do I get free delivery",
+      "relevant": [
+        "shipping/delivery-options"
+      ]
+    },
+    {
+      "id": "q13",
+      "query": "do you deliver kayaks to your house and what does it cost",
+      "relevant": [
+        "shipping/delivery-options"
+      ]
+    },
+    {
+      "id": "q14",
+      "query": "can I order on the website and pick it up from the shop later today",
+      "relevant": [
+        "shipping/click-and-collect"
+      ]
+    },
+    {
+      "id": "q15",
+      "query": "my husband is going to pick up my order for me, what does he need to bring",
+      "relevant": [
+        "shipping/click-and-collect"
+      ]
+    },
+    {
+      "id": "q16",
+      "query": "the tracking says my parcel was delivered but there's nothing here",
+      "relevant": [
+        "shipping/lost-or-damaged-parcels"
+      ]
+    },
+    {
+      "id": "q17",
+      "query": "box turned up crushed and the pan set inside is dented",
+      "relevant": [
+        "shipping/lost-or-damaged-parcels"
+      ]
+    },
+    {
+      "id": "q18",
+      "query": "I ordered the wrong colour ten minutes ago, can I still cancel",
+      "relevant": [
+        "orders/cancellations-and-changes"
+      ]
+    },
+    {
+      "id": "q19",
+      "query": "need to change the delivery address but the order's already been sent out",
+      "relevant": [
+        "orders/cancellations-and-changes"
+      ]
+    },
+    {
+      "id": "q20",
+      "query": "can I spread the cost over a few payments",
+      "relevant": [
+        "orders/payment-methods"
+      ]
+    },
+    {
+      "id": "q21",
+      "query": "do your shops still take cheques",
+      "relevant": [
+        "orders/payment-methods"
+      ]
+    },
+    {
+      "id": "q22",
+      "query": "how many loyalty points do I get for every pound I spend",
+      "relevant": [
+        "loyalty/trailpoints-earning"
+      ]
+    },
+    {
+      "id": "q23",
+      "query": "forgot to scan my membership at the till three weeks ago, can I still get the points",
+      "relevant": [
+        "loyalty/trailpoints-earning"
+      ]
+    },
+    {
+      "id": "q24",
+      "query": "what extra perks do I get when I move up a loyalty level",
+      "relevant": [
+        "loyalty/trailpoints-tiers"
+      ]
+    },
+    {
+      "id": "q25",
+      "query": "how do I reach the top membership level",
+      "relevant": [
+        "loyalty/trailpoints-tiers"
+      ]
+    },
+    {
+      "id": "q26",
+      "query": "how do I turn my points into money off my shopping",
+      "relevant": [
+        "loyalty/trailpoints-redemption"
+      ]
+    },
+    {
+      "id": "q27",
+      "query": "will my points disappear if I don't shop for a while",
+      "relevant": [
+        "loyalty/trailpoints-redemption"
+      ]
+    },
+    {
+      "id": "q28",
+      "query": "how long does it usually take to get something fixed in the workshop",
+      "relevant": [
+        "workshop/repair-intake"
+      ]
+    },
+    {
+      "id": "q29",
+      "query": "left my tent with you for repair months ago and forgot to pick it up, do you still have it",
+      "relevant": [
+        "workshop/repair-intake"
+      ]
+    },
+    {
+      "id": "q30",
+      "query": "how much to replace a broken zip on a coat",
+      "relevant": [
+        "workshop/repair-price-list"
+      ]
+    },
+    {
+      "id": "q31",
+      "query": "can you put new soles on my old leather walking boots",
+      "relevant": [
+        "workshop/boot-resoling"
+      ]
+    },
+    {
+      "id": "q32",
+      "query": "do you resole trail running shoes",
+      "relevant": [
+        "workshop/boot-resoling"
+      ]
+    },
+    {
+      "id": "q33",
+      "query": "want to hire a tent for a weekend in the Lakes, which shops do rentals",
+      "relevant": [
+        "rental/booking-and-collection",
+        "stores/opening-hours-and-locations"
+      ]
+    },
+    {
+      "id": "q34",
+      "query": "how much deposit do you take when renting crampons and an ice axe",
+      "relevant": [
+        "rental/booking-and-collection"
+      ]
+    },
+    {
+      "id": "q35",
+      "query": "need to cancel my kit hire for tomorrow, will I be charged",
+      "relevant": [
+        "rental/booking-and-collection"
+      ]
+    },
+    {
+      "id": "q36",
+      "query": "ripped the flysheet on the tent I rented, what will it cost me",
+      "relevant": [
+        "rental/damage-and-loss"
+      ]
+    },
+    {
+      "id": "q37",
+      "query": "is the extra cover on rentals worth it, what does it actually cover",
+      "relevant": [
+        "rental/damage-and-loss"
+      ]
+    },
+    {
+      "id": "q38",
+      "query": "the hired sleeping bags got nicked from our car",
+      "relevant": [
+        "rental/damage-and-loss"
+      ]
+    },
+    {
+      "id": "q39",
+      "query": "running a day late bringing back the hire gear, what will that cost",
+      "relevant": [
+        "rental/late-returns"
+      ]
+    },
+    {
+      "id": "q40",
+      "query": "can I drop rented gear back at a different branch from where I picked it up",
+      "relevant": [
+        "rental/late-returns"
+      ]
+    },
+    {
+      "id": "q41",
+      "query": "when do you sell off the old hire kit cheap",
+      "relevant": [
+        "rental/ex-rental-sales"
+      ]
+    },
+    {
+      "id": "q42",
+      "query": "bought a used tent from your hire sale, does it come with a guarantee",
+      "relevant": [
+        "rental/ex-rental-sales",
+        "policies/warranty"
+      ]
+    },
+    {
+      "id": "q43",
+      "query": "how heavy is the two person summit tent",
+      "relevant": [
+        "products/tents/summit-2p"
+      ]
+    },
+    {
+      "id": "q44",
+      "query": "is the summit ok for camping in the snow in winter",
+      "relevant": [
+        "products/tents/summit-2p"
+      ]
+    },
+    {
+      "id": "q45",
+      "query": "family tent where the kids can sleep in a dark room",
+      "relevant": [
+        "products/tents/glenmore-4"
+      ]
+    },
+    {
+      "id": "q46",
+      "query": "how long does it take to put up the big family tunnel tent",
+      "relevant": [
+        "products/tents/glenmore-4"
+      ]
+    },
+    {
+      "id": "q47",
+      "query": "what does the comfort temperature on a sleeping bag mean",
+      "relevant": [
+        "products/sleeping-bags/temperature-ratings"
+      ]
+    },
+    {
+      "id": "q48",
+      "query": "which of your sleeping bags would keep me warm on nights around minus 5",
+      "relevant": [
+        "products/sleeping-bags/temperature-ratings"
+      ]
+    },
+    {
+      "id": "q49",
+      "query": "my new boots hurt after one walk in the hills, can I change them",
+      "relevant": [
+        "products/footwear/boot-fitting"
+      ]
+    },
+    {
+      "id": "q50",
+      "query": "do I need to book to get my feet measured for boots",
+      "relevant": [
+        "products/footwear/boot-fitting"
+      ]
+    },
+    {
+      "id": "q51",
+      "query": "my rain jacket's soaking through, how do I wash it and make it waterproof again",
+      "relevant": [
+        "products/care/waterproof-reproofing"
+      ]
+    },
+    {
+      "id": "q52",
+      "query": "can I wash my waterproof with normal fabric conditioner",
+      "relevant": [
+        "products/care/waterproof-reproofing"
+      ]
+    },
+    {
+      "id": "q53",
+      "query": "can you post me some gas for my camping stove",
+      "relevant": [
+        "products/stoves/gas-canisters",
+        "shipping/delivery-options"
+      ]
+    },
+    {
+      "id": "q54",
+      "query": "a 16 year old wants to buy fuel for a stove, can we sell it to them",
+      "relevant": [
+        "products/stoves/gas-canisters"
+      ]
+    },
+    {
+      "id": "q55",
+      "query": "our scout group wants to set up a trade account, how do we apply",
+      "relevant": [
+        "b2b/education-accounts"
+      ]
+    },
+    {
+      "id": "q56",
+      "query": "do schools get a discount and can we pay by invoice",
+      "relevant": [
+        "b2b/education-accounts"
+      ]
+    },
+    {
+      "id": "q57",
+      "query": "we want our club logo stitched onto 25 fleeces",
+      "relevant": [
+        "b2b/bulk-orders-and-branding"
+      ]
+    },
+    {
+      "id": "q58",
+      "query": "how long do branded team jackets take to arrive",
+      "relevant": [
+        "b2b/bulk-orders-and-branding"
+      ]
+    },
+    {
+      "id": "q59",
+      "query": "how much time off do new dads get",
+      "relevant": [
+        "hr/parental-leave"
+      ]
+    },
+    {
+      "id": "q60",
+      "query": "I'm pregnant, when do I need to tell HR and is there a form",
+      "relevant": [
+        "hr/parental-leave"
+      ]
+    },
+    {
+      "id": "q61",
+      "query": "how many days holiday do I get a year",
+      "relevant": [
+        "hr/annual-leave"
+      ]
+    },
+    {
+      "id": "q62",
+      "query": "I work in the Keswick shop, can I take a week off in early December",
+      "relevant": [
+        "hr/annual-leave"
+      ]
+    },
+    {
+      "id": "q63",
+      "query": "off sick for over a week, do I need a doctor's note",
+      "relevant": [
+        "hr/sickness-absence"
+      ]
+    },
+    {
+      "id": "q64",
+      "query": "how do I let my manager know I'm too ill to come in",
+      "relevant": [
+        "hr/sickness-absence"
+      ]
+    },
+    {
+      "id": "q65",
+      "query": "got ill while I was on holiday, can I get those days back",
+      "relevant": [
+        "hr/sickness-absence"
+      ]
+    },
+    {
+      "id": "q66",
+      "query": "what's the employee discount on other brands",
+      "relevant": [
+        "hr/staff-discount"
+      ]
+    },
+    {
+      "id": "q67",
+      "query": "can my partner use my staff discount",
+      "relevant": [
+        "hr/staff-discount"
+      ]
+    },
+    {
+      "id": "q68",
+      "query": "how do I claim back mileage for driving to the Leeds store",
+      "relevant": [
+        "finance/expense-claims"
+      ]
+    },
+    {
+      "id": "q69",
+      "query": "what's the hotel budget for a work trip to London",
+      "relevant": [
+        "finance/expense-claims"
+      ]
+    },
+    {
+      "id": "q70",
+      "query": "need new shelving for the stockroom, about £4,000, who has to sign it off",
+      "relevant": [
+        "finance/purchase-orders"
+      ]
+    },
+    {
+      "id": "q71",
+      "query": "a supplier emailed saying their bank details have changed, what do I do",
+      "relevant": [
+        "finance/purchase-orders"
+      ]
+    },
+    {
+      "id": "q72",
+      "query": "till was £15 short at close tonight",
+      "relevant": [
+        "finance/till-cash-handling"
+      ]
+    },
+    {
+      "id": "q73",
+      "query": "customer paid cash and wants a £180 refund, can I give it to them in cash",
+      "relevant": [
+        "finance/till-cash-handling"
+      ]
+    },
+    {
+      "id": "q74",
+      "query": "can't get on the work network from home",
+      "relevant": [
+        "it/vpn-access"
+      ]
+    },
+    {
+      "id": "q75",
+      "query": "got a new phone and now I can't approve my logins",
+      "relevant": [
+        "it/password-reset-and-mfa"
+      ]
+    },
+    {
+      "id": "q76",
+      "query": "forgot my password and now I'm locked out",
+      "relevant": [
+        "it/password-reset-and-mfa"
+      ]
+    },
+    {
+      "id": "q77",
+      "query": "card machine stopped working and there's a queue",
+      "relevant": [
+        "it/pos-troubleshooting"
+      ]
+    },
+    {
+      "id": "q78",
+      "query": "internet's down in the shop, can we still do refunds",
+      "relevant": [
+        "it/pos-troubleshooting"
+      ]
+    },
+    {
+      "id": "q79",
+      "query": "customer slipped on a wet floor near the entrance, what do I need to fill in",
+      "relevant": [
+        "stores/health-and-safety-incidents"
+      ]
+    },
+    {
+      "id": "q80",
+      "query": "which branches have a repair desk where I can drop off a jacket",
+      "relevant": [
+        "stores/opening-hours-and-locations",
+        "workshop/repair-intake"
+      ]
+    }
+  ]
+}

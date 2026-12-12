@@ -51,6 +51,9 @@ import { liveAgentLookup } from './routes/snapshots.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from './policy/gate.js';
 import { CedarToolPolicy } from './policy/tool-authorizer.js';
 import { ClaudeRubricGrader, meteredRubricTransports } from './evaluation/rubric-judge.js';
+import { meteredClaudeModels, strandsJudgeTransport, strandsStructuredTransport } from './evaluation/judge.js';
+import { KNOWLEDGE_RETRIEVAL_CAPABILITY, RETRIEVAL_MAX_TOKENS } from './agents/knowledge/contextualizer.js';
+import { KnowledgeRetrievalService } from './application/knowledge-retrieval-service.js';
 import { PermissionSimulator } from './application/permission-simulator.js';
 import { IncomingWebhookService } from './application/incoming-webhook-service.js';
 import {
@@ -542,6 +545,16 @@ async function main() {
     knowledgeDeps: {
       knowledge: knowledgeService,
       curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink, toolPolicy, secretMarkers }),
+      retrieval: new KnowledgeRetrievalService({
+        chunks: repos.knowledge.chunks,
+        // Retrieval runs on the deployment's Claude model, billed to the organization asking.
+        claudeFor: (organizationId) => {
+          if (config.llm.defaultProvider !== 'anthropic') return undefined;
+          const models = meteredClaudeModels(config, spendGate, organizationId, { capabilityId: KNOWLEDGE_RETRIEVAL_CAPABILITY, maxTokens: RETRIEVAL_MAX_TOKENS, purpose: 'knowledge retrieval' })(config.llm.defaultModel);
+          return { text: strandsJudgeTransport(models), structured: strandsStructuredTransport(models, 'cited answer') };
+        },
+        producer: `promptsheon-contextualizer/${config.llm.defaultModel}`,
+      }),
       adminOnly,
     },
     signingDeps: {

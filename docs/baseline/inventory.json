@@ -745,6 +745,31 @@
       "path": "/api/knowledge/bundle"
     },
     {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "POST",
+      "path": "/api/knowledge/retrieve"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "POST",
+      "path": "/api/knowledge/answer"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "POST",
+      "path": "/api/knowledge/contextualize"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "POST",
+      "path": "/api/knowledge/retrieval-evaluations"
+    },
+    {
+      "file": "packages/server/src/routes/knowledge.ts",
+      "method": "POST",
+      "path": "/api/knowledge/retrieval-benchmarks"
+    },
+    {
       "file": "packages/server/src/routes/manifest-approval.ts",
       "method": "POST",
       "path": "/api/manifests/:hash/approve"
@@ -1589,6 +1614,7 @@
     "packages/server/src/application/incoming-webhook-service.ts",
     "packages/server/src/application/intent-build-service.ts",
     "packages/server/src/application/intent-service.ts",
+    "packages/server/src/application/knowledge-retrieval-service.ts",
     "packages/server/src/application/knowledge-service.ts",
     "packages/server/src/application/llm-settings-service.ts",
     "packages/server/src/application/manifest-approval-service.ts",
@@ -2189,7 +2215,10 @@
     "packages/server/src/agents/executor/tool-boundary.ts",
     "packages/server/src/agents/intent/drift-reviewer.ts",
     "packages/server/src/agents/intent/elicitation.ts",
+    "packages/server/src/agents/knowledge/cited-answer.ts",
+    "packages/server/src/agents/knowledge/contextualizer.ts",
     "packages/server/src/agents/knowledge/curator.ts",
+    "packages/server/src/agents/knowledge/retriever.ts",
     "packages/server/src/agents/model-call.ts",
     "packages/server/src/agents/model.ts",
     "packages/server/src/agents/planner/errors.ts",

@@ -1,7 +1,10 @@
-import { Agent, type BaseModelConfig, type Model } from '@strands-agents/sdk';
+import { Agent, BeforeModelCallEvent, StructuredOutputError, type BaseModelConfig, type Model } from '@strands-agents/sdk';
 import { invokeAgent } from '../agents/model-call.js';
 import { z } from 'zod';
 import { extractText } from '../agents/utils.js';
+import type { AppConfig } from '@promptsheon/shared';
+import { meteredModelFactory } from '../agents/spend-gated-model.js';
+import type { SpendGate } from '../hardening/cost-caps.js';
 
 /** Score at or above which a judge verdict must report `passed: true`. */
 export const JUDGE_PASS_THRESHOLD = 0.5;
@@ -174,6 +177,43 @@ export function strandsJudgeTransport(modelFactory: JudgeModelFactory): JudgeTra
 }
 
 /**
+ * Asks a model for a reply that matches `schema`. Strands structured output
+ * enforces the shape: a reply that does not match is sent back to the model
+ * to correct, rather than being parsed by hand.
+ */
+export type StructuredTransport = <T>(systemPrompt: string, payload: string, schema: z.ZodType<T>) => Promise<T>;
+
+/** Model calls one structured request may make, the first answer and its corrections together. */
+const MAX_STRUCTURED_CALLS = 3;
+
+/**
+ * Reaches a model through a Strands agent with structured output, a fresh
+ * agent per call.
+ *
+ * @throws JudgeParseError when no reply matching the schema came within {@link MAX_STRUCTURED_CALLS} model calls
+ */
+export function strandsStructuredTransport(modelFactory: JudgeModelFactory, role: string): StructuredTransport {
+  return async (systemPrompt, payload, schema) => {
+    const agent = new Agent({ model: modelFactory(), systemPrompt, printer: false });
+    let calls = 0;
+    agent.addHook(BeforeModelCallEvent, (event) => {
+      calls += 1;
+      if (calls > MAX_STRUCTURED_CALLS) event.cancel = true;
+    });
+    let result;
+    try {
+      result = await invokeAgent(agent, payload, { role, structuredOutputSchema: schema });
+    } catch (error) {
+      if (error instanceof StructuredOutputError) throw new JudgeParseError(`${role}: no reply matched the schema`, error.message);
+      throw error;
+    }
+    const parsed = schema.safeParse(result.structuredOutput);
+    if (!parsed.success) throw new JudgeParseError(`${role}: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`, JSON.stringify(result.structuredOutput) ?? '');
+    return parsed.data;
+  };
+}
+
+/**
  * The single LLM-as-judge implementation. Every provider-backed evaluator,
  * scorer and trace auto-eval delegates here, so prompt contract, parsing and
  * sampling policy change in one place.
@@ -205,4 +245,47 @@ export class LlmJudge {
     const replies = await Promise.all(Array.from({ length: this.votes }, () => this.transport(systemPrompt, body)));
     return combineVotes(replies.map(parseJudgeOutput));
   }
+}
+
+/**
+ * Transports to Claude models for one capability, each call admitted by the
+ * spend gate and billed to `organizationId` under `capabilityId`. Without a
+ * gate every call is refused; on a deployment whose provider is not
+ * Anthropic every call fails, naming `purpose`.
+ */
+export function meteredClaudeTransports(
+  config: AppConfig,
+  spend: SpendGate | undefined,
+  organizationId: string,
+  options: { capabilityId: string; maxTokens: number; purpose: string },
+): (modelId: string) => JudgeTransport {
+  const models = meteredClaudeModels(config, spend, organizationId, options);
+  return (modelId) => strandsJudgeTransport(models(modelId));
+}
+
+/**
+ * Factories of Claude models for one capability, as {@link meteredClaudeTransports}
+ * uses, for callers that need more than a text reply. On a deployment whose
+ * provider is not Anthropic, building a model fails, naming `purpose`.
+ */
+export function meteredClaudeModels(
+  config: AppConfig,
+  spend: SpendGate | undefined,
+  organizationId: string,
+  options: { capabilityId: string; maxTokens: number; purpose: string },
+): (modelId: string) => JudgeModelFactory {
+  const provider = config.llm.defaultProvider;
+  if (provider !== 'anthropic') {
+    return () => () => {
+      throw new Error(`${options.purpose} run on Claude, and this deployment's provider is ${provider}`);
+    };
+  }
+  return (modelId) => meteredModelFactory({
+    config,
+    injected: undefined,
+    spend,
+    scope: { orgId: organizationId, capabilityId: options.capabilityId },
+    modelId,
+    maxTokens: options.maxTokens,
+  });
 }

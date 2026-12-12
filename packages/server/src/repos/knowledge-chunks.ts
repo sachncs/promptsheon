@@ -35,6 +35,8 @@ export interface ChunkToContextualize extends StoredChunk {
 const MAX_CHUNK_CANDIDATES = 500;
 /** Most distinct terms used from one query. */
 const MAX_QUERY_TERMS = 16;
+/** Shortest query word matched as a prefix; shorter words ("a", "it", "on") match only themselves. */
+const MIN_PREFIX_CHARS = 4;
 const BM25_K1 = 1.2;
 const BM25_B = 0.75;
 
@@ -69,6 +71,15 @@ function hashText(heading: string, text: string): string {
 function lengths(title: string, heading: string, text: string, context: string | null): { plain: number; contextual: number } {
   const plain = searchTokens(`${title} ${heading} ${text}`).length;
   return { plain, contextual: plain + (context ? searchTokens(context).length : 0) };
+}
+
+/** The FTS5 phrase for a query word: quoted, so user text never becomes syntax, and a prefix when long enough. */
+function phrase(term: string): string {
+  return term.length >= MIN_PREFIX_CHARS ? `"${term}"*` : `"${term}"`;
+}
+
+function matches(word: string, term: string): boolean {
+  return term.length >= MIN_PREFIX_CHARS ? word.startsWith(term) : word === term;
 }
 
 /** Statuses a search may return: drafts only when asked, deprecated never. */
@@ -156,8 +167,9 @@ export class KnowledgeChunkStore {
 
   /**
    * Chunks matching `query`, best first, scored with BM25 (k1 1.2, b 0.75)
-   * over the organization's readable chunks. Each query word matches as a
-   * prefix and is quoted, so user text can never inject FTS5 syntax.
+   * over the organization's readable chunks. A query word of four or more
+   * characters matches as a prefix, a shorter one exactly; every word is
+   * quoted, so user text can never inject FTS5 syntax.
    */
   search(organizationId: string, query: string, options: { mode: ChunkSearchMode; limit: number; includeDrafts?: boolean }): ChunkMatch[] {
     const terms = [...new Set(searchTokens(query))].slice(0, MAX_QUERY_TERMS);
@@ -172,7 +184,7 @@ export class KnowledgeChunkStore {
         JOIN knowledge_concepts c ON c.organization_id = f.organization_id AND c.concept_id = f.concept_id
         WHERE knowledge_chunks_fts MATCH ? AND f.organization_id = ? AND c.status IN ${eligible}`);
     const documentFrequency = new Map(terms.map((term) =>
-      [term, (matchingCount.get(`${columns} : "${term}"*`, organizationId) as { n: number }).n] as const));
+      [term, (matchingCount.get(`${columns} : ${phrase(term)}`, organizationId) as { n: number }).n] as const));
     const rows = this.db.prepare(`SELECT k.concept_id, k.ordinal, c.title, k.heading, k.text, k.text_hash, k.context,
           k.plain_length, k.contextual_length
         FROM knowledge_chunks_fts f
@@ -180,7 +192,7 @@ export class KnowledgeChunkStore {
         JOIN knowledge_concepts c ON c.organization_id = k.organization_id AND c.concept_id = k.concept_id
         WHERE knowledge_chunks_fts MATCH ? AND f.organization_id = ? AND c.status IN ${eligible}
         ORDER BY bm25(knowledge_chunks_fts), k.concept_id, k.ordinal LIMIT ?`)
-      .all(`${columns} : (${terms.map((term) => `"${term}"*`).join(' OR ')})`, organizationId, MAX_CHUNK_CANDIDATES) as Array<ChunkRow & { plain_length: number; contextual_length: number }>;
+      .all(`${columns} : (${terms.map(phrase).join(' OR ')})`, organizationId, MAX_CHUNK_CANDIDATES) as Array<ChunkRow & { plain_length: number; contextual_length: number }>;
     const averageLength = corpus.avg && corpus.avg > 0 ? corpus.avg : 1;
     return rows
       .map((row) => {
@@ -188,7 +200,7 @@ export class KnowledgeChunkStore {
         const length = options.mode === 'plain' ? row.plain_length : row.contextual_length;
         let score = 0;
         for (const term of terms) {
-          const frequency = indexed.filter((word) => word.startsWith(term)).length;
+          const frequency = indexed.filter((word) => matches(word, term)).length;
           if (frequency === 0) continue;
           const df = documentFrequency.get(term) ?? 0;
           const idf = Math.log(1 + (corpus.n - df + 0.5) / (df + 0.5));

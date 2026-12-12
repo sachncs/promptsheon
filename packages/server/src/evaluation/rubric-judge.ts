@@ -1,9 +1,8 @@
 import type { AppConfig, LlmRubricConfig } from '@promptsheon/shared';
-import { meteredModelFactory } from '../agents/spend-gated-model.js';
 import type { SpendGate } from '../hardening/cost-caps.js';
 import { isPriced } from '../llm/pricing.js';
 import type { ToolCallRecord } from './evaluators.js';
-import { JUDGE_OUTPUT_CONTRACT, parseJudgeOutput, strandsJudgeTransport, type JudgeTransport } from './judge.js';
+import { JUDGE_OUTPUT_CONTRACT, meteredClaudeTransports, parseJudgeOutput, type JudgeTransport } from './judge.js';
 
 /** Capability rubric judge calls are billed under. */
 export const RUBRIC_JUDGE_CAPABILITY = 'eval-rubric-judge';
@@ -42,21 +41,7 @@ export type RubricTransportFactory = (modelId: string) => JudgeTransport;
  * fails, leaving rubrics not evaluated.
  */
 export function meteredRubricTransports(config: AppConfig, spend: SpendGate | undefined, organizationId: string): RubricTransportFactory {
-  const provider = config.llm.defaultProvider;
-  // Rubric judges are Claude models; a deployment on another provider cannot reach them.
-  if (provider !== 'anthropic') {
-    return () => async () => {
-      throw new Error(`rubric judges run on Claude, and this deployment's provider is ${provider}`);
-    };
-  }
-  return (modelId) => strandsJudgeTransport(meteredModelFactory({
-    config,
-    injected: undefined,
-    spend,
-    scope: { orgId: organizationId, capabilityId: RUBRIC_JUDGE_CAPABILITY },
-    modelId,
-    maxTokens: RUBRIC_JUDGE_MAX_TOKENS,
-  }));
+  return meteredClaudeTransports(config, spend, organizationId, { capabilityId: RUBRIC_JUDGE_CAPABILITY, maxTokens: RUBRIC_JUDGE_MAX_TOKENS, purpose: 'rubric judges' });
 }
 
 const INSTRUCTION = [

@@ -11,6 +11,10 @@ import {
 } from '../application/knowledge-service.js';
 import { CurationFailedError, MAX_CURATION_DOCUMENT_CHARS, type KnowledgeCuratorAgent } from '../agents/knowledge/curator.js';
 import { KnowledgeRevisionConflictError, MAX_CONCEPTS_PER_ORG } from '../repos/knowledge.js';
+import { MAX_RETRIEVED_CHUNKS, RETRIEVAL_STRATEGIES, type RetrievalStrategy } from '../agents/knowledge/retriever.js';
+import { ClaudeUnavailableError, type KnowledgeRetrievalService } from '../application/knowledge-retrieval-service.js';
+import { BenchmarkFormatError, MAX_BENCHMARK_QUERIES, parseBeir } from '../evaluation/beir.js';
+import { costCapRefusalOf } from '../hardening/cost-caps.js';
 import { registerRouteDoc } from '../openapi.js';
 import { parseBody, parseQuery } from './validate.js';
 import { organizationIdOf } from '../middleware/org-context.js';
@@ -40,10 +44,39 @@ const BundleSchema = z.object({
   files: z.array(z.object({ path: z.string().trim().min(1).max(260), content: z.string().max(200_000) }).strict()).min(1).max(MAX_CONCEPTS_PER_ORG * 2),
 }).strict();
 
+const StrategySchema = z.enum(RETRIEVAL_STRATEGIES as [RetrievalStrategy, ...RetrievalStrategy[]]);
+const StrategiesSchema = z.array(StrategySchema).min(1).max(RETRIEVAL_STRATEGIES.length)
+  .refine((strategies) => new Set(strategies).size === strategies.length, 'strategies must not repeat');
+const KSchema = z.number().int().min(1).max(MAX_RETRIEVED_CHUNKS);
+const RetrieveSchema = z.object({
+  query: z.string().trim().min(1).max(1_000),
+  strategy: StrategySchema.optional(),
+  k: KSchema.optional(),
+}).strict();
+const ContextualizeSchema = z.object({ limit: z.number().int().min(1).max(500).optional() }).strict();
+const RetrievalEvaluationSchema = z.object({
+  queries: z.array(z.object({
+    id: z.string().trim().min(1).max(100),
+    query: z.string().trim().min(1).max(1_000),
+    relevant: z.array(ConceptIdSchema).min(1).max(20),
+  }).strict()).min(1).max(MAX_BENCHMARK_QUERIES),
+  strategies: StrategiesSchema.optional(),
+  k: KSchema.optional(),
+}).strict();
+const BenchmarkSchema = z.object({
+  corpus: z.string().min(1).max(12 * 1024 * 1024),
+  queries: z.string().min(1).max(1024 * 1024),
+  qrels: z.string().min(1).max(1024 * 1024),
+  strategies: StrategiesSchema.optional(),
+  k: KSchema.optional(),
+}).strict();
+const DEFAULT_RETRIEVAL_K = 5;
+
 /** Dependencies of the knowledge routes. */
 export interface KnowledgeDeps {
   knowledge: KnowledgeService;
   curator: KnowledgeCuratorAgent;
+  retrieval: KnowledgeRetrievalService;
   adminOnly: (request: FastifyRequest) => boolean;
 }
 
@@ -81,6 +114,16 @@ function sendKnowledgeError(reply: FastifyReply, error: unknown): FastifyReply {
   }
   if (error instanceof KnowledgeNotFoundError) {
     return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
+  }
+  if (error instanceof ClaudeUnavailableError) {
+    return reply.code(503).send({ error: { code: 'CLAUDE_UNAVAILABLE', message: error.message } });
+  }
+  if (error instanceof BenchmarkFormatError) {
+    return reply.code(422).send({ error: { code: 'BENCHMARK_INVALID', message: error.message } });
+  }
+  const refusal = costCapRefusalOf(error);
+  if (refusal) {
+    return reply.code(refusal.statusCode).send({ error: { code: refusal.code, message: refusal.message } });
   }
   if (error instanceof CurationFailedError) {
     return reply.code(422).send({ error: { code: 'CURATION_FAILED', message: error.message } });
@@ -231,4 +274,72 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeDep
     }
   });
   registerRouteDoc({ method: 'post', path: '/api/knowledge/bundle', summary: 'Import an Open Knowledge Format bundle atomically', tags: ['knowledge'], body: BundleSchema });
+
+  app.post('/api/knowledge/retrieve', async (request, reply) => {
+    const organizationId = requireOrg(request, reply);
+    if (!organizationId) return;
+    const parsed = parseBody(reply, RetrieveSchema, request.body);
+    if (!parsed.ok) return;
+    const { query, strategy = 'full', k = DEFAULT_RETRIEVAL_K } = parsed.data;
+    return reply.send(await deps.retrieval.retrieve(organizationId, query, { strategy, k }));
+  });
+  registerRouteDoc({ method: 'post', path: '/api/knowledge/retrieve', summary: 'Retrieve the sections of knowledge that answer a question, with citation IDs', tags: ['knowledge'], body: RetrieveSchema });
+
+  app.post('/api/knowledge/answer', async (request, reply) => {
+    const organizationId = requireOrg(request, reply);
+    if (!organizationId) return;
+    const parsed = parseBody(reply, RetrieveSchema, request.body);
+    if (!parsed.ok) return;
+    const { query, strategy = 'full', k = DEFAULT_RETRIEVAL_K } = parsed.data;
+    try {
+      return reply.send(await deps.retrieval.answer(organizationId, query, { strategy, k }));
+    } catch (error) {
+      return sendKnowledgeError(reply, error);
+    }
+  });
+  registerRouteDoc({ method: 'post', path: '/api/knowledge/answer', summary: 'Answer a question from knowledge, every claim citing a retrieved section, with the citations checked', tags: ['knowledge'], body: RetrieveSchema });
+
+  app.post('/api/knowledge/contextualize', async (request, reply) => {
+    const organizationId = requireOrg(request, reply);
+    if (!organizationId) return;
+    if (!deps.adminOnly(request)) return forbidden(reply, 'only an organization admin can spend on writing chunk contexts');
+    const parsed = parseBody(reply, ContextualizeSchema, request.body ?? {});
+    if (!parsed.ok) return;
+    try {
+      return reply.send(await deps.retrieval.contextualize(organizationId, parsed.data.limit ?? 100));
+    } catch (error) {
+      return sendKnowledgeError(reply, error);
+    }
+  });
+  registerRouteDoc({ method: 'post', path: '/api/knowledge/contextualize', summary: 'Have Claude write a search context for chunks that have none', tags: ['knowledge'], body: ContextualizeSchema });
+
+  app.post('/api/knowledge/retrieval-evaluations', async (request, reply) => {
+    const organizationId = requireOrg(request, reply);
+    if (!organizationId) return;
+    if (!deps.adminOnly(request)) return forbidden(reply, 'only an organization admin can run retrieval evaluations');
+    const parsed = parseBody(reply, RetrievalEvaluationSchema, request.body);
+    if (!parsed.ok) return;
+    const { queries, strategies = RETRIEVAL_STRATEGIES, k = DEFAULT_RETRIEVAL_K } = parsed.data;
+    try {
+      return reply.send(await deps.retrieval.evaluate(organizationId, queries, { strategies, k }));
+    } catch (error) {
+      return sendKnowledgeError(reply, error);
+    }
+  });
+  registerRouteDoc({ method: 'post', path: '/api/knowledge/retrieval-evaluations', summary: 'Score retrieval strategies on this organization\'s knowledge against a golden set', tags: ['knowledge'], body: RetrievalEvaluationSchema });
+
+  app.post('/api/knowledge/retrieval-benchmarks', { bodyLimit: BUNDLE_BODY_LIMIT_BYTES }, async (request, reply) => {
+    const organizationId = requireOrg(request, reply);
+    if (!organizationId) return;
+    if (!deps.adminOnly(request)) return forbidden(reply, 'only an organization admin can run retrieval benchmarks');
+    const parsed = parseBody(reply, BenchmarkSchema, request.body);
+    if (!parsed.ok) return;
+    const { corpus, queries, qrels, strategies = RETRIEVAL_STRATEGIES, k = DEFAULT_RETRIEVAL_K } = parsed.data;
+    try {
+      return reply.send(await deps.retrieval.benchmark(organizationId, parseBeir({ corpus, queries, qrels }), { strategies, k }));
+    } catch (error) {
+      return sendKnowledgeError(reply, error);
+    }
+  });
+  registerRouteDoc({ method: 'post', path: '/api/knowledge/retrieval-benchmarks', summary: 'Score retrieval strategies on an uploaded BEIR-format benchmark, indexed apart from this organization\'s knowledge', tags: ['knowledge'], body: BenchmarkSchema });
 }

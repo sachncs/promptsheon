@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import type { OrgRole } from '@promptsheon/shared';
 import { KnowledgeService } from '../src/application/knowledge-service.js';
+import { KnowledgeRetrievalService } from '../src/application/knowledge-retrieval-service.js';
 import { KnowledgeCuratorAgent } from '../src/agents/knowledge/curator.js';
 import { KnowledgeRepo } from '../src/repos/knowledge.js';
 import { registerKnowledgeRoutes } from '../src/routes/knowledge.js';
@@ -21,7 +22,8 @@ describe('knowledge routes', () => {
 
   beforeEach(async () => {
     db = buildTestDb();
-    const knowledge = new KnowledgeService({ repo: new KnowledgeRepo(db), now: () => new Date('2026-12-10T00:00:00Z') });
+    const repo = new KnowledgeRepo(db);
+    const knowledge = new KnowledgeService({ repo, now: () => new Date('2026-12-10T00:00:00Z') });
     // The configured provider's model (Claude, from recorded exchanges), billed through a spend gate.
     const spend = new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger: new SqliteCostLedger(db) });
     const curator = new KnowledgeCuratorAgent(buildTestConfig(), { toolPolicy: productionToolPolicy(), knowledge, spend });
@@ -32,7 +34,25 @@ describe('knowledge routes', () => {
       request.orgContext = { userId: 'u1', orgId: ORG, role };
       done();
     });
-    registerKnowledgeRoutes(app, { knowledge, curator, adminOnly: (request) => request.orgContext?.role === 'admin' });
+    // Retrieval's Claude steps are scripted here; the recorded Claude retrieval is tested in knowledge-retrieval-claude.test.ts.
+    const retrieval = new KnowledgeRetrievalService({
+      chunks: repo.chunks,
+      claudeFor: () => ({
+        text: async (system, payload) => {
+          if (system.includes('keyword queries')) return JSON.stringify({ queries: ['return authorisation'] });
+          if (system.includes('rank knowledge-base passages')) return JSON.stringify({ ranking: (JSON.parse(payload) as { passages: Array<{ id: string }> }).passages.map((passage) => passage.id) });
+          return 'How customers send goods back.';
+        },
+        // Answers cite the first retrieved section, quoting it; every claim is judged supported.
+        structured: async (system, payload, schema) => {
+          if (!system.includes('answer a question')) return schema.parse({ unsupported: [] });
+          const [source] = (JSON.parse(payload) as { sources: Array<{ id: string; text: string }> }).sources;
+          return schema.parse({ claims: [{ text: 'Goods go back within 30 days.', citations: [{ id: source!.id, quote: source!.text.slice(0, 40) }] }], unanswerable: false });
+        },
+      }),
+      producer: 'claude-test',
+    });
+    registerKnowledgeRoutes(app, { knowledge, curator, retrieval, adminOnly: (request) => request.orgContext?.role === 'admin' });
     await app.ready();
   });
   afterEach(async () => {
@@ -114,5 +134,70 @@ describe('knowledge routes', () => {
     expect(directories.reduce((sum, directory) => sum + directory.conceptCount, 0)).toBe(drafts.length);
     const log = await app.inject({ method: 'GET', url: '/api/knowledge/log?limit=50' });
     expect(log.json().items).toHaveLength(drafts.length);
+  });
+
+  describe('retrieval', () => {
+    beforeEach(async () => {
+      await put({ id: 'policies/returns', title: 'Returns policy', body: '## Window\nGoods may be sent back within 30 days under a return authorisation.' });
+      await put({ id: 'workshop/repairs', title: 'Workshop repairs', body: '## Intake\nRepairs start with a workshop intake ticket.' });
+    });
+    const post = (url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as Record<string, unknown> });
+
+    it('retrieves sections with citation IDs for any member, and contextualizes for admins only', async () => {
+      role = 'viewer';
+      const plain = await post('/api/knowledge/retrieve', { query: 'workshop intake', strategy: 'bm25', k: 3 });
+      expect(plain.statusCode).toBe(200);
+      expect(plain.json()).toMatchObject({ strategy: 'bm25', chunks: [{ citationId: 'workshop/repairs#0', heading: 'Intake' }] });
+      expect((await post('/api/knowledge/contextualize', {})).statusCode).toBe(403);
+
+      role = 'admin';
+      expect((await post('/api/knowledge/contextualize', { limit: 10 })).json()).toEqual({ written: 2, skipped: 0, failed: 0 });
+      const full = await post('/api/knowledge/retrieve', { query: 'how do I send something back' });
+      expect(full.json()).toMatchObject({ strategy: 'full', rewrites: ['return authorisation'], degraded: [] });
+      expect(full.json().chunks[0]).toMatchObject({ citationId: 'policies/returns#0', heading: 'Window' });
+    });
+
+    it('answers with checked citations for any member', async () => {
+      role = 'viewer';
+      const answer = await post('/api/knowledge/answer', { query: 'how long do I have to send goods back', strategy: 'bm25' });
+      expect(answer.statusCode).toBe(200);
+      expect(answer.json()).toMatchObject({
+        unanswerable: false,
+        claims: [{ citations: [{ citationId: 'policies/returns#0', quote: 'Goods may be sent back within 30 days un' }] }],
+        faithfulness: { faithful: true, problems: [], supportChecked: true },
+      });
+      expect((await post('/api/knowledge/answer', { query: '' })).statusCode).toBe(422);
+    });
+
+    it('evaluates a golden set on this organization\'s knowledge, admins only, and validates the set', async () => {
+      const golden = { queries: [{ id: 'q1', query: 'send goods back', relevant: ['policies/returns'] }], k: 3 };
+      role = 'editor';
+      expect((await post('/api/knowledge/retrieval-evaluations', golden)).statusCode).toBe(403);
+      role = 'admin';
+      const evaluation = await post('/api/knowledge/retrieval-evaluations', golden);
+      expect(evaluation.statusCode).toBe(200);
+      expect(evaluation.json()).toMatchObject({ k: 3, queries: 1, strategies: [{ strategy: 'bm25' }, { strategy: 'contextual' }, { strategy: 'full', recall: { mean: 1 } }] });
+      expect((await post('/api/knowledge/retrieval-evaluations', { queries: [] })).statusCode).toBe(422);
+      expect((await post('/api/knowledge/retrieval-evaluations', { ...golden, strategies: ['bm25', 'bm25'] })).statusCode).toBe(422);
+    });
+
+    it('benchmarks an uploaded BEIR dataset apart from this organization\'s knowledge, and refuses a malformed one', async () => {
+      const corpus = ['{"_id":"d1","title":"Tides","text":"The moon raises tides."}', '{"_id":"d2","title":"Volcanoes","text":"Magma rises through the crust."}'].join('\n');
+      const benchmark = await post('/api/knowledge/retrieval-benchmarks', {
+        corpus,
+        queries: '{"_id":"q1","text":"what causes tides"}',
+        qrels: 'query-id\tcorpus-id\tscore\nq1\td1\t1',
+        strategies: ['bm25'],
+        k: 2,
+      });
+      expect(benchmark.statusCode).toBe(200);
+      expect(benchmark.json()).toMatchObject({ queries: 1, strategies: [{ strategy: 'bm25', recall: { mean: 1 } }], contexts: { written: 0 } });
+      // Nothing of the benchmark entered the organization's knowledge.
+      expect((await app.inject({ method: 'GET', url: '/api/knowledge/concepts' })).json().items).toHaveLength(2);
+
+      const malformed = await post('/api/knowledge/retrieval-benchmarks', { corpus, queries: '{"_id":"q1","text":"x"}', qrels: 'q1\tmissing\t1' });
+      expect(malformed.statusCode).toBe(422);
+      expect(malformed.json().error).toMatchObject({ code: 'BENCHMARK_INVALID', message: expect.stringContaining('unknown document missing') });
+    });
   });
 });
