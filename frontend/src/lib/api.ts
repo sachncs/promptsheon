@@ -3818,6 +3818,28 @@ function parseKnowledge<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.infe
   return parsed.data;
 }
 
+const RetrievedChunkSchema = z.object({
+  citationId: z.string(),
+  conceptId: z.string(),
+  ordinal: z.number().int(),
+  title: z.string(),
+  heading: z.string(),
+  text: z.string(),
+});
+const CitedAnswerSchema = z.object({
+  claims: z.array(z.object({ text: z.string(), citations: z.array(z.object({ citationId: z.string(), quote: z.string() })) })),
+  unanswerable: z.boolean(),
+  retrieval: z.object({ strategy: z.string(), rewrites: z.array(z.string()), chunks: z.array(RetrievedChunkSchema), degraded: z.array(z.string()) }),
+  faithfulness: z.object({
+    faithful: z.boolean(),
+    supportChecked: z.boolean(),
+    problems: z.array(z.object({ claim: z.number().int(), kind: z.enum(['uncited', 'unknown-source', 'misquote', 'unsupported']), citationId: z.string().optional() })),
+  }),
+});
+/** An answer from the knowledge base, each claim citing retrieved sections, with its citations checked. */
+export type CitedAnswer = z.infer<typeof CitedAnswerSchema>;
+const ContextualizeResultSchema = z.object({ written: z.number().int(), skipped: z.number().int(), failed: z.number().int() });
+
 /** Organization knowledge base: concepts, curation, review and lifecycle. */
 export const knowledgeApi = {
   list: async (): Promise<{ items: ConceptSummary[]; ontologyIssues: OkfIssue[] }> =>
@@ -3832,6 +3854,10 @@ export const knowledgeApi = {
     parseKnowledge(SavedConceptSchema, (await client.post<unknown>('/knowledge/concept/deprecate', { id, expectedRevision, ...(supersededBy ? { supersededBy } : {}) })).data),
   curate: async (document: { title: string; text: string; resource?: string }): Promise<{ drafts: Array<z.infer<typeof SavedConceptSchema>>; producer: string }> =>
     parseKnowledge(z.object({ drafts: z.array(SavedConceptSchema), producer: z.string() }), (await client.post<unknown>('/knowledge/curate', document)).data),
+  answer: async (query: string): Promise<CitedAnswer> =>
+    parseKnowledge(CitedAnswerSchema, (await client.post<unknown>('/knowledge/answer', { query })).data),
+  contextualize: async (limit?: number): Promise<z.infer<typeof ContextualizeResultSchema>> =>
+    parseKnowledge(ContextualizeResultSchema, (await client.post<unknown>('/knowledge/contextualize', limit === undefined ? {} : { limit })).data),
 };
 
 const IntentQuestionSchema = z.object({

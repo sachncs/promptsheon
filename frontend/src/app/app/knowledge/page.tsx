@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { ConceptBadges } from '@/components/knowledge/concept-badges';
 import { ConceptDetail, KNOWLEDGE_QUERY_KEY } from '@/components/knowledge/concept-detail';
 import { ConceptForm, CurateForm } from '@/components/knowledge/knowledge-forms';
+import { AskKnowledge } from '@/components/knowledge/ask-knowledge';
 import { cn } from '@/lib/utils';
 
 type StatusFilter = 'all' | ConceptSummary['status'];
@@ -89,6 +90,7 @@ export default function KnowledgePage() {
           {selected ? <ConceptDetail conceptId={selected} onOpen={setSelected} /> : <p className="text-sm text-text-muted">Select a concept to see its facts, sources and relations.</p>}
         </Surface>
       </div>
+      <AskKnowledge onOpen={setSelected} />
       <CurateForm onCurated={(id) => { if (id) setSelected(id); }} />
       <ConceptForm onSaved={setSelected} />
     </div>
