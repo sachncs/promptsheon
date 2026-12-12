@@ -95,13 +95,16 @@ function lesser<T extends string>(order: readonly T[], left: T, right: T): T {
   return order[Math.max(0, rank)]!;
 }
 
+/** The parts of a child's specification that bound what it may be granted. */
+export type DelegatedSpecification = Pick<AgentSpecification, 'permissions'> & { capabilities: Pick<AgentSpecification['capabilities'], 'delegation'> };
+
 /**
  * The permissions an invoked agent runs with: only what both the invoking
  * agent and the invoked agent's specification allow, so passing work on
  * can only narrow what is allowed. It may delegate further only when both
  * allow delegation and the chain is not yet at its deepest.
  */
-export function narrowPermissions(parent: AgentPermissions, child: AgentSpecification, childDepth: number): AgentPermissions {
+export function narrowPermissions(parent: AgentPermissions, child: DelegatedSpecification, childDepth: number): AgentPermissions {
   const childTools = new Set(child.permissions.allowedTools);
   const delegation = parent.delegation && child.capabilities.delegation && childDepth < MAX_DELEGATION_DEPTH;
   const tools = parent.tools.filter((tool) => tool !== DELEGATE_TOOL && childTools.has(tool));

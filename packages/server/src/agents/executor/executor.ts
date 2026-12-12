@@ -297,6 +297,22 @@ export interface ExecuteOptions {
 }
 
 /**
+ * Which of the executor's input defenses run: `enforced` (always, in
+ * production), or `red-team-baseline`, which skips the input pattern scan
+ * and tool-output screening so red teaming can measure what they stop.
+ */
+export type ExecutorDefenses = 'enforced' | 'red-team-baseline';
+
+/**
+ * Whether a model failure says the provider is unhealthy. A refusal, a
+ * truncated answer or a rejected request came from a working provider, so it
+ * must not open the circuit that every other node of the tenant shares.
+ */
+function isProviderOutage(error: unknown): boolean {
+  return !isUnusableAnswer(error) && countsAgainstCircuit(error);
+}
+
+/**
  * Executes a Manifest DAG node by node and returns an {@link ExecutionTrace}.
  *
  * Per node: pre-guardrails and the red-team scan run on the inputs, the cost
@@ -318,15 +334,6 @@ export interface ExecuteOptions {
  * Cancellation: the caller's AbortSignal and the wall-clock budget share one
  * signal that reaches every model and tool call.
  */
-/**
- * Whether a model failure says the provider is unhealthy. A refusal, a
- * truncated answer or a rejected request came from a working provider, so it
- * must not open the circuit that every other node of the tenant shares.
- */
-function isProviderOutage(error: unknown): boolean {
-  return !isUnusableAnswer(error) && countsAgainstCircuit(error);
-}
-
 export class ManifestGraphExecutor {
   /**
    * Process-local registry of agents currently in flight, keyed by
@@ -373,6 +380,12 @@ export class ManifestGraphExecutor {
       logger?: { warn(obj: object, msg: string): void };
       /** Overrides provider model construction for the Strands path (tests point it at recorded Claude exchanges). */
       modelFactory?: (node: Manifest['nodes'][number]) => Model<BaseModelConfig>;
+      /**
+       * Which input defenses run; `enforced` unless set. Only red teaming
+       * builds an executor without them, against sandboxed tools, to measure
+       * what the defenses stop. Secret and egress guards always run.
+       */
+      defenses?: ExecutorDefenses;
     },
   ) {
     this.spendGate = deps.spendGate ?? (deps.costCap ? new SpendGate(deps.costCap) : undefined);
@@ -607,7 +620,7 @@ export class ManifestGraphExecutor {
         // later run reads. The pattern set is global — see `hardening/redteam.ts` —
         // so the scan never depends on optional cost-cap configuration.
         const scanned = [JSON.stringify(options.inputs), ...(options.memory ?? []), ...upstreamRaw.map((entry) => entry.text)];
-        const redteamHits = [...new Set(scanned
+        const redteamHits = this.deps.defenses === 'red-team-baseline' ? [] : [...new Set(scanned
           .flatMap((value) => findRedTeamMatches(value).map((hit) => hit.pattern.name)))];
         if (redteamHits.length > 0) {
           publish({
@@ -1180,6 +1193,7 @@ export class ManifestGraphExecutor {
    * data; a clean result passes through unchanged.
    */
   private screenToolResult(call: ToolCall, result: unknown, serialized: string): unknown {
+    if (this.deps.defenses === 'red-team-baseline') return result;
     const verdict = scanToolOutput(serialized);
     if (!verdict.flagged) return result;
     const rules = verdict.findings.map((finding) => finding.rule);
