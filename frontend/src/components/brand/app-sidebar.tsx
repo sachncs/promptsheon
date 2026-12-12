@@ -9,6 +9,7 @@ import {
   GitBranch, Target, Activity, CalendarClock, FlaskConical, Beaker,
   ShieldCheck, ScrollText, Users, KeyRound, Webhook, Cog, Search, GitMerge, ListChecks, GitPullRequest, FileSearch,
   ChevronDown, ChevronRight, ChevronUp, Inbox, Lightbulb, LogOut, Monitor, Moon, Sun,
+  ShieldAlert,
 } from 'lucide-react';
 import { Logo } from '@/brand/logo';
 import { ThemedSelect } from '@/components/brand/themed-select';
@@ -64,6 +65,7 @@ const groups: NavGroup[] = [
       { href: '/app/releases', label: 'Releases', icon: GitBranch },
       { href: '/app/goals', label: 'Goals', icon: Target },
       { href: '/app/inbox', label: 'Inbox', icon: Inbox },
+      { href: '/app/red-team', label: 'Red team', icon: ShieldAlert },
       { href: '/app/operations', label: 'Operations', icon: Activity },
       { href: '/app/schedules', label: 'Schedules', icon: CalendarClock },
     ],

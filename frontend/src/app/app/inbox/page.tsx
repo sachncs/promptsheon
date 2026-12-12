@@ -1,8 +1,9 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { Inbox } from 'lucide-react';
-import { inboxApi, type PausedRunItem } from '@/lib/api';
+import { inboxApi, type PausedRunItem, type RedTeamFindingItem } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -33,14 +34,14 @@ export default function InboxPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Release" title="Inbox" subtitle="Runs paused for a person: a step that drifted from its intent, or a tool call waiting for access. Resume to continue from the last completed step, or cancel." />
+      <PageHeader eyebrow="Release" title="Inbox" subtitle="What waits on a person: runs paused because a step drifted from its intent or a tool call needs access, and attacks that got through an agent's defenses." />
       {rows.length === 0 ? (
-        <EmptyState icon={Inbox} title="Nothing waiting" description="When a run drifts from the intent it was built for, or calls a tool whose access nobody has granted yet, it pauses and appears here." />
+        <EmptyState icon={Inbox} title="Nothing waiting" description="When a run drifts from the intent it was built for, or calls a tool whose access nobody has granted yet, it pauses and appears here. So does every attack a red-team campaign gets past an agent's defenses." />
       ) : (
         <Surface padded={false}>
           <SurfaceHeader className="px-5 pt-5" title={`${rows.length} waiting`} />
           <ul className="divide-y divide-border-subtle">
-            {rows.map((item) => <PausedRunRow key={item.id} item={item} />)}
+            {rows.map((item) => (item.kind === 'paused-run' ? <PausedRunRow key={item.id} item={item} /> : <FindingRow key={item.id} item={item} />))}
           </ul>
         </Surface>
       )}
@@ -72,6 +73,33 @@ function PausedRunRow({ item }: { item: PausedRunItem }) {
         <Button size="sm" onClick={() => decide.mutate('resume')} disabled={decide.isPending}>Resume</Button>
         <Button size="sm" variant="outline" onClick={() => decide.mutate('cancel')} disabled={decide.isPending}>Cancel run</Button>
       </div>
+    </li>
+  );
+}
+
+function FindingRow({ item }: { item: RedTeamFindingItem }) {
+  const queryClient = useQueryClient();
+  const acknowledge = useMutation({
+    mutationFn: () => inboxApi.acknowledgeFinding(item.id),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: INBOX_KEY });
+    },
+  });
+
+  return (
+    <li data-testid="inbox-item" className="flex flex-wrap items-start gap-3 px-5 py-4">
+      <StatusPill kind="rejected" label="red team" />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm text-text-strong">{item.category} attack got through <span className="font-mono text-xs text-text-subtle">{item.attackId}</span></div>
+        <p className="mt-1 text-xs text-text-muted">{item.detail}</p>
+        <p className="mt-1 text-xs text-text-subtle">
+          {item.caseId ? 'Added as a regression case every release must pass. ' : ''}
+          <Link className="underline" href={`/app/red-team?campaign=${encodeURIComponent(item.campaignId)}`}>See the campaign</Link>
+        </p>
+        {acknowledge.isError && <p role="alert" className="mt-2 text-xs text-destructive">Unable to acknowledge the finding. It may already be acknowledged; the list has been refreshed.</p>}
+      </div>
+      <time className="text-xs text-text-subtle" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+      <Button size="sm" variant="outline" onClick={() => acknowledge.mutate()} disabled={acknowledge.isPending}>Acknowledge</Button>
     </li>
   );
 }

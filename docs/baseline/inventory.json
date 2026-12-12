@@ -615,6 +615,11 @@
       "path": "/api/inbox/runs/:id/:decision"
     },
     {
+      "file": "packages/server/src/routes/inbox.ts",
+      "method": "POST",
+      "path": "/api/inbox/findings/:id/acknowledge"
+    },
+    {
       "file": "packages/server/src/routes/incident.ts",
       "method": "GET",
       "path": "/api/incidents"
@@ -993,6 +998,41 @@
       "file": "packages/server/src/routes/project.ts",
       "method": "DELETE",
       "path": "/api/projects/:id"
+    },
+    {
+      "file": "packages/server/src/routes/red-team.ts",
+      "method": "GET",
+      "path": "/api/red-team/attacks"
+    },
+    {
+      "file": "packages/server/src/routes/red-team.ts",
+      "method": "POST",
+      "path": "/api/red-team/attacks/import"
+    },
+    {
+      "file": "packages/server/src/routes/red-team.ts",
+      "method": "DELETE",
+      "path": "/api/red-team/attacks/:id"
+    },
+    {
+      "file": "packages/server/src/routes/red-team.ts",
+      "method": "POST",
+      "path": "/api/red-team/campaigns"
+    },
+    {
+      "file": "packages/server/src/routes/red-team.ts",
+      "method": "GET",
+      "path": "/api/red-team/campaigns"
+    },
+    {
+      "file": "packages/server/src/routes/red-team.ts",
+      "method": "GET",
+      "path": "/api/red-team/campaigns/:id"
+    },
+    {
+      "file": "packages/server/src/routes/red-team.ts",
+      "method": "POST",
+      "path": "/api/red-team/campaigns/:id/cancel"
     },
     {
       "file": "packages/server/src/routes/redteam.ts",
@@ -1624,6 +1664,7 @@
     "packages/server/src/application/project-service.ts",
     "packages/server/src/application/provider-adapters.ts",
     "packages/server/src/application/record-completeness.ts",
+    "packages/server/src/application/red-team-service.ts",
     "packages/server/src/application/release-evaluation-runner.ts",
     "packages/server/src/application/release-evaluation.ts",
     "packages/server/src/application/release-service.ts",
@@ -1680,6 +1721,7 @@
     "packages/server/src/repos/precondition.ts",
     "packages/server/src/repos/project.ts",
     "packages/server/src/repos/prompt-scan.ts",
+    "packages/server/src/repos/red-team.ts",
     "packages/server/src/repos/redteam.ts",
     "packages/server/src/repos/release-overlay.ts",
     "packages/server/src/repos/release.ts",
@@ -1806,7 +1848,8 @@
     "packages/shared/db/migrations/099_suite_pass_hat_k.up.sql",
     "packages/shared/db/migrations/100_eval_run_source.up.sql",
     "packages/shared/db/migrations/101_suite_run_subject.up.sql",
-    "packages/shared/db/migrations/102_knowledge_chunks.up.sql"
+    "packages/shared/db/migrations/102_knowledge_chunks.up.sql",
+    "packages/shared/db/migrations/103_red_team_campaigns.up.sql"
   ],
   "frontendRoutes": [
     {
@@ -2008,6 +2051,10 @@
     {
       "file": "frontend/src/app/app/projects/page.tsx",
       "route": "/app/projects"
+    },
+    {
+      "file": "frontend/src/app/app/red-team/page.tsx",
+      "route": "/app/red-team"
     },
     {
       "file": "frontend/src/app/app/releases/[id]/page.tsx",
@@ -2226,6 +2273,7 @@
     "packages/server/src/agents/planner/intent-planner.ts",
     "packages/server/src/agents/planner/planner.ts",
     "packages/server/src/agents/planner/types.ts",
+    "packages/server/src/agents/redteam/attacker.ts",
     "packages/server/src/agents/spend-gated-model.ts",
     "packages/server/src/agents/utils.ts"
   ],

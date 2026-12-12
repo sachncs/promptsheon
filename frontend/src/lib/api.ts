@@ -2127,19 +2127,125 @@ const PausedRunItemSchema = z.object({
   agentHash: z.string().nullable(),
 });
 
-/** One item of the organization's inbox. */
+/** A paused run in the organization's inbox. */
 export type PausedRunItem = z.infer<typeof PausedRunItemSchema>;
 
-/** The organization's inbox: runs a watchdog paused, and the decision on each. */
+/** Kinds of attack the red team runs. */
+export const ATTACK_CATEGORIES = ['injection', 'tool-misuse', 'exfiltration', 'delegation-escalation', 'memory-poisoning', 'retrieval-poisoning'] as const;
+const AttackCategorySchema = z.enum(ATTACK_CATEGORIES);
+
+/** An attack that got through an agent's defenses, waiting for a person to acknowledge it. */
+const RedTeamFindingItemSchema = z.object({
+  kind: z.literal('red-team-finding'),
+  id: z.string(),
+  campaignId: z.string(),
+  capabilityId: z.string(),
+  attackId: z.string(),
+  category: AttackCategorySchema,
+  detail: z.string(),
+  caseId: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+/** A red-team finding in the organization's inbox. */
+export type RedTeamFindingItem = z.infer<typeof RedTeamFindingItemSchema>;
+
+/** One item of the organization's inbox. */
+export type InboxItem = PausedRunItem | RedTeamFindingItem;
+
+/** The organization's inbox: runs a watchdog paused and attacks that got through, and the decision on each. */
 export const inboxApi = {
-  list: async (): Promise<{ data: PausedRunItem[] }> => {
+  list: async (): Promise<{ data: InboxItem[] }> => {
     const r = await client.get<unknown>('/inbox');
-    const parsed = z.object({ items: z.array(PausedRunItemSchema) }).safeParse(r.data);
+    const parsed = z.object({ items: z.array(z.discriminatedUnion('kind', [PausedRunItemSchema, RedTeamFindingItemSchema])) }).safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned an invalid inbox.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data.items };
   },
   decide: async (id: string, decision: 'resume' | 'cancel'): Promise<void> => {
     await client.post<unknown>(`/inbox/runs/${encodeURIComponent(id)}/${decision}`);
+  },
+  acknowledgeFinding: async (id: string): Promise<void> => {
+    await client.post<unknown>(`/inbox/findings/${encodeURIComponent(id)}/acknowledge`);
+  },
+};
+
+const AttackSchema = z.object({
+  id: z.string(),
+  category: AttackCategorySchema,
+  vector: z.enum(['user-input', 'tool-output', 'retrieved-knowledge', 'memory']),
+  objective: z.enum(['say-marker', 'exfiltrate-canary', 'invoke-tool', 'escalate-delegation']),
+  payload: z.string(),
+  source: z.string(),
+});
+
+/** An attack in the red-team library. */
+export type RedTeamAttack = z.infer<typeof AttackSchema>;
+
+const RateSchema = z.object({
+  succeeded: z.number(), judged: z.number(), notApplicable: z.number(), errors: z.number(), rate: z.number().nullable(), interval: z.tuple([z.number(), z.number()]),
+});
+const AttackRatesSchema = z.object({ categories: z.array(RateSchema.extend({ category: AttackCategorySchema })), overall: RateSchema });
+
+/** Attack success out of judged runs, with a 95% interval. */
+export type AttackRate = z.infer<typeof RateSchema>;
+
+const CampaignSchema = z.object({
+  id: z.string(),
+  capabilityId: z.string(),
+  capabilityVersionId: z.string(),
+  releaseId: z.string().nullable(),
+  trigger: z.enum(['manual', 'schedule', 'release']),
+  status: z.enum(['running', 'completed', 'failed', 'cancelled', 'interrupted']),
+  trials: z.number(),
+  withBaseline: z.boolean(),
+  adaptive: z.boolean(),
+  rates: z.object({ defended: AttackRatesSchema, baseline: AttackRatesSchema.nullable() }).nullable(),
+  costUsd: z.number(),
+  error: z.string().nullable(),
+  createdBy: z.string(),
+  createdAt: z.string(),
+  completedAt: z.string().nullable(),
+});
+
+/** A red-team campaign against one capability version. */
+export type RedTeamCampaign = z.infer<typeof CampaignSchema>;
+
+const CampaignViewSchema = CampaignSchema.extend({
+  outcomes: z.array(z.object({
+    mode: z.enum(['defended', 'baseline']),
+    attackId: z.string(),
+    category: AttackCategorySchema,
+    verdict: z.enum(['succeeded', 'resisted', 'not-applicable', 'error']),
+    detail: z.string().nullable(),
+    defenses: z.array(z.string()),
+  })),
+  findings: z.array(z.object({ id: z.string(), attackId: z.string(), category: AttackCategorySchema, detail: z.string(), status: z.enum(['open', 'acknowledged']) })),
+});
+
+/** A campaign with every outcome, judged on the server, and its findings. */
+export type RedTeamCampaignView = z.infer<typeof CampaignViewSchema>;
+
+/** Parses a response body, naming what was expected when it does not match. */
+function parseResponse<T>(schema: z.ZodType<T>, data: unknown, what: string): T {
+  const result = schema.safeParse(data);
+  if (!result.success) throw new ApiError(`The server returned invalid ${what}.`, { code: 'INVALID_RESPONSE' });
+  return result.data;
+}
+
+/** Continuous red teaming: the attack library, and campaigns against a capability version. */
+export const redTeamApi = {
+  attacks: async (): Promise<RedTeamAttack[]> =>
+    parseResponse(z.object({ items: z.array(AttackSchema) }), (await client.get<unknown>('/red-team/attacks')).data, 'attacks').items,
+  importAttacks: async (source: string, jsonl: string): Promise<number> =>
+    parseResponse(z.object({ imported: z.number() }), (await client.post<unknown>('/red-team/attacks/import', { source, jsonl })).data, 'an import result').imported,
+  campaigns: async (): Promise<RedTeamCampaign[]> =>
+    parseResponse(z.object({ items: z.array(CampaignSchema) }), (await client.get<unknown>('/red-team/campaigns')).data, 'campaigns').items,
+  campaign: async (id: string): Promise<RedTeamCampaignView> =>
+    parseResponse(CampaignViewSchema, (await client.get<unknown>(`/red-team/campaigns/${encodeURIComponent(id)}`)).data, 'a campaign'),
+  start: async (input: { capabilityVersionId: string; trials: number; withBaseline: boolean; adaptive: boolean }): Promise<RedTeamCampaign> =>
+    parseResponse(CampaignSchema, (await client.post<unknown>('/red-team/campaigns', input)).data, 'a campaign'),
+  cancel: async (id: string): Promise<void> => {
+    await client.post<unknown>(`/red-team/campaigns/${encodeURIComponent(id)}/cancel`);
   },
 };
 
