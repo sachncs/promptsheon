@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (401 anonymously, 403 for other roles); first-run onboarding is unchanged.
 
 ### Added
+- Autonomy: each organization chooses whether a scheduled canary rotation (a
+  traffic raise, or the promotion at full traffic) also needs the Auto-promote
+  level (migration 111; off by default, so the schedule alone is enough, as
+  before). `PUT /api/autonomy` takes `canaryRotationNeedsAutoPromote`; leaving
+  it out keeps the current choice. A rotation it refuses changes nothing and
+  waits for the next run. Rollbacks are never refused.
 - Intents: `POST /api/intents` turns a request for an agent into an intent
   spec (goal, users, inputs and outputs, Given/When/Then criteria, non-goals,
   constraints, permissions, rated assumptions, examples, budget, autonomy),

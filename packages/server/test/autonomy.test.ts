@@ -196,12 +196,16 @@ describe('autonomy', () => {
       expect(set.json()).toMatchObject({ level: 'propose', maxActionsPerDay: 5, maxSpendUsdPerDay: 1, countScheduledWork: true, updatedBy: 'u-admin' });
       const uncounted = await instance.inject({ method: 'PUT', url: '/api/autonomy', payload: { level: 'propose', maxActionsPerDay: 5, maxSpendUsdPerDay: 1, countScheduledWork: false } });
       expect(uncounted.json()).toMatchObject({ countScheduledWork: false });
+      expect((await instance.inject({ method: 'PUT', url: '/api/autonomy', payload: { level: 'propose', maxActionsPerDay: 5, maxSpendUsdPerDay: 1, canaryRotationNeedsAutoPromote: 1 } })).statusCode).toBe(422);
+      expect(uncounted.json()).toMatchObject({ canaryRotationNeedsAutoPromote: false });
+      const gated = await instance.inject({ method: 'PUT', url: '/api/autonomy', payload: { level: 'propose', maxActionsPerDay: 5, maxSpendUsdPerDay: 1, canaryRotationNeedsAutoPromote: true } });
+      expect(gated.json()).toMatchObject({ canaryRotationNeedsAutoPromote: true, countScheduledWork: false });
       now += 1000;
       const halted = await instance.inject({ method: 'POST', url: '/api/autonomy/halt', payload: { reason: 'pause for the audit' } });
       expect(halted.json()).toMatchObject({ halted: true, haltReason: 'pause for the audit', level: 'propose' });
 
       const listed = await instance.inject({ method: 'GET', url: '/api/decisions?subjectKind=organization' });
-      expect(listed.json().items.map((item: { action: string; actorId: string }) => `${item.action}:${item.actorId}`)).toEqual(['autonomy.halted:u-admin', 'autonomy.configured:u-admin', 'autonomy.configured:u-admin']);
+      expect(listed.json().items.map((item: { action: string; actorId: string }) => `${item.action}:${item.actorId}`)).toEqual(['autonomy.halted:u-admin', 'autonomy.configured:u-admin', 'autonomy.configured:u-admin', 'autonomy.configured:u-admin']);
     });
 
     it("reports what the platform did on its own in the caps' window, never a person's decisions", async () => {

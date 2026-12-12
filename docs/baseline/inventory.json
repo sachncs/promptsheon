@@ -1972,7 +1972,8 @@
     "packages/shared/db/migrations/107_architect_jobs.up.sql",
     "packages/shared/db/migrations/108_intent_outcome_jobs.up.sql",
     "packages/shared/db/migrations/109_eval_run_lifecycle.up.sql",
-    "packages/shared/db/migrations/110_scheduled_work_cap.up.sql"
+    "packages/shared/db/migrations/110_scheduled_work_cap.up.sql",
+    "packages/shared/db/migrations/111_canary_rotation_level.up.sql"
   ],
   "frontendRoutes": [
     {

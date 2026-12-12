@@ -32,10 +32,15 @@ test.describe('tier 15: autonomy', () => {
     const countScheduled = page.getByRole('checkbox', { name: 'Count scheduled work toward the caps' });
     await expect(countScheduled).toBeChecked();
     await countScheduled.uncheck();
+    // So is whether canary rotations need Auto-promote; off until an admin turns it on.
+    const rotation = page.getByRole('checkbox', { name: 'Canary rotations need Auto-promote' });
+    await expect(rotation).not.toBeChecked();
+    await rotation.check();
     await page.getByRole('button', { name: 'Save level and caps' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('checkbox', { name: 'Count scheduled work toward the caps' })).not.toBeChecked();
+    await expect(page.getByRole('checkbox', { name: 'Canary rotations need Auto-promote' })).toBeChecked();
     await expect(page.getByText('Used in the last 24 hours: 0 of 7.')).toBeVisible();
 
     const halt = page.getByRole('button', { name: 'Halt autonomy' });
@@ -60,5 +65,6 @@ test.describe('tier 15: autonomy', () => {
     await configured.getByText('Show evidence').click();
     await expect(configured.locator('pre')).toContainText('"level": "propose"');
     await expect(configured.locator('pre')).toContainText('"countScheduledWork": false');
+    await expect(configured.locator('pre')).toContainText('"canaryRotationNeedsAutoPromote": true');
   });
 });

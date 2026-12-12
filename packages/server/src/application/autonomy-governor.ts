@@ -92,6 +92,20 @@ export class AutonomyGovernor {
     return { ok: true, level: settings.level };
   }
 
+  /**
+   * Whether a scheduled canary rotation may change traffic now. The schedule a person set up is the
+   * instruction, so only the organization's own choice can refuse it: with
+   * `canaryRotationNeedsAutoPromote` on, a level below auto-promote does.
+   */
+  permitCanaryRotation(organizationId: string): AutonomyPermit {
+    const settings = this.deps.store.settings(organizationId);
+    const required: AutonomyLevel = 'auto-promote';
+    if (settings.canaryRotationNeedsAutoPromote && AUTONOMY_LEVELS.indexOf(settings.level) < AUTONOMY_LEVELS.indexOf(required)) {
+      return { ok: false, refusal: { kind: 'level', level: settings.level, required } };
+    }
+    return { ok: true, level: settings.level };
+  }
+
   /** Records an action the platform took on its own, at the organization's current level. */
   recordPlatform(organizationId: string, decision: Omit<NewDecision, 'actorKind' | 'autonomyLevel'>): DecisionRecord {
     return this.record(organizationId, { ...decision, actorKind: 'platform', autonomyLevel: this.deps.store.settings(organizationId).level });

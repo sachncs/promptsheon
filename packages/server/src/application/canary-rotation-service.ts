@@ -1,5 +1,5 @@
 import type { EvalRun, Release } from '@promptsheon/shared';
-import type { AutonomyGovernor } from './autonomy-governor.js';
+import { describeRefusal, type AutonomyGovernor } from './autonomy-governor.js';
 import { assessEvaluationHistory } from './release-evaluation.js';
 import {
   InvalidReleaseTransitionError,
@@ -82,7 +82,8 @@ export type CanaryRotationAtomically = <T>(work: () => T) => T;
  * A rotation fires on a schedule with no person in the loop, so every change it makes (a raise,
  * a promotion, or a promotion the gates refused) is recorded as a platform decision, settled with
  * its outcome. The schedule is a person's standing instruction, so rotations are not refused by
- * the organization's autonomy level.
+ * the organization's autonomy level, unless the organization chose to require auto-promote for
+ * them; a rotation that choice refuses changes nothing and waits for the next run.
  *
  * A change and its decision record commit together, in one transaction: a change whose record
  * cannot be written is undone, so the release never serves traffic no decision accounts for, and
@@ -96,7 +97,7 @@ export class CanaryRotationService {
     private readonly evaluations: CanaryRotationEvaluations,
     private readonly promoter: CanaryPromoter,
     private readonly audit: CanaryRotationAudit,
-    private readonly decisions: Pick<AutonomyGovernor, 'recordPlatform'>,
+    private readonly decisions: Pick<AutonomyGovernor, 'recordPlatform' | 'permitCanaryRotation'>,
     private readonly atomically: CanaryRotationAtomically,
   ) {}
 
@@ -115,6 +116,8 @@ export class CanaryRotationService {
     if (verdict === 'none') return { action: 'skipped', reason: 'no evaluation result is available' };
     if (verdict === 'pending') return { action: 'skipped', reason: 'evaluation is still running' };
     if (verdict === 'fail') return { action: 'skipped', reason: 'latest evaluation failed; rollback is left to the canary monitor' };
+    const permit = this.decisions.permitCanaryRotation(organizationId);
+    if (!permit.ok) return { action: 'skipped', reason: describeRefusal(permit.refusal) };
 
     const reason = `schedule ${scheduleId} rotation after passing evaluation ${run?.id ?? 'unknown'}`;
     const decided = { organizationId, releaseId, scheduleId, reason, evidence: { scheduleId, ...(run ? { evaluationRunId: run.id } : {}) } };

@@ -17,6 +17,7 @@ const ConfigureSchema = z.strictObject({
   maxSpendUsdPerDay: z.number().min(0).max(MAX_SPEND_USD_PER_DAY),
   /** Whether scheduled work counts toward the caps; left out keeps the current choice. */
   countScheduledWork: z.boolean().optional(),
+  canaryRotationNeedsAutoPromote: z.boolean().optional(),
 });
 const HaltSchema = z.strictObject({ reason: z.string().trim().min(1).max(1000) });
 const DecisionListSchema = z.object({

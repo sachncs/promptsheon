@@ -59,7 +59,9 @@ Canary rollbacks and rotations count toward the organization's daily cap on
 autonomous actions, but a rollback is a brake and runs even when the cap is
 spent (`canary-rollback-monitor.test.ts`). Scheduled evaluations, red-team runs
 and retention sweeps are recorded as decisions; whether they count toward the
-caps is each organization's choice, on by default (`autonomy.test.ts`).
+caps is each organization's choice, on by default (`autonomy.test.ts`). Whether a canary rotation also needs
+the auto-promote level is each organization's choice too, off by default
+(`release-schedules.test.ts`).
 
 ## Open: not proven, or known to be missing
 

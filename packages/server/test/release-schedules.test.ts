@@ -482,6 +482,30 @@ describe('scheduled release evaluation and rotation', () => {
       expect(repos.release.findByIdInOrg(release.id, org)).toMatchObject({ status: 'canary', canaryPercent: 25 });
     });
 
+    it('needs the auto-promote level for a rotation only when the organization chose so', () => {
+      const { release, dataset, org } = seedCanary('a', 25);
+      recordRun(release.id, dataset.id, org, 'passed', 1);
+      const rotation = buildRotation();
+      const configure = (level: 'auto-canary' | 'auto-promote', canaryRotationNeedsAutoPromote?: boolean) =>
+        repos.decisions.configure(org, { level, maxActionsPerDay: 20, maxSpendUsdPerDay: 5, canaryRotationNeedsAutoPromote }, 'u-admin');
+
+      configure('auto-canary', true);
+      const refused = rotation.rotate(release.id, org, 'sched-1');
+      expect(refused).toEqual({ action: 'skipped', reason: "the organization's autonomy level is auto-canary; this needs auto-promote" });
+      expect(repos.release.findByIdInOrg(release.id, org)).toMatchObject({ status: 'canary', canaryPercent: 25 });
+      expect(decisionsAbout(release.id, org)).toEqual([]);
+
+      // Leaving the choice out of a later change keeps it.
+      configure('auto-canary');
+      expect(rotation.rotate(release.id, org, 'sched-1')).toMatchObject({ action: 'skipped' });
+
+      configure('auto-promote');
+      expect(rotation.rotate(release.id, org, 'sched-1')).toEqual({ action: 'raised', fromPercent: 25, toPercent: 50 });
+
+      configure('auto-canary', false);
+      expect(rotation.rotate(release.id, org, 'sched-1')).toEqual({ action: 'raised', fromPercent: 50, toPercent: 75 });
+    });
+
     it('skips a release that is not a canary', () => {
       const { capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
@@ -531,6 +555,7 @@ describe('scheduled release evaluation and rotation', () => {
           if (fails(args[1].action, attempt)) throw new Error('decision store unavailable');
           return real.recordPlatform(...args);
         },
+        permitCanaryRotation: (organizationId: string) => real.permitCanaryRotation(organizationId),
       };
       return new CanaryRotationService(repos.release, repos.eval, releaseService, audit, decisions, atomically);
     }

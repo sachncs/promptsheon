@@ -2305,6 +2305,7 @@ const AutonomySettingsSchema = z.object({
   maxActionsPerDay: z.number().int(),
   maxSpendUsdPerDay: z.number(),
   countScheduledWork: z.boolean(),
+  canaryRotationNeedsAutoPromote: z.boolean(),
   halted: z.boolean(),
   haltReason: z.string().nullable(),
   consecutiveFailures: z.number().int(),
@@ -2346,7 +2347,9 @@ export interface DecisionQuery {
 export const autonomyApi = {
   settings: async (): Promise<AutonomySettings> =>
     parseResponse(AutonomySettingsSchema, (await client.get<unknown>('/autonomy')).data, 'autonomy settings'),
-  configure: async (change: { level: AutonomyLevel; maxActionsPerDay: number; maxSpendUsdPerDay: number; countScheduledWork: boolean }): Promise<AutonomySettings> =>
+  configure: async (change: { level: AutonomyLevel; maxActionsPerDay: number; maxSpendUsdPerDay: number; countScheduledWork: boolean;
+    canaryRotationNeedsAutoPromote: boolean;
+  }): Promise<AutonomySettings> =>
     parseResponse(AutonomySettingsSchema, (await client.put<unknown>('/autonomy', change)).data, 'autonomy settings'),
   /** Kill switch: stops every action the platform takes on its own. */
   halt: async (reason: string): Promise<AutonomySettings> =>

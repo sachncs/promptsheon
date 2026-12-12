@@ -37,6 +37,8 @@ export interface AutonomySettings {
   maxSpendUsdPerDay: number;
   /** Whether scheduled work counts toward the daily caps; rollbacks and rotations always do. */
   countScheduledWork: boolean;
+  /** Whether a scheduled canary rotation also needs the auto-promote level; off, the schedule alone is the instruction. */
+  canaryRotationNeedsAutoPromote: boolean;
   halted: boolean;
   haltReason: string | null;
   consecutiveFailures: number;
@@ -45,17 +47,18 @@ export interface AutonomySettings {
   updatedAt: string | null;
 }
 
-/** A change to an organization's level and caps; `countScheduledWork` left out keeps the current choice. */
+/** A change to an organization's level and caps; a choice left out (`countScheduledWork`, `canaryRotationNeedsAutoPromote`) keeps the current one. */
 export interface AutonomyChange {
   level: AutonomyLevel;
   maxActionsPerDay: number;
   maxSpendUsdPerDay: number;
   countScheduledWork?: boolean | undefined;
+  canaryRotationNeedsAutoPromote?: boolean | undefined;
 }
 
 /** Settings of an organization that never changed them: observe only. */
 export const DEFAULT_AUTONOMY: AutonomySettings = {
-  level: 'observe', maxActionsPerDay: 20, maxSpendUsdPerDay: 5, countScheduledWork: true, halted: false, haltReason: null,
+  level: 'observe', maxActionsPerDay: 20, maxSpendUsdPerDay: 5, countScheduledWork: true, canaryRotationNeedsAutoPromote: false, halted: false, haltReason: null,
   consecutiveFailures: 0, backoffUntil: null, updatedBy: null, updatedAt: null,
 };
 
@@ -79,6 +82,7 @@ const SettingsRowSchema = z.object({
   maxActionsPerDay: z.number().int(),
   maxSpendUsdPerDay: z.number(),
   countScheduledWork: z.number().int().transform((value) => value === 1),
+  canaryRotationNeedsAutoPromote: z.number().int().transform((value) => value === 1),
   halted: z.number().int().transform((value) => value === 1),
   haltReason: z.string().nullable(),
   consecutiveFailures: z.number().int(),
@@ -90,7 +94,7 @@ const SettingsRowSchema = z.object({
 const DECISION_COLUMNS = `id, actor_kind AS actorKind, actor_id AS actorId, action, subject_kind AS subjectKind, subject_id AS subjectId,
   reason, evidence, autonomy_level AS autonomyLevel, cost_usd AS costUsd, scheduled, created_at AS createdAt`;
 const SETTINGS_COLUMNS = `level, max_actions_per_day AS maxActionsPerDay, max_spend_usd_per_day AS maxSpendUsdPerDay,
-  count_scheduled_work AS countScheduledWork, halted,
+  count_scheduled_work AS countScheduledWork, canary_rotation_needs_auto_promote AS canaryRotationNeedsAutoPromote, halted,
   halt_reason AS haltReason, consecutive_failures AS consecutiveFailures, backoff_until AS backoffUntil, updated_by AS updatedBy, updated_at AS updatedAt`;
 
 /**
@@ -170,18 +174,21 @@ export class DecisionStore {
   }
 
   /**
-   * Changes the level and caps, and whether scheduled work counts toward
-   * them when `countScheduledWork` is given; the brakes (halt, backoff) are
-   * left as they are.
+   * Changes the level and caps, and each choice that is given: whether
+   * scheduled work counts toward the caps, and whether canary rotations need
+   * the auto-promote level. The brakes (halt, backoff) are left as they are.
    */
   configure(organizationId: string, change: AutonomyChange, userId: string): AutonomySettings {
-    const count = change.countScheduledWork === undefined ? null : change.countScheduledWork ? 1 : 0;
-    this.db.prepare(`INSERT INTO autonomy_settings (organization_id, level, max_actions_per_day, max_spend_usd_per_day, count_scheduled_work, updated_by, updated_at)
-      VALUES (?, ?, ?, ?, COALESCE(?, 1), ?, ?)
+    const count = asFlag(change.countScheduledWork);
+    const rotation = asFlag(change.canaryRotationNeedsAutoPromote);
+    this.db.prepare(`INSERT INTO autonomy_settings (organization_id, level, max_actions_per_day, max_spend_usd_per_day, count_scheduled_work,
+        canary_rotation_needs_auto_promote, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, COALESCE(?, 1), COALESCE(?, 0), ?, ?)
       ON CONFLICT (organization_id) DO UPDATE SET level = excluded.level, max_actions_per_day = excluded.max_actions_per_day,
         max_spend_usd_per_day = excluded.max_spend_usd_per_day, count_scheduled_work = COALESCE(?, count_scheduled_work),
+        canary_rotation_needs_auto_promote = COALESCE(?, canary_rotation_needs_auto_promote),
         updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
-      .run(organizationId, change.level, change.maxActionsPerDay, change.maxSpendUsdPerDay, count, userId, this.now().toISOString(), count);
+      .run(organizationId, change.level, change.maxActionsPerDay, change.maxSpendUsdPerDay, count, rotation, userId, this.now().toISOString(), count, rotation);
     return this.settings(organizationId);
   }
 
@@ -203,4 +210,9 @@ export class DecisionStore {
       ON CONFLICT (organization_id) DO UPDATE SET consecutive_failures = excluded.consecutive_failures, backoff_until = excluded.backoff_until`)
       .run(organizationId, failures, until, this.now().toISOString());
   }
+}
+
+/** A choice as its column stores it; `null` when it was left out, so the stored value stays. */
+function asFlag(choice: boolean | undefined): 0 | 1 | null {
+  return choice === undefined ? null : choice ? 1 : 0;
 }

@@ -183,14 +183,17 @@ function LevelAndCaps({ settings, isAdmin }: { settings: AutonomySettings; isAdm
   const [maxActions, setMaxActions] = useState(String(settings.maxActionsPerDay));
   const [maxSpend, setMaxSpend] = useState(String(settings.maxSpendUsdPerDay));
   const [countScheduled, setCountScheduled] = useState(settings.countScheduledWork);
+  const [rotationNeedsAutoPromote, setRotationNeedsAutoPromote] = useState(settings.canaryRotationNeedsAutoPromote);
   const actions = Number(maxActions);
   const spend = Number(maxSpend);
   const valid = maxActions.trim() !== '' && Number.isInteger(actions) && actions >= 0 && actions <= MAX_ACTIONS_PER_DAY
     && maxSpend.trim() !== '' && Number.isFinite(spend) && spend >= 0 && spend <= MAX_SPEND_USD_PER_DAY;
   const changed = level !== settings.level || actions !== settings.maxActionsPerDay || spend !== settings.maxSpendUsdPerDay
-    || countScheduled !== settings.countScheduledWork;
+    || countScheduled !== settings.countScheduledWork || rotationNeedsAutoPromote !== settings.canaryRotationNeedsAutoPromote;
   const configure = useMutation({
-    mutationFn: () => autonomyApi.configure({ level, maxActionsPerDay: actions, maxSpendUsdPerDay: spend, countScheduledWork: countScheduled }),
+    mutationFn: () => autonomyApi.configure({ level, maxActionsPerDay: actions, maxSpendUsdPerDay: spend, countScheduledWork: countScheduled,
+      canaryRotationNeedsAutoPromote: rotationNeedsAutoPromote,
+    }),
     onSuccess: async (updated) => {
       queryClient.setQueryData(SETTINGS_KEY, updated);
       await queryClient.invalidateQueries({ queryKey: AUTONOMY_KEY });
@@ -261,6 +264,19 @@ function LevelAndCaps({ settings, isAdmin }: { settings: AutonomySettings; isAdm
             <span className="block font-medium text-text-strong">Count scheduled work toward the caps</span>
             <span id="autonomy-scheduled-help" className="block text-xs text-text-muted">
               Scheduled evaluations, red-team runs and retention sweeps run whatever the caps say. When counted, a heavy schedule can use up the budget the platform needs to act on its own.
+            </span>
+          </span>
+        </label>
+        <label className="flex cursor-pointer gap-3 text-sm">
+          <input
+            type="checkbox" checked={rotationNeedsAutoPromote} disabled={!isAdmin}
+            onChange={(event) => setRotationNeedsAutoPromote(event.target.checked)}
+            className="mt-1" aria-describedby="autonomy-rotation-help"
+          />
+          <span>
+            <span className="block font-medium text-text-strong">Canary rotations need Auto-promote</span>
+            <span id="autonomy-rotation-help" className="block text-xs text-text-muted">
+              A rotation schedule raises a healthy canary&apos;s traffic step by step and promotes it at full traffic. Left off, the schedule is enough; turned on, a canary waits unless the autonomy level is Auto-promote.
             </span>
           </span>
         </label>
