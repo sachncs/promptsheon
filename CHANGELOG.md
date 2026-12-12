@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The member who started a red-team campaign may now cancel it, as may an
+  admin, from any server: the cancel is kept on the campaign and the server
+  running it stops within about a second, aborting the attacker call in
+  flight. The route answers 202 `{ cancelling, campaign }`, 403
+  `CAMPAIGN_CANCEL_FORBIDDEN`, 404, or 409 `NOT_RUNNING`.
+- An evaluation run cancelled on another server now stops within about a
+  second rather than at the next 15 s heartbeat, and its judge call in flight
+  is aborted instead of finishing first.
 - `/v1/chat/completions` now follows the OpenAI Chat Completions format
   faithfully: system and developer messages go to the provider's system slot
   and multi-turn conversations are sent as turns (no longer flattened into
@@ -44,6 +52,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Cancel for goal evolutions (`POST /api/manifests/:hash/evolutions/:jobId/cancel`,
+  with `GET /api/manifests/:hash/evolutions/latest`) and self-evolve cycles
+  (`POST /api/capabilities/:id/self-evolve/cycles/:cycleId/cancel`), for the
+  member who started them or an admin, from any server. The work stops within
+  about a second, its executions and model calls in flight are aborted, and
+  the spend is recorded in a decision; a cycle ends `cancelled`. Cancel
+  buttons on the goal and self-evolve pages.
 - `GET /v1/models` lists the models the OpenAI-compatible gateway serves.
 - An interrupted suite run that executed a dataset's cases can be resumed
   from the trials it graded: `POST /api/eval-suites/:id/runs/:runId/resume`

@@ -1,5 +1,5 @@
 import type { OrgRole } from '@promptsheon/shared';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { registerGoalEvolveRoutes } from '../src/routes/goal-evolve.js';
@@ -10,6 +10,9 @@ import { GoalEvolutionJobs } from '../src/application/goal-evolution-jobs.js';
 import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
 import { ExecutionJobRepo } from '../src/repos/execution-job.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
+import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
+import { AuditChain } from '../src/audit/chain.js';
+import { DecisionStore } from '../src/repos/decisions.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
@@ -49,7 +52,10 @@ describe('POST /api/manifests/:hash/evolve', () => {
   let orgAHash: string;
   let callerOrg: string | undefined;
   let callerRole: OrgRole;
+  let callerUser: string;
   let worker: DurableExecutionWorker;
+  let evolutions: DurableExecutionService;
+  let decisions: DecisionStore;
 
   beforeEach(async () => {
     db = buildTestDb();
@@ -58,18 +64,24 @@ describe('POST /api/manifests/:hash/evolve', () => {
     seedManifest(db, manifestRepo, 'org-b', 'cap-b');
     callerOrg = 'org-a';
     callerRole = 'editor';
+    callerUser = 'u-starter';
     evolver = new StubGoalEvolver();
-    const evolutions = new DurableExecutionService(
+    decisions = new DecisionStore(db);
+    const governor = new AutonomyGovernor({ store: decisions, audit: new AuditChain(db, false) });
+    evolutions = new DurableExecutionService(
       new ExecutionJobRepo(db),
       { get: async () => { throw new Error('not used'); } },
       { execute: async () => { throw new Error('not used'); } },
       new ExecutionCheckpointRepo(db),
     );
-    worker = evolutions.createWorker({ pollMs: 5, goalEvolutions: new GoalEvolutionJobs(evolver, manifestRepo) });
+    worker = evolutions.createWorker({
+      pollMs: 5,
+      goalEvolutions: new GoalEvolutionJobs(evolver, manifestRepo, { jobs: evolutions, decisions: governor, logger: { error: () => undefined } }),
+    });
     worker.start();
     app = Fastify();
     app.addHook('onRequest', async (request) => {
-      if (callerOrg) request.orgContext = testOrgContext(callerOrg, callerRole);
+      if (callerOrg) request.orgContext = testOrgContext(callerOrg, callerRole, callerUser);
     });
     registerErrorHandler(app);
     registerGoalEvolveRoutes(app, { evolutions, manifestRepo });
@@ -193,6 +205,86 @@ describe('POST /api/manifests/:hash/evolve', () => {
     await worker.stop();
 
     expect(evolver.calls[0]?.options.signal?.aborted).toBe(true);
+  });
+
+  describe('cancel', () => {
+    /** Starts an evolution that runs until its signal aborts, and returns its job id once the evolver has it. */
+    const startHeld = async (): Promise<string> => {
+      evolver.gate = new Promise(() => undefined);
+      const queued = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, headers: { prefer: 'respond-async' }, payload: {} });
+      expect(queued.statusCode).toBe(202);
+      await vi.waitFor(() => expect(evolver.calls).toHaveLength(1));
+      return (queued.json() as { jobId: string }).jobId;
+    };
+    const cancel = (jobId: string) => app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolutions/${jobId}/cancel` });
+    const read = async (jobId: string) => (await app.inject({ method: 'GET', url: `/api/manifests/${orgAHash}/evolutions/${jobId}` })).json() as { state: string; startedBy: string | null };
+    const cancelDecisions = () => decisions.list('org-a', { limit: 10 }).filter((decision) => decision.action === 'goal-evolution.cancelled');
+
+    it('lets the member who started an evolution cancel it: its model calls are aborted, and it is recorded with what it spent', async () => {
+      const jobId = await startHeld();
+      expect(await read(jobId)).toMatchObject({ state: 'running', startedBy: 'u-starter' });
+
+      callerRole = 'viewer';
+      const cancelled = await cancel(jobId);
+      expect(cancelled.statusCode).toBe(200);
+      expect(cancelled.json()).toMatchObject({ jobId, state: 'cancelled', startedBy: 'u-starter' });
+      expect(evolver.calls[0]?.options.signal?.aborted).toBe(true);
+
+      await vi.waitFor(() => expect(cancelDecisions()).toHaveLength(1));
+      expect(cancelDecisions()[0]).toMatchObject({
+        actorKind: 'person', actorId: 'u-starter', subjectKind: 'manifest', subjectId: orgAHash, costUsd: 0.01,
+        evidence: { jobId, iterations: 1, costUsd: 0.01, budgetUsd: 1 },
+      });
+      expect(await read(jobId)).toMatchObject({ state: 'cancelled' });
+    });
+
+    it('refuses a cancel from another member, but not from an admin', async () => {
+      const jobId = await startHeld();
+      callerUser = 'u-other';
+      const forbidden = await cancel(jobId);
+      expect(forbidden.statusCode).toBe(403);
+      expect(forbidden.json()).toMatchObject({ error: { code: 'EVOLUTION_CANCEL_FORBIDDEN' } });
+      expect(evolver.calls[0]?.options.signal?.aborted).toBe(false);
+
+      callerRole = 'admin';
+      expect((await cancel(jobId)).json()).toMatchObject({ state: 'cancelled' });
+      await vi.waitFor(() => expect(cancelDecisions()).toEqual([expect.objectContaining({ actorId: 'u-starter' })]));
+    });
+
+    it('returns an evolution that already ended as it is, records nothing, and hides another organization\'s', async () => {
+      const done = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
+      expect(done.statusCode).toBe(200);
+      const latest = await app.inject({ method: 'GET', url: `/api/manifests/${orgAHash}/evolutions/latest` });
+      const { jobId } = latest.json() as { jobId: string };
+      expect(latest.json()).toMatchObject({ state: 'completed', startedBy: 'u-starter', result: { passed: true } });
+
+      callerUser = 'u-other';
+      expect((await cancel(jobId)).json()).toMatchObject({ jobId, state: 'completed' });
+      expect(cancelDecisions()).toEqual([]);
+      callerOrg = 'org-b';
+      expect((await cancel(jobId)).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: `/api/manifests/${orgAHash}/evolutions/latest` })).statusCode).toBe(404);
+    });
+
+    it('stops an evolution cancelled on another server sharing the database within about one ownership check', async () => {
+      const jobId = await startHeld();
+      // A second server over the same database runs no worker: its cancel only writes the job.
+      const other = new DurableExecutionService(
+        new ExecutionJobRepo(db),
+        { get: async () => { throw new Error('not used'); } },
+        { execute: async () => { throw new Error('not used'); } },
+        new ExecutionCheckpointRepo(db),
+      );
+      const cancelledAt = performance.now();
+      expect(other.cancelJob('org-a', jobId)).toMatchObject({ state: 'cancelled' });
+      expect(evolver.calls[0]?.options.signal?.aborted).toBe(false);
+      await vi.waitFor(() => expect(evolver.calls[0]?.options.signal?.aborted).toBe(true), { timeout: 3_000, interval: 5 });
+      const stoppedAfterMs = performance.now() - cancelledAt;
+
+      // The worker reads its job's ownership every second (DEFAULT_OWNERSHIP_CHECK_MS).
+      expect(stoppedAfterMs).toBeLessThan(1_500);
+      await vi.waitFor(() => expect(cancelDecisions()).toEqual([expect.objectContaining({ actorId: 'u-starter', costUsd: 0.01 })]));
+    });
   });
 
   it('defaults the cost budget to a small dollar amount and caps it', async () => {

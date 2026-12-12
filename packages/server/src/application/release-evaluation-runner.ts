@@ -45,6 +45,12 @@ export interface ReleaseEvaluationStore {
   endRuns(ids: readonly string[], status: 'cancelled' | 'interrupted', error: string): unknown;
   /** Refreshes the heartbeat of the running runs among `ids`; false when none still runs. */
   heartbeatRuns(ids: readonly string[]): boolean;
+  /**
+   * Whether any of the runs among `ids` still runs, read without writing.
+   * Without it, a cancel recorded on another server is noticed only at the
+   * next heartbeat.
+   */
+  anyRunRunning?(ids: readonly string[]): boolean;
 }
 
 /** Scores dataset cases; satisfied by `EvaluationAgent`. */
@@ -67,7 +73,7 @@ export interface ReleaseCaseScorer {
  * reported to `onSpent` as each is booked, so an evaluation's cost includes
  * its judges.
  */
-export type ReleaseScorerFor = (organizationId: string, onSpent: (costUsd: number) => void) => ReleaseCaseScorer;
+export type ReleaseScorerFor = (organizationId: string, onSpent: (costUsd: number) => void, signal?: AbortSignal) => ReleaseCaseScorer;
 
 /** Runs a manifest in-process; satisfied by `ManifestGraphExecutor`. */
 export interface ReleaseManifestExecutor {
@@ -153,8 +159,8 @@ export class ReleaseEvaluationRunner {
     const scorer = manifest.evaluation.primaryScorer ?? manifest.evaluation.scorers[0] ?? DEFAULT_SCORER;
     // One total per evaluation: its executions add to it as they finish, its judges as each call is booked.
     const spend = { usd: 0 };
-    const caseScorer = this.scorerFor(organizationId, (costUsd) => { spend.usd += costUsd; });
-    if (!caseScorer.listEvaluators().includes(scorer)) {
+    const onSpent = (costUsd: number): void => { spend.usd += costUsd; };
+    if (!this.scorerFor(organizationId, onSpent).listEvaluators().includes(scorer)) {
       throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} names unknown evaluation scorer '${scorer}'`);
     }
     const plan = this.planDatasets(release, organizationId);
@@ -180,7 +186,9 @@ export class ReleaseEvaluationRunner {
       key,
       organizationId,
       heartbeat: () => this.store.heartbeatRuns(ids),
-      work: (signal) => this.evaluate(release, organizationId, manifest, caseScorer, plan.map((step, index) => ({ ...step, run: claimed[index]! })), spend, signal),
+      ...(this.store.anyRunRunning ? { running: () => this.store.anyRunRunning?.(ids) ?? true } : {}),
+      // Its judges stop with the evaluation: a cancel aborts a judge call in flight rather than waiting for it.
+      work: (signal) => this.evaluate(release, organizationId, manifest, this.scorerFor(organizationId, onSpent, signal), plan.map((step, index) => ({ ...step, run: claimed[index]! })), spend, signal),
     });
     return { kind: 'started', runs: claimed, done };
   }

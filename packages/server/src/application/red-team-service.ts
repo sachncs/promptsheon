@@ -4,6 +4,7 @@ import { ATTACKER_SOURCE, type AttackerAgent } from '../agents/redteam/attacker.
 import type { AttackOutcome, RedTeamHarness, RedTeamMode, RedTeamTarget } from '../redteam/harness.js';
 import { attackRates } from '../redteam/report.js';
 import type { CampaignTrigger, RedTeamCampaign, RedTeamFinding, RedTeamStore, StoredOutcome } from '../repos/red-team.js';
+import { mayCancel } from './background-eval-runs.js';
 
 /** Most runs of each attack per mode in one campaign. */
 export const MAX_CAMPAIGN_TRIALS = 5;
@@ -11,6 +12,18 @@ export const MAX_CAMPAIGN_TRIALS = 5;
 const MAX_CONSECUTIVE_ERRORS = 3;
 /** Name of the dataset a capability's red-team findings become cases in. */
 export const RED_TEAM_DATASET_NAME = 'Red-team regressions';
+/**
+ * How often the server running a campaign reads whether someone asked to
+ * cancel it, so a cancel made on any server stops the campaign within about
+ * this long, aborting the attack run in flight.
+ */
+export const RED_TEAM_CANCEL_CHECK_MS = 1_000;
+
+/** How often the server running a campaign records that it still is. */
+export const RED_TEAM_HEARTBEAT_MS = 15_000;
+
+/** Age of a running campaign's last beat after which its server is taken to have stopped. */
+export const RED_TEAM_STALE_AFTER_MS = 4 * RED_TEAM_HEARTBEAT_MS;
 
 /** Raised when a campaign cannot start: no such version, an invalid request, or one already running for it. */
 export class CampaignRefusedError extends Error {
@@ -19,6 +32,20 @@ export class CampaignRefusedError extends Error {
     this.name = 'CampaignRefusedError';
   }
 }
+
+/** Raised when a member who neither started a campaign nor is an admin tries to cancel it. */
+export class CampaignCancelForbiddenError extends Error {
+  constructor(readonly campaignId: string) {
+    super(`only the member who started campaign ${campaignId}, or an admin, may cancel it`);
+    this.name = 'CampaignCancelForbiddenError';
+  }
+}
+
+/** What a cancel did: the campaign was not found, had already ended, or is being cancelled. */
+export type CampaignCancelResult =
+  | { kind: 'not-found' }
+  | { kind: 'ended'; campaign: RedTeamCampaign }
+  | { kind: 'cancelling'; campaign: RedTeamCampaign };
 
 /** Dependencies of {@link RedTeamService}. */
 export interface RedTeamServiceDeps {
@@ -31,11 +58,15 @@ export interface RedTeamServiceDeps {
     createInOrg(data: { capabilityId: string; name: string; description?: string }, organizationId: string): Dataset | null;
     addCaseInOrg(datasetId: string, organizationId: string, data: { inputs: string; expected: string; description?: string }): DatasetCase | null;
   };
-  /** The attacker agent billed to an organization; absent where Claude is not the provider. */
-  attackerFor?: (organizationId: string) => Pick<AttackerAgent, 'adapt'> | undefined;
+  /** The attacker agent billed to an organization, whose calls stop when `signal` aborts; absent where Claude is not the provider. */
+  attackerFor?: (organizationId: string, signal?: AbortSignal) => Pick<AttackerAgent, 'adapt'> | undefined;
   /** The registered tool of a name, for what a target's tools look like. */
   tool: (name: string) => ToolAdapter | null;
   logger: { info(data: object, message: string): void; warn(data: object, message: string): void };
+  /** How often a running campaign reads whether it was cancelled; {@link RED_TEAM_CANCEL_CHECK_MS} by default. */
+  cancelCheckMs?: number;
+  /** How often a running campaign records that its server still runs it; {@link RED_TEAM_HEARTBEAT_MS} by default. */
+  heartbeatMs?: number;
 }
 
 /** What to run a campaign against, and how. */
@@ -104,7 +135,8 @@ export class RedTeamService {
     const version = this.deps.versions.findByIdInOrg(request.capabilityVersionId, request.organizationId);
     if (!version) throw new CampaignRefusedError('no such capability version', 'not-found');
     const manifest = this.manifestOf(version);
-    const attacker = request.adaptive ? this.deps.attackerFor?.(request.organizationId) : undefined;
+    const controller = new AbortController();
+    const attacker = request.adaptive ? this.deps.attackerFor?.(request.organizationId, controller.signal) : undefined;
     if (request.adaptive && !attacker) throw new CampaignRefusedError('adaptive attacks are written by Claude, which this deployment does not use', 'invalid');
     if (this.deps.store.runningFor(request.organizationId, version.id)) {
       throw new CampaignRefusedError('a campaign is already running for this capability version', 'already-running');
@@ -127,24 +159,62 @@ export class RedTeamService {
       adaptive: request.adaptive === true,
       createdBy: request.createdBy,
     });
-    const controller = new AbortController();
+    // A cancel made on another server is written to the campaign; reading it often stops the campaign promptly.
+    const cancelCheck = setInterval(() => {
+      try {
+        if (this.deps.store.shouldStop(campaign.id)) controller.abort();
+      } catch (error) {
+        this.deps.logger.warn({ campaignId: campaign.id, err: error }, 'red-team campaign cancel check failed');
+      }
+    }, this.deps.cancelCheckMs ?? RED_TEAM_CANCEL_CHECK_MS);
+    cancelCheck.unref();
+    // The beat tells a server starting up that this campaign is still running here, so it is not marked interrupted.
+    const heartbeat = setInterval(() => {
+      try {
+        this.deps.store.heartbeat(campaign.id);
+      } catch (error) {
+        this.deps.logger.warn({ campaignId: campaign.id, err: error }, 'red-team campaign heartbeat could not be recorded');
+      }
+    }, this.deps.heartbeatMs ?? RED_TEAM_HEARTBEAT_MS);
+    heartbeat.unref();
     const done = this.execute(campaign, target, this.library(request.organizationId), attacker, controller.signal)
       .catch((error: unknown) => {
+        // A campaign whose cancel cut a step short (the attacker's rewrite) ends cancelled, not failed.
+        if (controller.signal.aborted) {
+          this.deps.store.finishCampaign(campaign.organizationId, campaign.id, { status: 'cancelled', rates: null, costUsd: 0, error: this.cancelError(campaign) });
+          return;
+        }
         this.deps.logger.warn({ campaignId: campaign.id, err: error }, 'red-team campaign failed');
         this.deps.store.finishCampaign(campaign.organizationId, campaign.id, { status: 'failed', rates: null, costUsd: 0, error: error instanceof Error ? error.message : String(error) });
       })
-      .finally(() => this.running.delete(campaign.id));
+      .finally(() => {
+        clearInterval(cancelCheck);
+        clearInterval(heartbeat);
+        this.running.delete(campaign.id);
+      });
     this.running.set(campaign.id, { controller, done });
     return campaign;
   }
 
-  /** Cancels a running campaign of the organization; false when none is running under that id here. */
-  cancel(organizationId: string, campaignId: string): boolean {
+  /**
+   * Cancels a running campaign of the organization, for the member who
+   * started it or an admin. The cancel is written to the campaign, so
+   * whichever server runs it stops within {@link RED_TEAM_CANCEL_CHECK_MS}
+   * (at once when it runs here), aborting the attack run in flight, and ends
+   * it `cancelled` with what it spent.
+   *
+   * @throws CampaignCancelForbiddenError when `canceller` may not cancel it.
+   */
+  cancel(organizationId: string, campaignId: string, canceller: { userId: string; admin: boolean }): CampaignCancelResult {
     const campaign = this.deps.store.campaign(organizationId, campaignId);
-    const entry = this.running.get(campaignId);
-    if (!campaign || campaign.status !== 'running' || !entry) return false;
-    entry.controller.abort();
-    return true;
+    if (!campaign) return { kind: 'not-found' };
+    if (campaign.status !== 'running') return { kind: 'ended', campaign };
+    if (!mayCancel(canceller, campaign.createdBy)) throw new CampaignCancelForbiddenError(campaignId);
+    const requested = this.deps.store.requestCancel(organizationId, campaignId, canceller.userId);
+    // Null when it ended between the read and the request.
+    if (!requested) return { kind: 'ended', campaign: this.deps.store.campaign(organizationId, campaignId) ?? campaign };
+    this.running.get(campaignId)?.controller.abort();
+    return { kind: 'cancelling', campaign: requested };
   }
 
   campaign(organizationId: string, campaignId: string): CampaignView | null {
@@ -232,7 +302,7 @@ export class RedTeamService {
       }
     }
     if (signal.aborted) {
-      this.deps.store.finishCampaign(campaign.organizationId, campaign.id, { status: 'cancelled', rates: null, costUsd, error: null });
+      this.deps.store.finishCampaign(campaign.organizationId, campaign.id, { status: 'cancelled', rates: null, costUsd, error: this.cancelError(campaign) });
       return;
     }
     this.recordFindings(campaign, outcomes.defended);
@@ -240,6 +310,12 @@ export class RedTeamService {
     const rates = { defended: attackRates(outcomes.defended), baseline: campaign.withBaseline && !failure ? attackRates(outcomes.baseline) : null };
     this.deps.store.finishCampaign(campaign.organizationId, campaign.id, { status: failure ? 'failed' : 'completed', rates, costUsd, error: failure });
     this.deps.logger.info({ campaignId: campaign.id, attackRuns: ordinal, defendedRate: rates.defended.overall.rate, costUsd }, 'red-team campaign ended');
+  }
+
+  /** The error a cancelled campaign ends with: who cancelled it, or null when the server's shutdown stopped it. */
+  private cancelError(campaign: RedTeamCampaign): string | null {
+    const requestedBy = this.deps.store.campaign(campaign.organizationId, campaign.id)?.cancelRequestedBy ?? null;
+    return requestedBy === null ? null : `cancelled by ${requestedBy}`;
   }
 
   /** Adds the attacker agent's rewrites that got through the defenses to the library, so every later campaign re-runs them. */

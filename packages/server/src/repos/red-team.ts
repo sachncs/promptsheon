@@ -30,6 +30,8 @@ export interface RedTeamCampaign {
   createdBy: string;
   createdAt: string;
   completedAt: string | null;
+  /** Who asked to cancel the campaign while it ran; the server running it then ends it `cancelled`. */
+  cancelRequestedBy: string | null;
 }
 
 /** One stored outcome of a campaign, in the mode it ran. */
@@ -74,6 +76,7 @@ const CampaignRowSchema = z.object({
   created_by: z.string(),
   created_at: z.string(),
   completed_at: z.string().nullable(),
+  cancel_requested_by: z.string().nullable(),
 });
 
 const OutcomeRowSchema = z.object({
@@ -121,6 +124,7 @@ function campaignOf(raw: unknown): RedTeamCampaign {
     createdBy: row.created_by,
     createdAt: row.created_at,
     completedAt: row.completed_at,
+    cancelRequestedBy: row.cancel_requested_by,
   };
 }
 
@@ -164,9 +168,10 @@ export class RedTeamStore {
     trigger: CampaignTrigger; trials: number; withBaseline: boolean; adaptive?: boolean; createdBy: string;
   }): RedTeamCampaign {
     const id = randomUUID();
-    this.db.prepare(`INSERT INTO red_team_campaigns (id, organization_id, capability_id, capability_version_id, release_id, trigger, status, trials, with_baseline, adaptive, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)`)
-      .run(id, input.organizationId, input.capabilityId, input.capabilityVersionId, input.releaseId, input.trigger, input.trials, input.withBaseline ? 1 : 0, input.adaptive ? 1 : 0, input.createdBy, this.now().toISOString());
+    const startedAt = this.now().toISOString();
+    this.db.prepare(`INSERT INTO red_team_campaigns (id, organization_id, capability_id, capability_version_id, release_id, trigger, status, trials, with_baseline, adaptive, created_by, created_at, heartbeat_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)`)
+      .run(id, input.organizationId, input.capabilityId, input.capabilityVersionId, input.releaseId, input.trigger, input.trials, input.withBaseline ? 1 : 0, input.adaptive ? 1 : 0, input.createdBy, startedAt, startedAt);
     const campaign = this.campaign(input.organizationId, id);
     if (!campaign) throw new Error(`campaign ${id} was not stored`);
     return campaign;
@@ -183,6 +188,28 @@ export class RedTeamStore {
       ? this.db.prepare('SELECT * FROM red_team_campaigns WHERE organization_id = ? ORDER BY created_at DESC, id LIMIT ?').all(organizationId, options.limit)
       : this.db.prepare('SELECT * FROM red_team_campaigns WHERE organization_id = ? AND capability_id = ? ORDER BY created_at DESC, id LIMIT ?').all(organizationId, options.capabilityId, options.limit);
     return rows.map(campaignOf);
+  }
+
+  /**
+   * Records that `requestedBy` asked to cancel a running campaign, which the
+   * server running it reads between attack runs and acts on; a second
+   * request keeps the first requester. Returns the campaign as it now
+   * stands, or null when it no longer runs (or is not the organization's).
+   */
+  requestCancel(organizationId: string, id: string, requestedBy: string): RedTeamCampaign | null {
+    const row = this.db.prepare(`UPDATE red_team_campaigns
+      SET cancel_requested_by = COALESCE(cancel_requested_by, ?), cancel_requested_at = COALESCE(cancel_requested_at, ?)
+      WHERE organization_id = ? AND id = ? AND status = 'running'
+      RETURNING *`).get(requestedBy, this.now().toISOString(), organizationId, id);
+    return row === undefined ? null : campaignOf(row);
+  }
+
+  /**
+   * Whether a running campaign should stop: someone asked to cancel it, or it
+   * no longer runs. A read, cheap enough to check every second.
+   */
+  shouldStop(id: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM red_team_campaigns WHERE id = ? AND status = 'running' AND cancel_requested_at IS NULL`).get(id) === undefined;
   }
 
   /** The campaign running for this capability version, if any. */
@@ -212,10 +239,20 @@ export class RedTeamStore {
       .run(end.status, end.rates === null ? null : JSON.stringify(end.rates), end.costUsd, end.error, this.now().toISOString(), organizationId, id).changes > 0;
   }
 
-  /** Marks campaigns left running by a stopped server as interrupted; returns how many. */
-  interruptRunning(): number {
-    return this.db.prepare(`UPDATE red_team_campaigns SET status = 'interrupted', error = 'the server stopped while the campaign ran', completed_at = ? WHERE status = 'running'`)
-      .run(this.now().toISOString()).changes;
+  /** Records that the server running a campaign still is; false when the campaign is no longer running. */
+  heartbeat(id: string): boolean {
+    return this.db.prepare("UPDATE red_team_campaigns SET heartbeat_at = ? WHERE id = ? AND status = 'running'").run(this.now().toISOString(), id).changes > 0;
+  }
+
+  /**
+   * Marks interrupted the running campaigns whose server stopped: those whose last beat (or start,
+   * for a campaign from before beats were kept) is older than `staleBefore`. Campaigns other live
+   * servers run keep beating and are kept. Returns how many were marked.
+   */
+  interruptRunning(staleBefore: Date): number {
+    return this.db.prepare(`UPDATE red_team_campaigns SET status = 'interrupted', error = 'the server stopped while the campaign ran', completed_at = ?
+      WHERE status = 'running' AND COALESCE(heartbeat_at, created_at) < ?`)
+      .run(this.now().toISOString(), staleBefore.toISOString()).changes;
   }
 
   addFinding(input: { organizationId: string; campaignId: string; capabilityId: string; attackId: string; category: AttackCategory; detail: string; caseId: string | null }): RedTeamFinding {

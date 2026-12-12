@@ -1,11 +1,13 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { NotFoundError } from '@promptsheon/shared';
+import { isTerminalExecutionState, NotFoundError } from '@promptsheon/shared';
+import { mayCancel } from '../application/background-eval-runs.js';
 import { EVOLUTION_CAPACITY_JOB_ERROR, EVOLUTION_IN_PROGRESS_JOB_ERROR } from '../application/goal-evolution-jobs.js';
 import { ExclusiveJobConflictError, ExecutionQueueCapacityError, type ExecutionJob, type GoalEvolutionJob, type GoalEvolutionRun } from '../repos/execution-job.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import { parseBody, parseParams } from './validate.js';
-import { requireOrganizationId, requireRole } from '../middleware/org-context.js';
+import { actingMemberId, requireOrganizationId, requireOrgMember, requireRole } from '../middleware/org-context.js';
+import { registerRouteDoc } from '../openapi.js';
 import { ServerStoppingError } from '../application/durable-execution-service.js';
 import { sendServerStopping } from './error-handler.js';
 
@@ -35,9 +37,13 @@ const RESPOND_ASYNC = /(?:^|,)\s*respond-async\s*(?:,|;|$)/i;
 
 /** Port for the durable queue that runs goal evolutions. */
 export interface GoalEvolutionQueue {
-  submitGoalEvolution(input: { organizationId: string; goalEvolution: GoalEvolutionRun }): GoalEvolutionJob;
+  submitGoalEvolution(input: { organizationId: string; actorId?: string; goalEvolution: GoalEvolutionRun }): GoalEvolutionJob;
   waitForEnd(organizationId: string, id: string): Promise<ExecutionJob>;
   findJob(organizationId: string, id: string): ExecutionJob | null;
+  /** The organization's newest job that held `exclusiveKey`, in any state, or null. */
+  findLatestByExclusiveKey(organizationId: string, exclusiveKey: string): ExecutionJob | null;
+  /** Cancels the job, stopping it within about a second on whichever server runs it; one already ended is returned as it is. */
+  cancelJob(organizationId: string, id: string): ExecutionJob;
 }
 
 /**
@@ -47,10 +53,15 @@ export interface GoalEvolutionQueue {
  *   answers 202 with the job id at once instead. One evolution of a manifest
  *   may be unfinished at a time (409).
  * - `GET /api/manifests/:hash/evolutions/:jobId` reads an evolution's state
- *   and, once it ended, its result.
+ *   and, once it ended, its result; `.../evolutions/latest` reads the
+ *   manifest's newest evolution.
+ * - `POST /api/manifests/:hash/evolutions/:jobId/cancel` cancels an
+ *   evolution that has not ended, for the member who started it or an admin.
  *
  * The evolution is a durable job, so it outlives the request: a caller that
- * disconnects or times out can read the result later.
+ * disconnects or times out can read the result later. A cancel is written to
+ * the job, so whichever server runs the evolution stops it within about a
+ * second, aborting the model calls in flight.
  */
 export function registerGoalEvolveRoutes(
   app: FastifyInstance,
@@ -73,6 +84,7 @@ export function registerGoalEvolveRoutes(
     try {
       job = deps.evolutions.submitGoalEvolution({
         organizationId,
+        actorId: actingMemberId(request),
         goalEvolution: { manifestHash: hash, ...parsed.data },
       });
     } catch (error) {
@@ -87,8 +99,8 @@ export function registerGoalEvolveRoutes(
     if (typeof prefer === 'string' && RESPOND_ASYNC.test(prefer)) {
       return reply.code(202).header('location', evolutionPath(hash, job.id)).send({ jobId: job.id, state: job.state });
     }
-    // Not cancelled when the caller leaves: an evolution cannot stop mid-run,
-    // and its result stays readable through the GET route.
+    // Not cancelled when the caller leaves: its result stays readable through
+    // the GET route, and the cancel route stops it on purpose.
     let ended: ExecutionJob;
     try {
       ended = await deps.evolutions.waitForEnd(organizationId, job.id);
@@ -107,27 +119,85 @@ export function registerGoalEvolveRoutes(
     return reply.code(503).send({ error: { code: 'EVOLUTION_FAILED', message: 'Goal evolution failed' } });
   });
 
+  app.get('/api/manifests/:hash/evolutions/latest', async (request, reply) => {
+    const parsedParams = parseParams(reply, ManifestHashParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const { hash } = parsedParams.data;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const job = deps.evolutions.findLatestByExclusiveKey(organizationId, evolutionKey(hash));
+    if (!job || job.kind !== 'goal-evolution') throw new NotFoundError('evolution', hash);
+    return reply.send(viewOf(job));
+  });
+  registerRouteDoc({
+    method: 'get',
+    path: '/api/manifests/{hash}/evolutions/latest',
+    summary: "The manifest's newest goal evolution, in any state: the one to follow or cancel while it runs",
+    tags: ['evolution'],
+    params: ManifestHashParamsSchema,
+  });
+
   app.get('/api/manifests/:hash/evolutions/:jobId', async (request, reply) => {
     const parsedParams = parseParams(reply, EvolutionParamsSchema, request.params);
     if (!parsedParams.ok) return;
-    const { hash, jobId } = parsedParams.data;
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
-    const job = deps.evolutions.findJob(organizationId, jobId);
-    // Another organization's job, another kind of job, or another manifest's evolution all read as missing.
-    if (!job || job.kind !== 'goal-evolution' || job.goalEvolution.manifestHash !== hash) {
-      throw new NotFoundError('evolution', jobId);
-    }
-    return reply.send({
-      jobId: job.id,
-      state: job.state,
-      createdAt: job.createdAt,
-      completedAt: job.completedAt,
-      result: job.state === 'completed' && job.resultJson !== null ? EvolutionResultSchema.parse(JSON.parse(job.resultJson)) : null,
-      // The worker records errors through safeErrorMessage; the job route returns them the same way.
-      error: job.state === 'completed' ? null : job.error,
-    });
+    return reply.send(viewOf(findEvolution(deps.evolutions, organizationId, parsedParams.data)));
   });
+
+  app.post('/api/manifests/:hash/evolutions/:jobId/cancel', async (request, reply) => {
+    const parsedParams = parseParams(reply, EvolutionParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const job = findEvolution(deps.evolutions, member.orgId, parsedParams.data);
+    if (isTerminalExecutionState(job.state)) return reply.send(viewOf(job));
+    if (!mayCancel({ userId: member.userId, admin: member.role === 'admin' }, job.actorId)) {
+      return reply.code(403).send({ error: { code: 'EVOLUTION_CANCEL_FORBIDDEN', message: 'only the member who started this evolution, or an admin, may cancel it' } });
+    }
+    const cancelled = deps.evolutions.cancelJob(member.orgId, job.id);
+    if (cancelled.kind !== 'goal-evolution') throw new NotFoundError('evolution', job.id);
+    return reply.send(viewOf(cancelled));
+  });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/manifests/{hash}/evolutions/{jobId}/cancel',
+    summary: 'Cancel a goal evolution that has not ended, stopping its spending within about a second on whichever server runs it; for the member who started it or an admin. It is recorded as a decision with what it spent; one already ended is returned as it is',
+    tags: ['evolution'],
+    params: EvolutionParamsSchema,
+  });
+}
+
+/**
+ * The organization's evolution of the manifest.
+ *
+ * @throws NotFoundError when it is another organization's job, another kind of job, or another manifest's evolution.
+ */
+function findEvolution(queue: GoalEvolutionQueue, organizationId: string, params: { hash: string; jobId: string }): GoalEvolutionJob {
+  const job = queue.findJob(organizationId, params.jobId);
+  if (!job || job.kind !== 'goal-evolution' || job.goalEvolution.manifestHash !== params.hash) {
+    throw new NotFoundError('evolution', params.jobId);
+  }
+  return job;
+}
+
+/** What the routes show of an evolution: its state, who started it, and its result once it completed. */
+function viewOf(job: GoalEvolutionJob) {
+  return {
+    jobId: job.id,
+    state: job.state,
+    startedBy: job.actorId,
+    createdAt: job.createdAt,
+    completedAt: job.completedAt,
+    result: job.state === 'completed' && job.resultJson !== null ? EvolutionResultSchema.parse(JSON.parse(job.resultJson)) : null,
+    // The worker records errors through safeErrorMessage; the job route returns them the same way.
+    error: job.state === 'completed' ? null : job.error,
+  };
+}
+
+/** The exclusive key `DurableExecutionService.submitGoalEvolution` holds one unfinished evolution of a manifest under. */
+function evolutionKey(hash: string): string {
+  return `goal-evolution:${hash}`;
 }
 
 function sendInProgress(reply: FastifyReply): FastifyReply {

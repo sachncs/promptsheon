@@ -82,7 +82,8 @@ export function suitePasses(graded: readonly Pick<GraderResult, 'weightedScore' 
  * are created per organization, so a judge's calls are billed to it.
  */
 export interface GraderFactory {
-  create(specs: GraderSpec[], organizationId: string): { run(input: EvalTrial): Promise<GraderResult> };
+  /** Graders for `specs`, billed to `organizationId`; their judge calls stop, one in flight included, when `signal` aborts. */
+  create(specs: GraderSpec[], organizationId: string, signal?: AbortSignal): { run(input: EvalTrial): Promise<GraderResult> };
 }
 
 /** Persistence port for tenant-aware suite and version lookup. */
@@ -139,6 +140,8 @@ export interface EvalSuiteRunStore {
   interruptRun(id: string, error: string, attempt?: number): boolean;
   /** Refreshes the run's heartbeat; false once it no longer runs under `attempt`. */
   heartbeatRun(id: string, attempt?: number): boolean;
+  /** Whether the run still runs under `attempt`, read without writing. */
+  isRunRunning(id: string, attempt?: number): boolean;
   findRunInOrg(id: string, organizationId: string): EvalSuiteRun | null;
   /** Takes an interrupted run back to running as its next attempt; that attempt, or null when it is not interrupted. */
   resumeRun(id: string): number | null;
@@ -450,6 +453,7 @@ export class EvalSuiteService {
       key: suiteRunKey(run.runId),
       organizationId: run.organizationId,
       heartbeat: () => this.runStore?.heartbeatRun(run.runId, run.attempt) ?? true,
+      running: () => this.runStore?.isRunRunning(run.runId, run.attempt) ?? true,
       work: (signal) => this.grade(run, signal),
     });
   }
@@ -473,7 +477,8 @@ export class EvalSuiteService {
 
   private async grade(run: GradingRun, signal: AbortSignal): Promise<EvalSuiteRunEnd> {
     const { runId, suite, version, attempt } = run;
-    const runner = this.graders.create(version.graderConfig, run.organizationId);
+    // Judges stop with the run: a cancel aborts a judge call in flight rather than waiting for it.
+    const runner = this.graders.create(version.graderConfig, run.organizationId, signal);
     const results: Array<{ trial: EvalTrial; result: GraderResult }> = [...run.graded];
     try {
       // Trials are graded one at a time so a suite's judge calls do not burst the provider.

@@ -430,7 +430,7 @@ export interface Alert {
 }
 
 /** Outcome of a self-evolve cycle; `running` until it finishes. */
-export type SelfEvolveCycleStatus = 'running' | 'healthy' | 'proposed' | 'no_improvement' | 'failed';
+export type SelfEvolveCycleStatus = 'running' | 'healthy' | 'proposed' | 'no_improvement' | 'failed' | 'cancelled';
 
 /** One self-evolve cycle. Times are epoch milliseconds. */
 export interface SelfEvolveCycle {
@@ -447,6 +447,10 @@ export interface SelfEvolveCycle {
   error: string | null;
   startedAt: number;
   finishedAt: number | null;
+  /** The member who started it; null when the platform did. */
+  startedBy: string | null;
+  /** Who asked to cancel it while it ran; it stops on the server running it within about a second. */
+  cancelRequestedBy: string | null;
 }
 
 /** A capability's self-evolve loop as the server reports it. */
@@ -494,6 +498,17 @@ export interface GoalDetail {
   totalCost: number;
   snapshots: GoalSnapshot[];
   history: GoalHistoryEntry[];
+}
+
+/** One goal evolution of a manifest, run as a durable job. */
+export interface GoalEvolutionRun {
+  jobId: string;
+  state: 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'timed-out' | 'partially-completed';
+  /** The member who started it, who may cancel it, as an admin may. */
+  startedBy: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  error: string | null;
 }
 
 export interface SecurityFinding {
@@ -878,7 +893,7 @@ const AlertSchema = z.object({
   acknowledgedBy: z.string().nullable(),
 });
 
-const SelfEvolveCycleStatusSchema = z.enum(['running', 'healthy', 'proposed', 'no_improvement', 'failed']);
+const SelfEvolveCycleStatusSchema = z.enum(['running', 'healthy', 'proposed', 'no_improvement', 'failed', 'cancelled']);
 
 const SelfEvolveCycleSchema = z.object({
   id: z.string(),
@@ -894,6 +909,8 @@ const SelfEvolveCycleSchema = z.object({
   error: z.string().nullable(),
   startedAt: z.number(),
   finishedAt: z.number().nullable(),
+  startedBy: z.string().nullable(),
+  cancelRequestedBy: z.string().nullable(),
 });
 
 const SelfEvolveStateSchema = z.object({
@@ -910,6 +927,7 @@ const SelfEvolveStateSchema = z.object({
 
 const SelfEvolveRunSchema = z.object({ cycle: SelfEvolveCycleSchema, state: SelfEvolveStateSchema });
 const SelfEvolveHistorySchema = z.object({ cycles: z.array(SelfEvolveCycleSchema) });
+const SelfEvolveCancelSchema = z.object({ cycle: SelfEvolveCycleSchema });
 
 const GoalSummarySchema = z.object({
   manifestHash: z.string(),
@@ -941,6 +959,15 @@ const GoalDetailSchema = z.object({
   totalCost: z.number(),
   snapshots: z.array(GoalSnapshotSchema),
   history: z.array(GoalHistoryEntrySchema),
+});
+
+const GoalEvolutionRunSchema = z.object({
+  jobId: z.string(),
+  state: z.enum(['queued', 'running', 'paused', 'completed', 'failed', 'cancelled', 'timed-out', 'partially-completed']),
+  startedBy: z.string().nullable(),
+  createdAt: z.string(),
+  completedAt: z.string().nullable(),
+  error: z.string().nullable(),
 });
 
 const SecurityFindingSchema = z.object({
@@ -2254,6 +2281,8 @@ const CampaignSchema = z.object({
   createdBy: z.string(),
   createdAt: z.string(),
   completedAt: z.string().nullable(),
+  /** Who asked to cancel it while it ran; it stops on the server running it within about a second. */
+  cancelRequestedBy: z.string().nullable(),
 });
 
 /** A red-team campaign against one capability version. */
@@ -2532,6 +2561,11 @@ export const selfEvolveApi = {
     const r = await client.get<unknown>(`/capabilities/${capabilityId}/self-evolve/cycles`, { params: { limit } });
     return { data: parseSelfEvolve<{ cycles: SelfEvolveCycle[] }>(SelfEvolveHistorySchema, r.data).cycles };
   },
+  /** Cancels a running cycle, for the member who started it or an admin; the server answers with the cycle as it stands. */
+  cancelCycle: async (capabilityId: string, cycleId: string): Promise<SelfEvolveCycle> => {
+    const r = await client.post<unknown>(`/capabilities/${encodeURIComponent(capabilityId)}/self-evolve/cycles/${encodeURIComponent(cycleId)}/cancel`);
+    return parseSelfEvolve<{ cycle: SelfEvolveCycle }>(SelfEvolveCancelSchema, r.data).cycle;
+  },
 };
 
 export const goalsApi = {
@@ -2547,6 +2581,19 @@ export const goalsApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid goal details.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
+  /** The manifest's newest evolution, in any state; null when it was never evolved. */
+  latestEvolution: async (hash: string): Promise<GoalEvolutionRun | null> => {
+    try {
+      const r = await client.get<unknown>(`/manifests/${encodeURIComponent(hash)}/evolutions/latest`);
+      return parseResponse(GoalEvolutionRunSchema, r.data, 'an evolution');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  },
+  /** Cancels an evolution that has not ended, for the member who started it or an admin; it stops within about a second. */
+  cancelEvolution: async (hash: string, jobId: string): Promise<GoalEvolutionRun> =>
+    parseResponse(GoalEvolutionRunSchema, (await client.post<unknown>(`/manifests/${encodeURIComponent(hash)}/evolutions/${encodeURIComponent(jobId)}/cancel`)).data, 'an evolution'),
 };
 
 export const securityApi = {

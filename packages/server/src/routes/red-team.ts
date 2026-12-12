@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { CampaignRefusedError, MAX_CAMPAIGN_TRIALS, type RedTeamService } from '../application/red-team-service.js';
+import { CampaignCancelForbiddenError, CampaignRefusedError, MAX_CAMPAIGN_TRIALS, type RedTeamService } from '../application/red-team-service.js';
 import { requireOrgMember, requireRole } from '../middleware/org-context.js';
 import { registerRouteDoc } from '../openapi.js';
 import type { RedTeamStore } from '../repos/red-team.js';
@@ -124,13 +124,26 @@ export function registerRedTeamRoutes(app: FastifyInstance, deps: RedTeamRouteDe
   });
   registerRouteDoc({ method: 'get', path: '/api/red-team/campaigns/{id}', summary: 'A campaign with every outcome, judged on the server, and its findings', tags: ['red-team'] });
 
-  app.post('/api/red-team/campaigns/:id/cancel', { preHandler: ADMINS }, async (request, reply) => {
+  app.post('/api/red-team/campaigns/:id/cancel', async (request, reply) => {
     const context = requireOrgMember(request, reply);
     if (!context) return reply;
     const params = parseParams(reply, IdParamsSchema, request.params);
     if (!params.ok) return reply;
-    if (!service.cancel(context.orgId, params.data.id)) return reply.code(409).send({ error: { code: 'NOT_RUNNING', message: 'the campaign is not running' } });
-    return reply.code(202).send({ cancelling: true });
+    let result;
+    try {
+      result = service.cancel(context.orgId, params.data.id, { userId: context.userId, admin: context.role === 'admin' });
+    } catch (error) {
+      if (error instanceof CampaignCancelForbiddenError) return reply.code(403).send({ error: { code: 'CAMPAIGN_CANCEL_FORBIDDEN', message: error.message } });
+      throw error;
+    }
+    if (result.kind === 'not-found') return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'no such campaign' } });
+    if (result.kind === 'ended') return reply.code(409).send({ error: { code: 'NOT_RUNNING', message: `the campaign is not running; it ended ${result.campaign.status}` } });
+    return reply.code(202).send({ cancelling: true, campaign: result.campaign });
   });
-  registerRouteDoc({ method: 'post', path: '/api/red-team/campaigns/{id}/cancel', summary: 'Cancel a running campaign', tags: ['red-team'] });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/red-team/campaigns/{id}/cancel',
+    summary: 'Cancel a running campaign, for the member who started it or an admin. The cancel is recorded, and whichever server runs the campaign stops within about a second and ends it cancelled with what it spent',
+    tags: ['red-team'],
+  });
 }

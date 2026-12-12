@@ -295,6 +295,22 @@ describe('autonomy', () => {
       expect(auditActions()).toContain('decision.completed');
     });
 
+    it('settles the decision of a cancelled cycle whose server stopped as cancelled, starting no backoff', () => {
+      allowEvolving();
+      evolver.hang = true;
+      expect(service.start(CAP, ORG, 'regression').ok).toBe(true);
+      const cycleId = service.state(CAP, ORG)?.lastCycle?.id ?? '';
+      // The cancel was asked for on another server, and the server running the cycle stopped before it saw it.
+      db.prepare('UPDATE self_evolve_cycles SET cancel_requested_by = ?, cancel_requested_at = ? WHERE id = ?').run('u-admin', now, cycleId);
+
+      now += SELF_EVOLVE_STALE_AFTER_MS + 1;
+      expect(service.reconcileInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toEqual([expect.objectContaining({ status: 'cancelled' })]);
+
+      const [decision] = store.list(ORG, { subjectKind: 'capability', limit: 5 });
+      expect(decision).toMatchObject({ action: 'self-evolve.started', evidence: { outcome: { status: 'cancelled' } } });
+      expect(governor.settings(ORG)).toMatchObject({ consecutiveFailures: 0, backoffUntil: null });
+    });
+
     it('lets a schedule skip quietly while the kill switch is on', async () => {
       allowEvolving();
       governor.setHalted(ORG, 'u-admin', true, 'stop');

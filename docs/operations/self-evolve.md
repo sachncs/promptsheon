@@ -34,6 +34,18 @@ Enable it per capability with `PUT /api/capabilities/:id` and
   `PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE` above 0 so traces are judged.
 - A `self-evolve` schedule.
 
+## Cancel
+
+`POST /api/capabilities/:id/self-evolve/cycles/:cycleId/cancel` cancels a
+running cycle. The member who started it may, as may an admin; a cycle the
+platform started (regression, schedule, observer) only an admin may. The
+cancel is written to the cycle, so it works from any server sharing the
+database: the server running the cycle reads it every second, aborts the
+cycle's executions, judge and reviser calls in flight, and ends it
+`cancelled` with what it spent. A member's cycle is recorded as the
+canceller's `self-evolve.cancelled` decision; a platform cycle's own decision
+is closed with the spend, without starting the governor's backoff.
+
 ## Refusals
 
 | Status and code | Meaning |
@@ -49,7 +61,8 @@ Enable it per capability with `PUT /api/capabilities/:id` and
 ## State
 
 `GET /api/capabilities/:id/self-evolve` returns `enabled`, `status`
-(`idle`, `running`, `healthy`, `proposed`, `no_improvement`, `failed`),
+(`idle`, `running`, `healthy`, `proposed`, `no_improvement`, `failed`,
+`cancelled`),
 `cycleCount`, `lastEvalScore`, `lastRevisionHash`, `lastProposalId`,
 `lastError`, `nextEligibleAt` and `lastCycle`. History:
 `GET /api/capabilities/:id/self-evolve/cycles?limit=N`. Cycles persist in

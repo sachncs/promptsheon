@@ -225,7 +225,10 @@ function CampaignDetail({ id }: { id: string }) {
         {view.status === 'running' && (
           <>
             <span className="text-xs text-text-muted" aria-live="polite">{view.outcomes.length} attack runs judged so far</span>
-            <Button size="sm" variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}>Cancel campaign</Button>
+            {/* The starter or an admin may cancel; the server running it stops within about a second. */}
+            <Button size="sm" variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending || view.cancelRequestedBy !== null}>
+              {cancel.isPending || view.cancelRequestedBy !== null ? 'Cancelling…' : 'Cancel campaign'}
+            </Button>
           </>
         )}
         {view.error && <p role="alert" className="text-xs text-destructive">{view.error}</p>}

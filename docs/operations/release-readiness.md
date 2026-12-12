@@ -69,9 +69,16 @@ Product gaps:
 - The Architect, intent outcomes and evaluation runs are durable, with
   progress and cancel. Still tied to one HTTP request: knowledge curation,
   compiler, playground, replay and auto-eval (the browser gives up after
-  15 s), and manifest runs from the editor (130 s). Goal evolution and
-  self-evolve cycles have no cancel route, and a red-team campaign can be
-  cancelled only by an admin, on the server running it.
+  15 s), and manifest runs from the editor (130 s). Goal evolutions,
+  self-evolve cycles and red-team campaigns can be cancelled by the member
+  who started them or an admin, from any server; the cancel is kept in the
+  database and the cycle or evolution records its spend in a decision
+  (`self-evolve.test.ts`, `goal-evolve-route.test.ts`,
+  `redteam-campaigns.test.ts`). A running campaign beats, so a server
+  starting up interrupts only campaigns whose server stopped. A cycle cancelled on another server whose own server
+  then stops ends cancelled, starting no backoff. Still open: an evolution
+  queued before its starter was recorded can be cancelled only by an admin,
+  without a decision.
 - An interrupted suite run that executed a dataset's cases can be resumed
   from the trials it graded (`eval-run-lifecycle.test.ts`); one whose trials
   a caller supplied cannot, since the trials it had not graded were never
@@ -85,8 +92,18 @@ Product gaps:
   its first attempt, and what the interrupted delivery spent does not count
   toward the evaluation's cap. A run a time limit or cancel stops is charged
   its whole run budget, since what it spent is not returned.
-- A cancel made on another server takes up to 15 s to stop the work, and a
-  judge call already in flight finishes first.
+- A cancel made on another server stops an evaluation run, self-evolve cycle,
+  red-team campaign or goal evolution within about 1 s: each reads its
+  persisted cancel every second (the evaluation runs' 15 s heartbeat remains
+  a fallback), and the judge, reviser or attacker call in flight is aborted
+  rather than waited for. Measured: under 200 ms with a 20 ms check for suite
+  runs, release evaluations, external runs and campaigns
+  (`eval-run-lifecycle.test.ts`, `redteam-campaigns.test.ts`), and under
+  1.5 s for a goal evolution at the default 1 s check
+  (`goal-evolve-route.test.ts`). A check whose database read fails is retried
+  a second later. The executor's own model calls in a case stop with the
+  run's signal; a provider client that ignores the abort is abandoned, not
+  stopped, so its tokens may still be billed by the provider.
 - A canary sees no live traffic. Automatic release only files a release for
   review: the platform's own approval never counts toward the release gate, so
   people still approve every release.

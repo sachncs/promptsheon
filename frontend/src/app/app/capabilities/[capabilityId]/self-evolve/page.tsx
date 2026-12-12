@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, DollarSign, Play, RefreshCw, TrendingUp } from 'lucide-react';
+import { Activity, DollarSign, Play, RefreshCw, Square, TrendingUp } from 'lucide-react';
 import { selfEvolveApi, type SelfEvolveCycle, type SelfEvolveState } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
@@ -24,6 +24,7 @@ const STATUS_KIND: Record<SelfEvolveState['status'], StatusKind> = {
   proposed: 'review',
   no_improvement: 'warning',
   failed: 'error',
+  cancelled: 'neutral',
 };
 
 const STATUS_LABEL: Record<SelfEvolveState['status'], string> = {
@@ -33,6 +34,7 @@ const STATUS_LABEL: Record<SelfEvolveState['status'], string> = {
   proposed: 'Revision proposed for review',
   no_improvement: 'No revision beat the release',
   failed: 'Failed',
+  cancelled: 'Cancelled',
 };
 
 const TRIGGER_LABEL: Record<SelfEvolveCycle['trigger'], string> = {
@@ -97,12 +99,21 @@ export default function SelfEvolvePage() {
     onError: (err) => setError(getErrorMessage(err)),
   });
 
+  const cancelCycle = useMutation({
+    mutationFn: (cycleId: string) => selfEvolveApi.cancelCycle(capabilityId, cycleId),
+    onSuccess: () => setError(null),
+    // Only the member who started the cycle, or an admin, may cancel it; the server says so otherwise.
+    onError: (err) => setError(getErrorMessage(err)),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['self-evolve', capabilityId] }),
+  });
+
   if (!session) return null;
 
   const s = state.data;
   // Judge the cooldown at the last refresh; the periodic refetch re-enables Run once it has passed.
   const blocker = s ? runBlocker(s, state.dataUpdatedAt) : null;
   const last = s?.lastCycle;
+  const cancelling = cancelCycle.isPending || (last?.cancelRequestedBy ?? null) !== null;
 
   return (
     <div className="space-y-6">
@@ -151,6 +162,12 @@ export default function SelfEvolvePage() {
                   <span className="text-xs text-text-muted">
                     Triggered by {TRIGGER_LABEL[last.trigger].toLowerCase()} · {formatTime(last.startedAt)}
                   </span>
+                )}
+                {last?.status === 'running' && (
+                  <Button size="sm" variant="outline" onClick={() => cancelCycle.mutate(last.id)} disabled={cancelling}>
+                    <Square className="mr-1.5 size-3.5" />
+                    {cancelling ? 'Cancelling…' : 'Cancel cycle'}
+                  </Button>
                 )}
               </div>
               {blocker && <p className="text-xs text-text-muted">{blocker}</p>}

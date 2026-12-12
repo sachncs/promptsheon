@@ -3,7 +3,10 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import type { AppConfig, Manifest, MutationProposal, OrgRole } from '@promptsheon/shared';
 import { EVOLUTION_CANCELLED_ERROR, type EvolutionOptions, type EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
-import { SELF_EVOLVE_STALE_AFTER_MS, SELF_EVOLVE_STOPPED_ERROR, SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
+import { SELF_EVOLVE_STALE_AFTER_MS, SELF_EVOLVE_STOPPED_ERROR, SelfEvolveCancelForbiddenError, SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
+import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
+import { AuditChain } from '../src/audit/chain.js';
+import { DecisionStore } from '../src/repos/decisions.js';
 import { CapabilityRepo } from '../src/repos/capability.js';
 import { DatasetRepo } from '../src/repos/dataset.js';
 import { ReleaseRepo } from '../src/repos/release.js';
@@ -279,6 +282,160 @@ describe('self-evolve', () => {
       expect(service.state(CAP, ORG)).toMatchObject({ status: 'failed', lastError: 'interrupted: the server running it stopped' });
       expect(repo.heartbeat(cycleId)).toBe(false);
       evolver.release();
+    });
+
+    it('ends a stale cycle whose cancel was asked for as cancelled, not failed', () => {
+      evolver.hold();
+      service.start(CAP, ORG, 'manual');
+      const cycleId = service.state(CAP, ORG)?.lastCycle?.id ?? '';
+      expect(cycles.requestCancel(cycleId, ORG, 'u-admin')).not.toBeNull();
+
+      // The server running it died before it saw the cancel.
+      now += SELF_EVOLVE_STALE_AFTER_MS + 1;
+      expect(cycles.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toEqual([expect.objectContaining({ id: cycleId, status: 'cancelled' })]);
+      expect(cycles.findInOrg(cycleId, ORG)?.error).toBe('cancelled by u-admin; the server running it stopped before ending it');
+      evolver.release();
+    });
+  });
+
+  describe('cancel', () => {
+    /** How often a cycle reads whether it was cancelled, in these tests. */
+    const CHECK_MS = 10;
+    let store: DecisionStore;
+    let governor: AutonomyGovernor;
+    let governed: SelfEvolveService;
+
+    beforeEach(() => {
+      store = new DecisionStore(db, () => new Date(now));
+      governor = new AutonomyGovernor({ store, audit: new AuditChain(db, false), now: () => new Date(now) });
+      governed = new SelfEvolveService({ config, capabilities, releases, datasets, cycles, evolver, logger: silentLogger, governor, decisions: store, now: () => now, cancelCheckMs: CHECK_MS });
+    });
+
+    afterEach(async () => {
+      evolver.release();
+      await governed.stop();
+    });
+
+    const startHeld = (startedBy = 'u-starter') => {
+      evolver.hold();
+      const started = governed.start(CAP, ORG, 'manual', { startedBy });
+      if (!started.ok) throw new Error('the cycle did not start');
+      return started.cycle;
+    };
+
+    it('lets the member who started a cycle cancel it: it stops spending, ends cancelled with its spend, and is recorded as their decision', async () => {
+      const cycle = startHeld();
+      expect(cycle).toMatchObject({ startedBy: 'u-starter', cancelRequestedBy: null });
+
+      const cancelling = governed.cancel(ORG, CAP, cycle.id, { userId: 'u-starter', admin: false });
+      expect(cancelling).toMatchObject({ id: cycle.id, status: 'running', cancelRequestedBy: 'u-starter' });
+      // The cycle runs here, so the evolution's signal (and with it every model call it makes) is aborted at once.
+      expect(evolver.calls[0]?.options.signal?.aborted).toBe(true);
+      await governed.idle();
+
+      expect(cycles.findInOrg(cycle.id, ORG)).toMatchObject({ status: 'cancelled', costUsd: 0.03, error: 'cancelled by u-starter', baselineScore: 0.4 });
+      expect(store.list(ORG, { limit: 10 })).toEqual([expect.objectContaining({
+        actorKind: 'person', actorId: 'u-starter', action: 'self-evolve.cancelled', subjectKind: 'capability', subjectId: CAP, costUsd: 0.03,
+        evidence: expect.objectContaining({ cycleId: cycle.id, status: 'cancelled', costUsd: 0.03, startedBy: 'u-starter' }),
+      })]);
+      // A cancelled cycle has ended: the cooldown applies from its end.
+      expect(governed.state(CAP, ORG)).toMatchObject({ status: 'cancelled', cycleCount: 1 });
+    });
+
+    it('refuses a cancel from another member, but not from an admin', async () => {
+      const cycle = startHeld();
+      expect(() => governed.cancel(ORG, CAP, cycle.id, { userId: 'u-other', admin: false })).toThrow(SelfEvolveCancelForbiddenError);
+      expect(cycles.findInOrg(cycle.id, ORG)).toMatchObject({ status: 'running', cancelRequestedBy: null });
+      expect(evolver.calls[0]?.options.signal?.aborted).toBe(false);
+
+      expect(governed.cancel(ORG, CAP, cycle.id, { userId: 'u-admin', admin: true })).toMatchObject({ cancelRequestedBy: 'u-admin' });
+      await governed.idle();
+      expect(cycles.findInOrg(cycle.id, ORG)).toMatchObject({ status: 'cancelled', error: 'cancelled by u-admin' });
+      expect(store.list(ORG, { limit: 10 })).toEqual([expect.objectContaining({ actorId: 'u-admin', action: 'self-evolve.cancelled' })]);
+    });
+
+    it('returns a cycle that already ended as it is, and nothing for another capability or organization', async () => {
+      expect(governed.start(CAP, ORG, 'manual', { startedBy: 'u-starter' }).ok).toBe(true);
+      await governed.idle();
+      const [ended] = cycles.list(CAP, ORG, 1);
+      if (!ended) throw new Error('no cycle');
+      expect(governed.cancel(ORG, CAP, ended.id, { userId: 'u-other', admin: false })).toMatchObject({ id: ended.id, status: 'healthy', cancelRequestedBy: null });
+      expect(governed.cancel(ORG, 'cap-other', ended.id, { userId: 'u-starter', admin: true })).toBeNull();
+      expect(governed.cancel('org-b', CAP, ended.id, { userId: 'u-starter', admin: true })).toBeNull();
+      expect(store.list(ORG, { limit: 10 })).toEqual([]);
+    });
+
+    it('lets only an admin cancel a cycle the platform started, closing its decision with what it spent and no backoff', async () => {
+      governor.configure(ORG, 'u-admin', { level: 'propose', maxActionsPerDay: 20, maxSpendUsdPerDay: 5 });
+      evolver.hold();
+      const started = governed.start(CAP, ORG, 'regression');
+      if (!started.ok) throw new Error('the cycle did not start');
+      expect(started.cycle.startedBy).toBeNull();
+      expect(() => governed.cancel(ORG, CAP, started.cycle.id, { userId: 'u-starter', admin: false })).toThrow(SelfEvolveCancelForbiddenError);
+
+      governed.cancel(ORG, CAP, started.cycle.id, { userId: 'u-admin', admin: true });
+      await governed.idle();
+
+      expect(cycles.findInOrg(started.cycle.id, ORG)).toMatchObject({ status: 'cancelled', costUsd: 0.03 });
+      const platform = store.list(ORG, { limit: 10 }).filter((decision) => decision.actorKind === 'platform');
+      expect(platform).toEqual([expect.objectContaining({
+        action: 'self-evolve.started', costUsd: 0.03, evidence: expect.objectContaining({ outcome: { status: 'cancelled', cycleId: started.cycle.id, cancelledBy: 'u-admin', costUsd: 0.03 } }),
+      })]);
+      expect(governor.settings(ORG)).toMatchObject({ consecutiveFailures: 0 });
+    });
+
+    it('stops a cycle cancelled on another server sharing the database within about one cancel check', async () => {
+      const cycle = startHeld();
+      // A second server: it does not run the cycle, so it can only write the cancel to the cycle's row.
+      const other = new SelfEvolveService({ config, capabilities, releases, datasets, cycles: new SelfEvolveCycleRepo(db, () => now), evolver: new StubEvolver(), logger: silentLogger, governor, decisions: store, now: () => now });
+
+      const cancelledAt = performance.now();
+      expect(other.cancel(ORG, CAP, cycle.id, { userId: 'u-starter', admin: false })).toMatchObject({ status: 'running', cancelRequestedBy: 'u-starter' });
+      expect(evolver.calls[0]?.options.signal?.aborted).toBe(false);
+      await governed.idle();
+      const stoppedAfterMs = performance.now() - cancelledAt;
+
+      expect(evolver.calls[0]?.options.signal?.aborted).toBe(true);
+      expect(stoppedAfterMs).toBeLessThan(CHECK_MS * 10);
+      expect(cycles.findInOrg(cycle.id, ORG)).toMatchObject({ status: 'cancelled', costUsd: 0.03, error: 'cancelled by u-starter' });
+      expect(store.list(ORG, { limit: 10 })).toEqual([expect.objectContaining({ actorId: 'u-starter', action: 'self-evolve.cancelled', costUsd: 0.03 })]);
+      await other.stop();
+    });
+
+    it('answers the cancel route: the cycle for the starter or an admin, 403 for anyone else, 404 for an unknown cycle', async () => {
+      const cycle = startHeld('u-test');
+      let role: OrgRole = 'editor';
+      let userId = 'u-other';
+      const app = Fastify({ logger: false });
+      app.addHook('onRequest', async (request) => { request.orgContext = testOrgContext(ORG, role, userId); });
+      registerSelfEvolveRoutes(app, governed);
+      await app.ready();
+      const cancel = (id: string) => app.inject({ method: 'POST', url: `/api/capabilities/${CAP}/self-evolve/cycles/${id}/cancel` });
+
+      const forbidden = await cancel(cycle.id);
+      expect(forbidden.statusCode).toBe(403);
+      expect(forbidden.json()).toMatchObject({ error: { code: 'SELF_EVOLVE_CANCEL_FORBIDDEN' } });
+      expect((await cancel('00000000-0000-4000-8000-000000000000')).statusCode).toBe(404);
+      expect((await cancel('not-a-uuid')).statusCode).toBe(422);
+
+      userId = 'u-test';
+      role = 'viewer';
+      const own = await cancel(cycle.id);
+      expect(own.statusCode).toBe(200);
+      expect(own.json()).toMatchObject({ cycle: { id: cycle.id, cancelRequestedBy: 'u-test' } });
+      await governed.idle();
+      expect((await cancel(cycle.id)).json()).toMatchObject({ cycle: { status: 'cancelled', error: 'cancelled by u-test' } });
+      await app.close();
+    });
+
+    it('records the member who started a cycle through the run route', async () => {
+      const app = Fastify({ logger: false });
+      app.addHook('onRequest', async (request) => { request.orgContext = testOrgContext(ORG, 'editor', 'u-runner'); });
+      registerSelfEvolveRoutes(app, governed);
+      await app.ready();
+      const run = await app.inject({ method: 'POST', url: `/api/capabilities/${CAP}/self-evolve/run`, payload: {} });
+      expect(run.json()).toMatchObject({ cycle: { startedBy: 'u-runner' } });
+      await app.close();
     });
   });
 

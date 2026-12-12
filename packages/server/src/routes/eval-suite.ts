@@ -200,8 +200,11 @@ export interface EvalSuiteRouteDeps {
   humanReviewRepo: HumanReviewRepo;
   suiteExecution?: EvalSuiteService;
   runStore?: EvalSuiteRunStore;
-  /** The grader of `llm_rubric` graders, billed to the organization; without it rubrics are not evaluated. */
-  rubricGraderFor?: (organizationId: string) => RubricGrader;
+  /**
+   * The grader of `llm_rubric` graders, billed to the organization, whose
+   * judge calls stop when `signal` aborts; without it rubrics are not evaluated.
+   */
+  rubricGraderFor?: (organizationId: string, signal?: AbortSignal) => RubricGrader;
   /** Executes a proposal's candidate or source on a dataset and grades it; without it executed runs are unavailable. */
   subjectRunner?: SuiteSubjectRunner;
 }

@@ -3,6 +3,7 @@ import { MAX_DATASET_CASES, type EvolutionOptions, type EvolutionResult } from '
 import type { DecisionStore } from '../repos/decisions.js';
 import { computeManifestHashFromJson, computeManifestHash } from '../repos/manifest.js';
 import { describeRefusal, type AutonomyGovernor } from './autonomy-governor.js';
+import { mayCancel, type EvalRunCanceller } from './background-eval-runs.js';
 import {
   SelfEvolveCycleInProgressError,
   type SelfEvolveCycle,
@@ -21,6 +22,8 @@ const DEFAULT_TARGET_ENVIRONMENT = 'prod';
 const CYCLE_STARTED_ACTION = 'self-evolve.started';
 /** A capability's newest decisions searched for the one that started an interrupted cycle. */
 const DECISION_LOOKBACK = 50;
+/** Action of the decision a person's cancel of a cycle they started is recorded as. */
+const CYCLE_CANCELLED_ACTION = 'self-evolve.cancelled';
 
 /** Why a cycle was not started. Each maps to one HTTP error in the routes. */
 export type SelfEvolveRefusal =
@@ -37,6 +40,8 @@ export type SelfEvolveRefusal =
 
 /** What a trigger may add to a cycle beyond the capability's own settings. */
 export interface SelfEvolveStartOptions {
+  /** The member who starts the cycle, who may cancel it as an admin may; absent when the platform starts it. */
+  startedBy?: string;
   /**
    * Datasets of the capability scored alongside its own evaluation datasets,
    * such as the cases the observer mined from recent failures. Each must be
@@ -80,9 +85,15 @@ export interface SelfEvolveLogger {
   error(data: Record<string, unknown>, message: string): void;
 }
 
-/** Collaborators of {@link SelfEvolveService}. */
 /** How often a running cycle records that its process is alive. */
 export const SELF_EVOLVE_HEARTBEAT_MS = 15_000;
+
+/**
+ * How often the server running a cycle reads whether someone asked to
+ * cancel it, so a cancel made on any server stops the cycle within about
+ * this long. A read, not a write, so it runs far more often than the heartbeat.
+ */
+export const SELF_EVOLVE_CANCEL_CHECK_MS = 1_000;
 
 /**
  * Age of the last heartbeat after which a running cycle is taken to be
@@ -94,6 +105,15 @@ export const SELF_EVOLVE_STALE_AFTER_MS = 4 * SELF_EVOLVE_HEARTBEAT_MS;
 /** The error of a cycle cut short because its server stopped. */
 export const SELF_EVOLVE_STOPPED_ERROR = 'interrupted: the server running it stopped';
 
+/** Raised when a member who neither started a cycle nor is an admin tries to cancel it. */
+export class SelfEvolveCancelForbiddenError extends Error {
+  constructor(readonly cycleId: string) {
+    super(`only the member who started self-evolve cycle ${cycleId}, or an admin, may cancel it`);
+    this.name = 'SelfEvolveCancelForbiddenError';
+  }
+}
+
+/** Collaborators of {@link SelfEvolveService}. */
 export interface SelfEvolveServiceDeps {
   config: Pick<AppConfig, 'selfEvolve'>;
   capabilities: { findByIdInOrg(id: string, organizationId: string): Capability | null };
@@ -108,7 +128,7 @@ export interface SelfEvolveServiceDeps {
    * switch to allow it, and is recorded as a decision. A cycle a person
    * starts is not the platform's action and is not governed.
    */
-  governor?: Pick<AutonomyGovernor, 'permit' | 'recordPlatform' | 'complete'>;
+  governor?: Pick<AutonomyGovernor, 'permit' | 'recordPlatform' | 'complete' | 'settle' | 'recordPerson'>;
   /**
    * Where the decisions of governed cycles are found again, so a cycle whose
    * server stopped has its decision completed by {@link SelfEvolveService.reconcileInterrupted}.
@@ -121,6 +141,8 @@ export interface SelfEvolveServiceDeps {
   search?: Pick<EvolutionOptions, 'mutationKinds' | 'modelTiers'>;
   /** Clock in epoch milliseconds; injectable for deterministic tests. */
   now?: () => number;
+  /** How often a running cycle reads whether it was cancelled; {@link SELF_EVOLVE_CANCEL_CHECK_MS} by default. */
+  cancelCheckMs?: number;
 }
 
 /**
@@ -142,6 +164,8 @@ export class SelfEvolveService {
   private readonly inFlight = new Set<Promise<void>>();
   /** Aborts every running cycle when the service stops. */
   private readonly stopping = new AbortController();
+  /** Aborts one cycle running here when it is cancelled, by id. */
+  private readonly cancels = new Map<string, AbortController>();
   private readonly now: () => number;
 
   constructor(private readonly deps: SelfEvolveServiceDeps) {
@@ -202,7 +226,9 @@ export class SelfEvolveService {
 
     let cycle: SelfEvolveCycle;
     try {
-      cycle = this.deps.cycles.start({ organizationId, capabilityId, trigger, releaseId: release.id, sourceHash: prepared.sourceHash });
+      cycle = this.deps.cycles.start({
+        organizationId, capabilityId, trigger, releaseId: release.id, sourceHash: prepared.sourceHash, startedBy: startOptions.startedBy ?? null,
+      });
     } catch (error) {
       if (error instanceof SelfEvolveCycleInProgressError) return refuse({ kind: 'in_progress' });
       throw error;
@@ -223,10 +249,31 @@ export class SelfEvolveService {
       ...(datasetIds ? { datasetIds } : {}),
       ...(this.deps.search?.mutationKinds ? { mutationKinds: this.deps.search.mutationKinds } : {}),
       ...(this.deps.search?.modelTiers ? { modelTiers: this.deps.search.modelTiers } : {}),
-      signal: this.stopping.signal,
     };
     this.track(this.run(cycle, prepared.hash, prepared.manifest, options, decision?.id));
     return { ok: true, cycle };
+  }
+
+  /**
+   * Cancels the organization's running cycle of a capability, for the member
+   * who started it or an admin; a cycle the platform started only an admin
+   * may cancel. The cancel is written to the cycle, so whichever server runs
+   * it stops spending within {@link SELF_EVOLVE_CANCEL_CHECK_MS} (at once when
+   * it runs here) and ends it `cancelled`, recording what it spent as a
+   * decision. A cycle already ended is returned as it is; null when the
+   * capability has no such cycle.
+   *
+   * @throws SelfEvolveCancelForbiddenError when `canceller` may not cancel it.
+   */
+  cancel(organizationId: string, capabilityId: string, cycleId: string, canceller: EvalRunCanceller): SelfEvolveCycle | null {
+    const cycle = this.deps.cycles.findInOrg(cycleId, organizationId);
+    if (!cycle || cycle.capabilityId !== capabilityId) return null;
+    if (cycle.status !== 'running') return cycle;
+    if (!mayCancel(canceller, cycle.startedBy)) throw new SelfEvolveCancelForbiddenError(cycleId);
+    const requested = this.deps.cycles.requestCancel(cycleId, organizationId, canceller.userId);
+    this.cancels.get(cycleId)?.abort();
+    // Null when it ended between the read and the request: it is returned as it ended.
+    return requested ?? this.deps.cycles.findInOrg(cycleId, organizationId);
   }
 
   /** The capability's loop state, or null when it is not visible to the organization. */
@@ -272,11 +319,10 @@ export class SelfEvolveService {
           && candidate.evidence['cycleId'] === cycle.id && candidate.evidence['outcome'] === undefined);
       if (!decision) continue;
       try {
-        governor.complete(cycle.organizationId, decision.id, {
-          succeeded: false,
-          costUsd: decision.costUsd,
-          outcome: { status: 'failed', error: cycle.error ?? SELF_EVOLVE_STOPPED_ERROR },
-        });
+        const result = { succeeded: false, costUsd: decision.costUsd, outcome: { status: cycle.status, error: cycle.error ?? SELF_EVOLVE_STOPPED_ERROR } };
+        // A cancel is a person's choice, not a failure of the platform's, so it starts no backoff.
+        if (cycle.status === 'cancelled') governor.settle(cycle.organizationId, decision.id, result);
+        else governor.complete(cycle.organizationId, decision.id, result);
       } catch (error) {
         this.deps.logger.error({ err: error, cycleId: cycle.id, decisionId: decision.id }, 'interrupted self-evolve decision could not be completed');
       }
@@ -311,23 +357,46 @@ export class SelfEvolveService {
 
   private async run(cycle: SelfEvolveCycle, hash: string, manifest: Manifest, options: EvolutionOptions, decisionId?: string): Promise<void> {
     let outcome: SelfEvolveCycleOutcome;
+    const cancel = new AbortController();
+    this.cancels.set(cycle.id, cancel);
     const heartbeat = setInterval(() => {
       try {
-        this.deps.cycles.heartbeat(cycle.id);
+        // A cycle that no longer runs was ended elsewhere (reconciled as interrupted): it stops spending.
+        if (!this.deps.cycles.heartbeat(cycle.id)) cancel.abort();
       } catch (error) {
         this.deps.logger.error({ err: error, cycleId: cycle.id }, 'self-evolve cycle heartbeat could not be recorded');
       }
     }, SELF_EVOLVE_HEARTBEAT_MS);
     heartbeat.unref();
+    // A cancel made on another server is written to the cycle; reading it often stops the cycle promptly.
+    const cancelCheck = setInterval(() => {
+      try {
+        if (this.deps.cycles.stopReason(cycle.id) !== null) cancel.abort();
+      } catch (error) {
+        this.deps.logger.error({ err: error, cycleId: cycle.id }, 'self-evolve cycle cancel check failed');
+      }
+    }, this.deps.cancelCheckMs ?? SELF_EVOLVE_CANCEL_CHECK_MS);
+    cancelCheck.unref();
+    let spentUsd: number | undefined;
     try {
-      outcome = toOutcome(await this.deps.evolver.evolve(hash, manifest, options));
+      const result = await this.deps.evolver.evolve(hash, manifest, { ...options, signal: AbortSignal.any([this.stopping.signal, cancel.signal]) });
+      spentUsd = result.totalCost;
+      outcome = toOutcome(result);
     } catch (error) {
       outcome = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
     } finally {
       clearInterval(heartbeat);
+      clearInterval(cancelCheck);
+      this.cancels.delete(cycle.id);
     }
-    // A cycle the stop cut short says so, whatever its last execution failed with.
-    if (outcome.status === 'failed' && this.stopping.signal.aborted) outcome = { ...outcome, error: SELF_EVOLVE_STOPPED_ERROR };
+    // A cycle a person cancelled ends cancelled, with what it spent until it stopped.
+    const stop = cancel.signal.aborted ? this.stopReasonOf(cycle.id) : null;
+    if (stop?.kind === 'cancel-requested') {
+      outcome = { ...outcome, status: 'cancelled', costUsd: spentUsd ?? 0, error: `cancelled by ${stop.requestedBy}`, candidateHash: null, proposalId: null };
+    } else if (outcome.status === 'failed' && this.stopping.signal.aborted) {
+      // A cycle the stop cut short says so, whatever its last execution failed with.
+      outcome = { ...outcome, error: SELF_EVOLVE_STOPPED_ERROR };
+    }
     let reconciled = false;
     try {
       reconciled = this.deps.cycles.finish(cycle.id, outcome) === null;
@@ -338,7 +407,12 @@ export class SelfEvolveService {
       this.deps.logger.error({ err: error, cycleId: cycle.id }, 'self-evolve cycle outcome could not be recorded');
     }
     // A cycle no longer running was reconciled as interrupted, and its decision completed with it.
-    if (decisionId === undefined || !this.deps.governor || reconciled) return;
+    if (reconciled || !this.deps.governor) return;
+    if (outcome.status === 'cancelled' && stop?.kind === 'cancel-requested') {
+      this.recordCancel(cycle, outcome.costUsd ?? 0, stop.requestedBy, decisionId);
+      return;
+    }
+    if (decisionId === undefined) return;
     try {
       this.deps.governor.complete(cycle.organizationId, decisionId, {
         succeeded: outcome.status !== 'failed',
@@ -347,6 +421,41 @@ export class SelfEvolveService {
       });
     } catch (error) {
       this.deps.logger.error({ err: error, cycleId: cycle.id, decisionId }, 'self-evolve decision could not be completed');
+    }
+  }
+  /** Why a cycle was stopped, read once it stopped; null when the read fails (it is then not taken as a cancel). */
+  private stopReasonOf(cycleId: string): ReturnType<SelfEvolveCycleRepo['stopReason']> {
+    try {
+      return this.deps.cycles.stopReason(cycleId);
+    } catch (error) {
+      this.deps.logger.error({ err: error, cycleId }, 'why a self-evolve cycle stopped could not be read');
+      return null;
+    }
+  }
+
+  /**
+   * Records a cancelled cycle's spend as a decision. A cycle the platform
+   * started closes its own decision with what it spent, without starting the
+   * governor's backoff (a person stopped it; it did not fail). A cycle a
+   * member started is recorded as the canceller's decision.
+   */
+  private recordCancel(cycle: SelfEvolveCycle, costUsd: number, cancelledBy: string, decisionId: string | undefined): void {
+    const governor = this.deps.governor;
+    if (!governor) return;
+    const outcome = { status: 'cancelled', cycleId: cycle.id, cancelledBy, costUsd };
+    try {
+      if (decisionId !== undefined) {
+        governor.settle(cycle.organizationId, decisionId, { succeeded: false, costUsd, outcome });
+        return;
+      }
+      governor.recordPerson(cycle.organizationId, cancelledBy, {
+        action: CYCLE_CANCELLED_ACTION, subjectKind: 'capability', subjectId: cycle.capabilityId,
+        reason: `cancelled the cycle ${cycle.startedBy === cancelledBy ? 'they started' : `${cycle.startedBy ?? 'the platform'} started`}, after it spent $${costUsd.toFixed(4)}`,
+        evidence: { ...outcome, trigger: cycle.trigger, releaseId: cycle.releaseId, startedBy: cycle.startedBy },
+        costUsd,
+      });
+    } catch (error) {
+      this.deps.logger.error({ err: error, cycleId: cycle.id, decisionId }, 'cancelled self-evolve cycle decision could not be recorded');
     }
   }
 }

@@ -413,8 +413,8 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   const suiteExecution = deps.evalSuiteDeps.suiteExecution ?? new EvalSuiteService(
     deps.evalSuiteDeps.suiteRepo,
     {
-      create: (specs, organizationId) => {
-        const runner = new GraderRunner(specs, deps.evalSuiteDeps.rubricGraderFor?.(organizationId));
+      create: (specs, organizationId, signal) => {
+        const runner = new GraderRunner(specs, deps.evalSuiteDeps.rubricGraderFor?.(organizationId, signal));
         return {
           run: (input) => runner.run(input),
         };

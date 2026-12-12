@@ -433,6 +433,12 @@ export class EvalSuiteRepo {
       WHERE id = ? AND status = 'running' AND attempt = COALESCE(?, attempt)`).run(at, id, attempt ?? null).changes > 0;
   }
 
+  /** Whether the run still runs, under `attempt` when given; a read, cheap enough to check every second. */
+  isRunRunning(id: string, attempt?: number): boolean {
+    return this.db.prepare(`SELECT 1 FROM eval_suite_runs WHERE id = ? AND status = 'running' AND attempt = COALESCE(?, attempt)`)
+      .get(id, attempt ?? null) !== undefined;
+  }
+
   /** Ends a running run as interrupted, its server having stopped, only under `attempt` when given; false when it had already ended. */
   interruptRun(id: string, error: string, attempt?: number, finishedAt = new Date().toISOString()): boolean {
     return this.endRun(id, 'interrupted', error, finishedAt, attempt);

@@ -102,6 +102,12 @@ describe('self-evolve governance, end to end', () => {
     releases.updateStatus(release.id, 'active');
 
     const executor = new EchoExecutor();
+    const judge = {
+      listEvaluators: () => ['correctness'],
+      evaluate: async (input: { actual: string }) => ({ score: input.actual === WEAK_PROMPT ? 0.3 : 0.95, passed: true, reasoning: 'fixed score' }),
+      // Scores are fixed, so binding the judge to the cycle's spend and cancel changes nothing.
+      billedTo: () => judge,
+    };
     const config = buildTestConfig({ defaultProvider: 'anthropic', defaultModel: CLAUDE_MODEL_ID });
     const evolver = new GoalBasedEvolutionAgent({
       config,
@@ -111,10 +117,7 @@ describe('self-evolve governance, end to end', () => {
       mutationProposalRepo: proposals,
       datasetRepo: datasets,
       // The judge scores Claude's revised prompt well and the release prompt badly.
-      evaluationAgent: {
-        listEvaluators: () => ['correctness'],
-        evaluate: async (input: { actual: string }) => ({ score: input.actual === WEAK_PROMPT ? 0.3 : 0.95, passed: true, reasoning: 'fixed score' }),
-      } as never,
+      evaluationAgent: judge as never,
       reviserModel: claudeModel(replay, REVISER_MAX_TOKENS),
     });
     const service = new SelfEvolveService({

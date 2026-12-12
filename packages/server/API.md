@@ -203,8 +203,9 @@ A cycle measures the capability's active release (target environment, default `p
 | `POST` | `/api/self-evolve/run` | Same, capability in the body | `{ capabilityId }` | as above |
 | `GET` | `/api/capabilities/:id/self-evolve` | Current state (alias: `GET /api/self-evolve/:capabilityId/state`) | — | `200 SelfEvolveState` / `404` |
 | `GET` | `/api/capabilities/:id/self-evolve/cycles?limit=N` | Cycle history, newest first (`limit` 1-100, default 20) | — | `200 { cycles }` / `404` |
+| `POST` | `/api/capabilities/:id/self-evolve/cycles/:cycleId/cancel` | Cancel a running cycle, for the member who started it or an admin (a cycle the platform started: an admin). The cancel is written to the cycle; whichever server runs it stops within about a second, aborting its model calls, and ends it `cancelled` with what it spent, recorded as a decision. A cycle already ended is returned as it is | — | `200 { cycle }` / `403 SELF_EVOLVE_CANCEL_FORBIDDEN` / `404` |
 
-`SelfEvolveState`: `enabled`, `status` (`idle` | `running` | `healthy` | `proposed` | `no_improvement` | `failed`), `cycleCount`, `lastEvalScore?`, `lastRevisionHash?`, `lastProposalId?`, `lastError?`, `nextEligibleAt?` (epoch ms), `lastCycle?`. A cycle interrupted by a restart is marked `failed` at boot.
+`SelfEvolveState`: `enabled`, `status` (`idle` | `running` | `healthy` | `proposed` | `no_improvement` | `failed` | `cancelled`), `cycleCount`, `lastEvalScore?`, `lastRevisionHash?`, `lastProposalId?`, `lastError?`, `nextEligibleAt?` (epoch ms), `lastCycle?`. A cycle interrupted by a restart is marked `failed` at boot.
 
 Refusals (no spend has happened):
 

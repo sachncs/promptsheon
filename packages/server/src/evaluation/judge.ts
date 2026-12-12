@@ -251,13 +251,14 @@ export class LlmJudge {
  * Transports to Claude models for one capability, each call admitted by the
  * spend gate and billed to `organizationId` under `capabilityId`. Without a
  * gate every call is refused; on a deployment whose provider is not
- * Anthropic every call fails, naming `purpose`.
+ * Anthropic every call fails, naming `purpose`. When `options.signal`
+ * aborts, every call stops, one in flight included.
  */
 export function meteredClaudeTransports(
   config: AppConfig,
   spend: SpendGate | undefined,
   organizationId: string,
-  options: { capabilityId: string; maxTokens: number; purpose: string },
+  options: { capabilityId: string; maxTokens: number; purpose: string; signal?: AbortSignal },
 ): (modelId: string) => JudgeTransport {
   const models = meteredClaudeModels(config, spend, organizationId, options);
   return (modelId) => strandsJudgeTransport(models(modelId));
@@ -272,7 +273,7 @@ export function meteredClaudeModels(
   config: AppConfig,
   spend: SpendGate | undefined,
   organizationId: string,
-  options: { capabilityId: string; maxTokens: number; purpose: string; onSpent?: (costUsd: number) => void },
+  options: { capabilityId: string; maxTokens: number; purpose: string; onSpent?: (costUsd: number) => void; signal?: AbortSignal },
 ): (modelId: string) => JudgeModelFactory {
   const provider = config.llm.defaultProvider;
   if (provider !== 'anthropic') {
@@ -288,5 +289,6 @@ export function meteredClaudeModels(
     modelId,
     maxTokens: options.maxTokens,
     ...(options.onSpent ? { onSpent: options.onSpent } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
   });
 }

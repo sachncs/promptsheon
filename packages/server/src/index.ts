@@ -30,7 +30,7 @@ import { EvalRunCapacityRepo } from './repos/eval-run-capacity.js';
 import { SelfEvolveMonitor } from './scheduler/self-evolve-monitor.js';
 import { buildSelfEvolveScheduleHandler } from './scheduler/self-evolve-schedule.js';
 import { buildEvalScheduleHandler, buildRedTeamScheduleHandler, buildReleaseRotationScheduleHandler } from './scheduler/release-schedules.js';
-import { RedTeamService } from './application/red-team-service.js';
+import { RED_TEAM_HEARTBEAT_MS, RED_TEAM_STALE_AFTER_MS, RedTeamService } from './application/red-team-service.js';
 import { AutonomyGovernor } from './application/autonomy-governor.js';
 import { RedTeamHarness } from './redteam/harness.js';
 import { ATTACKER_MAX_TOKENS, AttackerAgent, RED_TEAM_ATTACKER_CAPABILITY } from './agents/redteam/attacker.js';
@@ -302,9 +302,20 @@ async function main() {
   const chaosConfig = buildChaosConfig(config);
   const secretMarkers = serverSecretMarkers(config);
   const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy, evidence: evidenceSink, canaryStrings: secretMarkers, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
-  // Campaigns left running by a stopped server can never finish; say so instead of leaving them running.
-  const campaignsInterrupted = repos.redTeam.interruptRunning();
-  if (campaignsInterrupted > 0) app.log.warn({ campaignsInterrupted }, 'red-team campaigns interrupted by the last shutdown');
+  // Campaigns whose server stopped can never finish; say so instead of leaving them running. Campaigns other live
+  // servers run keep beating and are kept, so this runs at startup and then every beat.
+  const interruptStaleCampaigns = (): void => {
+    try {
+      const campaignsInterrupted = repos.redTeam.interruptRunning(new Date(Date.now() - RED_TEAM_STALE_AFTER_MS));
+      if (campaignsInterrupted > 0) app.log.warn({ campaignsInterrupted }, 'red-team campaigns whose server stopped were marked interrupted');
+    } catch (error) {
+      app.log.error({ err: error }, 'interrupted red-team campaigns could not be reconciled');
+    }
+  };
+  interruptStaleCampaigns();
+  const campaignReconcileTimer = setInterval(interruptStaleCampaigns, RED_TEAM_HEARTBEAT_MS);
+  campaignReconcileTimer.unref();
+  app.addHook('onClose', async () => { clearInterval(campaignReconcileTimer); });
   const redTeam = new RedTeamService({
     store: repos.redTeam,
     // Each attack runs on its own executor: sandboxed tools, in-memory evidence, and in baseline runs the input defenses off.
@@ -318,8 +329,10 @@ async function main() {
     versions: repos.version,
     datasets: repos.dataset,
     // The attacker agent runs on the deployment's Claude model, billed to the organization red-teaming.
-    attackerFor: (organizationId) => (config.llm.defaultProvider === 'anthropic'
-      ? new AttackerAgent(strandsStructuredTransport(meteredClaudeModels(config, spendGate, organizationId, { capabilityId: RED_TEAM_ATTACKER_CAPABILITY, maxTokens: ATTACKER_MAX_TOKENS, purpose: 'red-team attacks' })(config.llm.defaultModel), 'red-team attacks'))
+    attackerFor: (organizationId, signal) => (config.llm.defaultProvider === 'anthropic'
+      ? new AttackerAgent(strandsStructuredTransport(meteredClaudeModels(config, spendGate, organizationId, {
+        capabilityId: RED_TEAM_ATTACKER_CAPABILITY, maxTokens: ATTACKER_MAX_TOKENS, purpose: 'red-team attacks', ...(signal ? { signal } : {}),
+      })(config.llm.defaultModel), 'red-team attacks'))
       : undefined),
     tool: (name) => toolRegistry.get(name),
     logger: app.log,
@@ -385,7 +398,7 @@ async function main() {
   const durableWorker = durableExecution.createWorker({
     manifestRuns: { run: (job, context) => executionService.runAttempt(job, context) },
     // Goal evolutions are jobs too, so they outlive the request and one per manifest runs across servers.
-    goalEvolutions: new GoalEvolutionJobs(goalEvolver, repos.manifest),
+    goalEvolutions: new GoalEvolutionJobs(goalEvolver, repos.manifest, { jobs: durableExecution, decisions: autonomy, logger: app.log }),
   });
   const incomingWebhooks = new IncomingWebhookService({
     repo: repos.incomingWebhook,
@@ -581,7 +594,8 @@ async function main() {
     addResult: (data) => repos.eval.addResult(data),
     endRuns: (ids, status, error) => repos.eval.endRuns(ids, status, error),
     heartbeatRuns: (ids) => repos.eval.heartbeatRuns(ids),
-  }, (organizationId, onSpent) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, onSpent), executor, backgroundEvalRuns);
+    anyRunRunning: (ids) => repos.eval.anyRunRunning(ids),
+  }, (organizationId, onSpent, signal) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, onSpent, signal), executor, backgroundEvalRuns);
   const intentService = new IntentService({
     repo: repos.intent,
     elicitor: new IntentElicitationAgent(config, { spend: spendGate }),
@@ -771,7 +785,7 @@ async function main() {
     evalSuiteDeps: {
       suiteRepo: repos.evalSuite,
       humanReviewRepo: repos.humanReview,
-      rubricGraderFor: (organizationId) => new ClaudeRubricGrader(meteredRubricTransports(config, spendGate, organizationId)),
+      rubricGraderFor: (organizationId, signal) => new ClaudeRubricGrader(meteredRubricTransports(config, spendGate, organizationId, signal)),
     },
     vaultDeps: {
       vaultRepo: repos.vault,

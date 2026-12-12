@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import type { SelfEvolveRefusal, SelfEvolveService } from '../application/self-evolve-service.js';
+import { SelfEvolveCancelForbiddenError, type SelfEvolveRefusal, type SelfEvolveService } from '../application/self-evolve-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
-import { requireOrganizationId, requireRole } from '../middleware/org-context.js';
+import { actingMemberId, requireOrganizationId, requireOrgMember, requireRole } from '../middleware/org-context.js';
+import { registerRouteDoc } from '../openapi.js';
 
 /** Starting an evolution spends the organization's money, so it is for admins and editors. */
 const SPENDERS = requireRole(['admin', 'editor']);
@@ -11,6 +12,7 @@ const RunCycleSchema = z.object({
   capabilityId: z.string().trim().min(1).max(255),
 });
 const CapabilityParamsSchema = z.object({ capabilityId: z.string().trim().min(1).max(255) });
+const CycleParamsSchema = CapabilityParamsSchema.extend({ cycleId: z.string().uuid() });
 const HistoryQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).optional().default(20) });
 
 function notFound(reply: FastifyReply): FastifyReply {
@@ -47,11 +49,12 @@ function sendRefusal(reply: FastifyReply, refusal: SelfEvolveRefusal): FastifyRe
 /**
  * Registers the self-evolve endpoints. A run returns 202 with the running
  * cycle; the cycle finishes in the background and its outcome appears in
- * the state and history endpoints.
+ * the state and history endpoints. The member who started a cycle, or an
+ * admin, may cancel it from any server.
  */
 export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvolveService) {
-  const run = (capabilityId: string, organizationId: string, reply: FastifyReply) => {
-    const result = service.start(capabilityId, organizationId, 'manual');
+  const run = (capabilityId: string, organizationId: string, startedBy: string, reply: FastifyReply) => {
+    const result = service.start(capabilityId, organizationId, 'manual', { startedBy });
     if (!result.ok) return sendRefusal(reply, result.refusal);
     return reply.code(202).send({ cycle: result.cycle, state: service.state(capabilityId, organizationId) });
   };
@@ -66,7 +69,7 @@ export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvol
     if (!parsed.ok) return;
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
-    return run(parsed.data.capabilityId, organizationId, reply);
+    return run(parsed.data.capabilityId, organizationId, actingMemberId(request), reply);
   });
 
   app.get('/api/self-evolve/:capabilityId/state', async (request, reply) => {
@@ -101,6 +104,30 @@ export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvol
     if (!organizationId) return;
     const params = parseParams(reply, CapabilityParamsSchema, request.params);
     if (!params.ok) return;
-    return run(params.data.capabilityId, organizationId, reply);
+    return run(params.data.capabilityId, organizationId, actingMemberId(request), reply);
+  });
+
+  app.post('/api/capabilities/:capabilityId/self-evolve/cycles/:cycleId/cancel', async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const params = parseParams(reply, CycleParamsSchema, request.params);
+    if (!params.ok) return;
+    try {
+      const cycle = service.cancel(member.orgId, params.data.capabilityId, params.data.cycleId, { userId: member.userId, admin: member.role === 'admin' });
+      if (!cycle) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Self-evolve cycle not found' } });
+      return reply.send({ cycle });
+    } catch (error) {
+      if (error instanceof SelfEvolveCancelForbiddenError) {
+        return reply.code(403).send({ error: { code: 'SELF_EVOLVE_CANCEL_FORBIDDEN', message: error.message } });
+      }
+      throw error;
+    }
+  });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/capabilities/{capabilityId}/self-evolve/cycles/{cycleId}/cancel',
+    summary: 'Cancel a running self-evolve cycle, stopping its spending on whichever server runs it; for the member who started it or an admin. The cycle ends cancelled with what it spent; one already ended is returned as it is',
+    tags: ['self-evolve'],
+    params: CycleParamsSchema,
   });
 }

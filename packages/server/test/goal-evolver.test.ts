@@ -16,6 +16,8 @@ import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest, buildManifest, buildSubCapability } from './helpers/manifest.js';
 import { RECORD_ENV, type ClaudeReplay } from '../evals/claude-replay.js';
 import { CLAUDE_MODEL_ID, claudeModel, startClaude } from './helpers/claude.js';
+import { HangingModel } from './helpers/hanging-model.js';
+import { EvaluationAgent } from '../src/agents/evaluation/evaluation.js';
 
 /** Output budget for the reviser's structured revision, thinking included. */
 const REVISER_MAX_TOKENS = 2048;
@@ -334,6 +336,39 @@ describe('GoalBasedEvolutionAgent', { timeout: TEST_TIMEOUT_MS }, () => {
       expect(result).toMatchObject({ error: EVOLUTION_CANCELLED_ERROR, iterations: 1, pendingApproval: false });
       expect(executor.calls).toHaveLength(4);
       expect(repo.findByManifestHash('org-1', 'h')?.state.history).toHaveLength(1);
+    });
+
+    it('stops a run through its signal while the reviser\'s model call is in flight, aborting that call', async () => {
+      const hanging = new HangingModel();
+      const { agent } = datasetAgent((prompt) => (prompt === 'v1' ? 0.3 : 1), { reviserModel: hanging, config: liveConfig() });
+      const controller = new AbortController();
+      const run = agent.evolve('h', datasetManifest(), { ...scoped, signal: controller.signal });
+      await expect.poll(() => hanging.calls).toBe(1);
+
+      controller.abort();
+      const result = await Promise.race([run, new Promise<null>((resolve) => setTimeout(() => resolve(null), 500))]);
+
+      expect(hanging.signals[0]?.aborted).toBe(true);
+      expect(result).toMatchObject({ error: EVOLUTION_CANCELLED_ERROR, iterations: 1, pendingApproval: false });
+    });
+
+    it('stops a run through its signal while a judge call is in flight, aborting that call', async () => {
+      const hanging = new HangingModel();
+      const agent = build({
+        config: liveConfig(),
+        datasetRepo: datasetRepo(makeCases(2)) as never,
+        // A real evaluation agent: its judge runs on the hanging model, bound to the run's signal.
+        evaluationAgent: new EvaluationAgent(liveConfig(), () => hanging),
+      });
+      const controller = new AbortController();
+      const run = agent.evolve('h', datasetManifest(), { ...scoped, signal: controller.signal });
+      await expect.poll(() => hanging.calls).toBe(1);
+
+      controller.abort();
+      const result = await Promise.race([run, new Promise<null>((resolve) => setTimeout(() => resolve(null), 500))]);
+
+      expect(hanging.signals[0]?.aborted).toBe(true);
+      expect(result).toMatchObject({ error: EVOLUTION_CANCELLED_ERROR, iterations: 0 });
     });
 
     it('returns the best scored manifest, never the last unscored or worse revision', async () => {

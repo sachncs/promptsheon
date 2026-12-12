@@ -38,10 +38,13 @@ export type RubricTransportFactory = (modelId: string) => JudgeTransport;
  * Transports to Claude models whose every call is admitted by the spend
  * gate and billed to `organizationId`; without a gate every call is
  * refused, and on a deployment whose provider is not Anthropic every call
- * fails, leaving rubrics not evaluated.
+ * fails, leaving rubrics not evaluated. When `signal` aborts, every call
+ * stops, one in flight included.
  */
-export function meteredRubricTransports(config: AppConfig, spend: SpendGate | undefined, organizationId: string): RubricTransportFactory {
-  return meteredClaudeTransports(config, spend, organizationId, { capabilityId: RUBRIC_JUDGE_CAPABILITY, maxTokens: RUBRIC_JUDGE_MAX_TOKENS, purpose: 'rubric judges' });
+export function meteredRubricTransports(config: AppConfig, spend: SpendGate | undefined, organizationId: string, signal?: AbortSignal): RubricTransportFactory {
+  return meteredClaudeTransports(config, spend, organizationId, {
+    capabilityId: RUBRIC_JUDGE_CAPABILITY, maxTokens: RUBRIC_JUDGE_MAX_TOKENS, purpose: 'rubric judges', ...(signal ? { signal } : {}),
+  });
 }
 
 const INSTRUCTION = [

@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { EvalSuite, EvalSuiteRun, EvalSuiteRunStatus, EvalSuiteVersion } from '@promptsheon/shared';
+import type { EvalSuite, EvalSuiteRun, EvalSuiteRunStatus, EvalSuiteTrialResult, EvalSuiteVersion } from '@promptsheon/shared';
 import {
   BackgroundEvalRuns,
   EVAL_RUN_STOPPED_ERROR,
   EvalRunCancelForbiddenError,
   EvalRunCapacityError,
+  EvalRunResumeForbiddenError,
 } from '../../src/application/background-eval-runs.js';
 import {
   EvalSuiteService,
@@ -13,6 +14,8 @@ import {
   type EvalTrial,
   type GraderFactory,
   type GraderResult,
+  type RemainingTrials,
+  type SuiteRunRemainder,
 } from '../../src/application/eval-suite-service.js';
 
 /*
@@ -86,6 +89,7 @@ function runStoreMock(): EvalSuiteRunStore {
     cancelRun: vi.fn(() => true),
     interruptRun: vi.fn(() => true),
     heartbeatRun: vi.fn(() => true),
+    isRunRunning: vi.fn(() => true),
     findRunInOrg: vi.fn(() => null),
     resumeRun: vi.fn(() => null),
     plannedCaseIds: vi.fn(() => null),
@@ -375,9 +379,9 @@ describe('a suite run its server stops', () => {
     expect(await run.done).toEqual({ kind: 'stopped', runId: run.runId, status: 'interrupted' });
   });
 
-  it('keeps working while its heartbeat holds, with or without a run store', async () => {
+  it('keeps working while its heartbeat and cancel checks hold, with or without a run store', async () => {
     for (const runStore of [runStoreMock(), undefined]) {
-      const background = new BackgroundEvalRuns({ heartbeatMs: 1, maxPerOrganization: 8 });
+      const background = new BackgroundEvalRuns({ heartbeatMs: 1, cancelCheckMs: 1, maxPerOrganization: 8 });
       const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore, undefined, background);
       const run = started(service, [async () => {
         // Several heartbeats pass while the trial is produced.
@@ -404,5 +408,281 @@ describe('a suite run its server stops', () => {
 
     expect(await run.done).toEqual({ kind: 'stopped', runId: run.runId, status: 'cancelled' });
     expect(runStore.addTrialResult).not.toHaveBeenCalled();
+  });
+});
+
+describe('planning a run', () => {
+  it('refuses a plan that does not name one case per trial, recording nothing', () => {
+    const runStore = runStoreMock();
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    expect(() => service.start(suite.id, ORG, { trials: [{ caseId: 'a', output: 'ok' }], plannedCaseIds: ['a', 'b'] }))
+      .toThrow('a run plans one case per trial: 2 cases for 1 trials');
+    expect(runStore.createRun).not.toHaveBeenCalled();
+  });
+
+  it('records the planned cases with the run, and leaves them out when there are none', async () => {
+    const runStore = runStoreMock();
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    await started(service, [{ caseId: 'a', output: 'ok' }]).done;
+    const planned = service.start(suite.id, ORG, { trials: [{ caseId: 'a', output: 'ok' }], plannedCaseIds: ['a'] });
+    if (planned.kind === 'started') await planned.done;
+
+    const [unplanned, withPlan] = vi.mocked(runStore.createRun).mock.calls.map(([record]) => record);
+    expect(unplanned).not.toHaveProperty('plannedCaseIds');
+    expect(withPlan?.plannedCaseIds).toEqual(['a']);
+  });
+});
+
+describe('resuming a suite run', () => {
+  const RUN = 'run-resumed';
+  const PLAN = ['case-0', 'case-1', 'case-2'];
+
+  /** A graded trial as the store keeps it. */
+  function storedTrial(seq: number, caseId = PLAN[seq]!, overrides: Partial<EvalSuiteTrialResult> = {}): EvalSuiteTrialResult {
+    return {
+      id: `result-${seq}`, runId: RUN, seq, caseId, passed: true, weightedScore: 1,
+      trial: { caseId, output: 'graded before' }, graderResult: { results: [{ evaluated: true }], weightedScore: 1, passed: true, vetoedBy: [] }, ...overrides,
+    };
+  }
+
+  /** An interrupted run with a recorded plan and subject, and the store around it. */
+  function interrupted(graded: EvalSuiteTrialResult[] = [storedTrial(0)], record: Partial<EvalSuiteRun> = {}) {
+    const runStore = runStoreMock();
+    const run: EvalSuiteRun = { ...runRecord(RUN, 'interrupted'), n: 3, k: 2, subjectHash: 'manifest-hash', datasetId: 'dataset-1', resumable: true, completedTrials: graded.length, ...record };
+    vi.mocked(runStore.findRunInOrg).mockImplementation((id, organizationId) => (id === RUN && organizationId === ORG ? run : null));
+    vi.mocked(runStore.plannedCaseIds).mockImplementation((id) => (id === RUN ? [...PLAN] : null));
+    vi.mocked(runStore.listTrialResults).mockImplementation((id) => (id === RUN ? graded : []));
+    vi.mocked(runStore.resumeRun).mockImplementation((id) => (id === RUN ? 2 : null));
+    return { runStore, run };
+  }
+
+  /** Produces the remaining trials from the cases asked for, recording what was asked. */
+  function producer() {
+    const asked: SuiteRunRemainder[] = [];
+    const produce = vi.fn(async (remainder: SuiteRunRemainder): Promise<RemainingTrials> => {
+      asked.push(remainder);
+      return { kind: 'trials', trials: remainder.caseIds.map((caseId) => ({ caseId, output: 'graded now' })) };
+    });
+    return { asked, produce };
+  }
+
+  const STARTER = { userId: 'user-1', admin: false };
+
+  it('grades only the cases left, as the next attempt, and scores every trial of the run', async () => {
+    const { runStore } = interrupted();
+    const { factory, runner } = graderOf();
+    const service = new EvalSuiteService(store, factory, reviews(), runStore);
+    const { asked, produce } = producer();
+
+    const resumed = await service.resume(ORG, suite.id, RUN, STARTER, produce);
+    if (resumed.kind !== 'started') throw new Error(`not resumed: ${resumed.kind}`);
+    const end = await resumed.done;
+
+    expect(asked).toEqual([{ subject: { hash: 'manifest-hash', datasetId: 'dataset-1' }, caseIds: ['case-1', 'case-2'] }]);
+    expect(runner.run.mock.calls.map(([trial]) => trial.caseId)).toEqual(['case-1', 'case-2']);
+    // Recorded after the trial the first attempt graded, under the attempt the resume took.
+    expect(vi.mocked(runStore.addTrialResult).mock.calls.map(([trial]) => [trial.seq, trial.caseId, trial.attempt])).toEqual([[1, 'case-1', 2], [2, 'case-2', 2]]);
+    expect(vi.mocked(runStore.finishRun).mock.calls[0]?.[0]).toMatchObject({ id: RUN, attempt: 2 });
+    if (end.kind !== 'success') throw new Error(`resumed run ended ${end.kind}`);
+    // n and k are the run's own, and the trial graded before counts toward its score.
+    expect(end.value.results.map(({ trial }) => trial.caseId)).toEqual(PLAN);
+    // Read back exactly as stored: no optional field it lacked, not even as undefined.
+    expect(end.value.results[0]).toStrictEqual({ trial: { caseId: 'case-0', output: 'graded before' }, result: { results: [{ evaluated: true }], weightedScore: 1, passed: true, vetoedBy: [] } });
+    expect(end.value.passAtK).toBe(1);
+    expect(end.value).toMatchObject({ runId: RUN, rawScore: 1, passed: true });
+  });
+
+  it('beats and reads its cancel as the attempt the resume took', async () => {
+    const { runStore } = interrupted();
+    const background = new BackgroundEvalRuns({ heartbeatMs: 1, cancelCheckMs: 1, maxPerOrganization: 8 });
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore, undefined, background);
+    const held = heldTrial('case-1');
+    const resumed = await service.resume(ORG, suite.id, RUN, STARTER, async () => ({ kind: 'trials', trials: [held.source, { caseId: 'case-2', output: 'ok' }] }));
+    if (resumed.kind !== 'started') throw new Error(`not resumed: ${resumed.kind}`);
+    await held.entered;
+    await vi.waitFor(() => {
+      expect(runStore.heartbeatRun).toHaveBeenCalledWith(RUN, 2);
+      expect(runStore.isRunRunning).toHaveBeenCalledWith(RUN, 2);
+    });
+    held.release();
+    expect((await resumed.done).kind).toBe('success');
+    await background.stop();
+  });
+
+  it('stops a resumed attempt that another server cancelled, recording nothing more', async () => {
+    const { runStore } = interrupted();
+    vi.mocked(runStore.isRunRunning).mockReturnValue(false);
+    vi.mocked(runStore.findRunInOrg).mockImplementation((id) => (id === RUN ? { ...runRecord(RUN, 'cancelled') } : null));
+    vi.mocked(runStore.findRunInOrg).mockImplementationOnce((id) => (id === RUN ? { ...runRecord(RUN, 'interrupted'), subjectHash: 'h', datasetId: 'd' } : null));
+    const background = new BackgroundEvalRuns({ heartbeatMs: 60_000, cancelCheckMs: 1, maxPerOrganization: 8 });
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore, undefined, background);
+    const held = heldTrial('case-1');
+    const resumed = await service.resume(ORG, suite.id, RUN, STARTER, async () => ({ kind: 'trials', trials: [held.source] }));
+    if (resumed.kind !== 'started') throw new Error(`not resumed: ${resumed.kind}`);
+
+    await held.entered;
+    // The check finds the run no longer runs as this attempt; the trial then ends and is not recorded.
+    await vi.waitFor(() => expect(runStore.isRunRunning).toHaveBeenCalledWith(RUN, 2));
+    held.release();
+    expect(await resumed.done).toEqual({ kind: 'stopped', runId: RUN, status: 'cancelled' });
+    expect(runStore.addTrialResult).not.toHaveBeenCalled();
+    expect(runStore.finishRun).not.toHaveBeenCalled();
+    await background.stop();
+  });
+
+  it('is for the member who started the run or an admin', async () => {
+    const { runStore } = interrupted();
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    const { produce } = producer();
+
+    await expect(service.resume(ORG, suite.id, RUN, { userId: 'user-2', admin: false }, produce)).rejects.toBeInstanceOf(EvalRunResumeForbiddenError);
+    expect(produce).not.toHaveBeenCalled();
+    expect(runStore.resumeRun).not.toHaveBeenCalled();
+    const resumed = await service.resume(ORG, suite.id, RUN, { userId: 'user-2', admin: true }, produce);
+    expect(resumed.kind).toBe('started');
+    if (resumed.kind === 'started') await resumed.done;
+  });
+
+  it('finds no run without a run store, in another organization, or under another suite', async () => {
+    const { runStore } = interrupted();
+    const { produce } = producer();
+    expect(await new EvalSuiteService(store, graderOf().factory, reviews()).resume(ORG, suite.id, RUN, STARTER, produce)).toEqual({ kind: 'run-not-found' });
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    expect(await service.resume('org-b', suite.id, RUN, STARTER, produce)).toEqual({ kind: 'run-not-found' });
+    expect(await service.resume(ORG, 'suite-2', RUN, STARTER, produce)).toEqual({ kind: 'run-not-found' });
+    expect(produce).not.toHaveBeenCalled();
+  });
+
+  it('returns a run that is not interrupted as it is', async () => {
+    const { runStore, run } = interrupted([], { status: 'running' });
+    const { produce } = producer();
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    expect(await service.resume(ORG, suite.id, RUN, STARTER, produce)).toEqual({ kind: 'not-interrupted', run });
+    expect(produce).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no planned cases', { plan: null }],
+    ['no subject', { record: { subjectHash: null } }],
+    ['no dataset', { record: { datasetId: null } }],
+  ])('refuses a run with %s: its trials were supplied by its caller', async (_name, setup: { plan?: null; record?: Partial<EvalSuiteRun> }) => {
+    const { runStore } = interrupted([], setup.record);
+    if (setup.plan === null) vi.mocked(runStore.plannedCaseIds).mockReturnValue(null);
+    const { produce } = producer();
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    const refused = await service.resume(ORG, suite.id, RUN, STARTER, produce);
+    expect(refused).toMatchObject({ kind: 'not-resumable', reason: expect.stringMatching(/supplied by its caller/) });
+    expect(produce).not.toHaveBeenCalled();
+    expect(runStore.resumeRun).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['more trials than planned cases', [storedTrial(0), storedTrial(1), storedTrial(2), storedTrial(3, 'case-3')]],
+    ['a trial out of order', [storedTrial(1)]],
+    ['a trial of the right case at the wrong place', [storedTrial(1, 'case-0')]],
+    ['a trial of a case the run did not plan', [storedTrial(0, 'case-9')]],
+  ])('refuses a run whose graded trials do not follow its plan: %s', async (_name, graded) => {
+    const { runStore } = interrupted(graded);
+    const { produce } = producer();
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    expect(await service.resume(ORG, suite.id, RUN, STARTER, produce)).toEqual({ kind: 'not-resumable', reason: 'the trials the run graded do not follow its planned cases' });
+    expect(produce).not.toHaveBeenCalled();
+  });
+
+  it('resumes a run that graded every planned case, grading nothing more', async () => {
+    const { runStore } = interrupted([storedTrial(0), storedTrial(1), storedTrial(2)]);
+    const { factory, runner } = graderOf();
+    const { asked, produce } = producer();
+    const service = new EvalSuiteService(store, factory, reviews(), runStore);
+    const resumed = await service.resume(ORG, suite.id, RUN, STARTER, produce);
+    if (resumed.kind !== 'started') throw new Error(`not resumed: ${resumed.kind}`);
+    expect((await resumed.done).kind).toBe('success');
+    expect(asked[0]?.caseIds).toEqual([]);
+    expect(runner.run).not.toHaveBeenCalled();
+  });
+
+  it('refuses a run whose suite or version is gone', async () => {
+    const { produce } = producer();
+    for (const record of [{ suiteVersionId: 'version-gone' }]) {
+      const { runStore } = interrupted([], record);
+      const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+      expect(await service.resume(ORG, suite.id, RUN, STARTER, produce)).toEqual({ kind: 'not-resumable', reason: 'the suite version the run graded with no longer exists' });
+    }
+    const { runStore } = interrupted();
+    const noSuite: EvalSuiteStore = { ...store, findByIdInOrg: () => null };
+    const service = new EvalSuiteService(noSuite, graderOf().factory, reviews(), runStore);
+    expect(await service.resume(ORG, suite.id, RUN, STARTER, produce)).toEqual({ kind: 'not-resumable', reason: 'the suite version the run graded with no longer exists' });
+    expect(produce).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['without its vetoes', { results: [], weightedScore: 1, passed: true }],
+    ['with a grader whose evaluated flag is not a boolean', { results: [{ evaluated: 'yes' }], weightedScore: 1, passed: true, vetoedBy: [] }],
+  ])('refuses a run whose graded trials were recorded %s', async (_name, graderResult) => {
+    const { runStore } = interrupted([storedTrial(0, 'case-0', { graderResult })]);
+    const { produce } = producer();
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    expect(await service.resume(ORG, suite.id, RUN, STARTER, produce)).toMatchObject({ kind: 'not-resumable', reason: expect.stringMatching(/recorded without everything/) });
+    expect(produce).not.toHaveBeenCalled();
+  });
+
+  it('records a trial with no vetoes as vetoing nothing, so the run can be resumed from it', async () => {
+    const runStore = runStoreMock();
+    const { factory } = graderOf(async () => ({ results: [{ evaluated: true }], weightedScore: 1, passed: true }));
+    await started(new EvalSuiteService(store, factory, reviews(), runStore), [{ caseId: 'a', output: 'ok' }]).done;
+    expect(vi.mocked(runStore.addTrialResult).mock.calls[0]?.[0].graderResult).toStrictEqual({ results: [{ evaluated: true }], weightedScore: 1, passed: true, vetoedBy: [] });
+  });
+
+  it('stops an attempt whose trial the store refused, since a later attempt owns the run now, grading and ending nothing more', async () => {
+    const runStore = runStoreMock();
+    vi.mocked(runStore.addTrialResult).mockReturnValue(false);
+    vi.mocked(runStore.findRunInOrg).mockImplementation((id) => runRecord(id, 'running'));
+    const { factory, runner } = graderOf();
+    const run = started(new EvalSuiteService(store, factory, reviews(), runStore), [{ caseId: 'a', output: 'ok' }, { caseId: 'b', output: 'ok' }]);
+
+    expect(await run.done).toEqual({ kind: 'stopped', runId: run.runId, status: 'running' });
+    expect(runner.run).toHaveBeenCalledTimes(1);
+    expect(runStore.finishRun).not.toHaveBeenCalled();
+  });
+
+  it('reads back every optional field of a graded trial, and leaves out the ones it lacked', async () => {
+    const full = {
+      caseId: 'case-0', output: 'o', transcript: 't', finalState: { done: true }, referenceTranscript: 'r',
+      toolCalls: [{ tool: 'search', args: { q: 1 }, result: 'hit' }, { tool: 'noop', args: {} }],
+    };
+    const { runStore } = interrupted([storedTrial(0, 'case-0', {
+      trial: full, graderResult: { results: [{ evaluated: false, name: 'g' }, { name: 'h' }], weightedScore: 0.5, passed: false, vetoedBy: ['hard'] },
+    })]);
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    const resumed = await service.resume(ORG, suite.id, RUN, STARTER, async () => ({ kind: 'trials', trials: [] }));
+    if (resumed.kind !== 'started') throw new Error(`not resumed: ${resumed.kind}`);
+    const end = await resumed.done;
+    if (end.kind !== 'success') throw new Error(`resumed run ended ${end.kind}`);
+    expect(end.value.results[0]).toStrictEqual({
+      trial: full,
+      result: { results: [{ evaluated: false, name: 'g' }, { name: 'h' }], weightedScore: 0.5, passed: false, vetoedBy: ['hard'] },
+    });
+    expect(end.value.passed).toBe(false);
+  });
+
+  it('reports why the remaining trials could not be produced, and takes nothing back', async () => {
+    const { runStore } = interrupted();
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    expect(await service.resume(ORG, suite.id, RUN, STARTER, async () => ({ kind: 'unavailable', reason: 'the planned cases are gone' })))
+      .toEqual({ kind: 'not-resumable', reason: 'the planned cases are gone' });
+    expect(runStore.resumeRun).not.toHaveBeenCalled();
+  });
+
+  it('reports the run as it stands when another request resumed or ended it first', async () => {
+    const { runStore, run } = interrupted();
+    vi.mocked(runStore.resumeRun).mockReturnValue(null);
+    const { produce } = producer();
+    const service = new EvalSuiteService(store, graderOf().factory, reviews(), runStore);
+    const running = { ...run, status: 'running' as const };
+    vi.mocked(runStore.findRunInOrg).mockReturnValueOnce(run).mockReturnValueOnce(running);
+    expect(await service.resume(ORG, suite.id, RUN, STARTER, produce)).toEqual({ kind: 'not-interrupted', run: running });
+
+    vi.mocked(runStore.findRunInOrg).mockReturnValueOnce(run).mockReturnValueOnce(null);
+    expect(await service.resume(ORG, suite.id, RUN, STARTER, produce)).toEqual({ kind: 'run-not-found' });
   });
 });

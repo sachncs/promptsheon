@@ -74,6 +74,66 @@ export class SpendGatedModel extends Model<BaseModelConfig> {
   }
 }
 
+/**
+ * A Strands model whose calls stop when `signal` aborts, whoever built the
+ * agent that makes them. The signal is passed down as the call's
+ * `cancelSignal`, so a provider model that honours it closes its request;
+ * the call also rejects with the signal's reason at once, so a model that
+ * does not still frees its caller. A call made after the signal aborted is
+ * refused before it reaches the provider.
+ *
+ * Judges and other agents are built deep inside scorers that know nothing of
+ * the run they serve; binding the run's signal to the model they are given
+ * is what lets a cancelled run abort a judge call already in flight.
+ */
+export class SignalBoundModel extends Model<BaseModelConfig> {
+  constructor(private readonly inner: Model<BaseModelConfig>, private readonly signal: AbortSignal) {
+    super();
+  }
+
+  updateConfig(modelConfig: BaseModelConfig): void {
+    this.inner.updateConfig(modelConfig);
+  }
+
+  getConfig(): BaseModelConfig {
+    return this.inner.getConfig();
+  }
+
+  /** The wrapped provider's own model facts, which may override the shared ones. */
+  override get modelInfo(): ModelInfo {
+    return this.inner.modelInfo;
+  }
+
+  async *stream(messages: Message[], options?: StreamOptions): AsyncIterable<ModelStreamEvent> {
+    const { signal } = this;
+    signal.throwIfAborted();
+    const cancelSignal = options?.cancelSignal ? AbortSignal.any([options.cancelSignal, signal]) : signal;
+    const events = this.inner.stream(messages, { ...options, cancelSignal })[Symbol.asyncIterator]();
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    // Never left unhandled: the race below observes it, and after the call it may still settle.
+    aborted.catch(() => undefined);
+    let finished = false;
+    try {
+      for (;;) {
+        const next = await Promise.race([events.next(), aborted]);
+        if (next.done) {
+          finished = true;
+          return;
+        }
+        yield next.value;
+      }
+    } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+      // A call cut short still closes the provider's stream, which settles its spend; its rejection is the abort already reported.
+      if (!finished) void Promise.resolve(events.return?.()).catch(() => undefined);
+    }
+  }
+}
+
 /** Inputs of {@link meteredModelFactory}. */
 export interface MeteredModelFactoryOptions {
   config: AppConfig;
@@ -91,6 +151,11 @@ export interface MeteredModelFactoryOptions {
   modelId?: string;
   /** Told what each gated call cost; see {@link ModelSpendPolicy.onSpent}. */
   onSpent?: (costUsd: number) => void;
+  /**
+   * Stops every call of the models built, including one in flight, when it
+   * aborts: the operation the models serve was cancelled. See {@link SignalBoundModel}.
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -102,7 +167,7 @@ export interface MeteredModelFactoryOptions {
  * its own spend, which is how tests supply models over recorded exchanges.
  */
 export function meteredModelFactory(options: MeteredModelFactoryOptions): () => Model<BaseModelConfig> {
-  const { config, injected, spend, scope, multiTurn = false, maxTokens, modelId, onSpent } = options;
+  const { config, injected, spend, scope, multiTurn = false, maxTokens, modelId, onSpent, signal } = options;
   const override = maxTokens === undefined && modelId === undefined
     ? undefined
     : { provider: config.llm.defaultProvider, modelId: modelId ?? config.llm.defaultModel, ...(maxTokens === undefined ? {} : { maxTokens }) };
@@ -111,8 +176,11 @@ export function meteredModelFactory(options: MeteredModelFactoryOptions): () => 
     if (multiTurn) cacheConversation(model);
     return model;
   };
-  if (injected !== undefined && spend === undefined) return build;
-  return () => new SpendGatedModel(build(), { gate: spend, scope, ...(onSpent ? { onSpent } : {}) });
+  const gated = injected !== undefined && spend === undefined
+    ? build
+    : () => new SpendGatedModel(build(), { gate: spend, scope, ...(onSpent ? { onSpent } : {}) });
+  // Bound outside the gate, so a refused or aborted call never holds a reservation.
+  return signal ? () => new SignalBoundModel(gated(), signal) : gated;
 }
 
 /**

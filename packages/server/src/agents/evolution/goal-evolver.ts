@@ -661,12 +661,15 @@ export class GoalBasedEvolutionAgent {
     if (!plan) return null;
     const unbilled = this.deps.evaluationAgent;
     if (!unbilled) return null;
-    // Without a gate `billedTo` would refuse exactly what the unbilled agent already refuses.
-    const evaluation = this.deps.spend ? unbilled.billedTo(this.deps.spend, this.billingScope(context)) : unbilled;
+    const { signal } = context.options;
+    // Without a gate `billedTo` refuses exactly what the unbilled agent already refuses; it is still
+    // needed to bind the run's signal, so a cancel aborts a judge call in flight.
+    const evaluation = this.deps.spend || signal ? unbilled.billedTo(this.deps.spend, this.billingScope(context), undefined, signal) : unbilled;
 
     const outcomes: Array<{ testCase: LoadedCase; actual: string; score: number; heldOut: boolean }> = [];
     for (const [heldOut, group] of [[false, plan.train], [true, plan.holdout]] as const) {
       for (const testCase of group) {
+        signal?.throwIfAborted();
         const caseTrace = await this.executeCase(context, manifest, hash, executionId, testCase);
         toolUse.record(caseTrace);
         const { output: actual, toolCalls } = actualFromTrace(caseTrace);
@@ -678,6 +681,7 @@ export class GoalBasedEvolutionAgent {
           context: { manifestHash: hash, datasetCaseId: testCase.id },
           toolCalls,
         }, plan.scorer);
+        signal?.throwIfAborted();
         if (!result) throw new Error(`evaluation scorer returned no result: ${plan.scorer}`);
         outcomes.push({ testCase, actual, score: result.score, heldOut });
       }
@@ -837,9 +841,10 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     return { orgId: context.options.organizationId, capabilityId: GOAL_EVOLVER_CAPABILITY };
   }
 
-  /** Judge models for a goal-scored run, admitted by the spend gate and billed to the run. */
+  /** Judge models for a goal-scored run, admitted by the spend gate, billed to the run, and stopped with it. */
   private judgeModels(context: RunContext): () => Model {
-    return meteredModelFactory({ config: this.deps.config, injected: undefined, spend: this.deps.spend, scope: this.billingScope(context) });
+    const { signal } = context.options;
+    return meteredModelFactory({ config: this.deps.config, injected: undefined, spend: this.deps.spend, scope: this.billingScope(context), ...(signal ? { signal } : {}) });
   }
 
   private async callReviser(context: RunContext, prompt: string): Promise<Revision> {
@@ -847,11 +852,13 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     context.meter.ensureCanSpend(estimate);
     // A fresh agent per call: a shared agent would carry one run's conversation into the next.
     const { reviserModel } = this.deps;
+    const { signal } = context.options;
     const model = meteredModelFactory({
       config: this.deps.config,
       injected: reviserModel ? () => reviserModel : undefined,
       spend: this.deps.spend,
       scope: this.billingScope(context),
+      ...(signal ? { signal } : {}),
     })();
     const agent = new Agent({
       id: 'goalRevisioner',
@@ -874,7 +881,7 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
       usage ? computeCostUsd(this.deps.config.llm.defaultModel, usage) : undefined;
     let result;
     try {
-      result = await invokeAgent(agent, prompt, { role: 'reviser' });
+      result = await invokeAgent(agent, prompt, { role: 'reviser', ...(signal ? { cancelSignal: signal } : {}) });
     } catch (e) {
       // A refused or cut-off answer was still paid for.
       if (e instanceof ModelRefusedError || e instanceof ModelTruncatedError) {
@@ -889,6 +896,8 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
       throw costCapRefusalOf(e) ?? e;
     }
     context.meter.record(measuredCost(result.metrics?.accumulatedUsage) ?? estimate);
+    // Strands ends a cancelled call with a normal-looking result, so the cancel is checked rather than inferred.
+    signal?.throwIfAborted();
     const parsed = RevisionSchema.safeParse(result.structuredOutput);
     if (!parsed.success) throw new Error(`reviser returned an invalid revision: ${parsed.error.message}`, { cause: parsed.error });
     return parsed.data;

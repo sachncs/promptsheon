@@ -201,6 +201,12 @@ export class EvalRepo {
     return this.db.transaction(() => ids.reduce((alive, id) => beat.run(at, id).changes > 0 || alive, false))();
   }
 
+  /** Whether any of the runs among `ids` still runs; a read, cheap enough to check every second. */
+  anyRunRunning(ids: readonly string[]): boolean {
+    const running = this.db.prepare(`SELECT 1 FROM eval_runs WHERE id = ? AND status = 'running'`);
+    return ids.some((id) => running.get(id) !== undefined);
+  }
+
   /**
    * The running release-sourced runs of a release: the datasets of its
    * evaluation still in progress.

@@ -92,8 +92,9 @@ export function registerEvalRoutes(
   spend?: SpendGate,
   background: BackgroundEvalRuns = new BackgroundEvalRuns(),
 ) {
-  const billedAgent = (organizationId: string | undefined): EvaluationAgent =>
-    evalAgent.billedTo(spend, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY });
+  /** The judges of one run, billed to its organization; with `signal`, they stop when the run does, a call in flight included. */
+  const billedAgent = (organizationId: string | undefined, signal?: AbortSignal): EvaluationAgent =>
+    evalAgent.billedTo(spend, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, undefined, signal);
 
   app.get('/api/eval-runs', async (request, reply) => {
     const organizationId = organizationIdOf(request);
@@ -190,7 +191,7 @@ export function registerEvalRoutes(
     const score = async (signal: AbortSignal): Promise<ExternalRunEnd> => {
       let result: EvalRun;
       try {
-        result = await billedAgent(organizationId).runEval(
+        result = await billedAgent(organizationId, signal).runEval(
           claimed,
           cases,
           getActual(signal),
@@ -222,7 +223,9 @@ export function registerEvalRoutes(
       // Null when the run was cancelled after its last case: the cancel stands.
       return ended ? { kind: 'completed', run: ended } : { kind: 'stopped', run: repo.findRunById(claimed.id) };
     };
-    const done = background.launch({ key, organizationId, heartbeat: () => repo.heartbeatRuns([claimed.id]), work: score });
+    const done = background.launch({
+      key, organizationId, heartbeat: () => repo.heartbeatRuns([claimed.id]), running: () => repo.anyRunRunning([claimed.id]), work: score,
+    });
 
     if (prefersRespondAsync(request)) {
       return reply.code(202).header('location', `/api/eval-runs/${claimed.id}`).send({ run: claimed });

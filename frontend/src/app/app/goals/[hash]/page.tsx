@@ -2,16 +2,75 @@
 
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, History } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, History, Square } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
-import { goalsApi, type GoalDetail } from '@/lib/api';
+import { goalsApi, type GoalDetail, type GoalEvolutionRun } from '@/lib/api';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
-import { StatusPill } from '@/components/brand/status-pill';
+import { StatusPill, type StatusKind } from '@/components/brand/status-pill';
 import { HashChip } from '@/components/brand/hash-chip';
 import { QueryError } from '@/components/brand/query-error';
+import { Button } from '@/components/ui/button';
+import { getErrorMessage } from '@/lib/errors';
 import { formatUsd } from '@/lib/utils';
+
+/** How often to re-read an evolution that has not ended. */
+const EVOLUTION_REFRESH_MS = 3000;
+
+/** States in which an evolution may still spend, so it can be cancelled. */
+const UNFINISHED: ReadonlySet<GoalEvolutionRun['state']> = new Set(['queued', 'running', 'paused', 'partially-completed']);
+
+const EVOLUTION_KIND: Record<GoalEvolutionRun['state'], StatusKind> = {
+  queued: 'pending',
+  running: 'pending',
+  paused: 'warning',
+  'partially-completed': 'warning',
+  completed: 'active',
+  failed: 'error',
+  cancelled: 'neutral',
+  'timed-out': 'error',
+};
+
+/** The manifest's newest evolution, with a Cancel button while it may still spend. */
+function CurrentEvolution({ hash }: { hash: string }) {
+  const queryClient = useQueryClient();
+  const evolution = useQuery({
+    queryKey: ['goal', hash, 'evolution'],
+    queryFn: () => goalsApi.latestEvolution(hash),
+    refetchInterval: (query) => (query.state.data && UNFINISHED.has(query.state.data.state) ? EVOLUTION_REFRESH_MS : false),
+  });
+  const cancel = useMutation({
+    mutationFn: (jobId: string) => goalsApi.cancelEvolution(hash, jobId),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['goal', hash] }),
+  });
+
+  if (evolution.isError) return <QueryError message={evolution.error} onRetry={() => void evolution.refetch()} />;
+  const run = evolution.data;
+  if (!run) return null;
+
+  return (
+    <section aria-label="Current evolution">
+      <Surface>
+        <SurfaceHeader
+          title="Current evolution"
+          description={`Started ${new Date(run.createdAt).toLocaleString()}${run.startedBy ? ` by ${run.startedBy}` : ''}. The member who started it, or an admin, may cancel it; it stops within about a second.`}
+        />
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <StatusPill kind={EVOLUTION_KIND[run.state]} label={run.state} />
+          {UNFINISHED.has(run.state) && (
+            <Button size="sm" variant="outline" onClick={() => cancel.mutate(run.jobId)} disabled={cancel.isPending}>
+              <Square className="mr-1.5 size-3.5" />
+              {cancel.isPending ? 'Cancelling…' : 'Cancel evolution'}
+            </Button>
+          )}
+          {run.error && <p className="text-xs text-text-muted">{run.error}</p>}
+          {cancel.isError && <p role="alert" className="text-xs text-destructive">{getErrorMessage(cancel.error)}</p>}
+        </div>
+      </Surface>
+    </section>
+  );
+}
 
 export default function GoalDetailPage() {
   const session = useRequireSession();
@@ -45,6 +104,8 @@ export default function GoalDetailPage() {
         subtitle="Drill-down into one goal-based evolution run. The path of best score, the iteration history, and the manifests that mattered."
         actions={data?.bestManifestHash ? <HashChip hash={data.bestManifestHash} /> : undefined}
       />
+
+      {hash && <CurrentEvolution hash={hash} />}
 
       {goal.isError ? (
         <QueryError message={goal.error} onRetry={() => void goal.refetch()} />

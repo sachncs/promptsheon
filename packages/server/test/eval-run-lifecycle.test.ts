@@ -32,6 +32,9 @@ import { seedCapability } from './application/release-fixtures.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildLeafManifest } from './helpers/manifest.js';
 import { testOrgContext } from './helpers/org-context.js';
+import { HangingModel } from './helpers/hanging-model.js';
+import { strandsJudgeTransport } from '../src/evaluation/judge.js';
+import { meteredModelFactory } from '../src/agents/spend-gated-model.js';
 
 const MIGRATIONS = fileURLToPath(new URL('../../shared/db/migrations/', import.meta.url));
 const ORG = 'org-1';
@@ -291,6 +294,41 @@ describe('evaluation runs in the background', () => {
       expect(grader.graded).toEqual(['c1']);
     });
 
+    it('stops a run another server cancelled within one cancel check, aborting the judge call in flight, without waiting for the heartbeat', async () => {
+      const CHECK_MS = 20;
+      // The heartbeat would take a minute: only the cancel check can stop the run in time.
+      const checking = new BackgroundEvalRuns({ heartbeatMs: 60_000, cancelCheckMs: CHECK_MS, maxPerOrganization: 8 });
+      const judge = new HangingModel();
+      // Graders whose judge runs on a model bound to the run's signal, as the server's rubric graders are.
+      const judged: GraderFactory = {
+        create: (_specs, _organizationId, signal) => ({
+          run: async () => {
+            const transport = strandsJudgeTransport(meteredModelFactory({
+              config: buildTestConfig(), injected: () => judge, spend: undefined, scope: { orgId: ORG, capabilityId: 'judge' }, ...(signal ? { signal } : {}),
+            }));
+            await transport('grade it', '{}');
+            return { results: [{ evaluated: true }], weightedScore: 1, passed: true };
+          },
+        }),
+      };
+      const service = new EvalSuiteService(suites, judged, new HumanReviewRepo(db), suites, undefined, checking);
+      const started = service.start(suiteId, ORG, { trials, startedBy: 'u-starter' });
+      if (started.kind !== 'started') throw new Error('run did not start');
+      await until(() => judge.calls === 1);
+
+      // Another server over the same database records the cancel; this one reads it at its next check.
+      const cancelledAt = performance.now();
+      new EvalSuiteService(suites, grader, new HumanReviewRepo(db), suites, undefined, new BackgroundEvalRuns())
+        .cancel(ORG, started.runId, { userId: 'u-admin', admin: true });
+      expect(await started.done).toEqual({ kind: 'stopped', runId: started.runId, status: 'cancelled' });
+      const stoppedAfterMs = performance.now() - cancelledAt;
+
+      expect(judge.signals[0]?.aborted).toBe(true);
+      expect(judge.calls).toBe(1);
+      expect(stoppedAfterMs).toBeLessThan(CHECK_MS * 10);
+      await checking.stop();
+    });
+
     it('limits how many runs one organization may have working at once', async () => {
       const small = new BackgroundEvalRuns({ heartbeatMs: 1_000, maxPerOrganization: 1 });
       const service = new EvalSuiteService(suites, grader, new HumanReviewRepo(db), suites, undefined, small);
@@ -405,6 +443,36 @@ describe('evaluation runs in the background', () => {
       await app.close();
     });
 
+    it('stops an evaluation another server cancelled within one cancel check, without waiting for the heartbeat', async () => {
+      const CHECK_MS = 20;
+      const executor = new StallingExecutor();
+      const checking = new BackgroundEvalRuns({ heartbeatMs: 60_000, cancelCheckMs: CHECK_MS, maxPerOrganization: 8 });
+      const runner = new ReleaseEvaluationRunner({
+        findReleaseInOrg: (id, org) => new ReleaseRepo(db).findByIdInOrg(id, org),
+        findDatasetsForCapabilityInOrg: (capabilityId, org) => datasets.findByCapabilityIdInOrg(capabilityId, org),
+        findCases: (id) => datasets.findCases(id),
+        startReleaseRuns: (data, org) => evals.startReleaseRuns(data, org),
+        updateRun: (id, data) => evals.updateRun(id, data),
+        addResult: (data) => evals.addResult(data),
+        endRuns: (ids, status, error) => evals.endRuns(ids, status, error),
+        heartbeatRuns: (ids) => evals.heartbeatRuns(ids),
+        anyRunRunning: (ids) => evals.anyRunRunning(ids),
+      }, () => new EvaluationAgent(buildTestConfig()), executor, checking);
+      const started = runner.start(releaseId, ORG, 'u-starter');
+      if (started.kind !== 'started') throw new Error('evaluation did not start');
+      await until(() => executor.started.length === 1);
+
+      // Another server ends the runs; this one reads that at its next check and aborts the case in flight.
+      const cancelledAt = performance.now();
+      evals.endRuns(started.runs.map((run) => run.id), 'cancelled', 'cancelled by u-admin');
+      expect(await started.done).toMatchObject({ kind: 'stopped' });
+      const stoppedAfterMs = performance.now() - cancelledAt;
+
+      expect(executor.aborted).toHaveLength(1);
+      expect(stoppedAfterMs).toBeLessThan(CHECK_MS * 10);
+      await checking.stop();
+    });
+
     it('ends an evaluation its server stops as interrupted, after which the release can be evaluated again', async () => {
       const executor = new StallingExecutor();
       const background = new BackgroundEvalRuns();
@@ -483,6 +551,54 @@ describe('evaluation runs in the background', () => {
       const cancelled = await app.inject({ method: 'POST', url: `/api/eval-runs/${run.id}/cancel` });
       expect(cancelled.json().run).toMatchObject({ status: 'cancelled' });
       await background.idle();
+      expect(evals.findRunById(run.id)).toMatchObject({ status: 'cancelled' });
+      expect(evals.findResultsByRunId(run.id)).toEqual([]);
+      await app.close();
+    });
+  });
+
+  describe('external runs cancelled on another server', () => {
+    let endpoint: Server;
+    let url: string;
+    let received: number;
+    let aborted: number;
+
+    beforeEach(async () => {
+      received = 0;
+      aborted = 0;
+      // The endpoint never answers: the case is in flight until the run's signal aborts the request.
+      endpoint = createServer((request) => {
+        received += 1;
+        request.on('close', () => { aborted += 1; });
+      });
+      await new Promise<void>((listening) => endpoint.listen(0, '127.0.0.1', () => listening()));
+      url = `http://127.0.0.1:${(endpoint.address() as AddressInfo).port}/actual`;
+    });
+
+    afterEach(async () => {
+      endpoint.closeAllConnections();
+      await new Promise((closed) => endpoint.close(closed));
+    });
+
+    it('stops within one cancel check, aborting the case in flight, without waiting for the heartbeat', async () => {
+      const CHECK_MS = 20;
+      const background = new BackgroundEvalRuns({ heartbeatMs: 60_000, cancelCheckMs: CHECK_MS });
+      const app = await appWith({ service: new EvalSuiteService(suites, new GatedGrader(), new HumanReviewRepo(db)), background });
+      const releaseId = new ReleaseRepo(db).create({
+        capabilityId: 'cap-1', capabilityVersion: 1, capabilityVersionId: null, manifest: '{}', environment: 'dev', createdBy: 'api', canaryPercent: 0,
+      }).id;
+      const run = evals.createRun({ releaseId, datasetId, scorer: 'deterministic' }, ORG)!;
+      expect((await app.inject({ method: 'POST', url: '/api/eval/run', headers: ASYNC, payload: { evalRunId: run.id, getActualUrl: url } })).statusCode).toBe(202);
+      await until(() => received === 1);
+
+      const cancelledAt = performance.now();
+      evals.endRuns([run.id], 'cancelled', 'cancelled by u-admin');
+      await background.idle();
+      const stoppedAfterMs = performance.now() - cancelledAt;
+
+      expect(stoppedAfterMs).toBeLessThan(CHECK_MS * 10);
+      await until(() => aborted === 1);
+      expect(received).toBe(1);
       expect(evals.findRunById(run.id)).toMatchObject({ status: 'cancelled' });
       expect(evals.findResultsByRunId(run.id)).toEqual([]);
       await app.close();

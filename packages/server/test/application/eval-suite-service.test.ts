@@ -64,6 +64,7 @@ function runStoreMock(): EvalSuiteRunStore {
     cancelRun: vi.fn(() => true),
     interruptRun: vi.fn(() => true),
     heartbeatRun: vi.fn(() => true),
+    isRunRunning: vi.fn(() => true),
     findRunInOrg: vi.fn(() => null),
     resumeRun: vi.fn(() => null),
     plannedCaseIds: vi.fn(() => null),

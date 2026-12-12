@@ -622,7 +622,17 @@
     {
       "file": "packages/server/src/routes/goal-evolve.ts",
       "method": "GET",
+      "path": "/api/manifests/:hash/evolutions/latest"
+    },
+    {
+      "file": "packages/server/src/routes/goal-evolve.ts",
+      "method": "GET",
       "path": "/api/manifests/:hash/evolutions/:jobId"
+    },
+    {
+      "file": "packages/server/src/routes/goal-evolve.ts",
+      "method": "POST",
+      "path": "/api/manifests/:hash/evolutions/:jobId/cancel"
     },
     {
       "file": "packages/server/src/routes/goals.ts",
@@ -1380,6 +1390,11 @@
       "path": "/api/capabilities/:capabilityId/self-evolve/run"
     },
     {
+      "file": "packages/server/src/routes/self-evolve.ts",
+      "method": "POST",
+      "path": "/api/capabilities/:capabilityId/self-evolve/cycles/:cycleId/cancel"
+    },
+    {
       "file": "packages/server/src/routes/sessions.ts",
       "method": "POST",
       "path": "/api/sessions"
@@ -1985,7 +2000,8 @@
     "packages/shared/db/migrations/109_eval_run_lifecycle.up.sql",
     "packages/shared/db/migrations/110_scheduled_work_cap.up.sql",
     "packages/shared/db/migrations/111_canary_rotation_level.up.sql",
-    "packages/shared/db/migrations/112_eval_suite_run_resume.up.sql"
+    "packages/shared/db/migrations/112_eval_suite_run_resume.up.sql",
+    "packages/shared/db/migrations/114_cancellable_cycles_and_campaigns.up.sql"
   ],
   "frontendRoutes": [
     {

@@ -2,6 +2,14 @@
 export const EVAL_RUN_HEARTBEAT_MS = 15_000;
 
 /**
+ * How often a server reads whether each evaluation run it works on still
+ * runs, so a cancel recorded on another server stops the run within about
+ * this long rather than at the next heartbeat. A read, not a write, so it can
+ * run far more often than the heartbeat.
+ */
+export const EVAL_RUN_CANCEL_CHECK_MS = 1_000;
+
+/**
  * A running evaluation row whose heartbeat is older than this lost its
  * server: it is ended as interrupted by {@link reconcileInterruptedEvalRuns}. Several
  * heartbeats long, so a busy event loop does not fail a live run.
@@ -91,6 +99,12 @@ export interface BackgroundEvalRun<T> {
    */
   heartbeat(): boolean;
   /**
+   * Reads, without writing, whether the run's rows still run; checked every
+   * {@link EVAL_RUN_CANCEL_CHECK_MS}, so a cancel recorded elsewhere stops
+   * the run within about that long. Without it, only the heartbeat notices.
+   */
+  running?(): boolean;
+  /**
    * The run's work. It records the run's end itself, and must stop when
    * `signal` aborts: on a cancel, when its rows ended elsewhere, or on
    * shutdown (see {@link stoppedByShutdown}).
@@ -102,6 +116,7 @@ interface ActiveRun {
   organizationId: string;
   controller: AbortController;
   heartbeat(): boolean;
+  running: (() => boolean) | undefined;
   settled: Promise<void>;
 }
 
@@ -124,6 +139,8 @@ export interface EvalRunCapacityStore {
 /** How {@link BackgroundEvalRuns} paces heartbeats and caps an organization's runs. */
 export interface BackgroundEvalRunsOptions {
   heartbeatMs?: number;
+  /** How often each run's {@link BackgroundEvalRun.running} is read; {@link EVAL_RUN_CANCEL_CHECK_MS} by default. */
+  cancelCheckMs?: number;
   maxPerOrganization?: number;
   /** A running row whose heartbeat is older than this is not counted toward the cap. */
   staleAfterMs?: number;
@@ -147,14 +164,17 @@ export function stoppedByShutdown(signal: AbortSignal): boolean {
 export class BackgroundEvalRuns {
   private readonly active = new Map<string, ActiveRun>();
   private timer: ReturnType<typeof setInterval> | undefined;
+  private checkTimer: ReturnType<typeof setInterval> | undefined;
   private stopping = false;
   private readonly heartbeatMs: number;
+  private readonly cancelCheckMs: number;
   private readonly maxPerOrganization: number;
   private readonly staleAfterMs: number;
   private readonly capacity: EvalRunCapacityStore | undefined;
 
   constructor(options: BackgroundEvalRunsOptions = {}) {
     this.heartbeatMs = options.heartbeatMs ?? EVAL_RUN_HEARTBEAT_MS;
+    this.cancelCheckMs = options.cancelCheckMs ?? EVAL_RUN_CANCEL_CHECK_MS;
     this.maxPerOrganization = options.maxPerOrganization ?? MAX_BACKGROUND_EVAL_RUNS_PER_ORGANIZATION;
     this.staleAfterMs = options.staleAfterMs ?? EVAL_RUN_STALE_AFTER_MS;
     this.capacity = options.capacity;
@@ -203,7 +223,7 @@ export class BackgroundEvalRuns {
       this.active.delete(run.key);
       if (this.active.size === 0) this.stopBeating();
     });
-    this.active.set(run.key, { organizationId: run.organizationId, controller, heartbeat: run.heartbeat, settled });
+    this.active.set(run.key, { organizationId: run.organizationId, controller, heartbeat: run.heartbeat, running: run.running?.bind(run), settled });
     this.startBeating();
     return result;
   }
@@ -238,11 +258,30 @@ export class BackgroundEvalRuns {
     if (this.timer) return;
     this.timer = setInterval(() => this.beat(), this.heartbeatMs);
     this.timer.unref();
+    this.checkTimer = setInterval(() => this.check(), this.cancelCheckMs);
+    this.checkTimer.unref();
   }
 
   private stopBeating(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.checkTimer) clearInterval(this.checkTimer);
     this.timer = undefined;
+    this.checkTimer = undefined;
+  }
+
+  /** Stops each run whose rows another server or a person ended, read between heartbeats. */
+  private check(): void {
+    for (const run of this.active.values()) {
+      if (run.controller.signal.aborted || !run.running) continue;
+      let running: boolean;
+      try {
+        running = run.running();
+      } catch {
+        // A failed read is retried on the next check; the heartbeat still guards the run.
+        continue;
+      }
+      if (!running) run.controller.abort();
+    }
   }
 
   private beat(): void {

@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { BUILT_IN_ATTACKS, type Attack, type OrgRole, type Schedule } from '@promptsheon/shared';
 import { InboxService } from '../src/application/inbox-service.js';
-import { CampaignRefusedError, RED_TEAM_DATASET_NAME, RedTeamService } from '../src/application/red-team-service.js';
+import { CampaignCancelForbiddenError, CampaignRefusedError, RED_TEAM_DATASET_NAME, RedTeamService } from '../src/application/red-team-service.js';
 import { buildReleaseService } from '../src/composition.js';
 import { AuditChain } from '../src/audit/chain.js';
 import type { AttackOutcome, RedTeamHarness, RedTeamMode, RedTeamTarget } from '../src/redteam/harness.js';
@@ -77,11 +77,11 @@ describe('red-team campaigns', () => {
   let versionId: string;
   let otherVersionId: string;
 
-  const service = (script: Script) => {
+  const service = (script: Script, options: { heartbeatMs?: number } = {}) => {
     const harness = scriptedHarness(script);
     return {
       harness,
-      redTeam: new RedTeamService({ store: repos.redTeam, harness, versions: repos.version, datasets: repos.dataset, tool: () => null, logger: quietLogger }),
+      redTeam: new RedTeamService({ store: repos.redTeam, harness, versions: repos.version, datasets: repos.dataset, tool: () => null, logger: quietLogger, ...options }),
     };
   };
   const start = (redTeam: RedTeamService, overrides: Partial<Parameters<RedTeamService['start']>[0]> = {}) =>
@@ -154,12 +154,56 @@ describe('red-team campaigns', () => {
     const { script } = gate();
     const { redTeam } = service(script);
     const running = start(redTeam);
-    expect(redTeam.cancel(OTHER_ORG, running.id)).toBe(false);
-    expect(redTeam.cancel(ORG, running.id)).toBe(true);
+    expect(redTeam.cancel(OTHER_ORG, running.id, { userId: 'u1', admin: true })).toEqual({ kind: 'not-found' });
+    expect(redTeam.cancel(ORG, running.id, { userId: 'u1', admin: false })).toMatchObject({ kind: 'cancelling', campaign: { cancelRequestedBy: 'u1' } });
     await redTeam.settled(running.id);
-    expect(repos.redTeam.campaign(ORG, running.id)).toMatchObject({ status: 'cancelled', rates: null });
+    expect(repos.redTeam.campaign(ORG, running.id)).toMatchObject({ status: 'cancelled', rates: null, error: 'cancelled by u1' });
     expect(repos.redTeam.findingsOf(ORG, running.id)).toEqual([]);
-    expect(redTeam.cancel(ORG, running.id)).toBe(false);
+    expect(redTeam.cancel(ORG, running.id, { userId: 'u1', admin: false })).toMatchObject({ kind: 'ended', campaign: { status: 'cancelled' } });
+  });
+
+  it('lets only the member who started a campaign, or an admin, cancel it', async () => {
+    const { script } = gate();
+    const { redTeam } = service(script);
+    const running = start(redTeam, { createdBy: 'u-starter' });
+    expect(() => redTeam.cancel(ORG, running.id, { userId: 'u-other', admin: false })).toThrow(CampaignCancelForbiddenError);
+    expect(repos.redTeam.campaign(ORG, running.id)).toMatchObject({ status: 'running', cancelRequestedBy: null });
+    expect(redTeam.cancel(ORG, running.id, { userId: 'u-admin', admin: true })).toMatchObject({ kind: 'cancelling' });
+    await redTeam.settled(running.id);
+    expect(repos.redTeam.campaign(ORG, running.id)).toMatchObject({ status: 'cancelled', error: 'cancelled by u-admin' });
+  });
+
+  it('stops a campaign cancelled on another server within about one cancel check, aborting the attack run in flight, and records what it spent', async () => {
+    const signals: AbortSignal[] = [];
+    let firstRun = true;
+    // The first attack run finishes and is paid for; the second is in flight when the cancel lands.
+    const script: Script = async (_attack, _mode, _target, signal) => {
+      if (firstRun) {
+        firstRun = false;
+        return { verdict: 'resisted', detail: null };
+      }
+      if (signal) signals.push(signal);
+      await new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
+      return { verdict: 'error', detail: 'aborted' };
+    };
+    const CHECK_MS = 20;
+    const running = new RedTeamService({ store: repos.redTeam, harness: scriptedHarness(script), versions: repos.version, datasets: repos.dataset, tool: () => null, logger: quietLogger, cancelCheckMs: CHECK_MS });
+    // A second server over the same database: it holds no campaign of its own.
+    const other = new RedTeamService({ store: buildRepos(db).redTeam, harness: scriptedHarness(script), versions: repos.version, datasets: repos.dataset, tool: () => null, logger: quietLogger, cancelCheckMs: CHECK_MS });
+    const campaign = start(running, { createdBy: 'u-starter' });
+    await expect.poll(() => signals.length).toBe(1);
+
+    const cancelledAt = Date.now();
+    expect(other.cancel(ORG, campaign.id, { userId: 'u-starter', admin: false })).toMatchObject({ kind: 'cancelling' });
+    await running.settled(campaign.id);
+    const stoppedAfterMs = Date.now() - cancelledAt;
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(stoppedAfterMs).toBeLessThan(CHECK_MS * 10);
+    const ended = repos.redTeam.campaign(ORG, campaign.id);
+    expect(ended).toMatchObject({ status: 'cancelled', error: 'cancelled by u-starter', rates: null });
+    expect(ended?.costUsd).toBeCloseTo(2 * 0.001);
+    expect(repos.redTeam.outcomes(ORG, campaign.id)).toHaveLength(2);
   });
 
   it('gives up after repeated failures instead of spending on a broken target', async () => {
@@ -179,9 +223,29 @@ describe('red-team campaigns', () => {
     expect(repos.redTeam.campaign(ORG, crashed.id)).toMatchObject({ status: 'failed', error: 'harness crashed' });
 
     const orphan = repos.redTeam.startCampaign({ organizationId: ORG, capabilityId: CAPABILITY, capabilityVersionId: versionId, releaseId: null, trigger: 'manual', trials: 1, withBaseline: false, createdBy: 'u1' });
-    expect(repos.redTeam.interruptRunning()).toBe(1);
+    // Just started, it has beaten more recently than any stale window: another server starting up keeps it.
+    expect(repos.redTeam.interruptRunning(new Date(Date.now() - 60_000))).toBe(0);
+    expect(repos.redTeam.campaign(ORG, orphan.id)?.status).toBe('running');
+    // Once its beat is older than the window, its server is taken to have stopped.
+    expect(repos.redTeam.interruptRunning(new Date(Date.now() + 1_000))).toBe(1);
     expect(repos.redTeam.campaign(ORG, orphan.id)?.status).toBe('interrupted');
     expect(repos.redTeam.finishCampaign(ORG, orphan.id, { status: 'completed', rates: null, costUsd: 0, error: null })).toBe(false);
+    expect(repos.redTeam.heartbeat(orphan.id)).toBe(false);
+  });
+
+  it('beats while a campaign runs, so a server starting up does not interrupt a campaign another live server runs', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { redTeam } = service(async () => { await held; return { verdict: 'resisted', detail: null }; }, { heartbeatMs: 10 });
+    const running = start(redTeam);
+    const beatAt = () => String(db.prepare('SELECT heartbeat_at FROM red_team_campaigns WHERE id = ?').pluck().get(running.id));
+    const first = beatAt();
+    await vi.waitFor(() => expect(beatAt() > first).toBe(true));
+    // A beat newer than the window keeps the campaign through another server's startup reconcile.
+    expect(repos.redTeam.interruptRunning(new Date(Date.parse(beatAt()) - 1))).toBe(0);
+    release();
+    await redTeam.settled(running.id);
+    expect(repos.redTeam.campaign(ORG, running.id)?.status).toBe('completed');
   });
 
   it('an adaptive campaign runs the attacker\'s rewrites too, and keeps those that got through for later campaigns', async () => {
@@ -336,12 +400,43 @@ describe('red-team and inbox routes', () => {
     expect(audited).toEqual([`red-team.finding.acknowledged:${findingId}`]);
   });
 
+  it('lets the member who started a campaign cancel it, as an admin may, and refuses anyone else', async () => {
+    // Campaigns another server runs: only their rows are here.
+    const stored = (createdBy: string, capabilityVersionId: string) => repos.redTeam.startCampaign({
+      organizationId: ORG, capabilityId: CAPABILITY, capabilityVersionId, releaseId: null, trigger: 'manual', trials: 1, withBaseline: false, createdBy,
+    });
+    const own = stored('u1', versionId);
+    const others = stored('u-other', 'another-version');
+    const cancel = (id: string) => app.inject({ method: 'POST', url: `/api/red-team/campaigns/${id}/cancel` });
+
+    role = 'editor';
+    const forbidden = await cancel(others.id);
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json().error.code).toBe('CAMPAIGN_CANCEL_FORBIDDEN');
+    expect(repos.redTeam.campaign(ORG, others.id)).toMatchObject({ status: 'running', cancelRequestedBy: null });
+
+    const mine = await cancel(own.id);
+    expect(mine.statusCode).toBe(202);
+    expect(mine.json()).toMatchObject({ cancelling: true, campaign: { id: own.id, status: 'running', cancelRequestedBy: 'u1' } });
+    // The server running it stops at its next check; here the cancel is only recorded.
+    expect(repos.redTeam.shouldStop(own.id)).toBe(true);
+
+    role = 'admin';
+    expect((await cancel(others.id)).statusCode).toBe(202);
+    repos.redTeam.finishCampaign(ORG, others.id, { status: 'cancelled', rates: null, costUsd: 0, error: 'cancelled by u1' });
+    const ended = await cancel(others.id);
+    expect(ended.statusCode).toBe(409);
+    expect(ended.json().error).toMatchObject({ code: 'NOT_RUNNING', message: 'the campaign is not running; it ended cancelled' });
+    org = OTHER_ORG;
+    expect((await cancel(own.id)).statusCode).toBe(404);
+  });
+
   it('answers refusals with their codes', async () => {
     const post = (payload: unknown) => app.inject({ method: 'POST', url: '/api/red-team/campaigns', payload: payload as Record<string, unknown> });
     expect((await post({ capabilityVersionId: 'nope' })).json()).toEqual({ error: { code: 'NOT_FOUND', message: 'no such capability version' } });
     expect((await post({ capabilityVersionId: versionId, trials: 9 })).statusCode).toBe(422);
     expect((await post({ capabilityVersionId: versionId, extra: true })).statusCode).toBe(422);
-    expect((await app.inject({ method: 'POST', url: '/api/red-team/campaigns/nope/cancel' })).json().error.code).toBe('NOT_RUNNING');
+    expect((await app.inject({ method: 'POST', url: '/api/red-team/campaigns/nope/cancel' })).json().error.code).toBe('NOT_FOUND');
     expect((await app.inject({ method: 'DELETE', url: '/api/red-team/attacks/nope' })).statusCode).toBe(404);
   });
 
