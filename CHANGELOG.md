@@ -185,6 +185,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A playground endpoint URL carrying a query or fragment (such as
+  `?api-key=…`) is no longer kept in plain text: the whole URL is sealed with
+  the endpoint key while the job may run and erased with it once it ends,
+  leaving only the origin and path. The persistent LLM response cache keeps
+  only an endpoint's origin and path too. Migration 121 erases sealed keys and
+  URLs, and any query kept in plain text, from jobs that had already ended and
+  from cached responses.
+- Rotating the vault key (`POST /api/vault/keys/rotate`) no longer leaves
+  stored secrets unreadable: each secret records the key that sealed it and is
+  re-encrypted by the rotation. Secrets stored before this are still read and
+  move on the next rotation. `GET /api/vault/secrets` shows the key's
+  fingerprint rather than a hash of the secret's value.
 - The evidence timeline's "Load older records" paged by timestamp and could skip
   records sharing one across a page break; it now pages by the server's cursor.
 - Evidence and compliance events a brief database lock refused were dropped;

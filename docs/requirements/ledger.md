@@ -12,10 +12,10 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (41 fully evidenced, 25 with known gaps)
-- Endpoints exercised: 291 of 360
+- Endpoints exercised: 294 of 360
 - Pages with a journey: 63 of 83
-- Known gaps: 89
-- Test files: 318; journey files: 29; eval reports cited: 8
+- Known gaps: 86
+- Test files: 319; journey files: 29; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -33,7 +33,7 @@ and must exist.
 | [REQ-USER-QUOTAS](#req-user-quotas) | evidenced | 4/4 | 1 | 1 | 0 | 0 |
 | [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 2/4 | 2 | 0 | 0 | 3 |
-| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 1/9 | 0 | 4 | 0 | 8 |
+| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 4/9 | 1 | 4 | 0 | 5 |
 | [REQ-RETENTION](#req-retention) | partial | 0/3 | 2 | 2 | 0 | 3 |
 | [REQ-SIGNING](#req-signing) | partial | 3/6 | 1 | 2 | 0 | 3 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 6 | 5 | 0 | 0 |
@@ -280,10 +280,7 @@ Secrets are stored in the vault with key rotation, organization data is exported
 
 Status: **partial**
 
-- `api:vault` in `packages/server/src/routes/vault.ts`: 0 tests, 1 journeys
-  - no evidence: `GET /api/vault/secrets`
-  - no evidence: `GET /api/vault/keys`
-  - no evidence: `POST /api/vault/keys/rotate`
+- `api:vault` in `packages/server/src/routes/vault.ts`: 1 tests, 1 journeys
   - no evidence: `POST /api/orgs/:id/export`
   - no evidence: `POST /api/orgs/:id/purge`
   - no evidence: `POST /api/analytics/rollups`
@@ -291,6 +288,8 @@ Status: **partial**
   - no evidence: `GET /api/search`
 - `page:/app/vault` in `frontend/src/app/app/vault/page.tsx`: 0 tests, 4 journeys
 - `page:/app/search` in `frontend/src/app/app/search/page.tsx`: 0 tests, 2 journeys
+
+Tests: `packages/server/test/vault-route.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 

@@ -97,19 +97,47 @@ export type ModelTaskName = typeof MODEL_TASKS[number];
 
 /**
  * What a model-task job runs: the task's name. Its request is the job's
- * input; a caller's own endpoint key in it is kept sealed at
- * {@link MODEL_TASK_SEALED_KEY_PATH} only until the job ends.
+ * input; a caller's own endpoint key, and an endpoint URL carrying a query,
+ * are kept sealed in it at {@link MODEL_TASK_SEALED_PATHS} only until the job
+ * ends.
  */
 export interface ModelTaskRun {
   task: ModelTaskName;
 }
 
 /**
- * Where a model task's input keeps a caller's sealed endpoint key (a
- * playground run's stored target). The key is erased once the job ends, so
- * it outlives the run only as long as a restart could still need it.
+ * Where a model task's input keeps a caller's sealed secrets (a playground
+ * run's stored target): its endpoint key, and its whole endpoint URL when
+ * that carries a query or fragment. They are erased once the job ends, so
+ * they outlive the run only as long as a restart could still need them.
  */
-export const MODEL_TASK_SEALED_KEY_PATH = '$.target.sealedApiKey';
+export const MODEL_TASK_SEALED_PATHS = ['$.target.sealedApiKey', '$.target.sealedBaseUrl'] as const;
+
+/** Where a model task's input keeps the plain-text origin and path of a caller's endpoint. */
+const MODEL_TASK_BASE_URL_PATH = '$.target.baseUrl';
+
+/**
+ * Sets an ended model task's `input_json` to itself without
+ * {@link MODEL_TASK_SEALED_PATHS}, its endpoint cut before any `?` or `#`
+ * (a job stored before endpoint URLs were sealed kept its query in plain
+ * text). Bound to {@link SCRUB_MODEL_TASK_INPUT_PARAMS}.
+ * `migrations/121_erase_ended_model_task_secrets` applies the same
+ * expression to the jobs that had ended before it.
+ */
+const SCRUB_MODEL_TASK_INPUT_SET = `input_json = CASE WHEN json_type(input_json, ?) = 'text'
+    THEN json_set(json_remove(input_json, ?, ?), ?, substr(json_extract(input_json, ?), 1, instr(replace(json_extract(input_json, ?), '#', '?') || '?', '?') - 1))
+    ELSE json_remove(input_json, ?, ?)
+  END`;
+
+/** Holds for a job input that {@link SCRUB_MODEL_TASK_INPUT_SET} would change. Bound to {@link SCRUB_MODEL_TASK_INPUT_PARAMS}. */
+const MODEL_TASK_INPUT_HAS_SECRET = `(json_type(input_json, ?) IS NOT NULL OR json_type(input_json, ?) IS NOT NULL
+    OR (json_type(input_json, ?) = 'text' AND json_extract(input_json, ?) GLOB '*[?#]*'))`;
+
+/** The parameters of {@link SCRUB_MODEL_TASK_INPUT_SET} and of {@link MODEL_TASK_INPUT_HAS_SECRET}. */
+const SCRUB_MODEL_TASK_INPUT_PARAMS = {
+  set: [MODEL_TASK_BASE_URL_PATH, ...MODEL_TASK_SEALED_PATHS, MODEL_TASK_BASE_URL_PATH, MODEL_TASK_BASE_URL_PATH, MODEL_TASK_BASE_URL_PATH, ...MODEL_TASK_SEALED_PATHS],
+  where: [...MODEL_TASK_SEALED_PATHS, MODEL_TASK_BASE_URL_PATH, MODEL_TASK_BASE_URL_PATH],
+} as const;
 
 const ModelTaskRunSchema = z.strictObject({ task: z.enum(MODEL_TASKS) });
 
@@ -598,20 +626,21 @@ export class ExecutionJobRepo {
   }
 
   /**
-   * Erase the caller's sealed endpoint key ({@link MODEL_TASK_SEALED_KEY_PATH})
+   * Erase the caller's sealed endpoint key and URL ({@link MODEL_TASK_SEALED_PATHS})
    * from the input of the organization's model-task job once the job has
-   * ended, keeping the rest of its input (provider, model, endpoint) to show
-   * it. A job that may still run keeps its key, so a run after a restart can
-   * reach the caller's endpoint. The job's input hash is left as it was.
-   * Every transition to an ended state calls this; it returns whether a key
-   * was erased.
+   * ended, keeping the rest of its input (provider, model, the endpoint's
+   * origin and path) to show it; an endpoint stored with its query in plain
+   * text loses the query too. A job that may still run keeps its secrets, so
+   * a run after a restart can reach the caller's endpoint. The job's input
+   * hash is left as it was. Every transition to an ended state calls this; it
+   * returns whether anything was erased.
    */
   eraseEndedModelTaskKey(organizationId: string, id: string): boolean {
     return this.db.prepare(`
-      UPDATE execution_jobs SET input_json = json_remove(input_json, ?)
+      UPDATE execution_jobs SET ${SCRUB_MODEL_TASK_INPUT_SET}
       WHERE organization_id = ? AND id = ? AND kind = 'model-task' AND state NOT IN ('queued', 'running', 'paused')
-        AND json_type(input_json, ?) IS NOT NULL
-    `).run(MODEL_TASK_SEALED_KEY_PATH, organizationId, id, MODEL_TASK_SEALED_KEY_PATH).changes === 1;
+        AND ${MODEL_TASK_INPUT_HAS_SECRET}
+    `).run(...SCRUB_MODEL_TASK_INPUT_PARAMS.set, organizationId, id, ...SCRUB_MODEL_TASK_INPUT_PARAMS.where).changes === 1;
   }
 
   /**
@@ -732,8 +761,8 @@ export class ExecutionJobRepo {
 
   /**
    * Requeue every running job whose lease expired by `now` and that has
-   * attempts left; fail the rest, erasing a failed model task's sealed key as
-   * {@link eraseEndedModelTaskKey} does. Returns how many were requeued.
+   * attempts left; fail the rest, erasing a failed model task's sealed
+   * secrets with {@link eraseEndedModelTaskKey}. Returns how many were requeued.
    */
   requeueExpired(now = new Date()): number {
     return this.db.transaction(() => {
@@ -750,12 +779,15 @@ export class ExecutionJobRepo {
         SET state = 'queued', available_at = ?, lease_owner = NULL, lease_expires_at = NULL, error = 'worker lease expired'
         WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? AND attempts < max_attempts
       `).run(now.toISOString(), now.toISOString()).changes;
-      this.db.prepare(`
+      const failed = this.db.prepare(`
         UPDATE execution_jobs
-        SET state = 'failed', completed_at = ?, lease_owner = NULL, lease_expires_at = NULL, error = 'worker lease expired after maximum attempts',
-            input_json = CASE WHEN kind = 'model-task' THEN json_remove(input_json, ?) ELSE input_json END
+        SET state = 'failed', completed_at = ?, lease_owner = NULL, lease_expires_at = NULL, error = 'worker lease expired after maximum attempts'
         WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? AND attempts >= max_attempts
-      `).run(now.toISOString(), MODEL_TASK_SEALED_KEY_PATH, now.toISOString());
+        RETURNING organization_id, id, kind
+      `).all(now.toISOString(), now.toISOString()) as Array<{ organization_id: string; id: string; kind: string }>;
+      for (const job of failed) {
+        if (job.kind === 'model-task') this.eraseEndedModelTaskKey(job.organization_id, job.id);
+      }
       return requeued;
     })();
   }

@@ -244,4 +244,62 @@ describe('ExecutionJobRepo: a model task\'s sealed endpoint key', () => {
     expect(storedInput(task.id).target).not.toHaveProperty('sealedApiKey');
     expect(repo.get('org1', agent.id).inputJson).toBe(sealedInput);
   });
+
+  it('erases a sealed endpoint URL with the key, and cuts a query stored in plain text before URLs were sealed', () => {
+    const withSecrets = (baseUrl: string, extra: Record<string, string>) => JSON.stringify({ actorId: 'user-1', target: { model: 'm', provider: 'custom', baseUrl, ...extra }, prompt: 'p', temperature: 0 });
+    const sealedUrl = repo.enqueue({ organizationId: 'org1', modelTask: { task: 'playground-complete' }, inputHash: 'u'.repeat(64), inputJson: withSecrets('https://llm.example.test/v1', { sealedBaseUrl: 'fp:url', sealedApiKey: 'fp:key' }), idempotencyKey: 'url-1', maxAttempts: 1 });
+    const plainQuery = repo.enqueue({ organizationId: 'org1', modelTask: { task: 'playground-complete' }, inputHash: 'q'.repeat(64), inputJson: withSecrets('https://llm.example.test/v1?api-key=secret#frag', {}), idempotencyKey: 'url-2', maxAttempts: 1 });
+
+    repo.cancel('org1', sealedUrl.id);
+    repo.cancel('org1', plainQuery.id);
+
+    expect(storedInput(sealedUrl.id).target).toEqual({ model: 'm', provider: 'custom', baseUrl: 'https://llm.example.test/v1' });
+    expect(storedInput(plainQuery.id).target).toEqual({ model: 'm', provider: 'custom', baseUrl: 'https://llm.example.test/v1' });
+    expect(repo.eraseEndedModelTaskKey('org1', sealedUrl.id)).toBe(false);
+  });
+});
+
+describe('migration 121: erase the sealed secrets of model tasks that had already ended', () => {
+  const SECRET_TARGET = { model: 'm', provider: 'custom', baseUrl: 'https://llm.example.test/v1?api-key=in-query', sealedApiKey: 'fp:key', sealedBaseUrl: 'fp:url' };
+  const migration121 = migrations.find((migration) => migration.version === 121);
+  let db: Database.Database;
+  const insert = (id: string, kind: 'model-task' | 'agent-specification', state: string, target: Record<string, unknown> | undefined): void => {
+    const inputJson = JSON.stringify(target === undefined ? { actorId: 'u', document: 'd' } : { actorId: 'u', target, prompt: 'p', temperature: 0 });
+    db.prepare(`
+      INSERT INTO execution_jobs (id, organization_id, kind, workspace_id, agent_hash, model_task_json, input_hash, input_json, idempotency_key, state, attempts, max_attempts, available_at, created_at, completed_at)
+      VALUES (?, 'org1', ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ?)
+    `).run(id, kind, kind === 'agent-specification' ? 'ws1' : null, kind === 'agent-specification' ? 'a'.repeat(64) : null, kind === 'model-task' ? JSON.stringify({ task: 'playground-complete' }) : null,
+      id.padEnd(64, '0'), inputJson, id, state, ['queued', 'running'].includes(state) ? null : '2026-01-01T00:00:00.000Z');
+  };
+  const stored = (id: string): unknown => JSON.parse((db.prepare('SELECT input_json FROM execution_jobs WHERE id = ?').get(id) as { input_json: string }).input_json);
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    applyMigrations(db, migrations.filter((migration) => migration.version < 121));
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org1', 'One', 'one', '2026-01-01', '2026-01-01')").run();
+    db.prepare("INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES ('ws1', 'Workspace', '', 'org1', '2026-01-01', '2026-01-01')").run();
+  });
+
+  it('erases them from every ended model task, once, and leaves jobs that may still run, and other jobs, as they were', () => {
+    for (const state of ['completed', 'failed', 'cancelled', 'timed-out']) insert(`ended-${state}`, 'model-task', state, SECRET_TARGET);
+    insert('queued', 'model-task', 'queued', SECRET_TARGET);
+    insert('running', 'model-task', 'running', SECRET_TARGET);
+    insert('agent', 'agent-specification', 'completed', SECRET_TARGET);
+    insert('no-target', 'model-task', 'completed', undefined);
+    insert('no-endpoint', 'model-task', 'failed', { model: 'm', provider: 'anthropic', sealedApiKey: 'fp:key' });
+    const untouched = ['queued', 'running', 'agent', 'no-target'].map((id) => [id, stored(id)] as const);
+
+    applyMigrations(db, migrations);
+
+    for (const state of ['completed', 'failed', 'cancelled', 'timed-out']) {
+      expect(stored(`ended-${state}`)).toEqual({ actorId: 'u', target: { model: 'm', provider: 'custom', baseUrl: 'https://llm.example.test/v1' }, prompt: 'p', temperature: 0 });
+    }
+    expect(stored('no-endpoint')).toEqual({ actorId: 'u', target: { model: 'm', provider: 'anthropic' }, prompt: 'p', temperature: 0 });
+    for (const [id, input] of untouched) expect(stored(id)).toEqual(input);
+    expect(migration121).toBeDefined();
+    const changesBefore = (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+    db.exec(migration121?.up ?? '');
+    expect((db.prepare('SELECT total_changes() AS n').get() as { n: number }).n).toBe(changesBefore);
+  });
 });

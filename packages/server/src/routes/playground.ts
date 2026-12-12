@@ -21,7 +21,7 @@ function actorOf(request: FastifyRequest): string {
 export interface PlaygroundRouteDeps {
   /** Runs each playground call as a durable model task. */
   tasks: ModelTaskService;
-  /** Seals a caller-supplied API key while it is kept with its task. */
+  /** Seals a caller-supplied API key, and a query-bearing endpoint URL, while they are kept with their task. */
   sealer: SecretSealer;
   /** Where a caller-supplied `baseUrl` may point. */
   outboundPolicy: OutboundUrlPolicy;
@@ -38,9 +38,10 @@ export interface PlaygroundRouteDeps {
  * `playground-sweep`), followed and cancelled at `/api/model-tasks/:jobId`.
  * By default the caller waits for its answer, as before, and leaving cancels
  * it; under `Prefer: respond-async` the route answers 202 with the task at
- * once. A caller-supplied `apiKey` is kept sealed by the vault while the task
- * lives, so a task run again after a restart still reaches the caller's
- * endpoint.
+ * once. A caller-supplied `apiKey`, and a `baseUrl` carrying a query or
+ * fragment, are kept sealed by the vault while the task lives, so a task run
+ * again after a restart still reaches the caller's endpoint; once it ends
+ * they are erased, leaving only the endpoint's origin and path.
  *
  * Both run as the calling actor for rate-limit purposes and bill the caller's
  * organization, under the cost caps even when the caller supplies its own

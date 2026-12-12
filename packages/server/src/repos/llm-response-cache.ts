@@ -44,6 +44,17 @@ function toResponse(row: CacheRow): PersistedLlmResponse {
   };
 }
 
+/**
+ * The origin and path of an endpoint `baseUrl`, as the cache keeps it: a
+ * query, fragment or user info may carry a caller's key (`?api-key=`), and
+ * the full URL is already part of the entry's hash. Null when it is not a URL.
+ */
+function storedBaseUrl(baseUrl: string | undefined): string | null {
+  if (baseUrl === undefined || !URL.canParse(baseUrl)) return null;
+  const url = new URL(baseUrl);
+  return `${url.origin}${url.pathname}`;
+}
+
 /** SQLite persistence tier for the gateway's content-addressed response cache. */
 export class LlmResponseCacheRepo {
   constructor(private readonly db: Database.Database) {}
@@ -69,7 +80,7 @@ export class LlmResponseCacheRepo {
         completion_tokens = excluded.completion_tokens,
         cost_usd = excluded.cost_usd,
         created_at = excluded.created_at
-    `).run(entry.hash, entry.model, entry.temperature, entry.provider, entry.baseUrl ?? null, entry.content, entry.promptTokens, entry.completionTokens, entry.costUsd, entry.createdAt);
+    `).run(entry.hash, entry.model, entry.temperature, entry.provider, storedBaseUrl(entry.baseUrl), entry.content, entry.promptTokens, entry.completionTokens, entry.costUsd, entry.createdAt);
   }
 
   delete(hash: string): void {

@@ -43,11 +43,17 @@ export interface SecretSealer {
   unseal(sealed: string): string;
 }
 
-/** A target as a job stores it: the caller's API key sealed, never in plain text. */
+/**
+ * A target as a job stores it: the caller's API key sealed, never in plain
+ * text. An endpoint whose URL carries a query or fragment (where a provider
+ * may take a key, as `?api-key=`) is sealed whole as `sealedBaseUrl`, and
+ * `baseUrl` keeps only its origin and path, to show it.
+ */
 const StoredTargetSchema = z.strictObject({
   model: z.string(),
   provider: LlmProviderSchema,
   baseUrl: z.string().optional(),
+  sealedBaseUrl: z.string().optional(),
   sealedApiKey: z.string().optional(),
 });
 
@@ -72,21 +78,33 @@ type StoredTarget = z.infer<typeof StoredTargetSchema>;
 /** Ledger capability playground spend is booked under. */
 export const PLAYGROUND_CAPABILITY = 'playground';
 
+/**
+ * How a job stores the caller's endpoint `baseUrl`: as given when it is only
+ * an origin and path; otherwise its origin and path in plain text and the
+ * whole URL sealed, since anything past the path (a query, a fragment, user
+ * info) may carry a secret.
+ */
+function storedEndpointOf(baseUrl: string, sealer: SecretSealer): Pick<StoredTarget, 'baseUrl' | 'sealedBaseUrl'> {
+  const url = new URL(baseUrl);
+  const plain = `${url.origin}${url.pathname}`;
+  return url.href === plain ? { baseUrl } : { baseUrl: plain, sealedBaseUrl: sealer.seal(baseUrl) };
+}
+
 function storedTargetOf(target: z.infer<typeof TargetSchema>, sealer: SecretSealer): StoredTarget {
   return {
     model: target.model,
     provider: target.provider,
-    ...(target.baseUrl === undefined ? {} : { baseUrl: target.baseUrl }),
+    ...(target.baseUrl === undefined ? {} : storedEndpointOf(target.baseUrl, sealer)),
     ...(target.apiKey === undefined ? {} : { sealedApiKey: sealer.seal(target.apiKey) }),
   };
 }
 
-/** The input a playground completion job stores for `actorId`, its API key sealed. */
+/** The input a playground completion job stores for `actorId`, its API key and any query-bearing endpoint URL sealed. */
 export function storedCompleteInput(request: PlaygroundCompleteRequest, actorId: string, sealer: SecretSealer): z.infer<typeof StoredCompleteSchema> {
   return { actorId, target: storedTargetOf(request, sealer), prompt: request.prompt, temperature: request.temperature };
 }
 
-/** The input a playground sweep job stores for `actorId`, its API key sealed. */
+/** The input a playground sweep job stores for `actorId`, its API key and any query-bearing endpoint URL sealed. */
 export function storedSweepInput(request: PlaygroundSweepRequest, actorId: string, sealer: SecretSealer): z.infer<typeof StoredSweepSchema> {
   return { actorId, target: storedTargetOf(request.base, sealer), variants: request.variants };
 }
@@ -97,12 +115,12 @@ export interface PlaygroundTaskDeps {
   sealer: SecretSealer;
 }
 
-/** Error code of a run whose stored endpoint key could not be read back. */
+/** Error code of a run whose stored endpoint key or URL could not be read back. */
 export const PLAYGROUND_KEY_UNAVAILABLE = 'PLAYGROUND_KEY_UNAVAILABLE';
 
 /**
- * The caller's sealed endpoint key could not be read back: the vault key that
- * sealed it was retired or is unavailable. Running again with the key is the
+ * The caller's sealed endpoint key or URL could not be read back: the vault
+ * key that sealed it was retired or is unavailable. Running again with the key is the
  * only way on, so this is answered as a conflict rather than a provider error.
  */
 export class PlaygroundKeyUnavailableError extends Error {
@@ -116,11 +134,11 @@ export class PlaygroundKeyUnavailableError extends Error {
 const KEY_UNAVAILABLE_STATUS = 409;
 
 /**
- * The caller's key, read back from `sealed`.
+ * The caller's key or endpoint URL, read back from `sealed`.
  *
  * @throws PlaygroundKeyUnavailableError when it cannot be.
  */
-function unsealApiKey(sealed: string, sealer: SecretSealer): string {
+function unsealTargetSecret(sealed: string, sealer: SecretSealer): string {
   try {
     return sealer.unseal(sealed);
   } catch (error) {
@@ -130,17 +148,19 @@ function unsealApiKey(sealed: string, sealer: SecretSealer): string {
 
 /**
  * The gateway request for a stored target, cancelled by `signal`, before its
- * prompt and temperature are set: the caller's key unsealed once per run.
+ * prompt and temperature are set: the caller's key, and its full endpoint URL
+ * when that was sealed, unsealed once per run.
  *
- * @throws PlaygroundKeyUnavailableError when the target's sealed key cannot be read back.
+ * @throws PlaygroundKeyUnavailableError when the target's sealed key or URL cannot be read back.
  */
 function targetRequestOf(target: StoredTarget, sealer: SecretSealer, signal: AbortSignal): Omit<GatewayRequest, 'prompt' | 'temperature'> {
+  const baseUrl = target.sealedBaseUrl === undefined ? target.baseUrl : unsealTargetSecret(target.sealedBaseUrl, sealer);
   return {
     model: target.model,
     provider: target.provider,
     signal,
-    ...(target.baseUrl === undefined ? {} : { baseUrl: target.baseUrl }),
-    ...(target.sealedApiKey === undefined ? {} : { apiKey: unsealApiKey(target.sealedApiKey, sealer) }),
+    ...(baseUrl === undefined ? {} : { baseUrl }),
+    ...(target.sealedApiKey === undefined ? {} : { apiKey: unsealTargetSecret(target.sealedApiKey, sealer) }),
   };
 }
 

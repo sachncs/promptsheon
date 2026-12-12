@@ -7,6 +7,10 @@ export interface VaultSecret {
   id: string;
   organizationId: string;
   name: string;
+  /**
+   * Fingerprint of the keyring key that encrypted the secret. A secret
+   * stored before this was recorded holds a hash of its value instead.
+   */
   fingerprint: string;
   createdBy: string;
   createdAt: string;
@@ -107,16 +111,21 @@ function toSecret(row: VaultRow): VaultSecret {
   };
 }
 
-function fingerprint(value: string): string {
-  return createHash('sha256').update(value).digest('hex').slice(0, 32);
-}
-
 function encrypt(value: string, key: Buffer): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   const enc = Buffer.concat([cipher.update(value, 'utf-8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, enc]).toString('base64');
+}
+
+/** {@link decrypt}, or null when `key` did not encrypt `blob` (AES-GCM authenticates the key). */
+function tryDecrypt(blob: string, key: Buffer): string | null {
+  try {
+    return decrypt(blob, key);
+  } catch {
+    return null;
+  }
 }
 
 function decrypt(blob: string, key: Buffer): string {
@@ -153,9 +162,13 @@ export class VaultRepo {
     return rows.map(toSecret);
   }
 
+  /**
+   * Store `value` as the organization's secret `name`, encrypted under the
+   * active key, whose fingerprint it records so the secret is still read,
+   * and re-encrypted, after the key is rotated.
+   */
   set(orgId: string, name: string, value: string, createdBy: string): VaultSecret {
-    const fp = fingerprint(value);
-    const key = this.requireActiveKey();
+    const { fingerprint: fp, key } = this.activeKey();
     const cipher = encrypt(value, key);
     const existing = this.db
       .prepare('SELECT id FROM vault_secrets WHERE organization_id = ? AND name = ?')
@@ -179,12 +192,25 @@ export class VaultRepo {
     return this.list(orgId).find((v) => v.id === id)!;
   }
 
+  /**
+   * The plaintext of the organization's secret `name`, or null when there is
+   * none. A secret whose recorded fingerprint names no key (one stored before
+   * the key was recorded) is read with whichever keyring key encrypted it.
+   *
+   * @throws Error when no key the KMS resolves can decrypt it.
+   */
   resolve(orgId: string, name: string): string | null {
     const row = this.db
       .prepare('SELECT ciphertext, fingerprint FROM vault_secrets WHERE organization_id = ? AND name = ?')
       .get(orgId, name) as { ciphertext: string; fingerprint: string } | undefined;
     if (!row) return null;
-    return decrypt(row.ciphertext, this.requireKeyByFingerprint(row.fingerprint));
+    const key = this.kms.resolve(row.fingerprint);
+    if (key) return decrypt(row.ciphertext, key);
+    for (const candidate of this.keyringKeys()) {
+      const plain = tryDecrypt(row.ciphertext, candidate);
+      if (plain !== null) return plain;
+    }
+    throw new Error(`no vault key can read the secret ${name}`);
   }
 
   /** Deletes an organization's secret; returns whether it existed. */
@@ -230,17 +256,28 @@ export class VaultRepo {
     return this.listKeyring().find((k) => k.fingerprint === next.fingerprint)!;
   }
 
+  /**
+   * Re-encrypt every stored secret the key `fromFingerprint` encrypted under
+   * the key `toFingerprint`, recording it; returns how many. A secret whose
+   * recorded fingerprint names no key (one stored before the key was
+   * recorded) moves too when `fromFingerprint`'s key decrypts it.
+   *
+   * @throws Error when the KMS cannot resolve either key.
+   */
   reencryptAllFromKey(fromFingerprint: string, toFingerprint: string): number {
     const fromKey = this.kms.resolve(fromFingerprint);
     const toKey = this.kms.resolve(toFingerprint);
     if (!fromKey || !toKey) throw new Error('KMS cannot resolve one of the fingerprints');
     const rows = this.db
-      .prepare("SELECT id, ciphertext FROM vault_secrets WHERE fingerprint = ?")
-      .all(fromFingerprint) as Array<{ id: string; ciphertext: string }>;
+      .prepare('SELECT id, ciphertext, fingerprint FROM vault_secrets')
+      .all() as Array<{ id: string; ciphertext: string; fingerprint: string }>;
     let n = 0;
     const tx = this.db.transaction(() => {
       for (const r of rows) {
-        const plain = decrypt(r.ciphertext, fromKey);
+        const plain = r.fingerprint === fromFingerprint
+          ? decrypt(r.ciphertext, fromKey)
+          : this.kms.resolve(r.fingerprint) === null ? tryDecrypt(r.ciphertext, fromKey) : null;
+        if (plain === null) continue;
         const reEnc = encrypt(plain, toKey);
         this.db
           .prepare(`UPDATE vault_secrets SET ciphertext = ?, fingerprint = ?, rotated_at = ${SQL_NOW} WHERE id = ?`)
@@ -300,6 +337,14 @@ export class VaultRepo {
     const key = this.kms.resolve(row.fingerprint);
     if (!key) throw new Error(`KMS cannot resolve active key ${row.fingerprint}`);
     return { fingerprint: row.fingerprint, key };
+  }
+
+  /** Every keyring key the KMS resolves, the active one first. */
+  private keyringKeys(): Buffer[] {
+    const rows = this.db
+      .prepare('SELECT fingerprint FROM vault_keyring ORDER BY active DESC, created_at DESC')
+      .all() as Array<{ fingerprint: string }>;
+    return rows.flatMap((row) => this.kms.resolve(row.fingerprint) ?? []);
   }
 
   private requireKeyByFingerprint(fp: string): Buffer {

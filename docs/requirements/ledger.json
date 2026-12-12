@@ -6,11 +6,11 @@
     "partial": 25,
     "surfaces": 178,
     "endpoints": 360,
-    "endpointsEvidenced": 291,
+    "endpointsEvidenced": 294,
     "pages": 83,
     "pagesEvidenced": 63,
-    "gaps": 89,
-    "testFiles": 318,
+    "gaps": 86,
+    "testFiles": 319,
     "journeyFiles": 29,
     "evalReports": 8
   },
@@ -1210,16 +1210,13 @@
       "counts": {
         "surfaces": 3,
         "endpoints": 9,
-        "endpointsEvidenced": 1,
-        "tests": 0,
+        "endpointsEvidenced": 4,
+        "tests": 1,
         "journeys": 4,
         "evals": 0,
-        "gaps": 8
+        "gaps": 5
       },
       "gaps": [
-        "GET /api/vault/secrets",
-        "GET /api/vault/keys",
-        "POST /api/vault/keys/rotate",
         "POST /api/orgs/:id/export",
         "POST /api/orgs/:id/purge",
         "POST /api/analytics/rollups",
@@ -1234,7 +1231,7 @@
           "endpoints": [
             {
               "endpoint": "GET /api/vault/secrets",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/vault/secrets",
@@ -1242,11 +1239,11 @@
             },
             {
               "endpoint": "GET /api/vault/keys",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/vault/keys/rotate",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/orgs/:id/export",
@@ -1270,16 +1267,15 @@
             }
           ],
           "gaps": [
-            "GET /api/vault/secrets",
-            "GET /api/vault/keys",
-            "POST /api/vault/keys/rotate",
             "POST /api/orgs/:id/export",
             "POST /api/orgs/:id/purge",
             "POST /api/analytics/rollups",
             "GET /api/analytics/cost",
             "GET /api/search"
           ],
-          "tests": [],
+          "tests": [
+            "packages/server/test/vault-route.test.ts"
+          ],
           "journeys": [
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
@@ -1309,7 +1305,9 @@
           ]
         }
       ],
-      "tests": [],
+      "tests": [
+        "packages/server/test/vault-route.test.ts"
+      ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",

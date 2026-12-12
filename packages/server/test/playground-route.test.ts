@@ -353,6 +353,65 @@ describe('playground calls as durable model tasks', () => {
     }
   });
 
+  describe('an endpoint URL that carries a query or fragment', () => {
+    const QUERY_SECRET = 'sk-in-the-query';
+    const ENDPOINT_PATH = `${CUSTOM_URL}/openai/deployments/d1/chat`;
+    const QUERY_URL = `${ENDPOINT_PATH}?api-version=2024-10-21&api-key=${QUERY_SECRET}`;
+    const FRAGMENT_URL = `${ENDPOINT_PATH}#key=${QUERY_SECRET}`;
+    const storedRow = (jobId: string): string =>
+      (playground.db.prepare('SELECT input_json FROM execution_jobs WHERE id = ?').get(jobId) as { input_json: string }).input_json;
+
+    it.each([
+      ['a completion with an Azure-style query', '/api/playground/complete', { ...completeBody, baseUrl: QUERY_URL }, QUERY_URL, 1],
+      ['a sweep with a fragment', '/api/playground/sweep', { ...sweepBody, base: { ...sweepBody.base, baseUrl: FRAGMENT_URL } }, FRAGMENT_URL, 2],
+    ])('seals %s whole with the key, keeps only its origin and path in plain text, and calls the full URL', async (_name, url, body, fullUrl, callCount) => {
+      await playground.tasks.worker.stop();
+      const jobId = (await post(url, body, { prefer: 'respond-async' })).json<ModelTaskView>().jobId;
+
+      const waiting = storedRow(jobId);
+      expect(waiting).not.toContain(QUERY_SECRET);
+      expect(waiting).not.toContain('api-version');
+      expect(storedTarget(jobId)).toMatchObject({ baseUrl: ENDPOINT_PATH, sealedBaseUrl: expect.any(String), sealedApiKey: expect.any(String) });
+      expect(playground.vault.unseal(storedTarget(jobId)['sealedBaseUrl'] as string)).toBe(fullUrl);
+
+      const next = playground.tasks.startWorker();
+      try {
+        await waitFor(jobId, (task) => task.state === 'completed');
+      } finally {
+        await next.stop();
+      }
+
+      expect(calls).toHaveLength(callCount);
+      expect(calls.every((call) => call.request.baseUrl === fullUrl && call.request.apiKey === CUSTOM_KEY)).toBe(true);
+      expect(storedTarget(jobId)).toEqual({ model: 'test-model', provider: 'custom', baseUrl: ENDPOINT_PATH });
+      expect(storedRow(jobId)).not.toContain(QUERY_SECRET);
+    });
+
+    it('keeps a URL with no query or fragment as given, sealing nothing but the key', async () => {
+      await playground.tasks.worker.stop();
+      const jobId = (await post('/api/playground/complete', { ...completeBody, baseUrl: ENDPOINT_PATH }, { prefer: 'respond-async' })).json<ModelTaskView>().jobId;
+
+      expect(storedTarget(jobId)).toEqual({ model: 'test-model', provider: 'custom', baseUrl: ENDPOINT_PATH, sealedApiKey: expect.any(String) });
+    });
+
+    it('fails a run whose sealed URL can no longer be read as PLAYGROUND_KEY_UNAVAILABLE, without calling the model', async () => {
+      useRetirableSealingKey();
+      await playground.tasks.worker.stop();
+      const { apiKey: _apiKey, ...keyless } = completeBody;
+      const jobId = (await post('/api/playground/complete', { ...keyless, baseUrl: QUERY_URL }, { prefer: 'respond-async' })).json<ModelTaskView>().jobId;
+      expect(storedTarget(jobId)).not.toHaveProperty('sealedApiKey');
+      retireSealingKey();
+      const next = playground.tasks.startWorker();
+      try {
+        const ended = await waitFor(jobId, (task) => task.state === 'failed');
+        expect(ended.failure).toMatchObject({ status: 409, code: 'PLAYGROUND_KEY_UNAVAILABLE' });
+        expect(calls).toHaveLength(0);
+      } finally {
+        await next.stop();
+      }
+    });
+  });
+
   it.each([
     ['/api/playground/complete', { prompt: 'p', model: 'm', provider: 'custom', baseUrl: 'http://169.254.169.254/latest', apiKey: 'k' }],
     ['/api/playground/sweep', { base: { prompt: 'p', model: 'm', provider: 'custom', baseUrl: 'http://127.0.0.1:2375', apiKey: 'k' }, variants: [{ prompt: 'v' }] }],

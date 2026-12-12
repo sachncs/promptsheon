@@ -32,6 +32,39 @@ describe('persistent LLM response cache', () => {
     db.close();
   });
 
+  it('keeps only the origin and path of a custom endpoint, never its query or fragment, and still answers its lookup', () => {
+    const db = new Database(':memory:');
+    applyMigrations(db, migrations);
+    const store = new LlmResponseCacheRepo(db);
+    const request = { prompt: 'p', model: 'm', temperature: 0, provider: 'custom', baseUrl: 'https://llm.example.test/openai/chat?api-version=2024-10-21&api-key=sk-in-the-query#k=frag' };
+    new ResponseCache(4, store).set({ ...request, content: 'answer', promptTokens: 1, completionTokens: 1, costUsd: 0 });
+
+    expect(db.prepare('SELECT base_url FROM llm_response_cache').get()).toEqual({ base_url: 'https://llm.example.test/openai/chat' });
+    expect(JSON.stringify(db.prepare('SELECT * FROM llm_response_cache').all())).not.toContain('sk-in-the-query');
+    expect(new ResponseCache(4, store).get(request)?.content).toBe('answer');
+    db.close();
+  });
+
+  it('has migration 121 cut the query and fragment from endpoints cached before', () => {
+    const db = new Database(':memory:');
+    applyMigrations(db, migrations.filter((migration) => migration.version < 121));
+    const insert = db.prepare("INSERT INTO llm_response_cache (cache_hash, model, temperature, provider, base_url, content, prompt_tokens, completion_tokens, cost_usd, created_at) VALUES (?, 'm', 0, 'custom', ?, 'a', 1, 1, 0, '2026-12-13T00:00:00.000Z')");
+    insert.run('query', 'https://llm.example.test/v1?api-key=sk-in-the-query');
+    insert.run('fragment', 'https://llm.example.test/v1#sk-in-the-query');
+    insert.run('plain', 'https://llm.example.test/v1');
+    insert.run('none', null);
+
+    applyMigrations(db, migrations);
+
+    expect(db.prepare('SELECT cache_hash, base_url FROM llm_response_cache ORDER BY cache_hash').all()).toEqual([
+      { cache_hash: 'fragment', base_url: 'https://llm.example.test/v1' },
+      { cache_hash: 'none', base_url: null },
+      { cache_hash: 'plain', base_url: 'https://llm.example.test/v1' },
+      { cache_hash: 'query', base_url: 'https://llm.example.test/v1' },
+    ]);
+    db.close();
+  });
+
   it('trims the persistent tier to the configured bound', () => {
     const db = new Database(':memory:');
     applyMigrations(db, migrations);

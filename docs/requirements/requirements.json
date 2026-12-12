@@ -169,9 +169,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/vault/secrets",
-        "GET /api/vault/keys",
-        "POST /api/vault/keys/rotate",
         "POST /api/orgs/:id/export",
         "POST /api/orgs/:id/purge",
         "POST /api/analytics/rollups",
