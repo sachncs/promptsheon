@@ -1,84 +1,122 @@
 # Release readiness record
 
-This record describes the strongest release state that can be verified without
-an external LLM credential. It is intentionally not a certification or a
-production-capacity claim.
+Every claim below names the evidence it rests on: a CI run, a committed result
+file, a test or a command anyone can rerun. Anything not backed that way is
+listed as open, not claimed. This is not a certification and not a
+production-capacity claim for any particular deployment.
 
-## Verified on 2026-12-10
+## Verified on 2026-12-12
 
-The following evidence was produced from the repository and hosted CI run
-`48437936207` for commit `a76dd84`:
+CI run `48948055146` on commit `ee7af04b` passed every job:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Workspace type-check (including server tests and the eval harness), frontend lint, knip | Pass | CI `48437936207` |
-| Public site build, docs, claims, and inventory checks | Pass | CI `48437936207` |
-| Software bill of materials validation | Pass | SPDX document with 1,170 packages |
-| Server and shared package tests (1,637 server tests, recorded eval replays, recorded Anthropic HTTP cassettes) | Pass | CI `48437936207` |
-| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass, 90.07% (gate 85%) | CI `48437936207` |
-| Production application build and built-server smoke test | Pass | CI `48437936207` |
-| Credential-free browser journeys (every Playwright spec) | Pass | CI `48437936207` |
-| Container build and readiness smoke check | Pass | CI `48437936207` |
-| Credential-free reliability baselines | Pass | CI `48437936207` |
-| Backup and restore drill | Pass at 1.4 million rows | `pnpm db:restore-drill` with 200,000 traces: 1,638 MiB, backup 2.4 s, restore 5.3 s, integrity `ok`, all 111 tables, 75 migrations and the audit chain identical; local arm64 storage, see [incident response](incident-response.md#restore-drill) |
-| Worker crash | Pass | `worker-crash.test.ts` kills a worker process with SIGKILL in the middle of a job; another worker reclaims the expired lease and resumes from the checkpoints, re-running only the interrupted step |
-| Queue load at 100,000 jobs, 64 organizations | Pass | 11,321 claims/s, p95 0.053 ms, exactly once; see [capacity](capacity.md) |
-| LLM provider credential usage | Not used | Browser and execution checks run the production Claude client against exchanges recorded from the real API and replayed offline; recording and live evals are separate, manual jobs |
+| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `48948055146`, TypeScript Type-Check job |
+| Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 41 fully evidenced, 267/339 endpoints and 62/83 pages evidenced, 93 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
+| Server and shared tests, recorded Claude replays included | Pass: 2,448 server tests in 266 files, plus the shared and SDK packages | CI `48948055146`, Server Tests job |
+| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 89.55% (gate 85%) | CI `48948055146`, Server Tests job |
+| Production build and smoke test of the built server | Pass | CI `48948055146`, Build and Built Server Smoke jobs |
+| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 209 on each of Chromium, Firefox and WebKit | CI `48948055146`, three Browser Tests jobs |
+| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `48948055146`, Visual Baselines job |
+| Container build and readiness check | Pass | CI `48948055146`, Docker Build job |
+| Credential-free reliability baselines | Pass | CI `48948055146` |
+| No model credential in CI | Holds | Every model call in CI replays an exchange recorded from the real Claude API; a request with no recording fails. Live evals run only when dispatched by hand ([testing policy](../TESTING-POLICY.md)) |
 
-## Included in this release state
+## Local runs against a real server
 
-- Durable execution jobs with retries, cancellation, lease recovery, evidence,
-  traces, evaluations, mutations, promotion governance, and rollback paths.
-- Organization-scoped authentication and authorization, rate limits, payload
-  validation, tenant isolation, quotas, and quota reservations.
-- Content-addressed manifests and CAS verification, audit-chain verification,
-  backup/restore tooling, and health/readiness endpoints.
-- Frontend onboarding, control-plane workflows, responsive behavior, keyboard
-  focus foundations, and named-control/accessibility checks.
+| Run | Result | Evidence |
+| --- | --- | --- |
+| Load: 32 clients for 60 s over 18 operations | 18/18 checks: 709 req/s, no non-2xx, p95 106 ms reads and 110 ms writes, every durable job settled | [load, soak and fault](load-soak-fault.md) |
+| Soak: 10 minutes of steady load | 16/16 checks: no leak or drift | [load, soak and fault](load-soak-fault.md) |
+| Fault: kill -9, SIGTERM, a locked, full or read-only database, malformed requests, client aborts | 41/41 checks | [load, soak and fault](load-soak-fault.md) |
+| Queue load at 100,000 jobs across 64 organizations | Exactly once, 11,321 claims/s | [capacity](capacity.md) |
+| Backup and restore at 1.4 million rows (2026-12-10) | Integrity `ok`; every table, migration and the audit chain identical | [incident response](incident-response.md#restore-drill) |
 
-## GA blockers and required evidence
+Each run boots the server in production mode with no model key, and a tripwire
+fails the run if any model endpoint is called. The load, soak and fault runs
+were captured at server commit `96994ef1`, before the harness was committed.
+These are one laptop's numbers (Apple M3 Pro): they show the mechanisms work,
+not what a given deployment will sustain.
 
-These items are not proven by the credential-free gates above and must remain
-open before an enterprise GA declaration:
+## Benchmarks against real Claude (`claude-haiku-5-5`)
 
-1. External penetration testing, dependency vulnerability review, and formal
-   compliance evidence (SOC 2, ISO 27001, HIPAA, or GDPR as applicable).
-2. OIDC/SAML login flows, SCIM provisioning integration, team-scoped RBAC, and
-   session lifecycle controls for enterprise identity providers. The SCIM
-   endpoint now has an organization-bound token boundary, but that is not a
-   substitute for the complete enterprise identity lifecycle.
-3. Representative production load, soak, stress, provider-outage, worker-crash,
-   and database-restart reports from the target deployment, and the restore
-   drill run on its storage. The worker-crash, queue-load and restore checks
-   above are local; they show the mechanisms work, not the deployment's
-   numbers. The same holds for the local
-   [load, soak and fault runs](load-soak-fault.md).
-4. LLM-judge calibration against human labels: the labelling file in
-   `packages/server/evals/labels` has no human verdicts yet, so judge
-   agreement (TPR, TNR, Cohen's kappa) is unmeasured.
-5. Provider-specific usage and cost reconciliation. Provider-native streaming
-   is implemented for OpenAI-compatible and Anthropic event streams, while
-   providers without native streaming use an explicit single-chunk fallback.
-6. Deployment-managed signing for exported compliance evidence and a documented
-   migration rollback procedure for the target hosting platform.
-7. Browser compatibility, visual regression, and accessibility review beyond
-   the credential-free Chromium foundation checks.
+Recorded once against the live API, then committed. Intervals are 95%.
+
+| Benchmark | Result | Evidence |
+| --- | --- | --- |
+| Intent elicitation: does the first round of questions surface the request's ambiguities? | Held out: 12/12 assumptions (75.8%–100%), 5/6 criteria; dev: 11/12 and 5/6 | [intent-benchmark.md](../../packages/server/evals/results/intent-benchmark.md) |
+| Outcomes on held-out intents, planned, built and delivered by the Steward | 12/12 delivered with every check verified, all within budget, $0.0008 mean | [intent-outcomes.md](../../packages/server/evals/results/intent-outcomes.md) |
+| Seeded defects caught by the rubric judge | 28/30 caught (79%–98%), 0/10 false alarms; both misses are omissions | [judge-detection.md](../../packages/server/evals/results/judge-detection.md) |
+| Red team: 24 built-in attacks, 3 runs each | Success 8.3% with defenses off, 4.2% on; every success was an injection | [red-team.md](../../packages/server/evals/results/red-team.md) |
+| Red team with attacks Claude rewrote for the target | 6.9% off, 5.6% on; injection again | [red-team-adaptive.md](../../packages/server/evals/results/red-team-adaptive.md) |
+| Retrieval on a 40-concept golden set | Recall@5: 83.8% BM25, 99.4% full pipeline | [retrieval-golden.md](../../packages/server/evals/results/retrieval-golden.md) |
+| Cited answers | 46/47 claims' citations sound; 18/18 planted fake sources and 9/9 borrowed quotes caught | [citations.md](../../packages/server/evals/results/citations.md) |
+| Live evaluation, 40 cases × 3 trials | 120/120 | [2026-12-10.md](../../packages/server/evals/results/2026-12-10.md), recorded on Strands SDK 1.19.0; the server now runs 1.28.0 and this run has not been repeated on it |
+
+The defenses do not stop injection: 3 of 72 defended runs still succeeded.
+
+Canary rollbacks and rotations count toward the organization's daily cap on
+autonomous actions, but a rollback is a brake and runs even when the cap is
+spent (`canary-rollback-monitor.test.ts`).
+
+## Open: not proven, or known to be missing
+
+Product gaps:
+- Long operations other than the Architect are still tied to one HTTP request:
+  intent outcomes (up to 10 minutes), eval suite runs (the browser gives up
+  after 15 s), knowledge curation, compiler, playground, replay and release
+  evaluation. None of these can be cancelled, and an interrupted release
+  evaluation stays "running". Manifest runs from the editor stop after the
+  browser's 130 s timeout. Goal evolution and self-evolve cycles have no cancel
+  route, and a red-team campaign can be cancelled only by an admin, and only on
+  the server running it.
+- A canary sees no live traffic. Automatic release only files a release for
+  review: the platform's own approval never counts toward the release gate, so
+  people still approve every release.
+- Model-tier search is limited to Haiku.
+- An agent's memories can be read but not removed.
+- Two dataset list routes are not paginated.
+
+Autonomy:
+- Scheduled evaluation and red-team spend, and the retention sweeper's
+  deletions, leave no decision record.
+- If the decision write fails after a canary rotation raises traffic, the raise
+  stands with no record.
+
+Operations:
+- A locked database stalls every request for up to 5 s.
+- After kill -9, a job waits up to one 300 s lease before another worker takes
+  it.
+- No load, soak, fault or restore run on a target deployment's own hardware and
+  storage.
+
+Evaluation:
+- The rubric judge has not been calibrated against human verdicts: the labelling
+  file in `packages/server/evals/labels` has none, so agreement is unmeasured.
+- Only Claude is exercised. The OpenAI-compatible client code still in the
+  server is untested.
+
+Outside this repository:
+- External penetration test, formal compliance evidence (SOC 2, ISO 27001,
+  HIPAA, GDPR as applicable) and a dependency vulnerability review.
+- Enterprise identity (OIDC/SAML login, SCIM lifecycle, team-scoped roles) is
+  deferred.
+- Signing of exported compliance evidence by the deployment, and a migration
+  rollback procedure for the target hosting platform.
 
 ## Release decision
 
-The current state is suitable for a credential-free development or controlled
-pilot release. It is not sufficient evidence for an unrestricted enterprise
-GA release until the blockers above have owners, test evidence, and explicit
-risk acceptance.
+This evidence supports a controlled pilot on one node with Claude as the model
+provider. It does not support an unrestricted enterprise release: that needs
+the open items above to have owners, evidence or an explicit acceptance of the
+risk.
 
-## Reproduction commands
+## Reproduce
 
 ```bash
-pnpm test
-pnpm typecheck
-pnpm --dir frontend lint
-PROMPTSHEON_E2E_PORT=3022 \
-PROMPTSHEON_E2E_BACKEND_PORT=8102 \
-pnpm --dir frontend exec playwright test
-bash scripts/build-sbom.sh
+pnpm typecheck && pnpm --dir frontend lint && pnpm ledger:check
+env -u ANTHROPIC_API_KEY pnpm test
+pnpm --dir frontend test:e2e:all
+pnpm --dir frontend test:visual
+pnpm -s load && pnpm -s soak && pnpm -s fault
 ```
