@@ -771,12 +771,28 @@ export function publishResult(kind, result) {
   mkdirSync(RESULTS_DIRECTORY, { recursive: true });
   writeFileSync(join(RESULTS_DIRECTORY, `${kind}.json`), `${JSON.stringify(result, null, 2)}\n`);
   writeFileSync(REPORT_PATH, renderReport());
+  return printChecks(kind, result, `report: ${REPORT_PATH}`);
+}
+
+/**
+ * Stores a partial run's result in a fresh temporary directory and prints its
+ * checks, leaving the published results and report untouched: a subset run
+ * must never replace a full run's evidence. Returns whether every check passed.
+ */
+export function writeUnpublishedResult(kind, result) {
+  const path = join(mkdtempSync(join(tmpdir(), `promptsheon-${kind}-`)), `${kind}.json`);
+  writeFileSync(path, `${JSON.stringify(result, null, 2)}\n`);
+  return printChecks(kind, result, `not published; result: ${path}`);
+}
+
+/** Prints one line per check and a summary naming where the result went; returns whether every check passed. */
+function printChecks(kind, result, destination) {
   const checks = result.checks ?? result.scenarios.flatMap((scenario) => scenario.checks);
   const failed = checks.filter((item) => !item.passed);
   for (const item of checks) {
     console.log(`${item.passed ? 'PASS' : 'FAIL'}  ${item.name}  measured=${formatValue(item.measured)}  threshold=${item.threshold}`);
   }
-  console.log(`\n${kind}: ${checks.length - failed.length}/${checks.length} checks passed; report: ${REPORT_PATH}`);
+  console.log(`\n${kind}: ${checks.length - failed.length}/${checks.length} checks passed; ${destination}`);
   return failed.length === 0;
 }
 
@@ -902,8 +918,8 @@ const FINDINGS = [
   'Open findings (not changed here):',
   '',
   '- `GET /api/datasets/:id/cases` and `GET /api/datasets?capabilityId=` return every row with no page bound, so their cost grows with the data. In the load run this is what lowers throughput over time (2,052 req/s without those writes, 677 req/s with them). The first full soak, which sent every case to one dataset, saw p95 latency rise from 3.2 ms to 36.4 ms over 10 minutes as that dataset reached about 4,200 cases, with heap and RSS flat; the soak now rotates datasets at 200 cases so it measures leaks and drift rather than this. Paginating these routes changes the API contract for the frontend, so it needs its own change.',
-  '- better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, 250 ms by default) on the event loop, and every other request waits behind it; the lock scenario measures that stall. The write is then refused with `503 DATABASE_BUSY` and `Retry-After: 1`, which the console, SDK and CLI retry when repeating it cannot do anything twice.',
-  '- After `kill -9`, a running job is reclaimed only when its 300 s lease expires, so recovery takes up to one lease. A graceful stop hands the job back at once.',
+  '- better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, 250 ms by default) on the event loop, and every other request waits behind it; the lock scenario measures that stall. The write is then refused with `503 DATABASE_BUSY` and `Retry-After: 1`, which the console, SDK and CLI retry when repeating it cannot do anything twice ([the contract](evidence.md#a-locked-database-503-database_busy)). Migrations at boot wait for the lock up to `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` instead ([migration rollback](migration-rollback.md#how-migrations-are-applied)).',
+  '- After `kill -9`, a running job is reclaimed only when its lease expires: 30 s by default (`PROMPTSHEON_EXECUTION_LEASE_MS`), renewed every 10 s while the job runs, so recovery takes up to one lease plus a queue poll. A graceful stop hands the job back at once.',
   '',
   'Not covered by these runs:',
   '',

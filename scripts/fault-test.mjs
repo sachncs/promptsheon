@@ -3,7 +3,7 @@
 // degrades gracefully: malformed and oversized requests, client aborts, a
 // database write lock held by another process, a full disk, a read-only
 // database, SIGTERM under load and with a durable job running, and SIGKILL in
-// the middle of a durable job followed by a restart. Writes
+// the middle of a durable job followed by a restart. A full run writes
 // docs/operations/load-soak-fault/fault.json and re-renders the report.
 //
 // The durable-job scenarios hold a job running with the in-system chaos
@@ -12,7 +12,9 @@
 // scenarios boot the server in development mode; every other scenario runs in
 // production mode.
 //
-// FAULT_ONLY=malformedRequests,diskFull (scenario function names) runs a subset.
+// FAULT_ONLY=malformedRequests,diskFull (scenario function names) runs a subset
+// while investigating. A subset run prints its checks and writes its result to
+// a temporary directory; only a full run publishes.
 
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, openSync, closeSync, rmSync, writeSync } from 'node:fs';
@@ -22,13 +24,20 @@ import { performance } from 'node:perf_hooks';
 import {
   AuditedClient, Database, ServerProcess, bootstrapTenant, check, environmentInfo, findLeaks, freePort, isErrorEnvelope,
   logLeaks, manifestWithNode, publishResult, removeDirectory, round, runPool, runSecrets, seedFixtures, sleep,
-  startModelTripwire, workDirectory,
+  startModelTripwire, workDirectory, writeUnpublishedResult,
 } from './load-harness.mjs';
 
 /** Longest a graceful shutdown may take. The durable worker waits up to 30 s for running jobs; this run's jobs stop sooner. */
 const SHUTDOWN_GRACE_MS = 30_000;
-/** How long the durable worker keeps a lease without renewing it (DurableExecutionService default). */
-const DURABLE_LEASE_MS = 300_000;
+/**
+ * Durable job lease of the SIGKILL scenario's server: the shared default
+ * (`DEFAULT_EXECUTION_LEASE_MS`), passed as `PROMPTSHEON_EXECUTION_LEASE_MS`
+ * so the server and these expectations cannot drift apart. The server renews
+ * it every third of the lease while the job runs.
+ */
+const DURABLE_LEASE_MS = 30_000;
+/** Slack on top of the lease for a killed job's recovery: the restart, a queue poll and the failed retry. */
+const RECOVERY_SLACK_MS = 60_000;
 /**
  * SQLite busy timeout of the locked scenario's server: the shared default
  * (`DEFAULT_DB_BUSY_TIMEOUT_MS`), passed as `PROMPTSHEON_DB_BUSY_TIMEOUT_MS`
@@ -358,8 +367,12 @@ async function readOnlyDatabase() {
   chmodSync(options.workDirectory, 0o555);
   let outcome;
   let log = '';
+  // The restarted server's log, HOME and TMPDIR go to a writable directory of
+  // their own: in the read-only one, the log could not even be opened and the
+  // server would never run, so the scenario would pass without testing it.
+  const runDirectory = workDirectory('fault-read-only-run');
   try {
-    const server = new ServerProcess({ ...options, label: 'read-only-restart' });
+    const server = new ServerProcess({ ...options, workDirectory: runDirectory, label: 'read-only-restart' });
     try {
       await server.spawn();
       outcome = { started: true };
@@ -372,10 +385,12 @@ async function readOnlyDatabase() {
     chmodSync(options.workDirectory, 0o755);
     for (const path of files) chmodSync(path, 0o644);
     removeDirectory(context.directory);
+    removeDirectory(runDirectory);
   }
   logs.push({ text: log, literals: context.literals });
   scenario('Read-only database at startup', 'The database files and their directory are made read-only and the server is restarted on them. It must refuse to start (fail fast with a non-zero exit) rather than serve traffic it cannot persist, and its output must carry no secret.', [
-    check('Server refuses to start on a read-only database', outcome.started === false && outcome.exit?.code !== 0, outcome.started ? 'started' : `exit ${outcome.exit?.code ?? outcome.exit?.signal}`, 'non-zero exit before ready'),
+    // A process that never ran has no exit; only a real non-zero exit counts.
+    check('Server refuses to start on a read-only database', outcome.started === false && typeof outcome.exit?.code === 'number' && outcome.exit.code !== 0, outcome.started ? 'started' : outcome.exit ? `exit ${outcome.exit.code ?? outcome.exit.signal}` : 'never ran', 'non-zero exit before ready'),
     check('Startup failure output carries no secret', logLeaks(log, context.literals) === 0, logLeaks(log, context.literals), '0'),
   ]);
 }
@@ -486,7 +501,7 @@ async function sigtermWithRunningJob() {
 }
 
 async function sigkillMidJob() {
-  const context = await startTenantServer('sigkill', { mode: 'development' });
+  const context = await startTenantServer('sigkill', { mode: 'development', extraEnv: { PROMPTSHEON_EXECUTION_LEASE_MS: String(DURABLE_LEASE_MS) } });
   const { server, options } = context;
   const { jobId } = await startHeldRun(context, 600_000);
   const killed = await server.stop('SIGKILL');
@@ -495,7 +510,7 @@ async function sigkillMidJob() {
   const restarted = await ServerProcess.start({ ...options, label: 'sigkill-restart', port: await freePort() });
   let recovered;
   try {
-    const deadline = Date.now() + DURABLE_LEASE_MS + 60_000;
+    const deadline = Date.now() + DURABLE_LEASE_MS + RECOVERY_SLACK_MS;
     for (;;) {
       recovered = readJob(options.databasePath, jobId);
       if (!['queued', 'running'].includes(recovered.state) || Date.now() > deadline) break;
@@ -509,10 +524,10 @@ async function sigkillMidJob() {
   const records = executionRecordCount(options.databasePath, jobId);
   const errorLeaks = findLeaks(recovered.error ?? '', context.literals);
   removeDirectory(context.directory);
-  scenario('SIGKILL in the middle of a durable job, then restart', `A manifest run is held in its node; the server is killed with SIGKILL and restarted on the same database. The job must still be leased to the dead worker, then be recovered once its ${DURABLE_LEASE_MS / 60_000}-minute lease expires: the interrupted attempt is recorded as lease-expired and the job runs again to a terminal state (here it fails closed for want of a model key). It must not be lost, run twice at once or record its execution twice.`, [
+  scenario('SIGKILL in the middle of a durable job, then restart', `A manifest run is held in its node; the server is killed with SIGKILL and restarted on the same database. The job must still be leased to the dead worker, then be recovered once its ${DURABLE_LEASE_MS / 1_000} s lease (\`PROMPTSHEON_EXECUTION_LEASE_MS\`), no longer renewed by the dead worker, expires: the interrupted attempt is recorded as lease-expired and the job runs again to a terminal state (here it fails closed for want of a model key). It must not be lost, run twice at once or record its execution twice.`, [
     check('Process was killed', killed.signal === 'SIGKILL', killed.signal ?? killed.code, 'SIGKILL'),
     check('Job still leased to the dead worker after the kill', afterKill.state === 'running' && afterKill.leaseOwner !== null, `${afterKill.state}, leased: ${afterKill.leaseOwner !== null}`, 'running, leased'),
-    check('Job recovered to a terminal state after restart', !['queued', 'running'].includes(recovered.state), `${recovered.state} after ${round(recoveryMs / 1_000, 1)} s`, `terminal within lease + 60 s`),
+    check('Job recovered to a terminal state after restart', !['queued', 'running'].includes(recovered.state), `${recovered.state} after ${round(recoveryMs / 1_000, 1)} s`, `terminal within ${(DURABLE_LEASE_MS + RECOVERY_SLACK_MS) / 1_000} s (lease + ${RECOVERY_SLACK_MS / 1_000} s)`),
     check('Interrupted attempt recorded as lease-expired', recovered.attemptOutcomes[0] === '1:lease-expired', recovered.attemptOutcomes.join(', '), '1:lease-expired, then one more attempt'),
     check('Execution recorded at most once', records <= 1, records, '<= 1'),
     check('Recovered job error leaks nothing', errorLeaks.length === 0, errorLeaks.join(', ') || 'none', 'none'),
@@ -523,11 +538,18 @@ async function sigkillMidJob() {
 
 const started = performance.now();
 const failures = [];
+const all = [malformedRequests, clientAborts, databaseLocked, diskFull, readOnlyDatabase, sigtermUnderLoad, sigtermWithRunningJob, sigkillMidJob];
+// FAULT_ONLY=name,name runs a subset while investigating; only a run of them all is published.
+const only = (process.env['FAULT_ONLY'] ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+const unknown = only.filter((name) => !all.some((candidate) => candidate.name === name));
+if (unknown.length > 0) {
+  await tripwire.close();
+  throw new Error(`FAULT_ONLY names unknown scenarios: ${unknown.join(', ')} (known: ${all.map((candidate) => candidate.name).join(', ')})`);
+}
+const selected = only.length > 0 ? all.filter((candidate) => only.includes(candidate.name)) : all;
+const fullRun = selected.length === all.length;
 try {
-  const all = [malformedRequests, clientAborts, databaseLocked, diskFull, readOnlyDatabase, sigtermUnderLoad, sigtermWithRunningJob, sigkillMidJob];
-  // FAULT_ONLY=name,name runs a subset while investigating; a published run runs them all.
-  const only = (process.env['FAULT_ONLY'] ?? '').split(',').filter(Boolean);
-  for (const run of only.length > 0 ? all.filter((candidate) => only.includes(candidate.name)) : all) {
+  for (const run of selected) {
     try {
       await run();
     } catch (error) {
@@ -549,11 +571,12 @@ scenario('Leakage across every fault', 'Every response of every scenario is audi
   check('No model call', tripwire.hits() === 0, tripwire.hits(), '0'),
 ]);
 
-const passed = publishResult('fault', {
+const result = {
   environment: environmentInfo(),
-  command: 'pnpm -s fault',
-  description: `Eight fault scenarios on freshly booted servers, ${round((performance.now() - started) / 60_000, 1)} minutes in total (most of it the SIGKILL scenario waiting out the durable lease).`,
+  command: fullRun ? 'pnpm -s fault' : `FAULT_ONLY=${selected.map((run) => run.name).join(',')} pnpm -s fault`,
+  description: `${selected.length} fault scenarios on freshly booted servers, ${round((performance.now() - started) / 60_000, 1)} min in total (the longest part is the SIGKILL scenario waiting out the durable lease).`,
   scenarios,
-});
+};
+const passed = fullRun ? publishResult('fault', result) : writeUnpublishedResult('fault', result);
 if (failures.length > 0) console.error(failures.join('\n'));
 process.exitCode = passed && scenarios.every((item) => item.checks.every((entry) => entry.passed)) ? 0 : 1;

@@ -48,7 +48,12 @@ reason, fix the candidate, and re-evaluate before promoting again. See
 The audit chain can be shipped to a standby copy by the replicator daemon
 (`pnpm --filter @promptsheon/server db:replicate`), which runs next to the
 primary with `PROMPTSHEON_PRIMARY_DB` and `PROMPTSHEON_REPLICA_TARGET` set
-(`file:/path/replica.db`, or the base URL of a replica server).
+(`file:/path/replica.db`, or the base URL of a replica server). A file
+replica is migrated when the daemon starts, waiting up to
+`PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` (default 120000, 0 to 3600000, the
+server's setting) for another process's write lock; the daemon refuses an
+out-of-range or non-integer value before it opens either database, and stops
+with `SQLITE_BUSY` when the wait runs out.
 
 A replica server runs with `PROMPTSHEON_AUDIT_REPLICA=true` and a random
 `PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN` of at least 32 characters

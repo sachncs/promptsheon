@@ -24,11 +24,24 @@ data volume `/data`). For damage that is not caused by an upgrade, follow
   `<N>` is the schema version before the upgrade. If the copy cannot be
   written or verified, nothing is migrated and the server does not start.
   Keep at least the database's size free in the backup directory.
-- Each migration runs in its own transaction with its `_migrations` row. A
-  migration that fails is rolled back and the server exits; migrations
-  before it in the same upgrade stay applied. The database is then at an
-  intermediate version, which the previous release refuses (see below), so
-  restore the pre-migration copy rather than retrying blindly.
+- Pending migrations are applied in batches, each one exclusive transaction
+  (`applyMigrations` in `packages/shared/src/db-migrate.ts`) that commits
+  every migration in it together with its `_migrations` row. A batch runs up
+  to the first migration that turns foreign keys off to rebuild a table
+  (`PRAGMA foreign_keys = OFF`). That migration runs alone in its own
+  transaction, with enforcement switched off around it because SQLite
+  ignores the pragma inside a transaction, and commits only if
+  `PRAGMA foreign_key_check` then finds no violation anywhere in the
+  database. The next batch follows. Upgrades without such a migration are
+  therefore all or nothing.
+- A migration that fails rolls back its whole transaction and the server
+  exits. Batches committed before it in the same upgrade stay applied, so
+  when the upgrade includes a table rebuild the database can be left at an
+  intermediate version, which the previous release refuses (see below).
+  Restore the pre-migration copy rather than retrying blindly. A rebuild
+  that fails on foreign key violations names the first rows; violations left
+  by earlier bugs anywhere in the database also stop it, so delete or repair
+  those rows before retrying.
 - The server refuses to start when the database's schema is newer than its
   own migration files, when an applied migration's file is missing, or when
   an applied file changed after it was applied. A rolled-back release
@@ -36,7 +49,10 @@ data volume `/data`). For damage that is not caused by an upgrade, follow
   database back together.
 - Migrating holds the database's write lock, so two servers booting on the
   same database file at once do not both migrate: the second waits for the
-  lock, then finds nothing pending. It waits up to
+  lock, then finds nothing pending. The lock is released only for a moment
+  between batches, and each batch reads what is applied again under the
+  lock, so a migrator that takes it in between neither repeats nor undoes
+  the other's work. It waits up to
   `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` (default 120000, two minutes; 0 to
   3600000) instead of the short serving busy timeout
   (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`), and the serving timeout applies again

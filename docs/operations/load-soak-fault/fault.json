@@ -1,7 +1,7 @@
 {
   "environment": {
-    "capturedAt": "2026-12-12T05:20:39.074Z",
-    "commit": "96994ef1",
+    "capturedAt": "2026-12-12T22:30:57.209Z",
+    "commit": "830df02c",
     "workingTreeClean": false,
     "node": "v26.11.0",
     "pnpm": "11.23.0",
@@ -10,7 +10,7 @@
     "memoryGb": 18
   },
   "command": "pnpm -s fault",
-  "description": "Eight fault scenarios on freshly booted servers, 5.7 minutes in total (most of it the SIGKILL scenario waiting out the durable lease).",
+  "description": "8 fault scenarios on freshly booted servers, 1 min in total (the longest part is the SIGKILL scenario waiting out the durable lease).",
   "scenarios": [
     {
       "title": "Malformed and oversized requests",
@@ -55,7 +55,7 @@
         {
           "name": "Heap after GC within 16 MB of baseline",
           "passed": true,
-          "measured": "0.43 MB",
+          "measured": "0.48 MB",
           "threshold": "< 16 MB"
         },
         {
@@ -74,7 +74,7 @@
     },
     {
       "title": "Database write lock held by another process",
-      "description": "Another process holds an exclusive SQLite lock for longer than the server's 5 s busy timeout. A write must fail with a 5xx error envelope that names no SQLite internals, and writes must succeed once the lock is released. better-sqlite3 is synchronous, so while a write waits on the lock the event loop is blocked; the read and health latencies below measure that.",
+      "description": "Another process holds an exclusive SQLite lock for longer than the server's 250 ms busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`). A write must be refused with `503 DATABASE_BUSY`, `Retry-After: 1` and `nothingKept: true`, in an error envelope that names no SQLite internals; the refused write must leave no row, and writes must succeed once the lock is released. better-sqlite3 is synchronous, so while a write waits on the lock the event loop is blocked; the read and health latencies below measure that stall, which the busy timeout bounds.",
       "checks": [
         {
           "name": "Write before the lock succeeds",
@@ -83,34 +83,52 @@
           "threshold": "201"
         },
         {
-          "name": "Write under the lock fails with a 5xx envelope",
+          "name": "Write under the lock is refused as database busy",
           "passed": true,
-          "measured": "500 INTERNAL_ERROR after 5484.98 ms",
-          "threshold": "5xx with { error: { code, message } }"
+          "measured": "503 DATABASE_BUSY after 341.73 ms",
+          "threshold": "503 with { error: { code: 'DATABASE_BUSY', message } }"
+        },
+        {
+          "name": "Refusal asks the client to retry after a second",
+          "passed": true,
+          "measured": "1",
+          "threshold": "Retry-After: 1"
+        },
+        {
+          "name": "Refusal says nothing was kept",
+          "passed": true,
+          "measured": "true",
+          "threshold": "nothingKept: true"
         },
         {
           "name": "Write under the lock gives up within the busy timeout",
           "passed": true,
-          "measured": "5484.98 ms",
-          "threshold": "< 7000 ms"
+          "measured": "341.73 ms",
+          "threshold": "< 1250 ms"
         },
         {
           "name": "Reads still answer under the lock",
           "passed": true,
-          "measured": "200 in 10797.88 ms",
-          "threshold": "200"
+          "measured": "200 in 466.45 ms",
+          "threshold": "200 in < 1250 ms"
         },
         {
           "name": "Health still answers under the lock",
           "passed": true,
-          "measured": "200 in 10600.79 ms",
-          "threshold": "200"
+          "measured": "200 in 262.23 ms",
+          "threshold": "200 in < 1250 ms"
         },
         {
           "name": "Write after the lock is released succeeds",
           "passed": true,
           "measured": 201,
           "threshold": "201"
+        },
+        {
+          "name": "The refused write left no row",
+          "passed": true,
+          "measured": "0 refused and 1 later cases kept, of 7",
+          "threshold": "0 refused, 1 later"
         }
       ]
     },
@@ -121,7 +139,7 @@
         {
           "name": "Writes on a full disk fail with a 5xx envelope",
           "passed": true,
-          "measured": "201×45 500×5",
+          "measured": "500×5",
           "threshold": "some 5xx, every one an envelope"
         },
         {
@@ -163,7 +181,7 @@
         {
           "name": "Server refuses to start on a read-only database",
           "passed": true,
-          "measured": "exit undefined",
+          "measured": "exit 1",
           "threshold": "non-zero exit before ready"
         },
         {
@@ -187,7 +205,7 @@
         {
           "name": "Shutdown within the grace period",
           "passed": true,
-          "measured": "49.45 ms",
+          "measured": "22.4 ms",
           "threshold": "< 30000 ms"
         },
         {
@@ -199,7 +217,7 @@
         {
           "name": "No accepted request cut mid-flight",
           "passed": true,
-          "measured": "905 answered, 0 answered 503, 2692 refused at connect, 0 cut",
+          "measured": "2108 answered, 0 answered 503, 2784 refused at connect, 0 cut",
           "threshold": "0 cut"
         },
         {
@@ -223,7 +241,7 @@
         {
           "name": "Shutdown within the grace period",
           "passed": true,
-          "measured": "2999.8 ms",
+          "measured": "2986.94 ms",
           "threshold": "< 30000 ms"
         },
         {
@@ -248,7 +266,7 @@
     },
     {
       "title": "SIGKILL in the middle of a durable job, then restart",
-      "description": "A manifest run is held in its node; the server is killed with SIGKILL and restarted on the same database. The job must still be leased to the dead worker, then be recovered once its 5-minute lease expires: the interrupted attempt is recorded as lease-expired and the job runs again to a terminal state (here it fails closed for want of a model key). It must not be lost, run twice at once or record its execution twice.",
+      "description": "A manifest run is held in its node; the server is killed with SIGKILL and restarted on the same database. The job must still be leased to the dead worker, then be recovered once its 30 s lease (`PROMPTSHEON_EXECUTION_LEASE_MS`), no longer renewed by the dead worker, expires: the interrupted attempt is recorded as lease-expired and the job runs again to a terminal state (here it fails closed for want of a model key). It must not be lost, run twice at once or record its execution twice.",
       "checks": [
         {
           "name": "Process was killed",
@@ -265,8 +283,8 @@
         {
           "name": "Job recovered to a terminal state after restart",
           "passed": true,
-          "measured": "failed after 300.1 s",
-          "threshold": "terminal within lease + 60 s"
+          "measured": "failed after 31.1 s",
+          "threshold": "terminal within 90 s (lease + 60 s)"
         },
         {
           "name": "Interrupted attempt recorded as lease-expired",
@@ -295,7 +313,7 @@
         {
           "name": "No leak or non-envelope error in any response",
           "passed": true,
-          "measured": "0 of 1084 responses",
+          "measured": "0 of 2243 responses",
           "threshold": "0"
         },
         {

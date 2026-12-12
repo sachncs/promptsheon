@@ -16,7 +16,7 @@ These are local, manual runs; CI does not run them.
 |---|---|---|---|---|
 | Load | `pnpm -s load` | 2026-12-12T05:13:56.678Z | 18/18 | pass |
 | Soak | `pnpm -s soak` | 2026-12-12T05:31:42.051Z | 16/16 | pass |
-| Fault | `pnpm -s fault` | 2026-12-12T05:20:39.074Z | 41/41 | pass |
+| Fault | `pnpm -s fault` | 2026-12-12T22:30:57.209Z | 44/44 | pass |
 
 ## Load
 
@@ -133,9 +133,9 @@ The first window is warm-up (JIT, caches, connection pool) and is excluded; the 
 
 ## Fault
 
-Captured 2026-12-12T05:20:39.074Z at commit `96994ef1` (with uncommitted changes) on darwin 25.6.0 arm64, Apple M3 Pro × 12, 18 GB RAM, Node.js v26.11.0, pnpm 11.23.0.
+Captured 2026-12-12T22:30:57.209Z at commit `830df02c` (with uncommitted changes) on darwin 25.6.0 arm64, Apple M3 Pro × 12, 18 GB RAM, Node.js v26.11.0, pnpm 11.23.0.
 
-Command: `pnpm -s fault`. Eight fault scenarios on freshly booted servers, 5.7 minutes in total (most of it the SIGKILL scenario waiting out the durable lease).
+Command: `pnpm -s fault`. 8 fault scenarios on freshly booted servers, 1 min in total (the longest part is the SIGKILL scenario waiting out the durable lease).
 
 ### Malformed and oversized requests
 
@@ -155,22 +155,25 @@ Each request is malformed, oversized, unauthenticated or aimed at a route that d
 |---|---|---|---|
 | Server sockets back to baseline | pass | 2 → 2 | <= 2 |
 | Active handles back to baseline | pass | 9 → 9 | baseline + 2 |
-| Heap after GC within 16 MB of baseline | pass | 0.43 MB | < 16 MB |
+| Heap after GC within 16 MB of baseline | pass | 0.48 MB | < 16 MB |
 | Abandoned runs are not left queued or running | pass | 0 | 0 |
 | Server healthy afterwards | pass | 200 | 200 |
 
 ### Database write lock held by another process
 
-Another process holds an exclusive SQLite lock for longer than the server's 5 s busy timeout. A write must fail with a 5xx error envelope that names no SQLite internals, and writes must succeed once the lock is released. better-sqlite3 is synchronous, so while a write waits on the lock the event loop is blocked; the read and health latencies below measure that.
+Another process holds an exclusive SQLite lock for longer than the server's 250 ms busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`). A write must be refused with `503 DATABASE_BUSY`, `Retry-After: 1` and `nothingKept: true`, in an error envelope that names no SQLite internals; the refused write must leave no row, and writes must succeed once the lock is released. better-sqlite3 is synchronous, so while a write waits on the lock the event loop is blocked; the read and health latencies below measure that stall, which the busy timeout bounds.
 
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
 | Write before the lock succeeds | pass | 201 | 201 |
-| Write under the lock fails with a 5xx envelope | pass | 500 INTERNAL_ERROR after 5484.98 ms | 5xx with { error: { code, message } } |
-| Write under the lock gives up within the busy timeout | pass | 5484.98 ms | < 7000 ms |
-| Reads still answer under the lock | pass | 200 in 10797.88 ms | 200 |
-| Health still answers under the lock | pass | 200 in 10600.79 ms | 200 |
+| Write under the lock is refused as database busy | pass | 503 DATABASE_BUSY after 341.73 ms | 503 with { error: { code: 'DATABASE_BUSY', message } } |
+| Refusal asks the client to retry after a second | pass | 1 | Retry-After: 1 |
+| Refusal says nothing was kept | pass | true | nothingKept: true |
+| Write under the lock gives up within the busy timeout | pass | 341.73 ms | < 1250 ms |
+| Reads still answer under the lock | pass | 200 in 466.45 ms | 200 in < 1250 ms |
+| Health still answers under the lock | pass | 200 in 262.23 ms | 200 in < 1250 ms |
 | Write after the lock is released succeeds | pass | 201 | 201 |
+| The refused write left no row | pass | 0 refused and 1 later cases kept, of 7 | 0 refused, 1 later |
 
 ### Disk full
 
@@ -178,7 +181,7 @@ The database and content store live on a 32 MiB RAM disk that is then filled to 
 
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
-| Writes on a full disk fail with a 5xx envelope | pass | 201×45 500×5 | some 5xx, every one an envelope |
+| Writes on a full disk fail with a 5xx envelope | pass | 500×5 | some 5xx, every one an envelope |
 | No write on a full disk reports success it did not make | pass | 0 | 0 |
 | Reads still answer on a full disk | pass | 200 | 200 |
 | Health answers on a full disk | pass | 200 | 200 or 503 |
@@ -191,7 +194,7 @@ The database files and their directory are made read-only and the server is rest
 
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
-| Server refuses to start on a read-only database | pass | exit undefined | non-zero exit before ready |
+| Server refuses to start on a read-only database | pass | exit 1 | non-zero exit before ready |
 | Startup failure output carries no secret | pass | 0 | 0 |
 
 ### SIGTERM under load
@@ -201,9 +204,9 @@ The database files and their directory are made read-only and the server is rest
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
 | Shutdown completes and exits 0 | pass | exit 0, shutdown completed | exit 0 after server.stopped |
-| Shutdown within the grace period | pass | 49.45 ms | < 30000 ms |
+| Shutdown within the grace period | pass | 22.4 ms | < 30000 ms |
 | No 5xx other than 503 during shutdown | pass | 0 | 0 |
-| No accepted request cut mid-flight | pass | 905 answered, 0 answered 503, 2692 refused at connect, 0 cut | 0 cut |
+| No accepted request cut mid-flight | pass | 2108 answered, 0 answered 503, 2784 refused at connect, 0 cut | 0 cut |
 | Open event streams are ended, not left hanging | pass | ended | ended |
 
 ### SIGTERM with a durable job running and a caller waiting on it
@@ -213,20 +216,20 @@ A manifest run is held in its node by a 3 s chaos delay while its caller waits f
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
 | Shutdown completes and exits 0 | pass | exit 0, shutdown completed | exit 0 after server.stopped |
-| Shutdown within the grace period | pass | 2999.8 ms | < 30000 ms |
+| Shutdown within the grace period | pass | 2986.94 ms | < 30000 ms |
 | Running job handed back to the queue | pass | queued, lease released | queued, lease released |
 | Waiting caller is answered or closed | pass | 503 | not left hanging |
 | Waiting caller gets no 5xx other than 503 | pass | 503 | not 500 |
 
 ### SIGKILL in the middle of a durable job, then restart
 
-A manifest run is held in its node; the server is killed with SIGKILL and restarted on the same database. The job must still be leased to the dead worker, then be recovered once its 5-minute lease expires: the interrupted attempt is recorded as lease-expired and the job runs again to a terminal state (here it fails closed for want of a model key). It must not be lost, run twice at once or record its execution twice.
+A manifest run is held in its node; the server is killed with SIGKILL and restarted on the same database. The job must still be leased to the dead worker, then be recovered once its 30 s lease (`PROMPTSHEON_EXECUTION_LEASE_MS`), no longer renewed by the dead worker, expires: the interrupted attempt is recorded as lease-expired and the job runs again to a terminal state (here it fails closed for want of a model key). It must not be lost, run twice at once or record its execution twice.
 
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
 | Process was killed | pass | SIGKILL | SIGKILL |
 | Job still leased to the dead worker after the kill | pass | running, leased: true | running, leased |
-| Job recovered to a terminal state after restart | pass | failed after 300.1 s | terminal within lease + 60 s |
+| Job recovered to a terminal state after restart | pass | failed after 31.1 s | terminal within 90 s (lease + 60 s) |
 | Interrupted attempt recorded as lease-expired | pass | 1:lease-expired, 2:failed | 1:lease-expired, then one more attempt |
 | Execution recorded at most once | pass | 0 | <= 1 |
 | Recovered job error leaks nothing | pass | none | none |
@@ -237,7 +240,7 @@ Every response of every scenario is audited for stack traces, file paths, SQL or
 
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
-| No leak or non-envelope error in any response | pass | 0 of 1084 responses | 0 |
+| No leak or non-envelope error in any response | pass | 0 of 2243 responses | 0 |
 | No run secret in server logs | pass | 0 | 0 |
 | No model call | pass | 0 | 0 |
 
@@ -258,10 +261,8 @@ Defects these runs found, each fixed in the server with a regression test in `pa
 Open findings (not changed here):
 
 - `GET /api/datasets/:id/cases` and `GET /api/datasets?capabilityId=` return every row with no page bound, so their cost grows with the data. In the load run this is what lowers throughput over time (2,052 req/s without those writes, 677 req/s with them). The first full soak, which sent every case to one dataset, saw p95 latency rise from 3.2 ms to 36.4 ms over 10 minutes as that dataset reached about 4,200 cases, with heap and RSS flat; the soak now rotates datasets at 200 cases so it measures leaks and drift rather than this. Paginating these routes changes the API contract for the frontend, so it needs its own change.
-- better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the 5 s busy timeout on the event loop, and every other request waits behind it (about 10 s for a read in the lock scenario). Requests then succeed; nothing fails or leaks, but the server is unresponsive for that time.
-  *Changed since this run:* the busy timeout is now 250 ms (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`), and a write still locked out answers `503 DATABASE_BUSY` with `Retry-After: 1` instead of a 500, saying `nothingKept: true` when the connection changed no row and the spend gate admitted no model call for the request (`database-busy.test.ts`; the full contract is in [evidence.md](evidence.md#a-locked-database-503-database_busy)). The frontend API client, the SDK and the CLI send such a request again after `Retry-After`, at most 3 times, only when it is a GET, PUT or DELETE, a POST marked idempotent (execution submit, which carries an idempotency key), or the server kept nothing (`frontend/src/lib/busy-retry.test.mjs`, `packages/sdk/test/busy-retry.test.ts`, `packages/cli/test/busy-retry.test.ts`). Evidence refused by the lock is kept and written in order once it is released, within the sink's bound (`evidence-sink.test.ts`), and migrations at boot hold the write lock for the whole run with a 120 s wait, so a second server waits and then finds nothing pending (`migration-lock.test.ts`). The lock scenario's table above still shows the old 5 s behaviour and expectations; the next soak updates the scenario's expectations (503 `DATABASE_BUSY` within about the busy timeout) and re-measures the read and health stalls.
-- After `kill -9`, a running job is reclaimed only when its 300 s lease expires, so recovery takes up to one lease. A graceful stop hands the job back at once.
-  *Changed since this run:* jobs now hold a 30 s lease renewed every 10 s, so a killed worker's job is taken over within about one lease, and a live job's lease is never taken (`execution-lease-heartbeat.test.ts`). The next soak re-measures recovery after `kill -9`.
+- better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, 250 ms by default) on the event loop, and every other request waits behind it; the lock scenario measures that stall. The write is then refused with `503 DATABASE_BUSY` and `Retry-After: 1`, which the console, SDK and CLI retry when repeating it cannot do anything twice ([the contract](evidence.md#a-locked-database-503-database_busy)). Migrations at boot wait for the lock up to `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` instead ([migration rollback](migration-rollback.md#how-migrations-are-applied)).
+- After `kill -9`, a running job is reclaimed only when its lease expires: 30 s by default (`PROMPTSHEON_EXECUTION_LEASE_MS`), renewed every 10 s while the job runs, so recovery takes up to one lease plus a queue poll. A graceful stop hands the job back at once.
 
 Not covered by these runs:
 

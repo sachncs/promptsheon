@@ -28,7 +28,7 @@ CI run `49012971606` on commit `539c2b88` passed every job:
 | --- | --- | --- |
 | Load: 32 clients for 60 s over 18 operations | 18/18 checks: 709 req/s, no non-2xx, p95 106 ms reads and 110 ms writes, every durable job settled | [load, soak and fault](load-soak-fault.md) |
 | Soak: 10 minutes of steady load | 16/16 checks: no leak or drift | [load, soak and fault](load-soak-fault.md) |
-| Fault: kill -9, SIGTERM, a locked, full or read-only database, malformed requests, client aborts | 41/41 checks | [load, soak and fault](load-soak-fault.md) |
+| Fault: kill -9, SIGTERM, a locked, full or read-only database, malformed requests, client aborts | 44/44 checks: 0 model calls, a locked write refused with 503 `DATABASE_BUSY` in 342 ms, SIGKILL recovery in 31.1 s on the 30 s lease | [load, soak and fault](load-soak-fault.md) |
 | Queue load at 100,000 jobs across 64 organizations | Exactly once, 11,321 claims/s | [capacity](capacity.md) |
 | Backup and restore at 1.4 million rows (2026-12-10) | Integrity `ok`; every table, migration and the audit chain identical | [incident response](incident-response.md#restore-drill) |
 

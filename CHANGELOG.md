@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `migration-rollback.md` describes how migrations are applied: in batches,
+  one exclusive transaction each, with a table rebuild alone in its own.
 - `NodeReviewer` and `ExecuteOptions.reviewNode` take an `AbortSignal` as a
   second argument, and `IntentDriftReviewer.review` an optional `signal`.
   Completed checkpoints carry `reviewed: true` once reviewed.
@@ -219,6 +221,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The fault run's read-only database scenario restarts the server for real
+  and requires a non-zero exit; before, it passed without the server ever
+  running.
+- The fault run's SIGKILL scenario uses the 30 s default lease and finishes
+  in about 30 s instead of 5 minutes, and the report's lease finding is
+  corrected.
+- `FAULT_ONLY` subset runs no longer overwrite the published fault results;
+  they print their checks to a temp directory, and an unknown scenario name
+  stops the run.
+- The replication daemon migrates a file replica with
+  `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS`, validated as the server validates
+  it, closes the replica if migrating fails, and refuses a bad
+  `PROMPTSHEON_REPLICA_INTERVAL_MS`.
 - A node reviewed on resume is reviewed with the tool calls it made, saved in
   its checkpoint until its verdict is marked, so a node that drifted only
   through tool use (such as sending an email) no longer passes a resume

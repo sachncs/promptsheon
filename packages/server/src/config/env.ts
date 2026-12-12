@@ -9,6 +9,7 @@ import {
   DEFAULT_MIGRATION_LOCK_TIMEOUT_MS,
   type AppConfig,
 } from '@promptsheon/shared';
+import { validateMigrationLockTimeout } from './validate.js';
 
 /**
  * Load .env from the cwd into process.env (no-op if missing).
@@ -43,7 +44,13 @@ function envString(key: string, fallback: string): string {
   return process.env[key] || fallback;
 }
 
-function envInt(key: string, fallback: number): number {
+/**
+ * Reads the integer `key` from the environment, or `fallback` when it is unset
+ * or empty.
+ *
+ * @throws Error naming `key` when it is set to anything but a safe integer
+ */
+export function envInt(key: string, fallback: number): number {
   const raw = process.env[key];
   if (!raw) return fallback;
   if (!/^-?\d+$/.test(raw.trim())) {
@@ -54,6 +61,21 @@ function envInt(key: string, fallback: number): number {
     throw new Error(`${key} must be a safe integer`);
   }
   return n;
+}
+
+/**
+ * The migration lock wait `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` asks for, or
+ * {@link DEFAULT_MIGRATION_LOCK_TIMEOUT_MS} when it is unset. Parsed and
+ * range-checked as the server checks it, so a tool that migrates a database
+ * without loading the whole configuration (the replication CLI) honours the
+ * same setting and refuses the same mistakes.
+ *
+ * @throws Error naming the variable when it is not an integer from 0 to an hour
+ */
+export function migrationLockTimeoutFromEnv(): number {
+  const lockTimeoutMs = envInt('PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS', DEFAULT_MIGRATION_LOCK_TIMEOUT_MS);
+  validateMigrationLockTimeout(lockTimeoutMs);
+  return lockTimeoutMs;
 }
 
 function envBool(key: string, fallback: boolean): boolean {
@@ -131,7 +153,7 @@ export function loadConfig(): AppConfig {
       autoEvalSampleRate: envFloat('PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE', 0),
       chaosEnabled: envBool('PROMPTSHEON_CHAOS_ENABLED', false),
       dbBusyTimeoutMs: envInt('PROMPTSHEON_DB_BUSY_TIMEOUT_MS', DEFAULT_DB_BUSY_TIMEOUT_MS),
-      migrationLockTimeoutMs: envInt('PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS', DEFAULT_MIGRATION_LOCK_TIMEOUT_MS),
+      migrationLockTimeoutMs: migrationLockTimeoutFromEnv(),
     },
     execution: loadExecutionTiming(),
     llm: {

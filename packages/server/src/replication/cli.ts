@@ -20,14 +20,17 @@
  *
  * The daemon polls every PROMPTSHEON_REPLICA_INTERVAL_MS (default
  * 500) and exits after PROMPTSHEON_REPLICA_ONESHOT=1 ships a
- * single batch — useful for tests.
+ * single batch — useful for tests. A file target is migrated first,
+ * waiting up to PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS (default 120000,
+ * 0 to 3600000, as for the server) for another process's write lock.
  */
 import Database from 'better-sqlite3';
-import { validateEndpointUrl } from '../config/validate.js';
-import { runMigrations } from '../db/index.js';
-import { FileTarget, HttpTarget, type AuditFrame, type ReplicationTarget } from './targets.js';
+import { envInt, migrationLockTimeoutFromEnv } from '../config/env.js';
+import { openReplicationTarget } from './open-target.js';
+import type { AuditFrame, ReplicationTarget } from './targets.js';
 
-
+/** How often the daemon polls the primary for new audit entries unless `PROMPTSHEON_REPLICA_INTERVAL_MS` says otherwise. */
+const DEFAULT_POLL_INTERVAL_MS = 500;
 
 interface AuditRow {
   id: string;
@@ -48,18 +51,14 @@ function envString(key: string, fallback = ''): string {
   return process.env[key] || fallback;
 }
 
-function envInt(key: string, fallback: number): number {
-  const raw = process.env[key];
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
 async function main(): Promise<void> {
   const dbPath = envString('PROMPTSHEON_PRIMARY_DB', './promptsheon.db');
   const targetSpec = envString('PROMPTSHEON_REPLICA_TARGET', '');
   const ingestToken = envString('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN', '');
-  const intervalMs = envInt('PROMPTSHEON_REPLICA_INTERVAL_MS', 500);
+  const intervalMs = envInt('PROMPTSHEON_REPLICA_INTERVAL_MS', DEFAULT_POLL_INTERVAL_MS);
+  if (intervalMs < 1) throw new Error('PROMPTSHEON_REPLICA_INTERVAL_MS must be a positive integer');
+  // Read before opening anything, so a bad value stops the daemon before it touches a database.
+  const lockTimeoutMs = migrationLockTimeoutFromEnv();
   const oneshot = process.env['PROMPTSHEON_REPLICA_ONESHOT'] === '1';
 
   if (!targetSpec) {
@@ -70,7 +69,11 @@ async function main(): Promise<void> {
   const primary = new Database(dbPath, { readonly: true });
   primary.pragma('foreign_keys = ON');
 
-  const target: ReplicationTarget = await openTarget(targetSpec, ingestToken);
+  const target: ReplicationTarget = await openReplicationTarget(targetSpec, {
+    ingestToken,
+    lockTimeoutMs,
+    production: process.env['NODE_ENV'] === 'production',
+  });
   let cursor = await target.lastRowid();
 
   console.log(`[replicate] primary=${dbPath} target=${targetSpec} starting at rowid=${cursor}`);
@@ -119,25 +122,6 @@ async function main(): Promise<void> {
   await target.close();
   primary.close();
   console.log(`[replicate] done; final cursor=${cursor}`);
-}
-
-async function openTarget(spec: string, ingestToken: string): Promise<ReplicationTarget> {
-  if (spec.startsWith('file:')) {
-    const path = spec.slice('file:'.length);
-    const db = new Database(path);
-    db.pragma('foreign_keys = ON');
-    await runMigrations(db);
-    return new FileTarget(db);
-  }
-  if (spec.startsWith('http://') || spec.startsWith('https://')) {
-    if (!ingestToken) {
-      throw new Error('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN is required for an HTTP replica target');
-    }
-    // The target receives the ingest token on every request.
-    validateEndpointUrl('replication target', spec, { production: process.env['NODE_ENV'] === 'production', carriesCredential: true });
-    return new HttpTarget(spec, ingestToken);
-  }
-  throw new Error(`unrecognised target spec: ${spec}`);
 }
 
 main().catch((err) => {

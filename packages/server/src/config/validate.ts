@@ -23,6 +23,19 @@ const MAX_EXECUTION_LEASE_MS = 600_000;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
+ * Checks a migration lock wait (`PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS`): an
+ * integer from 0 to an hour. Shared by the server configuration and every
+ * command-line tool that migrates a database.
+ *
+ * @throws Error naming the variable when the wait is out of range
+ */
+export function validateMigrationLockTimeout(lockTimeoutMs: number): void {
+  if (!Number.isInteger(lockTimeoutMs) || lockTimeoutMs < 0 || lockTimeoutMs > MAX_MIGRATION_LOCK_TIMEOUT_MS) {
+    throw new Error(`PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS must be an integer from 0 to ${MAX_MIGRATION_LOCK_TIMEOUT_MS}`);
+  }
+}
+
+/**
  * Checks an operator-configured endpoint and returns it parsed. It must be an
  * http(s) URL with no embedded username or password, since a URL is logged
  * and echoed in errors. An endpoint the server sends a credential to (a
@@ -183,10 +196,7 @@ export function validateConfig(config: AppConfig): void {
   if (busyTimeout !== undefined && (!Number.isInteger(busyTimeout) || busyTimeout < 0 || busyTimeout > MAX_DB_BUSY_TIMEOUT_MS)) {
     throw new Error(`PROMPTSHEON_DB_BUSY_TIMEOUT_MS must be an integer from 0 to ${MAX_DB_BUSY_TIMEOUT_MS}`);
   }
-  const migrationLockTimeout = config.server.migrationLockTimeoutMs;
-  if (migrationLockTimeout !== undefined && (!Number.isInteger(migrationLockTimeout) || migrationLockTimeout < 0 || migrationLockTimeout > MAX_MIGRATION_LOCK_TIMEOUT_MS)) {
-    throw new Error(`PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS must be an integer from 0 to ${MAX_MIGRATION_LOCK_TIMEOUT_MS}`);
-  }
+  if (config.server.migrationLockTimeoutMs !== undefined) validateMigrationLockTimeout(config.server.migrationLockTimeoutMs);
   validateExecutionTiming(config.execution);
   validateAuditReplica(config.auditReplica, isProduction);
   if (config.metrics !== undefined && config.metrics.token.length < MIN_SECRET_LENGTH) {
