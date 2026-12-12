@@ -11,11 +11,11 @@ journey sends a request with its method to a URL matching its path; a page when 
 to its URL or waits for it; a module when a test imports it. Eval reports are cited per requirement
 and must exist.
 
-- Requirements: 66 (40 fully evidenced, 26 with known gaps)
-- Endpoints exercised: 260 of 333
+- Requirements: 66 (41 fully evidenced, 25 with known gaps)
+- Endpoints exercised: 261 of 333
 - Pages with a journey: 61 of 82
-- Known gaps: 94
-- Test files: 297; journey files: 20; eval reports cited: 7
+- Known gaps: 93
+- Test files: 299; journey files: 20; eval reports cited: 7
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -57,7 +57,7 @@ and must exist.
 | [REQ-PLAYGROUND](#req-playground) | evidenced | 2/2 | 2 | 1 | 0 | 0 |
 | [REQ-OPENAI-GATEWAY](#req-openai-gateway) | evidenced | 1/1 | 85 | 0 | 0 | 0 |
 | [REQ-MODEL-RUNTIME](#req-model-runtime) | evidenced | - | 64 | 0 | 0 | 0 |
-| [REQ-DATASETS](#req-datasets) | partial | 8/9 | 3 | 2 | 0 | 1 |
+| [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 4 | 2 | 0 | 0 |
 | [REQ-EVAL-SUITES](#req-eval-suites) | partial | 8/13 | 18 | 2 | 1 | 6 |
 | [REQ-EVAL-RUNS](#req-eval-runs) | partial | 2/7 | 2 | 3 | 1 | 7 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 3 | 0 | 6 |
@@ -617,14 +617,13 @@ Tests: `packages/server/test/agent-delegation.test.ts`, `packages/server/test/ag
 
 Datasets and their cases are managed, and proposed cases are accepted or rejected.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:dataset` in `packages/server/src/routes/dataset.ts`: 2 tests, 0 journeys
-  - no evidence: `GET /api/datasets/:id`
+- `api:dataset` in `packages/server/src/routes/dataset.ts`: 3 tests, 0 journeys
 - `api:case-proposals` in `packages/server/src/routes/case-proposals.ts`: 1 tests, 0 journeys
 - `page:/app/capabilities/:capabilityId/datasets` in `frontend/src/app/app/capabilities/[capabilityId]/datasets/page.tsx`: 0 tests, 2 journeys
 
-Tests: `packages/server/test/case-proposals.test.ts`, `packages/server/test/dataset-sealed-route.test.ts`, `packages/server/test/viewer-read-only.test.ts`
+Tests: `packages/server/test/case-proposals.test.ts`, `packages/server/test/dataset-sealed-route.test.ts`, `packages/server/test/viewer-read-only.test.ts`, `packages/server/test/wiring-error-handler.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 

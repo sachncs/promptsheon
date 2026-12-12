@@ -445,9 +445,7 @@
         "page:/app/capabilities/:capabilityId/datasets"
       ],
       "evals": [],
-      "unevidenced": [
-        "GET /api/datasets/:id"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-EVAL-SUITES",
