@@ -85,6 +85,8 @@ import { Augmenter } from './agents/observer/augmenter.js';
 import { FailureMiner, OBSERVER_CAPABILITY, OBSERVER_MAX_TOKENS } from './agents/observer/failure-miner.js';
 import { ObserverService } from './application/observer-service.js';
 import { ObserverMonitor } from './scheduler/observer-monitor.js';
+import { AutoReleaseMonitor } from './scheduler/auto-release-monitor.js';
+import { AutoReleaseService } from './application/auto-release-service.js';
 import { pricedModelIds } from './llm/pricing.js';
 import { KnowledgeService } from './application/knowledge-service.js';
 import { KnowledgeCuratorAgent } from './agents/knowledge/curator.js';
@@ -471,6 +473,26 @@ async function main() {
     repos.manifest,
     repos.release,
   );
+  // Takes the platform's own evaluated proposals to a canary and on to active, as far as each organization's autonomy allows.
+  const autoReleaseMonitor = new AutoReleaseMonitor({
+    config,
+    autoRelease: new AutoReleaseService({
+      capabilities: repos.capability,
+      cycles: repos.selfEvolveCycle,
+      proposals: repos.mutationProposal,
+      promotion: mutationPromotionService,
+      releases: repos.release,
+      releaseService,
+      canaryHealth: canaryRollbackService,
+      evaluations: repos.eval,
+      alerts: repos.alert,
+      decisions: repos.decisions,
+      governor: autonomy,
+      lease: repos.evolutionLease,
+      logger: app.log,
+    }),
+    logger: app.log,
+  });
   // Sessions and snapshots stored before they named an organization go to the
   // only organization, when there is exactly one; otherwise they stay hidden.
   const legacyOrganizationId = repos.org.findSoleOrganizationId();
@@ -753,6 +775,7 @@ async function main() {
   alertRuleMonitor.start();
   selfEvolveMonitor.start();
   observerMonitor.start();
+  autoReleaseMonitor.start();
 
   const port = config.server.port;
   const host = config.server.host;
@@ -770,6 +793,7 @@ async function main() {
     alertRuleMonitor.stop();
     selfEvolveMonitor.stop();
     await observerMonitor.stop();
+    await autoReleaseMonitor.stop();
     // Running cycles and jobs record their outcome before the database closes.
     await Promise.all([selfEvolve.stop(), durableWorker.stop(), redTeam.stop()]);
     retention.stop();

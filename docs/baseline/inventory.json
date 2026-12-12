@@ -1675,6 +1675,7 @@
     "packages/server/src/application/agent-memory-service.ts",
     "packages/server/src/application/alert-evaluator.ts",
     "packages/server/src/application/audit-replication-service.ts",
+    "packages/server/src/application/auto-release-service.ts",
     "packages/server/src/application/autonomy-governor.ts",
     "packages/server/src/application/canary-rollback-service.ts",
     "packages/server/src/application/canary-rotation-service.ts",
@@ -2335,6 +2336,7 @@
   ],
   "schedulersAndJobs": [
     "packages/server/src/scheduler/alert-rule-monitor.ts",
+    "packages/server/src/scheduler/auto-release-monitor.ts",
     "packages/server/src/scheduler/canary-rollback-monitor.ts",
     "packages/server/src/scheduler/cron.ts",
     "packages/server/src/scheduler/observer-monitor.ts",

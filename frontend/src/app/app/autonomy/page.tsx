@@ -43,11 +43,11 @@ const LEVEL_INFO: Record<AutonomyLevel, { label: string; description: string }> 
   },
   'auto-canary': {
     label: 'Auto-canary',
-    description: 'Also approves a candidate that passed its evaluation and starts it as a canary on a slice of traffic.',
+    description: 'Also approves its own candidate that beat the agent on an independent evaluation and files it as a release; once people approve and sign that release, starts it as a 10% canary.',
   },
   'auto-promote': {
     label: 'Auto-promote',
-    description: 'Also promotes a canary that held up to the active release, with no person in the loop.',
+    description: 'Also promotes a canary it started once it has held up against the active release for an hour, with no regression and no alert.',
   },
 };
 

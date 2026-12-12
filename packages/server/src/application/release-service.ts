@@ -113,8 +113,9 @@ export interface ReleaseSignatureGate {
  *
  * Activation requires two distinct people approving `organizationId`'s copy
  * of the manifest, and the creator may not be one of them. Only `approve`
- * votes count: a rejection is a voter's objection, never an approval. The
- * rule is deliberately independent of HTTP concerns.
+ * votes count: a rejection is a voter's objection, never an approval. Votes
+ * are cast by organization members only, so nothing the platform does on its
+ * own can satisfy this gate. The rule is deliberately independent of HTTP concerns.
  */
 export function approvalGate(
   release: Pick<Release, 'createdBy' | 'manifest'>,
@@ -152,6 +153,32 @@ export class ReleaseService {
     this.onCandidate = dependencies.onCandidate;
   }
 
+  /**
+   * Why the release may not move to `approved`, `canary` or `active` now:
+   * the people's approvals, a passing evaluation or a valid operator
+   * signature it still lacks. Null when every gate is met. Reads only, so a
+   * caller can learn whether a transition would be refused before acting.
+   *
+   * @throws ReleaseNotFoundError when the release is not the organization's.
+   */
+  gateFailure(releaseId: string, organizationId: string): string | null {
+    const release = this.repo.findByIdInOrg(releaseId, organizationId);
+    if (!release) throw new ReleaseNotFoundError(releaseId);
+    return this.gateFailureOf(release, organizationId);
+  }
+
+  private gateFailureOf(release: Release, organizationId: string): string | null {
+    const approval = approvalGate(release, this.manifestRepo, organizationId);
+    if (approval) return approval;
+    if (this.evaluationGate && !this.evaluationGate.hasPassingEvaluation(release.id, organizationId)) {
+      return 'a passing evaluation run is required before release promotion';
+    }
+    if (this.signatureGate && !this.signatureGate.hasValidSignature(release, organizationId)) {
+      return 'a valid operator signature is required before release promotion';
+    }
+    return null;
+  }
+
   /** Transition a release and record its history and audit event. */
   transition(input: TransitionReleaseInput): Release {
     const existing = this.repo.findByIdInOrg(input.releaseId, input.organizationId);
@@ -164,14 +191,8 @@ export class ReleaseService {
     }
 
     if (input.to === 'approved' || input.to === 'canary' || input.to === 'active') {
-      const gateFailure = approvalGate(existing, this.manifestRepo, input.organizationId);
+      const gateFailure = this.gateFailureOf(existing, input.organizationId);
       if (gateFailure) throw new ReleaseApprovalRequiredError(gateFailure);
-      if (this.evaluationGate && !this.evaluationGate.hasPassingEvaluation(input.releaseId, input.organizationId)) {
-        throw new ReleaseApprovalRequiredError('a passing evaluation run is required before release promotion');
-      }
-      if (this.signatureGate && !this.signatureGate.hasValidSignature(existing, input.organizationId)) {
-        throw new ReleaseApprovalRequiredError('a valid operator signature is required before release promotion');
-      }
     }
 
     const shouldPromoteCanary = input.to === 'active'

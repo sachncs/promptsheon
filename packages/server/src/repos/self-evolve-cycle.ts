@@ -162,6 +162,14 @@ export class SelfEvolveCycleRepo {
     ).all(capabilityId, organizationId, limit).map(toCycle);
   }
 
+  /** Cycles of a capability that filed a mutation proposal, newest first. */
+  listProposed(capabilityId: string, organizationId: string, limit: number): SelfEvolveCycle[] {
+    return this.db.prepare(
+      `SELECT * FROM self_evolve_cycles WHERE capability_id = ? AND org_id = ? AND status = 'proposed' AND proposal_id IS NOT NULL
+       ORDER BY started_at DESC, rowid DESC LIMIT ?`,
+    ).all(capabilityId, organizationId, limit).map(toCycle);
+  }
+
   /** Number of cycles of a capability that have finished, with any outcome. */
   countFinished(capabilityId: string, organizationId: string): number {
     return CountRowSchema.parse(this.db.prepare(

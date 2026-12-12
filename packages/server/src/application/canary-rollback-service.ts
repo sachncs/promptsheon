@@ -29,11 +29,26 @@ export interface CanaryComparison {
   baselineReleaseId: string;
   /** Pass rate of the active release, smoothed for its finite sample. */
   baselinePassRate: number;
+  /** The canary's graded cases on datasets both releases were evaluated on: the sample the tests read. */
+  samples: number;
   /** Wald's sequential test over the canary's case outcomes; decides the rollback. */
   sequential: SequentialResult;
   /** Exact McNemar test over cases both releases graded; reported as evidence. */
   paired: PairedResult;
 }
+
+/**
+ * How a live release stands by the rule the rollback monitor applies.
+ * - `unknown`: not a live release of the organization, or no finished evaluation to judge yet.
+ * - `failing`: its newest evaluation failed or scored below the floor.
+ * - `regressed`: it cleared the floor, but its cases regressed from the active release's.
+ * - `healthy`: it cleared the floor and, when compared, did not regress.
+ */
+export type CanaryHealth =
+  | { status: 'unknown'; reason: string }
+  | { status: 'failing'; release: Release; run: EvalRun }
+  | { status: 'regressed'; release: Release; run: EvalRun; comparison: CanaryComparison; evidence: string }
+  | { status: 'healthy'; release: Release; run: EvalRun; reason: string; comparison?: CanaryComparison };
 
 /**
  * `release_transitions.actor_id` references `users.id`, and automation has no
@@ -65,28 +80,55 @@ export class CanaryRollbackService {
    * sweeping many of them.
    */
   assess(releaseId: string, organizationId: string, actorId: string): CanaryAssessment {
+    const health = this.inspect(releaseId, organizationId);
+    switch (health.status) {
+      case 'unknown':
+        return { action: 'no_action', reason: health.reason, releaseId };
+      case 'healthy':
+        return {
+          action: 'no_action', reason: health.reason, releaseId, evaluationId: health.run.id,
+          ...(health.comparison ? { comparison: health.comparison } : {}),
+        };
+      case 'failing':
+        return this.rollBack(health.release, health.run, organizationId, actorId, {
+          transitionReason: `automatic rollback by ${actorId}: evaluation ${health.run.id} ${health.run.status} with score ${health.run.score}`,
+          reason: 'evaluation quality regression exceeded the configured floor',
+        });
+      case 'regressed':
+        return this.rollBack(health.release, health.run, organizationId, actorId, {
+          transitionReason: `automatic rollback by ${actorId}: ${health.evidence}`,
+          reason: `canary regressed from the active release: ${health.evidence}`,
+          comparison: health.comparison,
+        });
+    }
+  }
+
+  /**
+   * Judges a canary or active release by the same rule {@link assess} rolls
+   * back on, without changing anything: whether its evaluation is failing,
+   * its cases regressed from the active release's, it is healthy, or there
+   * is not yet enough evidence to tell.
+   */
+  inspect(releaseId: string, organizationId: string): CanaryHealth {
     const release = this.releases.findByIdInOrg(releaseId, organizationId);
-    if (!release) return { action: 'no_action', reason: 'release not found', releaseId };
+    if (!release) return { status: 'unknown', reason: 'release not found' };
     if (release.status !== 'canary' && release.status !== 'active') {
-      return { action: 'no_action', reason: `release is ${release.status}`, releaseId };
+      return { status: 'unknown', reason: `release is ${release.status}` };
     }
     const { verdict, run } = assessEvaluationHistory(
       this.evaluations.findRunsByReleaseIdInOrg(releaseId, organizationId),
       this.minimumScore,
     );
-    if (verdict === 'none') return { action: 'no_action', reason: 'no evaluation result is available', releaseId };
-    if (verdict === 'pending') return { action: 'no_action', reason: 'evaluation is still running', releaseId };
-    if (!run) return { action: 'no_action', reason: 'evaluation is healthy', releaseId };
-    if (verdict === 'pass') return this.compareWithActive(release, run, organizationId, actorId);
-    return this.rollBack(release, run, organizationId, actorId, {
-      transitionReason: `automatic rollback by ${actorId}: evaluation ${run.id} ${run.status} with score ${run.score}`,
-      reason: 'evaluation quality regression exceeded the configured floor',
-    });
+    if (verdict === 'none') return { status: 'unknown', reason: 'no evaluation result is available' };
+    if (verdict === 'pending') return { status: 'unknown', reason: 'evaluation is still running' };
+    if (!run) return { status: 'unknown', reason: 'evaluation is healthy' };
+    if (verdict === 'fail') return { status: 'failing', release, run };
+    return this.compareWithActive(release, run, organizationId);
   }
 
-  /** Rolls a canary that cleared the floor back when its cases regressed from the active release's. */
-  private compareWithActive(release: Release, run: EvalRun, organizationId: string, actorId: string): CanaryAssessment {
-    const healthy: CanaryAssessment = { action: 'no_action', reason: 'evaluation is healthy', releaseId: release.id, evaluationId: run.id };
+  /** Judges a canary that cleared the floor against the active release it would replace. */
+  private compareWithActive(release: Release, run: EvalRun, organizationId: string): CanaryHealth {
+    const healthy: CanaryHealth = { status: 'healthy', release, run, reason: 'evaluation is healthy' };
     if (release.status !== 'canary') return healthy;
     const baseline = this.releases.findActivePeerInOrg(release, organizationId);
     if (!baseline) return healthy;
@@ -101,11 +143,7 @@ export class CanaryRollbackService {
     }
     const evidence = `sequential test regressed after ${sequential.observations} cases against a ${comparison.baselinePassRate.toFixed(3)} baseline`
       + ` (paired: ${paired.losses} lost, ${paired.wins} won, p=${paired.pValue.toFixed(4)})`;
-    return this.rollBack(release, run, organizationId, actorId, {
-      transitionReason: `automatic rollback by ${actorId}: ${evidence}`,
-      reason: `canary regressed from the active release: ${evidence}`,
-      comparison,
-    });
+    return { status: 'regressed', release, run, comparison, evidence };
   }
 
   /**
@@ -140,6 +178,7 @@ export class CanaryRollbackService {
     return {
       baselineReleaseId: baselineId,
       baselinePassRate,
+      samples: outcomes.length,
       sequential: sequentialRegressionTest(outcomes, baselinePassRate, this.regressionTest),
       paired: pairedRegressionTest(pairs),
     };
