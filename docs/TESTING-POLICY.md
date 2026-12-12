@@ -68,8 +68,9 @@ Rules:
   refused in CI), keep model input deterministic so the recording matches on
   every run, and review the new cassette.
 - Live evals are never part of `pnpm test` and never run on push. In CI the
-  `live-evals` job runs on `workflow_dispatch` only, with the
-  `ANTHROPIC_API_KEY` repository secret.
+  `live-evals` job runs only when CI is dispatched by hand with
+  `run_live_evals` ticked, with the `ANTHROPIC_API_KEY` repository secret;
+  any other dispatch, such as regenerating visual baselines, spends nothing.
 - Every live call is admitted by `evals/ledger.ts`, which refuses a call whose
   worst case would pass the $3.00 cap and persists cumulative spend. Use
   `claude-haiku-5-5`. Re-record a fixture (`pnpm eval:record`) only after an

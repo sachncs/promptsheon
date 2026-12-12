@@ -12,6 +12,10 @@ on:
         description: Regenerate the Linux visual baselines and upload them as an artifact
         type: boolean
         default: false
+      run_live_evals:
+        description: Run the live model evals (spends real provider credits)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -136,9 +140,9 @@ jobs:
 
   live-evals:
     name: Live Model Evals (manual)
-    # Spends real provider credits: only ever started by hand, never by a
-    # push or pull request.
-    if: github.event_name == 'workflow_dispatch'
+    # Spends real provider credits: only when a person dispatches CI and
+    # ticks run_live_evals, never on a push, pull request or other dispatch.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live_evals }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
