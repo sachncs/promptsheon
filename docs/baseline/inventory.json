@@ -1861,6 +1861,7 @@
     "packages/server/src/application/schedule-service.ts",
     "packages/server/src/application/self-evolve-service.ts",
     "packages/server/src/application/specification-guardrails.ts",
+    "packages/server/src/application/steward-checkpoints.ts",
     "packages/server/src/application/steward.ts",
     "packages/server/src/application/suite-subject-runner.ts",
     "packages/server/src/application/trace-service.ts",
@@ -2053,7 +2054,8 @@
     "packages/shared/db/migrations/112_eval_suite_run_resume.up.sql",
     "packages/shared/db/migrations/114_cancellable_cycles_and_campaigns.up.sql",
     "packages/shared/db/migrations/115_model_task_jobs.up.sql",
-    "packages/shared/db/migrations/118_eval_run_resume_completeness.up.sql"
+    "packages/shared/db/migrations/118_eval_run_resume_completeness.up.sql",
+    "packages/shared/db/migrations/119_attempt_spend_and_canceller.up.sql"
   ],
   "frontendRoutes": [
     {

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Durable jobs hold a 30 s lease, renewed every 10 s
+  (`PROMPTSHEON_EXECUTION_LEASE_MS`, 1000 to 600000; `PROMPTSHEON_EXECUTION_HEARTBEAT_MS`,
+  at most half the lease, a third of it when unset). A job left by a killed
+  worker is taken over within about one lease instead of up to 300 s; the
+  per-run time limit stays 50 minutes.
+- The SQLite busy timeout defaults to 250 ms instead of 5 s
+  (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, 0 to 60000). Behaviour change for API
+  callers: a write that finds the database locked by another process answers
+  503 `DATABASE_BUSY` with `Retry-After: 1` (before, it blocked every request
+  on that server for up to 5 s, then answered 500).
+- The `goal-evolution.cancelled` decision's evidence includes `startedBy` and
+  `cancelledBy`. Migration 119 adds per-attempt spend and `execution_jobs.cancelled_by`.
 - `POST /api/eval-suites/:id/runs/:runId/resume` now resumes supplied-trial
   runs instead of answering 422; an unknown run answers 404 before any other
   check. `POST /api/releases/:id/evaluate` and `eval` schedules continue the
@@ -146,6 +158,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A lease renewal or ownership check that hit a locked database aborted a live
+  job; it is retried on the next heartbeat, and the job is given up only once a
+  whole lease passes without renewal. A job's completion, failure, requeue or
+  pause that hit a locked database was dropped, so the job ran again; these
+  writes are retried for about 3 s.
+- An Architect dev case a shutdown interrupts continues from the attempt it was
+  on, and what the interrupted attempt spent counts toward the case and the
+  evaluation's cap.
+- A Steward run stopped by a cancel or time limit, or failing without a trace,
+  is charged what it spent instead of its whole budget: settled spend plus the
+  reservation of any call still in flight or cut off by the stop. A run whose
+  spend is unknown, or that is paused, is still charged its whole budget.
+- Cancelling a goal evolution queued before its starter was recorded (admins
+  only) is recorded as the cancelling admin's decision, with what it spent.
 - Interrupted external runs and release evaluations started again from the
   first case, re-executing and re-charging cases they had already scored.
 - Raised the floors of proxy-addr (critical GHSA-jqcg-44mw-7w3h), body-parser,

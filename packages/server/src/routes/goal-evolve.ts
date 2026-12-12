@@ -42,8 +42,12 @@ export interface GoalEvolutionQueue {
   findJob(organizationId: string, id: string): ExecutionJob | null;
   /** The organization's newest job that held `exclusiveKey`, in any state, or null. */
   findLatestByExclusiveKey(organizationId: string, exclusiveKey: string): ExecutionJob | null;
-  /** Cancels the job, stopping it within about a second on whichever server runs it; one already ended is returned as it is. */
-  cancelJob(organizationId: string, id: string): ExecutionJob;
+  /**
+   * Cancels the job, stopping it within about a second on whichever server
+   * runs it, and keeps `cancelledBy` as who cancelled it; one already ended
+   * is returned as it is.
+   */
+  cancelJob(organizationId: string, id: string, cancelledBy?: string): ExecutionJob;
 }
 
 /**
@@ -155,14 +159,14 @@ export function registerGoalEvolveRoutes(
     if (!mayCancel({ userId: member.userId, admin: member.role === 'admin' }, job.actorId)) {
       return reply.code(403).send({ error: { code: 'EVOLUTION_CANCEL_FORBIDDEN', message: 'only the member who started this evolution, or an admin, may cancel it' } });
     }
-    const cancelled = deps.evolutions.cancelJob(member.orgId, job.id);
+    const cancelled = deps.evolutions.cancelJob(member.orgId, job.id, member.userId);
     if (cancelled.kind !== 'goal-evolution') throw new NotFoundError('evolution', job.id);
     return reply.send(viewOf(cancelled));
   });
   registerRouteDoc({
     method: 'post',
     path: '/api/manifests/{hash}/evolutions/{jobId}/cancel',
-    summary: 'Cancel a goal evolution that has not ended, stopping its spending within about a second on whichever server runs it; for the member who started it or an admin. It is recorded as a decision with what it spent; one already ended is returned as it is',
+    summary: 'Cancel a goal evolution that has not ended, stopping its spending within about a second on whichever server runs it; for the member who started it or an admin. It is recorded as a decision of the member who started it with what it spent, or, for an evolution queued before its starter was recorded (which only an admin may cancel), of the admin who cancelled it; one already ended is returned as it is',
     tags: ['evolution'],
     params: EvolutionParamsSchema,
   });

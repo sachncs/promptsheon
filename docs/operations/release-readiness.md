@@ -83,9 +83,10 @@ Product gaps:
   (`self-evolve.test.ts`, `goal-evolve-route.test.ts`,
   `redteam-campaigns.test.ts`). A running campaign beats, so a server
   starting up interrupts only campaigns whose server stopped. A cycle cancelled on another server whose own server
-  then stops ends cancelled, starting no backoff. Still open: an evolution
-  queued before its starter was recorded can be cancelled only by an admin,
-  without a decision.
+  then stops ends cancelled, starting no backoff. An evolution queued before
+  its starter was recorded can be cancelled only by an admin, and the cancel
+  is recorded as that admin's decision with what it spent
+  (`goal-evolve-route.test.ts`).
 - An interrupted suite run can be resumed from the trials it graded, whether
   it executed a dataset's cases or its caller supplied the trials, which it
   keeps (up to the 2 MiB body limit) until it ends for good. An interrupted
@@ -101,11 +102,15 @@ Product gaps:
 - An outcome a shutdown interrupts continues from the attempts it saved,
   within one run budget across every pass, and an Architect run or outcome
   that hits the worker's time limit is recorded once with what it spent
-  (`steward.test.ts`, `intent-builds.test.ts`, `architect.test.ts`). Still
-  open: an Architect dev case a shutdown interrupts is delivered again from
-  its first attempt, and what the interrupted delivery spent does not count
-  toward the evaluation's cap. A run a time limit or cancel stops is charged
-  its whole run budget, since what it spent is not returned.
+  (`steward.test.ts`, `intent-builds.test.ts`, `architect.test.ts`). An
+  Architect dev case a shutdown interrupts continues from the attempt it was
+  on, and what the interrupted attempt spent counts toward the case and the
+  evaluation's cap. A run a time limit or cancel stops is charged what its
+  attempts recorded once they stopped: settled spend plus the reservation of
+  any call still in flight or cut off. A run whose attempts don't stop within
+  10 s, or whose spend can't be recorded, is charged its whole budget, or
+  more if it recorded more; a paused run is charged its whole budget
+  (`run-spend.test.ts`).
 - A cancel made on another server stops an evaluation run, self-evolve cycle,
   red-team campaign or goal evolution within about 1 s: each reads its
   persisted cancel every second (the evaluation runs' 15 s heartbeat remains
@@ -124,9 +129,13 @@ Product gaps:
 - Model-tier search is limited to Haiku.
 
 Operations:
-- A locked database stalls every request for up to 5 s.
-- After kill -9, a job waits up to one 300 s lease before another worker takes
-  it.
+- A locked database stalls a server for at most the busy timeout (250 ms by
+  default). Reads are not blocked; a write still locked out is refused with
+  503 `DATABASE_BUSY` and `Retry-After: 1` (`database-busy.test.ts`). The web
+  console, SDK and CLI do not yet retry it themselves.
+- After kill -9, another worker takes the job within about one lease (30 s by
+  default, renewed every 10 s). A live job is never taken, and one failed
+  renewal does not give it up (`execution-lease-heartbeat.test.ts`).
 - No load, soak, fault or restore run on a target deployment's own hardware and
   storage.
 

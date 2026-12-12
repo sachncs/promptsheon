@@ -199,6 +199,23 @@ export interface ExecutionAttempt {
   error: string | null;
 }
 
+/**
+ * What a run has spent across its attempts, as {@link ExecutionJobRepo.runSpend}
+ * reads it: each attempt's settled spend plus the reservations of its calls
+ * still in flight, so it never under-states what the run can have been billed.
+ */
+export interface RunSpend {
+  spentUsd: number;
+  /**
+   * Whether the run can spend no more: it ended or paused, and every attempt
+   * either returned (so what it reported is final) or lost its lease (so the
+   * reservations it last reported stand for what it had in flight). False
+   * while an attempt still winds down after a cancel, and for an attempt whose
+   * spend could not be recorded.
+   */
+  settled: boolean;
+}
+
 /** The attempt outcome a job transition out of `running` records. */
 const ATTEMPT_OUTCOME_OF: Partial<Record<ExecutionState, ExecutionAttemptOutcome>> = {
   completed: 'completed',
@@ -621,6 +638,43 @@ export class ExecutionJobRepo {
   }
 
   /**
+   * Keep what attempt `attempt` of the job has spent so far (see
+   * {@link RunSpend}). Each attempt writes only its own record, so a
+   * superseded attempt still winding down keeps its own spend counted. A
+   * record already marked settled is left as it is.
+   */
+  reportAttemptSpend(jobId: string, attempt: number, spend: { spentUsd: number; inFlightUsd: number }): void {
+    this.db.prepare(`
+      UPDATE execution_attempts SET spent_usd = ?, in_flight_usd = ?
+      WHERE job_id = ? AND attempt = ? AND spend_settled = 0
+    `).run(Math.max(0, spend.spentUsd), Math.max(0, spend.inFlightUsd), jobId, attempt);
+  }
+
+  /** Mark attempt `attempt`'s spend final: its handler returned, so it spends nothing more. */
+  settleAttemptSpend(jobId: string, attempt: number): void {
+    this.db.prepare('UPDATE execution_attempts SET spend_settled = 1 WHERE job_id = ? AND attempt = ?').run(jobId, attempt);
+  }
+
+  /** What the organization's job has spent across its attempts, or null when it has no such job. */
+  runSpend(organizationId: string, id: string): RunSpend | null {
+    const job = this.db.prepare('SELECT state FROM execution_jobs WHERE organization_id = ? AND id = ?').get(organizationId, id) as { state: ExecutionState } | undefined;
+    if (!job) return null;
+    const attempts = this.db.prepare(`
+      SELECT COALESCE(SUM(spent_usd + in_flight_usd), 0) AS spent,
+             COALESCE(SUM(CASE WHEN spend_settled = 1 OR outcome = 'lease-expired' THEN 0 ELSE 1 END), 0) AS unsettled
+      FROM execution_attempts WHERE job_id = ?
+    `).get(id) as { spent: number; unsettled: number };
+    const stopped = isTerminalExecutionState(job.state) || job.state === 'paused';
+    return { spentUsd: attempts.spent, settled: stopped && attempts.unsettled === 0 };
+  }
+
+  /** Who cancelled the organization's job, or null when no one did or the cancel did not say. */
+  cancelledBy(organizationId: string, id: string): string | null {
+    const row = this.db.prepare('SELECT cancelled_by FROM execution_jobs WHERE organization_id = ? AND id = ?').get(organizationId, id) as { cancelled_by: string | null } | undefined;
+    return row?.cancelled_by ?? null;
+  }
+
+  /**
    * Stops the running attempt fenced by `lease` and holds the job for a
    * person: it keeps its checkpoints and tool journal, and `reason` says why.
    */
@@ -633,10 +687,18 @@ export class ExecutionJobRepo {
     return this.transition(organizationId, id, 'paused', 'queued', { availableAt: new Date().toISOString() });
   }
 
-  cancel(organizationId: string, id: string): ExecutionJob {
+  /**
+   * Cancel a job that has not ended, keeping who cancelled it when `cancelledBy`
+   * is given; one already ended is returned as it is.
+   */
+  cancel(organizationId: string, id: string, cancelledBy?: string): ExecutionJob {
     const current = this.get(organizationId, id);
     if (isTerminalExecutionState(current.state)) return current;
-    return this.transition(organizationId, id, current.state, 'cancelled');
+    return this.transition(organizationId, id, current.state, 'cancelled', cancelledBy === undefined ? {} : {
+      afterTransition: () => {
+        this.db.prepare('UPDATE execution_jobs SET cancelled_by = ? WHERE id = ?').run(cancelledBy, id);
+      },
+    });
   }
 
   requeueExpired(now = new Date()): number {

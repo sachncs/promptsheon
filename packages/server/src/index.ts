@@ -420,6 +420,8 @@ async function main() {
     manifestRuns: { run: (job, context) => executionService.runAttempt(job, context) },
     // Goal evolutions are jobs too, so they outlive the request and one per manifest runs across servers.
     goalEvolutions: new GoalEvolutionJobs(goalEvolver, repos.manifest, { jobs: durableExecution, decisions: autonomy, logger: app.log }),
+    // A short lease, renewed on a heartbeat, hands a dead server's jobs on within about one lease.
+    ...(config.execution === undefined ? {} : { leaseMs: config.execution.leaseMs, heartbeatMs: config.execution.heartbeatMs }),
   });
   const incomingWebhooks = new IncomingWebhookService({
     repo: repos.incomingWebhook,
@@ -635,7 +637,7 @@ async function main() {
   });
   // Outcomes run as ordinary durable runs of the built agent; each criterion is verified on the deployment's Claude model.
   const steward = new Steward({
-    runner: durableStewardRunner(executionService, STEWARD_ENVIRONMENT),
+    runner: durableStewardRunner(executionService, STEWARD_ENVIRONMENT, { spend: repos.executionJob }),
     verifierFor: (organizationId, onSpent) => new CriterionVerifier(strandsStructuredTransport(
       meteredClaudeModels(config, spendGate, organizationId, { capabilityId: CRITERION_VERIFIER_CAPABILITY, maxTokens: CRITERION_VERIFIER_MAX_TOKENS, purpose: 'criterion verification', onSpent })(config.llm.defaultModel),
       'criterion verification',

@@ -205,6 +205,19 @@ export interface CheckpointSaveInput {
   metadata: Record<string, unknown>;
 }
 
+/**
+ * What one attempt of a run has spent so far: `spentUsd` it settled (not
+ * counting spend journaled by earlier attempts), and `inFlightUsd` the
+ * cost-cap reservations its model calls still in flight hold, together with
+ * those of calls a cancel or time limit cut off, whose bill no usage reports.
+ * A reservation is a call's worst-case estimate, so the sum never
+ * under-states what the attempt can have been billed.
+ */
+export interface AttemptSpend {
+  spentUsd: number;
+  inFlightUsd: number;
+}
+
 /** Durable per-step journal that lets an interrupted execution resume. */
 export interface CheckpointPort {
   list(executionId: string): Promise<CheckpointEntry[]> | CheckpointEntry[];

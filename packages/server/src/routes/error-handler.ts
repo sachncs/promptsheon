@@ -1,11 +1,16 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ServerStoppingError } from '../application/durable-execution-service.js';
+import { isDatabaseBusy } from '../db/busy.js';
 
 const CLIENT_ERROR_STATUS = 400;
 const SERVER_ERROR_STATUS = 500;
 const MAX_ERROR_STATUS = 599;
 /** Seconds a caller cut off by a shutdown should wait before retrying: about one restart. */
 const SERVER_STOPPING_RETRY_AFTER_SECONDS = 5;
+/** Status of a request refused because the database stayed locked past the busy timeout. */
+const SERVICE_UNAVAILABLE_STATUS = 503;
+/** Seconds a caller refused on a locked database should wait: writers hold the lock for far less. */
+const DATABASE_BUSY_RETRY_AFTER_SECONDS = 1;
 
 function isClientErrorStatus(status: number | undefined): status is number {
   return status !== undefined && status >= CLIENT_ERROR_STATUS && status < SERVER_ERROR_STATUS;
@@ -22,12 +27,23 @@ function isServerErrorStatus(status: number | undefined): status is number {
  * status such as 2xx or 3xx, is a 500. Only client (4xx) errors echo their
  * message: a server error's message can leak internals such as file paths,
  * hosts or SQL, so it is logged and withheld.
+ *
+ * A request whose statement found the database locked past the busy timeout
+ * is a 503 with Retry-After: its transaction rolled back, so nothing it wrote
+ * was kept and sending it again is safe.
  */
 export function registerErrorHandler(app: FastifyInstance): void {
   // The requested path is not echoed back: a reflected URL is attacker-controlled text.
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'route not found' } }));
   app.setErrorHandler((error: FastifyError, _request, reply) => {
     const status = error.statusCode;
+    if (isDatabaseBusy(error)) {
+      app.log.warn({ code: error.code }, 'request refused: the database stayed locked past the busy timeout');
+      return reply
+        .code(SERVICE_UNAVAILABLE_STATUS)
+        .header('retry-after', String(DATABASE_BUSY_RETRY_AFTER_SECONDS))
+        .send({ error: { code: 'DATABASE_BUSY', message: 'the database is busy; retry the request shortly' } });
+    }
     if (error.name === 'NotFoundError') {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
     }

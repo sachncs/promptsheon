@@ -7,6 +7,16 @@ const NODE_ENVIRONMENTS = new Set(['development', 'test', 'production']);
 /** Most judge calls one verdict may cost; beyond this, agreement barely moves and spend keeps growing. */
 const MAX_JUDGE_VOTES = 9;
 
+/** Longest accepted database busy timeout: the wait blocks the whole process, so a minute is already an outage. */
+const MAX_DB_BUSY_TIMEOUT_MS = 60_000;
+/** Shortest accepted job lease: below a second, a busy event loop alone would let another worker take a live job. */
+const MIN_EXECUTION_LEASE_MS = 1_000;
+/**
+ * Longest accepted job lease: a dead worker's job waits this long to be taken,
+ * and the worker refuses a lease longer than a run's time limit (fifty minutes).
+ */
+const MAX_EXECUTION_LEASE_MS = 600_000;
+
 /** Hosts that are this machine; a credential sent to them never crosses the network. */
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -167,6 +177,11 @@ export function validateConfig(config: AppConfig): void {
   if (cycleBudget !== undefined && (!Number.isFinite(cycleBudget) || cycleBudget <= 0)) {
     throw new Error('PROMPTSHEON_SELF_EVOLVE_CYCLE_BUDGET_USD must be a positive finite number');
   }
+  const busyTimeout = config.server.dbBusyTimeoutMs;
+  if (busyTimeout !== undefined && (!Number.isInteger(busyTimeout) || busyTimeout < 0 || busyTimeout > MAX_DB_BUSY_TIMEOUT_MS)) {
+    throw new Error(`PROMPTSHEON_DB_BUSY_TIMEOUT_MS must be an integer from 0 to ${MAX_DB_BUSY_TIMEOUT_MS}`);
+  }
+  validateExecutionTiming(config.execution);
   validateAuditReplica(config.auditReplica, isProduction);
   if (config.metrics !== undefined && config.metrics.token.length < MIN_SECRET_LENGTH) {
     throw new Error(`PROMPTSHEON_METRICS_TOKEN must be at least ${MIN_SECRET_LENGTH} characters`);
@@ -189,5 +204,20 @@ function validateAuditReplica(replica: AppConfig['auditReplica'], isProduction: 
   }
   if (replica.enabled && token === undefined && isProduction) {
     throw new Error('PROMPTSHEON_AUDIT_REPLICA_INGEST_TOKEN is required when PROMPTSHEON_AUDIT_REPLICA is enabled in production');
+  }
+}
+
+/**
+ * Rejects a job lease too short to survive a busy event loop, and a
+ * heartbeat that would not renew the lease at least twice before it lapses:
+ * one failed renewal must never let another worker take a live job.
+ */
+function validateExecutionTiming(execution: AppConfig['execution']): void {
+  if (execution === undefined) return;
+  if (!Number.isInteger(execution.leaseMs) || execution.leaseMs < MIN_EXECUTION_LEASE_MS || execution.leaseMs > MAX_EXECUTION_LEASE_MS) {
+    throw new Error(`PROMPTSHEON_EXECUTION_LEASE_MS must be an integer from ${MIN_EXECUTION_LEASE_MS} to ${MAX_EXECUTION_LEASE_MS}`);
+  }
+  if (!Number.isInteger(execution.heartbeatMs) || execution.heartbeatMs < 1 || execution.heartbeatMs * 2 > execution.leaseMs) {
+    throw new Error('PROMPTSHEON_EXECUTION_HEARTBEAT_MS must be a positive integer of at most half PROMPTSHEON_EXECUTION_LEASE_MS');
   }
 }

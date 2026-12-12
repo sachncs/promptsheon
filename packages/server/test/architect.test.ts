@@ -74,6 +74,8 @@ interface AgentScript {
   cost: number | 'all';
   /** Called as each run starts, to cancel or hold it. */
   onRun?: (options: ExecuteOptions) => Promise<void> | void;
+  /** What a run spent before a cancel or shutdown stopped it; nothing when unset. */
+  cancelledCost?: number;
 }
 
 describe('architect', () => {
@@ -168,7 +170,7 @@ describe('architect', () => {
         execute: async (_manifestHash, options): Promise<StewardRunTrace> => {
           runs.push(options);
           await agent.onRun?.(options);
-          if (options.signal?.aborted) return { status: 'cancelled', totalCost: 0, error: 'cancelled', nodeResults: {} };
+          if (options.signal?.aborted) return { status: 'cancelled', totalCost: agent.cancelledCost ?? 0, error: 'cancelled', nodeResults: {} };
           const cost = agent.cost === 'all' ? options.maxCostUsd ?? 0 : agent.cost;
           return { status: 'completed', totalCost: cost, nodeResults: { tagger: { output: agent.output } } };
         },
@@ -563,6 +565,38 @@ describe('architect', () => {
       expect(runs.map((run) => run.inputs)).toEqual([{ input: 'review a' }, { input: 'review b' }, { input: 'review b' }, { input: 'review d' }]);
       expect(ended.progress.steps.map((step) => `${step.step}:${step.outcome}`)).toEqual(['plan:reused', 'build:reused', 'grants:done', 'evaluate:done']);
       expect(decisionsOf(a.orgId, id).filter((record) => record.action === 'architect.evaluate')).toHaveLength(1);
+    });
+
+    it('continues a dev case a shutdown interrupts from the attempt it was on, counting what the interrupted attempt spent toward the case and the cap', async () => {
+      const id = confirmedIntent();
+      let started: () => void = () => undefined;
+      const secondAttempt = new Promise<void>((resolve) => { started = resolve; });
+      const never = new Promise<void>(() => undefined);
+      agent.cancelledCost = 0.004;
+      agent.onRun = async (options) => {
+        // The second dev case's first result misses its tag, so the Steward revises it; the revision runs until the shutdown.
+        agent.output = runs.length === 2 ? 'untagged' : 'tag: praise';
+        if (runs.length !== 3) return;
+        started();
+        await holdUntil(never, options.signal);
+      };
+      const { jobId } = (await startRun(id)).json<ArchitectRunView>();
+      await secondAttempt;
+      await worker.stop();
+      expect(jobs.get(a.orgId, jobId).state).toBe('queued');
+
+      agent.onRun = undefined;
+      agent.output = 'tag: praise';
+      worker = startWorker('architect-test-after-restart');
+      const ended = await waitForRun(id, jobId, (view) => view.state === 'completed');
+      // Case b's first attempt is not run again: its revision is redone, with the reviewer's note, then case d runs.
+      expect(runs.map((run) => run.inputs)).toEqual([{ input: 'review a' }, { input: 'review b' }, { input: 'review b' }, { input: 'review b' }, { input: 'review d' }]);
+      expect(runs[3]?.memory).toHaveLength(1);
+      // The redo gets what the case's budget leaves after the first attempt, the interrupted run and the verification reserve.
+      expect(runs[3]?.maxCostUsd).toBeCloseTo(PER_RUN_USD - (0.001 + 0.0001) - 0.004 - 0.002, 10);
+      const caseB = ended.report?.evaluation?.results.find((result) => result.status === 'delivered' && result.executionIds.length === 2);
+      expect(caseB?.costUsd).toBeCloseTo(0.0011 + 0.004 + 0.0011, 10);
+      expect(ended.report?.evaluation).toMatchObject({ evaluated: 3, passed: 3, costUsd: expect.closeTo(0.0011 * 4 + 0.004, 10) });
     });
 
     it('records a run that runs out of time once, on the step under way, with what its evaluation spent', async () => {

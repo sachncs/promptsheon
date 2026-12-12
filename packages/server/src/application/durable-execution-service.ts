@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { isTerminalExecutionState, NotFoundError, type Manifest } from '@promptsheon/shared';
+import { DEFAULT_EXECUTION_LEASE_MS, isTerminalExecutionState, NotFoundError, type Manifest } from '@promptsheon/shared';
 import { guardrailPhases } from './specification-guardrails.js';
 import type { AgentSpecificationRecord } from '../repos/agent-specification.js';
 import type { AgentSpecificationJob, ArchitectJob, ArchitectJobRun, ExecutionAttempt, ExecutionJob, ExecutionJobKind, ExecutionJobRepo, ExecutionQueueMetrics, GoalEvolutionJob, GoalEvolutionRun, IntentOutcomeJob, IntentOutcomeJobRun, ManifestRun, ManifestRunJob, ModelTaskJob, ModelTaskName } from '../repos/execution-job.js';
@@ -133,6 +133,12 @@ export interface ModelTaskJobHandler {
 interface ExecutionAutoEvaluator {
   run(traceRunId: string): Promise<number>;
 }
+
+/**
+ * Longest one attempt of a durable job may run before it ends timed out:
+ * fifty minutes, the ten five-minute leases it was before leases shortened.
+ */
+const DEFAULT_MAX_EXECUTION_MS = 50 * 60_000;
 
 /** Application boundary for durable execution submission and worker lifecycle. */
 export class DurableExecutionService {
@@ -357,12 +363,17 @@ export class DurableExecutionService {
    * Cancel the organization's job of any kind: a queued or paused job never
    * runs, and a running one is stopped here or, when another process runs
    * it, within its next ownership check. A job already ended is returned as
-   * it is.
+   * it is. `cancelledBy`, when given, is kept as who cancelled it.
    *
    * @throws NotFoundError when the organization has no such job.
    */
-  cancelJob(organizationId: string, id: string): ExecutionJob {
-    return this.worker ? this.worker.cancel(organizationId, id) : this.jobs.cancel(organizationId, id);
+  cancelJob(organizationId: string, id: string, cancelledBy?: string): ExecutionJob {
+    return this.worker ? this.worker.cancel(organizationId, id, cancelledBy) : this.jobs.cancel(organizationId, id, cancelledBy);
+  }
+
+  /** Who cancelled the organization's job, when the cancel said; null otherwise. */
+  cancelledBy(organizationId: string, id: string): string | null {
+    return this.jobs.cancelledBy(organizationId, id);
   }
 
   /**
@@ -547,10 +558,12 @@ export class DurableExecutionService {
       workerId: options.workerId ?? `worker-${randomUUID()}`,
       maxConcurrency: options.maxConcurrency ?? 4,
       pollMs: options.pollMs ?? 100,
-      leaseMs: options.leaseMs ?? 300_000,
+      leaseMs: options.leaseMs ?? DEFAULT_EXECUTION_LEASE_MS,
+      ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
       maxBackoffMs: options.maxBackoffMs ?? 30_000,
       maxConcurrencyPerOrganization: options.maxConcurrencyPerOrganization ?? 2,
-      ...(options.maxExecutionMs === undefined ? {} : { maxExecutionMs: options.maxExecutionMs }),
+      // The time limit stands on its own: shortening the lease must not shorten what a run may take.
+      maxExecutionMs: options.maxExecutionMs ?? DEFAULT_MAX_EXECUTION_MS,
       ...(options.random === undefined ? {} : { random: options.random }),
       ...(this.logger === undefined ? {} : { logger: this.logger }),
     }, this.checkpoints);

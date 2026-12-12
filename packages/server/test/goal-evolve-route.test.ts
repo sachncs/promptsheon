@@ -248,7 +248,30 @@ describe('POST /api/manifests/:hash/evolve', () => {
 
       callerRole = 'admin';
       expect((await cancel(jobId)).json()).toMatchObject({ state: 'cancelled' });
-      await vi.waitFor(() => expect(cancelDecisions()).toEqual([expect.objectContaining({ actorId: 'u-starter' })]));
+      await vi.waitFor(() => expect(cancelDecisions()).toEqual([expect.objectContaining({ actorId: 'u-starter', evidence: expect.objectContaining({ startedBy: 'u-starter', cancelledBy: 'u-other' }) })]));
+    });
+
+    it('records the cancel of an evolution queued before its starter was recorded as the decision of the admin who cancelled it', async () => {
+      // Evolutions queued before starters were recorded have none.
+      evolver.gate = new Promise(() => undefined);
+      const jobId = evolutions.submitGoalEvolution({ organizationId: 'org-a', goalEvolution: { manifestHash: orgAHash, maxIterations: 5, cooldownMs: 1000, costBudget: 1 } }).id;
+      await vi.waitFor(() => expect(evolver.calls).toHaveLength(1));
+      expect(await read(jobId)).toMatchObject({ state: 'running', startedBy: null });
+
+      // With no starter, only an admin may cancel it.
+      const forbidden = await cancel(jobId);
+      expect(forbidden.statusCode).toBe(403);
+      expect(evolver.calls[0]?.options.signal?.aborted).toBe(false);
+
+      callerRole = 'admin';
+      callerUser = 'u-admin';
+      expect((await cancel(jobId)).json()).toMatchObject({ jobId, state: 'cancelled', startedBy: null });
+      await vi.waitFor(() => expect(cancelDecisions()).toHaveLength(1));
+      expect(cancelDecisions()[0]).toMatchObject({
+        actorKind: 'person', actorId: 'u-admin', subjectKind: 'manifest', subjectId: orgAHash, costUsd: 0.01,
+        reason: expect.stringContaining('queued before its starter was recorded'),
+        evidence: { jobId, iterations: 1, costUsd: 0.01, budgetUsd: 1, startedBy: null, cancelledBy: 'u-admin' },
+      });
     });
 
     it('returns an evolution that already ended as it is, records nothing, and hides another organization\'s', async () => {

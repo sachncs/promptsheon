@@ -19,7 +19,7 @@ import { ChaosConfig, ChaosFailureError } from '../../hardening/chaos.js';
 import { SpendGate, estimateCallCostUsd, promptUsageOfCompletion, promptUsageOfStrands, type CostLimitConfig, type PromptTokenUsage, type SpendHold } from '../../hardening/cost-caps.js';
 import { findRedTeamMatches } from '../../hardening/redteam.js';
 import { CircuitBreaker, ConcurrencyLimiter } from '../../application/execution-resilience.js';
-import type { AgentPermissions, CheckpointPort, ModelAdapter, ToolAdapter, ToolAuthorizer, ToolPolicy, ToolRegistry } from '../../application/execution-ports.js';
+import type { AgentPermissions, AttemptSpend, CheckpointPort, ModelAdapter, ToolAdapter, ToolAuthorizer, ToolPolicy, ToolRegistry } from '../../application/execution-ports.js';
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { hashTelemetry } from '../../observability/redaction.js';
@@ -294,6 +294,15 @@ export interface ExecuteOptions {
    * checkpoints are not reviewed again.
    */
   reviewNode?: (review: NodeReview) => Promise<string | undefined>;
+  /**
+   * Told what this attempt has spent each time that changes: as a model call
+   * reserves its estimate (or more of it, in a tool loop) and as it settles.
+   * A caller that must account for a run stopped part way reads its spend
+   * from this rather than from a trace it may never get. Reservations are
+   * made only when a cost cap is configured; without one, `inFlightUsd` stays 0.
+   * A listener that throws is not retried and does not stop the run.
+   */
+  onSpend?: (spend: AttemptSpend) => void;
 }
 
 /**
@@ -510,6 +519,19 @@ export class ManifestGraphExecutor {
     // Estimates held by this run's nodes that are still running; with the settled
     // trace.totalCost it is what the run has committed against its cost budget.
     let runReservedUsd = 0;
+    // What this attempt settled, apart from what earlier attempts journaled.
+    let attemptSpentUsd = 0;
+    // Reservations of calls a cancel or time limit cut off: the provider may
+    // still bill what they consumed, which no usage reports, so they keep
+    // counting in what the attempt reports after their holds are released.
+    let attemptCutOffUsd = 0;
+    const reportSpend = (): void => {
+      try {
+        options.onSpend?.({ spentUsd: attemptSpentUsd, inFlightUsd: Math.max(0, runReservedUsd) + attemptCutOffUsd });
+      } catch {
+        // Reporting spend is the listener's concern; the run's own budget checks stay authoritative.
+      }
+    };
     const runHeadroomUsd = (): number => (options.maxCostUsd ?? Number.POSITIVE_INFINITY) - trace.totalCost - runReservedUsd;
     const runBudgetReason = (where: string): string =>
       `run budget $${options.maxCostUsd} exceeded ${where}: $${trace.totalCost.toFixed(6)} spent, $${runReservedUsd.toFixed(6)} in flight`;
@@ -521,8 +543,10 @@ export class ManifestGraphExecutor {
       result.totalTokens += spend.totalTokens;
       trace.totalCost += spend.costUsd;
       trace.totalTokens += spend.totalTokens;
+      attemptSpentUsd += spend.costUsd;
       runReservedUsd -= hold?.heldUsd() ?? 0;
       hold?.settle(spend.costUsd, spend.prompt);
+      reportSpend();
     };
 
     const upstreamFor = (node: Manifest['nodes'][number]): UpstreamInput[] =>
@@ -576,6 +600,10 @@ export class ManifestGraphExecutor {
         if (spendSettled) return;
         spendSettled = true;
         settleSpend(node, spend, hold);
+      };
+      // Called before the hold settles: what it holds beyond `meteredUsd` stands for the cut-off call.
+      const countCutOffCall = (meteredUsd: number): void => {
+        if (!spendSettled) attemptCutOffUsd += Math.max(0, (hold?.heldUsd() ?? 0) - meteredUsd);
       };
 
       // A node gets at most the manifest's node timeout of the run's time; when
@@ -670,6 +698,7 @@ export class ManifestGraphExecutor {
           }
           hold = reservation.hold;
           runReservedUsd += estimatedCostUsd;
+          reportSpend();
         }
 
         if (!preCheck.allowed) throw new NodeBlockedError('pre-guardrail blocked');
@@ -730,6 +759,7 @@ export class ManifestGraphExecutor {
             });
           } catch (error) {
             this.closeSpan(modelSpan, 'error');
+            if (nodeSignal.aborted) countCutOffCall(0);
             throw error;
           }
           // Spend is booked as soon as the provider has answered, before any
@@ -792,7 +822,10 @@ export class ManifestGraphExecutor {
             reserve: (additionalUsd) => {
               if (additionalUsd > runHeadroomUsd()) return runBudgetReason('in the tool loop');
               const refusal = nodeHold.extend(additionalUsd);
-              if (refusal === undefined) runReservedUsd += additionalUsd;
+              if (refusal === undefined) {
+                runReservedUsd += additionalUsd;
+                reportSpend();
+              }
               return refusal;
             },
             onBlocked: (reason) => publish({
@@ -834,6 +867,7 @@ export class ManifestGraphExecutor {
             );
           } finally {
             this.liveAgents.delete(agentKey);
+            if (invocation === undefined && nodeSignal.aborted) countCutOffCall(costMeter.spentUsd());
             // Usage accumulated over every completed turn is billed even when a later turn failed.
             const usage = agent.metrics?.accumulatedUsage;
             settleOnce({ costUsd: costMeter.spentUsd(), totalTokens: usage?.totalTokens ?? 0, ...(usage ? { prompt: promptUsageOfStrands(usage) } : {}) });

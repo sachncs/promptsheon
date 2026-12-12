@@ -1,28 +1,23 @@
 import { z } from 'zod';
 import { isTerminalExecutionState, type ExecutionState, type IntentSpec } from '@promptsheon/shared';
 import type { ExecuteOptions } from '../agents/executor/executor.js';
-import type { CheckVerdict } from '../agents/intent/criterion-verifier.js';
-import { ExclusiveJobConflictError, type ExecutionJob, type IntentOutcomeJob, type IntentOutcomeJobRun } from '../repos/execution-job.js';
+import { ExclusiveJobConflictError, type ExecutionJob, type IntentOutcomeJob, type IntentOutcomeJobRun, type RunSpend } from '../repos/execution-job.js';
 import type { IntentBuild } from '../repos/intent.js';
 import type { AutonomyGovernor } from './autonomy-governor.js';
 import { intentOutcomeExclusiveKey } from './durable-execution-service.js';
 import type { ExecutionWorkContext } from './durable-execution-worker.js';
-import type { CheckpointPort } from './execution-ports.js';
 import { ManifestRunFailedError, type ExecutionRunOptions, type ExecutionRunResult } from './execution-service.js';
 import { IntentNotFoundError } from './intent-service.js';
 import {
   STEWARD_MAX_ATTEMPTS,
-  StewardCheckpointsInvalidError,
   type Steward,
-  type StewardAttempt,
   type StewardAttemptSummary,
-  type StewardCheckpoints,
   type StewardOutcome,
   type StewardProgressEvent,
   type StewardRunner,
   type StewardRunTrace,
-  type StewardUnfinishedAttempt,
 } from './steward.js';
+import { CheckVerdictSchema, StewardAttemptSchema, stewardCheckpoints } from './steward-checkpoints.js';
 
 /** The intent cannot deliver outcomes yet: it has no confirmed version, or that version is not built. */
 export class IntentNotBuiltError extends Error {
@@ -101,30 +96,6 @@ export interface IntentOutcome extends StewardOutcome {
 }
 
 const RUN_STATUSES = ['completed', 'failed', 'cancelled'] as const;
-
-const CheckVerdictSchema = z.strictObject({
-  id: z.string(),
-  kind: z.enum(['criterion', 'non-goal']),
-  statement: z.string(),
-  met: z.boolean(),
-  evidence: z.string(),
-}) satisfies z.ZodType<CheckVerdict>;
-
-const StewardAttemptSchema = z.strictObject({
-  attempt: z.number().int(),
-  executionId: z.string(),
-  runStatus: z.enum(RUN_STATUSES),
-  output: z.string(),
-  runCostUsd: z.number(),
-  verifyCostUsd: z.number(),
-  verdicts: z.array(CheckVerdictSchema),
-}) satisfies z.ZodType<StewardAttempt>;
-
-const StewardUnfinishedAttemptSchema = z.strictObject({
-  attempt: z.number().int().positive(),
-  run: z.strictObject({ executionId: z.string().min(1), maxCostUsd: z.number() }).nullable(),
-  spentUsd: z.number().nonnegative(),
-}) satisfies z.ZodType<StewardUnfinishedAttempt>;
 
 const IntentOutcomeSchema = z.strictObject({
   status: z.enum(['delivered', 'incomplete', 'failed']),
@@ -431,71 +402,89 @@ function actorOf(job: IntentOutcomeJob): string {
   return job.actorId;
 }
 
-/** Id of the checkpoint an outcome's attempt is saved under. */
-const attemptStepId = (attempt: number): string => `steward.attempt:${attempt}`;
-const ATTEMPT_STEP_PREFIX = 'steward.attempt:';
-
-/**
- * The Steward's attempts of an outcome, saved in its job's checkpoints: one
- * step per attempt, `started` while it is unfinished and `completed` once it
- * ended. Saves are fenced by the job's lease, so an attempt that lost the
- * job cannot write over the one that holds it.
- */
-function stewardCheckpoints(jobId: string, port: CheckpointPort): StewardCheckpoints {
-  return {
-    async load() {
-      const ended: StewardAttempt[] = [];
-      const unfinished: StewardUnfinishedAttempt[] = [];
-      for (const entry of await port.list(jobId)) {
-        if (!entry.stepId.startsWith(ATTEMPT_STEP_PREFIX)) continue;
-        const saved: unknown = JSON.parse(entry.output);
-        if (entry.state === 'completed') ended.push(StewardAttemptSchema.parse(saved));
-        else if (entry.state === 'started') unfinished.push(StewardUnfinishedAttemptSchema.parse(saved));
-      }
-      if (unfinished.length > 1) throw new StewardCheckpointsInvalidError(`${unfinished.length} attempts are saved unfinished`);
-      return { ended: ended.sort((a, b) => a.attempt - b.attempt), unfinished: unfinished[0] ?? null };
-    },
-    async saveUnfinished(attempt) {
-      await port.save({ executionId: jobId, stepId: attemptStepId(attempt.attempt), state: 'started', output: JSON.stringify(attempt), metadata: { costUsd: attempt.spentUsd } });
-    },
-    async saveEnded(attempt) {
-      await port.save({ executionId: jobId, stepId: attemptStepId(attempt.attempt), state: 'completed', output: JSON.stringify(attempt), metadata: { costUsd: attempt.runCostUsd + attempt.verifyCostUsd } });
-    },
-  };
+/** Where a stopped run's spend is read: what its attempts recorded, and whether they stopped spending. */
+export interface StewardRunSpend {
+  runSpend(organizationId: string, executionId: string): RunSpend | null;
 }
+
+/** How a {@link durableStewardRunner} charges a run that stopped without a trace. */
+export interface StewardRunChargeOptions {
+  spend: StewardRunSpend;
+  /** Longest wait for a stopped run's attempts to stop spending before it is charged as unknown. Defaults to ten seconds. */
+  settleWaitMs?: number;
+  /** How often the run's spend is read while it settles. Defaults to 50 ms. */
+  pollMs?: number;
+}
+
+/** Default longest wait for a stopped run's spend to settle: a cancelled attempt stops within about a second. */
+const DEFAULT_SETTLE_WAIT_MS = 10_000;
+const DEFAULT_SETTLE_POLL_MS = 50;
 
 /**
  * Runs the Steward's attempts as ordinary durable manifest runs, so an
  * intent-built agent keeps its grants, drift review, checkpoints and
- * execution records. A run that pauses (for a grant or a drift review) or
- * ends without a trace counts as a failed attempt, and is charged its whole
- * run budget, since what it spent is not returned.
+ * execution records.
+ *
+ * A run that a cancel or a time limit stops, or that fails without a trace,
+ * counts as a failed attempt charged what its attempts recorded spending,
+ * once they stopped: settled spend, and the reservation of any call that
+ * was still in flight when it was read. One whose attempts have not stopped
+ * within `settleWaitMs`, or whose spend is not known, is charged its whole
+ * run budget, or what it recorded when that is more. A run that pauses (for
+ * a grant or a drift review) can still be resumed and spend the rest of its
+ * budget, so it is charged the whole budget. Without `charge`, every run
+ * that ended without a trace is charged its whole budget.
  */
-export function durableStewardRunner(service: { run(manifestHash: string, organizationId: string, options: ExecutionRunOptions): Promise<ExecutionRunResult> }, environment: string): StewardRunner {
+export function durableStewardRunner(
+  service: { run(manifestHash: string, organizationId: string, options: ExecutionRunOptions): Promise<ExecutionRunResult> },
+  environment: string,
+  charge?: StewardRunChargeOptions,
+): StewardRunner {
   return {
     async execute(manifestHash: string, options: ExecuteOptions): Promise<StewardRunTrace> {
       const organizationId = options.organizationId;
       if (!organizationId) throw new Error('a steward run needs its organization');
-      // What a run that ended without a trace spent is not returned, so it is charged its whole budget.
-      const failed = (error: string, status: StewardRunTrace['status'] = 'failed'): StewardRunTrace => ({ status, totalCost: options.maxCostUsd ?? 0, error, nodeResults: {} });
+      const budgetUsd = options.maxCostUsd ?? 0;
+      const ended = (totalCost: number, error: string, status: StewardRunTrace['status'] = 'failed'): StewardRunTrace => ({ status, totalCost, error, nodeResults: {} });
+      const stopped = async (error: string, status: StewardRunTrace['status'] = 'failed'): Promise<StewardRunTrace> =>
+        ended(await stoppedRunCharge(charge, organizationId, options.executionId, budgetUsd), error, status);
+      let result: ExecutionRunResult;
       try {
-        const result = await service.run(manifestHash, organizationId, {
+        result = await service.run(manifestHash, organizationId, {
           executionId: options.executionId, inputs: options.inputs, environment, organizationId, preview: true,
           ...(options.memory ? { memory: [...options.memory] } : {}),
           ...(options.maxCostUsd !== undefined ? { maxCostUsd: options.maxCostUsd } : {}),
           ...(options.signal ? { signal: options.signal } : {}),
         });
-        switch (result.kind) {
-          case 'success': return result.trace;
-          case 'paused': return failed(`paused: ${result.reason}`);
-          case 'cancelled': return failed('cancelled', 'cancelled');
-          default: return failed(result.kind);
-        }
       } catch (error) {
         // Only a run's own failure, already made safe to show, becomes the outcome's reason; anything else is a fault.
-        if (error instanceof ManifestRunFailedError) return failed(error.message);
+        if (error instanceof ManifestRunFailedError) return stopped(error.message);
         throw error;
+      }
+      switch (result.kind) {
+        case 'success': return result.trace;
+        // A paused run can be resumed and spend the rest of its budget.
+        case 'paused': return ended(budgetUsd, `paused: ${result.reason}`);
+        case 'cancelled': return stopped('cancelled', 'cancelled');
+        default: return ended(budgetUsd, result.kind);
       }
     },
   };
+}
+
+/**
+ * What a run that stopped without a trace is charged: what its attempts
+ * recorded once they stopped spending, or, when they do not stop in time or
+ * nothing is known, the larger of the run's budget and what they recorded.
+ */
+async function stoppedRunCharge(charge: StewardRunChargeOptions | undefined, organizationId: string, executionId: string, budgetUsd: number): Promise<number> {
+  if (!charge) return budgetUsd;
+  const deadline = Date.now() + (charge.settleWaitMs ?? DEFAULT_SETTLE_WAIT_MS);
+  for (;;) {
+    const spend = charge.spend.runSpend(organizationId, executionId);
+    if (spend === null) return budgetUsd;
+    if (spend.settled) return spend.spentUsd;
+    if (Date.now() >= deadline) return Math.max(budgetUsd, spend.spentUsd);
+    await new Promise((resolve) => setTimeout(resolve, charge.pollMs ?? DEFAULT_SETTLE_POLL_MS));
+  }
 }

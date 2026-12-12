@@ -26,6 +26,29 @@ export const DEFAULT_LLM_MODEL = 'claude-haiku-5-5';
  */
 export const DEFAULT_NODE_TIMEOUT_MS = 120_000;
 
+/**
+ * Default lease a worker holds on a claimed durable job. A worker that dies
+ * (kill -9, a lost host) stops renewing, so another worker takes its job
+ * within about this long; a live worker renews it on every heartbeat.
+ */
+export const DEFAULT_EXECUTION_LEASE_MS = 30_000;
+
+/**
+ * Default interval at which a worker renews the lease of each job it runs.
+ * A third of {@link DEFAULT_EXECUTION_LEASE_MS}, so two renewals in a row can
+ * fail (a locked database, a busy event loop) before a live job is taken.
+ */
+export const DEFAULT_EXECUTION_HEARTBEAT_MS = 10_000;
+
+/**
+ * Default time a statement waits for another connection's write lock before
+ * it fails with `SQLITE_BUSY`. better-sqlite3 waits synchronously, so the
+ * whole process (every request it serves) stalls for as long as this; it is
+ * kept short, and a request that runs out of it is answered 503 with
+ * Retry-After instead.
+ */
+export const DEFAULT_DB_BUSY_TIMEOUT_MS = 250;
+
 /** Provider credentials held in memory; never logged or returned by the API. */
 export interface LlmCredentials {
   openaiApiKey?: string;
@@ -72,6 +95,23 @@ export interface AppConfig {
      * default false). Never allowed in production.
      */
     chaosEnabled?: boolean;
+    /**
+     * Milliseconds a statement waits on another connection's write lock
+     * (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, default
+     * {@link DEFAULT_DB_BUSY_TIMEOUT_MS}). The wait blocks the whole process.
+     */
+    dbBusyTimeoutMs?: number;
+  };
+  /**
+   * Lease timing of the durable job worker. Optional so hand-built configs
+   * stay valid; absent means {@link DEFAULT_EXECUTION_LEASE_MS} and
+   * {@link DEFAULT_EXECUTION_HEARTBEAT_MS}.
+   */
+  execution?: {
+    /** How long a claimed job stays the worker's without renewal (`PROMPTSHEON_EXECUTION_LEASE_MS`). */
+    leaseMs: number;
+    /** How often a live worker renews each lease it holds (`PROMPTSHEON_EXECUTION_HEARTBEAT_MS`); at most half the lease. */
+    heartbeatMs: number;
   };
   llm: {
     defaultProvider: string;

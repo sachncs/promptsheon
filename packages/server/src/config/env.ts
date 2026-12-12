@@ -1,6 +1,13 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, type AppConfig } from '@promptsheon/shared';
+import {
+  DEFAULT_DB_BUSY_TIMEOUT_MS,
+  DEFAULT_EXECUTION_HEARTBEAT_MS,
+  DEFAULT_EXECUTION_LEASE_MS,
+  DEFAULT_LLM_MODEL,
+  DEFAULT_LLM_PROVIDER,
+  type AppConfig,
+} from '@promptsheon/shared';
 
 /**
  * Load .env from the cwd into process.env (no-op if missing).
@@ -122,7 +129,9 @@ export function loadConfig(): AppConfig {
       otelEndpoint: process.env['PROMPTSHEON_OTEL_ENDPOINT'] || undefined,
       autoEvalSampleRate: envFloat('PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE', 0),
       chaosEnabled: envBool('PROMPTSHEON_CHAOS_ENABLED', false),
+      dbBusyTimeoutMs: envInt('PROMPTSHEON_DB_BUSY_TIMEOUT_MS', DEFAULT_DB_BUSY_TIMEOUT_MS),
     },
+    execution: loadExecutionTiming(),
     llm: {
       defaultProvider: llmSelection.provider,
       defaultModel: llmSelection.model,
@@ -156,6 +165,17 @@ export function loadConfig(): AppConfig {
     ...loadMetrics(),
     ...loadExportSigning(),
   };
+}
+
+/**
+ * Durable job lease timing. A heartbeat left unset renews a lease set on its
+ * own at a third of it (the default pair keeps that ratio), so shortening the
+ * lease alone never leaves a heartbeat too slow to keep it.
+ */
+function loadExecutionTiming(): NonNullable<AppConfig['execution']> {
+  const leaseMs = envInt('PROMPTSHEON_EXECUTION_LEASE_MS', DEFAULT_EXECUTION_LEASE_MS);
+  const defaultHeartbeatMs = leaseMs === DEFAULT_EXECUTION_LEASE_MS ? DEFAULT_EXECUTION_HEARTBEAT_MS : Math.max(1, Math.floor(leaseMs / 3));
+  return { leaseMs, heartbeatMs: envInt('PROMPTSHEON_EXECUTION_HEARTBEAT_MS', defaultHeartbeatMs) };
 }
 
 /** Export signing settings: only the key file's path, so no key material sits in the config object. */

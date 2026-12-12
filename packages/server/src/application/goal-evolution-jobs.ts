@@ -30,10 +30,15 @@ const EVOLUTION_CANCELLED_ACTION = 'goal-evolution.cancelled';
 
 /**
  * What a cancelled evolution is recorded through: the job, read again to
- * tell a cancel from a shutdown or a time limit, and the decision log.
+ * tell a cancel from a shutdown or a time limit, who cancelled it, and the
+ * decision log.
  */
 export interface GoalEvolutionCancelRecord {
-  jobs: { findJob(organizationId: string, id: string): ExecutionJob | null };
+  jobs: {
+    findJob(organizationId: string, id: string): ExecutionJob | null;
+    /** Who cancelled the job, when the cancel said; null otherwise. */
+    cancelledBy(organizationId: string, id: string): string | null;
+  };
   decisions: Pick<AutonomyGovernor, 'recordPerson'>;
   logger: { error(data: Record<string, unknown>, message: string): void };
 }
@@ -84,24 +89,35 @@ export class GoalEvolutionJobs implements GoalEvolutionHandler {
 
   /**
    * Records an evolution whose job a person cancelled, as a decision of the
-   * member who started it, with what it spent. A job stopped any other way
-   * (a shutdown, its time limit) is not a cancel and records nothing here.
+   * member who started it, with what it spent. An evolution queued before
+   * its starter was recorded has none, and only an admin may cancel it, so
+   * its cancel is recorded as that admin's decision instead, saying the
+   * starter is unknown. A job stopped any other way (a shutdown, its time
+   * limit) is not a cancel and records nothing here.
    */
   private recordIfCancelled(job: GoalEvolutionJob, result: EvolutionResult): void {
     const record = this.cancels;
     if (!record) return;
     try {
       if (record.jobs.findJob(job.organizationId, job.id)?.state !== 'cancelled') return;
-      if (job.actorId === null) {
-        record.logger.error({ jobId: job.id }, 'a cancelled goal evolution has no member who started it; its spend is not recorded as a decision');
+      const cancelledBy = record.jobs.cancelledBy(job.organizationId, job.id);
+      const actorId = job.actorId ?? cancelledBy;
+      if (actorId === null) {
+        record.logger.error({ jobId: job.id }, 'a cancelled goal evolution has neither a member who started it nor one who cancelled it; its spend is not recorded as a decision');
         return;
       }
-      record.decisions.recordPerson(job.organizationId, job.actorId, {
+      const spent = `${result.iterations} iteration${result.iterations === 1 ? '' : 's'}, having spent $${result.totalCost.toFixed(4)} of $${job.goalEvolution.costBudget.toFixed(4)}`;
+      record.decisions.recordPerson(job.organizationId, actorId, {
         action: EVOLUTION_CANCELLED_ACTION,
         subjectKind: 'manifest',
         subjectId: job.goalEvolution.manifestHash,
-        reason: `the evolution was cancelled after ${result.iterations} iteration${result.iterations === 1 ? '' : 's'}, having spent $${result.totalCost.toFixed(4)} of $${job.goalEvolution.costBudget.toFixed(4)}`,
-        evidence: { jobId: job.id, iterations: result.iterations, costUsd: result.totalCost, budgetUsd: job.goalEvolution.costBudget, bestScore: result.bestScore },
+        reason: job.actorId === null
+          ? `the evolution, queued before its starter was recorded, was cancelled by an admin after ${spent}`
+          : `the evolution was cancelled after ${spent}`,
+        evidence: {
+          jobId: job.id, iterations: result.iterations, costUsd: result.totalCost, budgetUsd: job.goalEvolution.costBudget, bestScore: result.bestScore,
+          startedBy: job.actorId, cancelledBy,
+        },
         costUsd: result.totalCost,
       });
     } catch (error) {

@@ -334,6 +334,7 @@ export class ExecutionService {
         ...(maxCostUsd !== undefined ? { maxCostUsd } : {}),
         signal: context.signal,
         checkpoints: context.checkpoint,
+        ...(context.reportSpend ? { onSpend: context.reportSpend } : {}),
         traceRunId: traceRun.id,
         ...withReviewer(this.reviewerFor?.(organizationId, manifestHash)),
         ...withAccess(this.accessFor?.(organizationId, manifestHash) ?? null, this.spendGrant && ((grantId) => this.spendGrant!(organizationId, grantId))),

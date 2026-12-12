@@ -10,7 +10,8 @@ import type { ExecutionWorkContext } from './durable-execution-worker.js';
 import { DATA_CLASSES, type CheckpointPort } from './execution-ports.js';
 import { BuildBlockedError, type BuildTarget, type IntentBuildService, type IntentBuildView } from './intent-build-service.js';
 import { IntentNotConfirmedError, IntentNotFoundError, type IntentService } from './intent-service.js';
-import type { Steward } from './steward.js';
+import type { Steward, StewardTask } from './steward.js';
+import { stewardCheckpoints } from './steward-checkpoints.js';
 
 /**
  * Most dev cases one architect run evaluates; each is a full Steward outcome
@@ -180,8 +181,10 @@ export interface ArchitectRequest {
   /** Told each step and dev case as it starts and ends. */
   onProgress?: (event: ArchitectProgressEvent) => void;
   /**
-   * Where each evaluated dev case is saved under `executionId`, so a run
-   * resumed after an interruption skips the cases it already evaluated.
+   * Where each evaluated dev case, and each attempt the Steward makes at a
+   * case, is saved under `executionId`: a run resumed after an interruption
+   * skips the cases it already evaluated, and continues the case it was on
+   * from the attempts it saved, counting what they spent.
    */
   checkpoint?: { executionId: string; port: CheckpointPort };
   /**
@@ -386,7 +389,7 @@ export class ArchitectService {
   /**
    * Run one architect job: the queue's worker calls this. A run interrupted
    * by a shutdown is handed back to the queue and resumes from the dev cases
-   * it saved; one a person cancels records how far it got and stops; one its
+   * and attempts it saved; one a person cancels records how far it got and stops; one its
    * time limit stops ends timed out, and the worker has {@link recordTimedOut}
    * record it.
    */
@@ -524,6 +527,9 @@ function progressOf(stored: readonly unknown[], running: boolean): ArchitectProg
 
 /** Id of the checkpoint a dev case's result is saved under. */
 const caseStepId = (caseId: string): string => `architect.case:${caseId}`;
+
+/** Prefix of the checkpoints the Steward saves its attempts at a dev case of a build under. */
+const caseAttemptStepPrefix = (buildId: string, caseId: string): string => `architect.case-attempt:${buildId}:${caseId}:`;
 
 /** One run of the architect over one confirmed version; it records each step as it goes. */
 class ArchitectRun {
@@ -684,6 +690,7 @@ class ArchitectRun {
         spec: { criteria: spec.criteria, nonGoals: spec.nonGoals, budget: { ...spec.budget, maxCostUsdPerRun: budgetUsd } },
         userId: this.userId,
         ...(this.signal ? { signal: this.signal } : {}),
+        ...this.caseCheckpoints(build.id, testCase.id),
       });
       spent += outcome.costUsd;
       this.spentUsd = spent;
@@ -790,6 +797,16 @@ class ArchitectRun {
       if (parsed.success && entry.stepId === caseStepId(parsed.data.caseId)) saved.set(parsed.data.caseId, parsed.data);
     }
     return saved;
+  }
+
+  /**
+   * Where the Steward saves each attempt at a dev case, so a case a shutdown
+   * interrupts continues from its attempts, and what they spent still counts
+   * toward the case's budget and the evaluation's cap.
+   */
+  private caseCheckpoints(buildId: string, caseId: string): Pick<StewardTask, 'checkpoints'> {
+    const checkpoint = this.request.checkpoint;
+    return checkpoint ? { checkpoints: stewardCheckpoints(checkpoint.executionId, checkpoint.port, caseAttemptStepPrefix(buildId, caseId)) } : {};
   }
 
   private async saveCase(buildId: string, result: ArchitectCaseResult): Promise<void> {
