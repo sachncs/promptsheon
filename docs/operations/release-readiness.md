@@ -7,19 +7,19 @@ production-capacity claim for any particular deployment.
 
 ## Verified on 2026-12-12
 
-CI run `48948055146` on commit `ee7af04b` passed every job:
+CI run `48959024431` on commit `f5d1247a` passed every job:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `48948055146`, TypeScript Type-Check job |
-| Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 41 fully evidenced, 267/339 endpoints and 62/83 pages evidenced, 93 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
-| Server and shared tests, recorded Claude replays included | Pass: 2,448 server tests in 266 files, plus the shared and SDK packages | CI `48948055146`, Server Tests job |
-| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 89.55% (gate 85%) | CI `48948055146`, Server Tests job |
-| Production build and smoke test of the built server | Pass | CI `48948055146`, Build and Built Server Smoke jobs |
-| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 209 on each of Chromium, Firefox and WebKit | CI `48948055146`, three Browser Tests jobs |
-| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `48948055146`, Visual Baselines job |
-| Container build and readiness check | Pass | CI `48948055146`, Docker Build job |
-| Credential-free reliability baselines | Pass | CI `48948055146` |
+| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `48959024431`, TypeScript Type-Check job |
+| Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 41 fully evidenced, 275/345 endpoints and 63/83 pages evidenced, 90 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
+| Server and shared tests, recorded Claude replays included | Pass: 2,493 server tests in 268 files, plus the shared and SDK packages | CI `48959024431`, Server Tests job |
+| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 86.93% (gate 85%) | CI `48959024431`, Server Tests job |
+| Production build and smoke test of the built server | Pass | CI `48959024431`, Build and Built Server Smoke jobs |
+| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 212 on each of Chromium, Firefox and WebKit | CI `48959024431`, three Browser Tests jobs |
+| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `48959024431`, Visual Baselines job |
+| Container build and readiness check | Pass | CI `48959024431`, Docker Build job |
+| Credential-free reliability baselines | Pass | CI `48959024431` |
 | No model credential in CI | Holds | Every model call in CI replays an exchange recorded from the real Claude API; a request with no recording fails. Live evals run only when dispatched by hand ([testing policy](../TESTING-POLICY.md)) |
 
 ## Local runs against a real server
@@ -57,31 +57,36 @@ The defenses do not stop injection: 3 of 72 defended runs still succeeded.
 
 Canary rollbacks and rotations count toward the organization's daily cap on
 autonomous actions, but a rollback is a brake and runs even when the cap is
-spent (`canary-rollback-monitor.test.ts`).
+spent (`canary-rollback-monitor.test.ts`). Scheduled evaluations, red-team runs
+and retention sweeps are recorded as decisions; whether they count toward the
+caps is each organization's choice, on by default (`autonomy.test.ts`).
 
 ## Open: not proven, or known to be missing
 
 Product gaps:
-- Long operations other than the Architect are still tied to one HTTP request:
-  intent outcomes (up to 10 minutes), eval suite runs (the browser gives up
-  after 15 s), knowledge curation, compiler, playground, replay and release
-  evaluation. None of these can be cancelled, and an interrupted release
-  evaluation stays "running". Manifest runs from the editor stop after the
-  browser's 130 s timeout. Goal evolution and self-evolve cycles have no cancel
-  route, and a red-team campaign can be cancelled only by an admin, and only on
-  the server running it.
+- The Architect, intent outcomes and evaluation runs are durable, with
+  progress and cancel. Still tied to one HTTP request: knowledge curation,
+  compiler, playground, replay and auto-eval (the browser gives up after
+  15 s), and manifest runs from the editor (130 s). Goal evolution and
+  self-evolve cycles have no cancel route, and a red-team campaign can be
+  cancelled only by an admin, on the server running it.
+- An outcome a shutdown interrupts starts again from its first attempt, so
+  it can spend up to one more run budget. An interrupted evaluation run ends
+  as interrupted and is not resumed. An Architect run or outcome that hits
+  the worker's time limit leaves no record of what it spent.
+- The cap of 8 concurrent evaluation runs per organization is counted per
+  server, not across servers. A cancel made on another server takes up to
+  15 s to stop the work, and a judge call already in flight finishes first.
 - A canary sees no live traffic. Automatic release only files a release for
   review: the platform's own approval never counts toward the release gate, so
   people still approve every release.
 - Model-tier search is limited to Haiku.
-- An agent's memories can be read but not removed.
-- Two dataset list routes are not paginated.
+- The datasets and evaluation pages show the first 100 datasets and say when
+  more exist, but cannot page through them.
 
 Autonomy:
-- Scheduled evaluation and red-team spend, and the retention sweeper's
-  deletions, leave no decision record.
-- If the decision write fails after a canary rotation raises traffic, the raise
-  stands with no record.
+- A scheduled evaluation's decision records what the release's executions
+  spent; judge calls are billed separately and not included.
 
 Operations:
 - A locked database stalls every request for up to 5 s.
