@@ -17,6 +17,7 @@ import { intentStatusOf } from '@/components/intent/intent-status';
 import { IntentPlan } from '@/components/intent/intent-plan';
 import { IntentBuilds } from '@/components/intent/intent-builds';
 import { IntentOutcomeRunner } from '@/components/intent/intent-outcome';
+import { IntentArchitect, INTENT_BUILDS_SECTION_ID } from '@/components/intent/intent-architect';
 
 function describeGap(gap: IntentGap): string {
   switch (gap.kind) {
@@ -159,6 +160,13 @@ export default function IntentPage() {
 
       {confirmedSeq !== null ? (
         <Surface>
+          <SurfaceHeader title="Build and evaluate" description="Plan, build and evaluate the confirmed version in one run. You can also take each step yourself below." />
+          <IntentArchitect intentId={intentId} workspaceId={view.workspaceId} confirmedSeq={confirmedSeq} />
+        </Surface>
+      ) : null}
+
+      {confirmedSeq !== null ? (
+        <Surface>
           <SurfaceHeader title="Plan" description="The agents that will be built for the confirmed version, and what they will be tested against." />
           {plan.isError ? <QueryError message={plan.error} onRetry={() => void plan.refetch()} /> : null}
           {plan.data ? <IntentPlan view={plan.data} /> : null}
@@ -171,10 +179,12 @@ export default function IntentPage() {
       ) : null}
 
       {confirmedSeq !== null ? (
-        <Surface>
-          <SurfaceHeader title="Builds" description="Capability versions built from this intent. A build of an older version is out of date and must be rebuilt." />
-          <IntentBuilds intentId={intentId} workspaceId={view.workspaceId} confirmedSeq={confirmedSeq} canBuild={planIsCurrent} />
-        </Surface>
+        <div id={INTENT_BUILDS_SECTION_ID} className="scroll-mt-6">
+          <Surface>
+            <SurfaceHeader title="Builds" description="Capability versions built from this intent, with the access each asks for. A build of an older version is out of date and must be rebuilt." />
+            <IntentBuilds intentId={intentId} workspaceId={view.workspaceId} confirmedSeq={confirmedSeq} canBuild={planIsCurrent} />
+          </Surface>
+        </div>
       ) : null}
 
       {confirmedSeq !== null ? (

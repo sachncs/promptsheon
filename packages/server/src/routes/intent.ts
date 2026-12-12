@@ -24,6 +24,7 @@ import {
 } from '../application/intent-build-service.js';
 import { requireOrgMember, requireRole } from '../middleware/org-context.js';
 import { IntentNotBuiltError, type IntentOutcomeService } from '../application/intent-outcome-service.js';
+import { ArchitectBusyError, ArchitectProjectRequiredError, type ArchitectService } from '../application/architect-service.js';
 import { registerRouteDoc } from '../openapi.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 
@@ -36,6 +37,12 @@ const IdParamsSchema = z.object({ id: z.string().uuid() });
 const MAX_OUTCOME_INPUT_BYTES = 64 * 1024;
 const OutcomeSchema = z.strictObject({
   inputs: z.record(z.string(), z.unknown()).refine((inputs) => JSON.stringify(inputs).length <= MAX_OUTCOME_INPUT_BYTES, `inputs must be at most ${MAX_OUTCOME_INPUT_BYTES} bytes as JSON`),
+});
+const ArchitectSchema = z.strictObject({
+  /** Project of the intent's workspace to build into; used only when the confirmed version is not built yet. */
+  projectId: z.string().uuid().optional(),
+  /** Name of a new capability to build into; defaults to the intent's goal. */
+  capabilityName: z.string().trim().min(1).max(200).optional(),
 });
 const ExampleParamsSchema = IdParamsSchema.extend({ exampleId: z.string().trim().min(1).max(64) });
 const ListQuerySchema = z.object({
@@ -111,6 +118,12 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof BuildBlockedError) {
     return reply.code(422).send({ error: { code: 'PROMPT_SECURITY_BLOCKED', message: error.message, findings: error.findings } });
   }
+  if (error instanceof ArchitectBusyError) {
+    return reply.code(409).send({ error: { code: 'ARCHITECT_BUSY', message: error.message } });
+  }
+  if (error instanceof ArchitectProjectRequiredError) {
+    return reply.code(422).send({ error: { code: 'PROJECT_REQUIRED', message: error.message } });
+  }
   if (error instanceof GrantSelfDecisionError) {
     return reply.code(403).send({ error: { code: 'SELF_DECISION', message: error.message } });
   }
@@ -127,12 +140,40 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
 
 /**
  * Intent routes: draft an intent from a request, answer its questions, review
- * its examples, confirm it, plan and build its agents, decide the access the
- * builds ask for, and read it with its history. Everything is
+ * its examples, confirm it, plan and build its agents (one step at a time or
+ * all at once through the architect), decide the access the builds ask for,
+ * and read it with its history. Everything is
  * scoped to the caller's organization; another organization's intent or
  * workspace answers 404.
  */
-export function registerIntentRoutes(app: FastifyInstance, intents: IntentService, builds: IntentBuildService, outcomes?: IntentOutcomeService): void {
+export function registerIntentRoutes(app: FastifyInstance, intents: IntentService, builds: IntentBuildService, outcomes?: IntentOutcomeService, architect?: ArchitectService): void {
+  if (architect) {
+    app.post('/api/intents/:id/architect', { preHandler: WRITERS }, async (request, reply) => {
+      const member = requireOrgMember(request, reply);
+      if (!member) return;
+      const params = parseParams(reply, IdParamsSchema, request.params);
+      if (!params.ok) return;
+      const parsed = parseBody(reply, ArchitectSchema, request.body ?? {});
+      if (!parsed.ok) return;
+      // A caller that goes away cancels the run, so no evaluation spends for nobody.
+      const cancel = new AbortController();
+      request.raw.once('close', () => { if (!reply.sent) cancel.abort(); });
+      try {
+        return reply.send(await architect.run(member.orgId, params.data.id, member.userId, {
+          ...(parsed.data.projectId === undefined ? {} : { projectId: parsed.data.projectId }),
+          ...(parsed.data.capabilityName === undefined ? {} : { capabilityName: parsed.data.capabilityName }),
+          signal: cancel.signal,
+        }));
+      } catch (error) {
+        return sendIntentError(reply, error);
+      }
+    });
+    registerRouteDoc({
+      method: 'post', path: '/api/intents/{id}/architect', tags: ['intents'], params: IdParamsSchema, body: ArchitectSchema,
+      summary: 'Plan, build and evaluate the confirmed intent on its dev cases with no release; stops when the build\'s access requests wait for a person to decide',
+    });
+  }
+
   if (outcomes) {
     app.post('/api/intents/:id/outcomes', { preHandler: WRITERS }, async (request, reply) => {
       const member = requireOrgMember(request, reply);

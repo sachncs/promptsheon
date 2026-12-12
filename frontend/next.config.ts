@@ -7,10 +7,13 @@ import path from 'node:path';
 // changing the frontend.
 const BACKEND_PORT = process.env['PROMPTSHEON_PORT'] ?? '8080';
 
-// The /api rewrite is a proxy that gives up after 30 s by default. Requests
-// that call Claude wait up to 130 s in the browser (MODEL_CALL_TIMEOUT_MS in
-// src/lib/api.ts), so the proxy must outlast them or they fail at 30 s.
-const PROXY_TIMEOUT_MS = 135_000;
+// The /api rewrite is a proxy that gives up after 30 s by default. It must
+// outlast the longest wait the browser allows any request (src/lib/api.ts):
+// an architect run, which delivers an outcome per dev case, waits up to
+// 30 min (ARCHITECT_TIMEOUT_MS). Otherwise the proxy drops the request and
+// the server, seeing its caller gone, cancels the run. Each request is still
+// bounded by its own, shorter browser timeout.
+const PROXY_TIMEOUT_MS = 1_805_000;
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

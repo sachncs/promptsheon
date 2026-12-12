@@ -96,6 +96,7 @@ import { IntentBuildService } from './application/intent-build-service.js';
 import { IntentService } from './application/intent-service.js';
 import { durableStewardRunner, IntentOutcomeService } from './application/intent-outcome-service.js';
 import { Steward } from './application/steward.js';
+import { ArchitectService } from './application/architect-service.js';
 import { CRITERION_VERIFIER_CAPABILITY, CRITERION_VERIFIER_MAX_TOKENS, CriterionVerifier } from './agents/intent/criterion-verifier.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { evidenceModelCallObserver } from './observability/model-call-observer.js';
@@ -570,16 +571,21 @@ async function main() {
     atomically: (work) => db.transaction(work)(),
   });
   // Outcomes run as ordinary durable runs of the built agent; each criterion is verified on the deployment's Claude model.
-  const intentOutcomeService = new IntentOutcomeService({
+  const steward = new Steward({
+    runner: durableStewardRunner(executionService, STEWARD_ENVIRONMENT),
+    verifierFor: (organizationId, onSpent) => new CriterionVerifier(strandsStructuredTransport(
+      meteredClaudeModels(config, spendGate, organizationId, { capabilityId: CRITERION_VERIFIER_CAPABILITY, maxTokens: CRITERION_VERIFIER_MAX_TOKENS, purpose: 'criterion verification', onSpent })(config.llm.defaultModel),
+      'criterion verification',
+    )),
+  });
+  const intentOutcomeService = new IntentOutcomeService({ intents: intentService, builds: intentBuildService, steward, decisions: autonomy });
+  // The architect evaluates a build by having the same Steward deliver each of its dev cases; no release is made.
+  const architectService = new ArchitectService({
     intents: intentService,
     builds: intentBuildService,
-    steward: new Steward({
-      runner: durableStewardRunner(executionService, STEWARD_ENVIRONMENT),
-      verifierFor: (organizationId, onSpent) => new CriterionVerifier(strandsStructuredTransport(
-        meteredClaudeModels(config, spendGate, organizationId, { capabilityId: CRITERION_VERIFIER_CAPABILITY, maxTokens: CRITERION_VERIFIER_MAX_TOKENS, purpose: 'criterion verification', onSpent })(config.llm.defaultModel),
-        'criterion verification',
-      )),
-    }),
+    capabilityProject: (capabilityId, organizationId) => repos.capability.findByIdInOrg(capabilityId, organizationId)?.projectId ?? null,
+    datasetCases: (datasetId, organizationId) => repos.dataset.findCasesInOrg(datasetId, organizationId),
+    steward,
     decisions: autonomy,
   });
 
@@ -664,6 +670,7 @@ async function main() {
     intentService,
     intentBuildService,
     intentOutcomeService,
+    architectService,
     caseProposalService: new CaseProposalService({ decisions: repos.decisions, datasets: repos.dataset, governor: autonomy, atomically: (work) => db.transaction(work)() }),
     knowledgeDeps: {
       knowledge: knowledgeService,

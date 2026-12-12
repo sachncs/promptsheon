@@ -4165,11 +4165,61 @@ export type OutcomeAttempt = z.infer<typeof OutcomeAttemptSchema>;
  */
 export type IntentOutcome = z.infer<typeof IntentOutcomeSchema>;
 
+const ArchitectReportSchema = z.object({
+  intentId: z.string(),
+  intentSeq: z.number().int(),
+  status: z.enum(['built', 'awaiting-grants', 'failed', 'cancelled']),
+  buildId: z.string().nullable(),
+  manifestHash: z.string().nullable(),
+  pendingGrants: z.array(IntentBuildSchema.shape.grants.element),
+  evaluation: z.object({
+    datasetId: z.string(),
+    totalCases: z.number().int(),
+    cases: z.number().int(),
+    evaluated: z.number().int(),
+    passed: z.number().int(),
+    passRate: z.number(),
+    costUsd: z.number(),
+    capUsd: z.number(),
+    stoppedReason: z.string().nullable(),
+    results: z.array(z.object({
+      caseId: z.string(),
+      status: z.enum(['delivered', 'incomplete', 'failed']),
+      costUsd: z.number(),
+      budgetUsd: z.number(),
+      reason: z.string(),
+      missing: z.array(z.string()),
+      executionIds: z.array(z.string()),
+    })),
+  }).nullable(),
+  steps: z.array(z.object({
+    step: z.enum(['plan', 'build', 'grants', 'evaluate']),
+    outcome: z.enum(['done', 'reused', 'waiting', 'failed', 'cancelled']),
+    detail: z.string(),
+    decisionId: z.string(),
+  })),
+});
+
+/**
+ * What one architect run did: planned, built and evaluated the confirmed
+ * intent on its dev cases (`built`), or stopped because a person must decide
+ * the build's access requests (`awaiting-grants`), a step failed, or it was
+ * cancelled. Each step names the decision record it left.
+ */
+export type ArchitectReport = z.infer<typeof ArchitectReportSchema>;
+/** Where a first build goes; both are optional once the intent was built before. */
+export interface ArchitectRequest {
+  projectId?: string;
+  capabilityName?: string;
+}
+
 /**
  * Longest wait for one outcome: up to three runs of the agent and their
  * verification happen within one request, so it outlasts a single model call.
  */
 const OUTCOME_TIMEOUT_MS = 600_000;
+/** Longest wait for an architect run: planning, building and an outcome per dev case. */
+const ARCHITECT_TIMEOUT_MS = 1_800_000;
 
 function parseIntent<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.infer<S> {
   const parsed = schema.safeParse(raw);
@@ -4209,6 +4259,13 @@ export const intentApi = {
   deliverOutcome: async (id: string, inputs: Record<string, unknown>, signal: AbortSignal): Promise<IntentOutcome> =>
     parseIntent(IntentOutcomeSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/outcomes`, { inputs }, { timeout: OUTCOME_TIMEOUT_MS, signal })).data),
   /** Grants access on `terms`, or denies it. */
+  /**
+   * Plan, build and evaluate the confirmed intent in one run. Evaluation has
+   * the Steward deliver each dev case, so it can take minutes; aborting
+   * `signal` cancels it on the server.
+   */
+  architect: async (id: string, request: ArchitectRequest, signal: AbortSignal): Promise<ArchitectReport> =>
+    parseIntent(ArchitectReportSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/architect`, request, { timeout: ARCHITECT_TIMEOUT_MS, signal })).data),
   decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied', terms: GrantTerms): Promise<IntentBuildView[]> =>
     parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision, ...terms })).data).items,
 };

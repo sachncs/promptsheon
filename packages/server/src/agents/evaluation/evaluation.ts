@@ -14,7 +14,12 @@ import { EvalSuiteRunner } from './suite-runner.js';
 
 const EvaluationInputsSchema = z.record(z.string(), z.unknown());
 
-function parseEvaluationInputs(raw: string): Record<string, unknown> {
+/**
+ * The inputs of a stored dataset case: its JSON must be an object.
+ *
+ * @throws Error when the case's inputs are not a JSON object.
+ */
+export function parseEvaluationInputs(raw: string): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

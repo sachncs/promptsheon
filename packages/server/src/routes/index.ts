@@ -51,6 +51,7 @@ import { registerIntentRoutes } from './intent.js';
 import type { IntentOutcomeService } from '../application/intent-outcome-service.js';
 import type { IntentService } from '../application/intent-service.js';
 import type { IntentBuildService } from '../application/intent-build-service.js';
+import type { ArchitectService } from '../application/architect-service.js';
 import { registerEvalSuiteRoutes, type EvalSuiteRouteDeps } from './eval-suite.js';
 import { registerVaultRoutes, type VaultRouteDeps } from './vault.js';
 import { registerFallbackRouteDoc, registerOpenApiRoutes } from '../openapi.js';
@@ -203,6 +204,8 @@ export interface AppDeps {
   intentBuildService: IntentBuildService;
   /** Delivering verified outcomes from built intents; the outcomes route is absent without it. */
   intentOutcomeService?: IntentOutcomeService;
+  /** Planning, building and evaluating a confirmed intent in one run; the architect route is absent without it. */
+  architectService?: ArchitectService;
   evalSuiteDeps: EvalSuiteRouteDeps;
   /**
    * What executed suite runs read and run on; without it a suite can only
@@ -394,7 +397,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   });
   registerSigningRoutes(app, deps.signingDeps);
   registerKnowledgeRoutes(app, deps.knowledgeDeps);
-  registerIntentRoutes(app, deps.intentService, deps.intentBuildService, deps.intentOutcomeService);
+  registerIntentRoutes(app, deps.intentService, deps.intentBuildService, deps.intentOutcomeService, deps.architectService);
   const suiteExecution = deps.evalSuiteDeps.suiteExecution ?? new EvalSuiteService(
     deps.evalSuiteDeps.suiteRepo,
     {
