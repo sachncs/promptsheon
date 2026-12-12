@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { registerErrorHandler, sendFrameworkError } from '../src/routes/error-handler.js';
 
 function errorWithStatus(message: string, statusCode: number): Error & { statusCode: number } {
   return Object.assign(new Error(message), { statusCode });
@@ -43,5 +43,21 @@ describe('registerErrorHandler', () => {
     expect(statusCode).toBe(500);
     expect(body.error.code).toBe('INTERNAL_ERROR');
     expect(body.error.message).not.toContain('/internal/admin');
+  });
+  it('answers a route that does not exist with the error envelope, without echoing the path', async () => {
+    app = Fastify({ logger: false });
+    registerErrorHandler(app);
+    const response = await app.inject({ method: 'GET', url: '/api/does-not-exist?token=<script>' });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'route not found' } });
+  });
+
+  it('answers a URL that cannot be decoded with the error envelope, without echoing it', async () => {
+    app = Fastify({ logger: false, frameworkErrors: sendFrameworkError });
+    registerErrorHandler(app);
+    app.get('/api/datasets/:id', async () => ({}));
+    const response = await app.inject({ method: 'GET', url: '/api/datasets/%00%ff' });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: { code: 'BAD_REQUEST', message: 'malformed request URL' } });
   });
 });

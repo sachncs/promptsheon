@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 const CLIENT_ERROR_STATUS = 400;
 const SERVER_ERROR_STATUS = 500;
@@ -21,6 +21,8 @@ function isServerErrorStatus(status: number | undefined): status is number {
  * hosts or SQL, so it is logged and withheld.
  */
 export function registerErrorHandler(app: FastifyInstance): void {
+  // The requested path is not echoed back: a reflected URL is attacker-controlled text.
+  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'route not found' } }));
   app.setErrorHandler((error: FastifyError, _request, reply) => {
     const status = error.statusCode;
     if (error.name === 'NotFoundError') {
@@ -38,4 +40,18 @@ export function registerErrorHandler(app: FastifyInstance): void {
       .code(isServerErrorStatus(status) ? status : SERVER_ERROR_STATUS)
       .send({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
   });
+}
+
+/**
+ * Answers the errors Fastify raises before routing, such as a URL that cannot
+ * be decoded, with the error envelope. Pass it as the `frameworkErrors` option
+ * when constructing the app: Fastify's own answer has a different shape and
+ * repeats the malformed URL back to the caller.
+ */
+export function sendFrameworkError(error: FastifyError, _request: FastifyRequest, reply: FastifyReply): void {
+  if (isClientErrorStatus(error.statusCode)) {
+    void reply.code(error.statusCode).send({ error: { code: 'BAD_REQUEST', message: 'malformed request URL' } });
+    return;
+  }
+  void reply.code(SERVER_ERROR_STATUS).send({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
 }

@@ -8,7 +8,7 @@ import { validateConfig, validateProviderEnvironment } from './config/validate.j
 import { createConnection, runMigrations } from './db/index.js';
 import { buildRepos, type Repos } from './repos/factory.js';
 import { registerRoutes } from './routes/index.js';
-import { registerErrorHandler } from './routes/error-handler.js';
+import { registerErrorHandler, sendFrameworkError } from './routes/error-handler.js';
 import { authMiddleware } from './middleware/index.js';
 import { orgContextMiddleware, viewerReadOnly } from './middleware/org-context.js';
 import { SseHub } from './sse/hub.js';
@@ -188,7 +188,7 @@ async function main() {
   // Widened to Fastify's logger type so the app keeps the default instance type the route modules accept.
   const observability = setupObservability(config);
   const loggerInstance: FastifyBaseLogger = observability.logger;
-  const app = Fastify({ loggerInstance, bodyLimit: 2_097_152 });
+  const app = Fastify({ loggerInstance, bodyLimit: 2_097_152, frameworkErrors: sendFrameworkError });
   let acceptingTraffic = true;
   const canaryRollbackMonitor = new CanaryRollbackMonitor(repos.release, canaryRollbackService, app.log);
   const alertRuleMonitor = new AlertRuleMonitor(
