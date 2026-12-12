@@ -32,7 +32,7 @@ describe('eval suite organization scope', () => {
         raw_score REAL NOT NULL DEFAULT 0, passed INTEGER NOT NULL DEFAULT 0,
         borderline_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL,
         started_at TEXT NOT NULL, finished_at TEXT, error TEXT, subject_hash TEXT, dataset_id TEXT,
-        started_by TEXT, heartbeat_at TEXT
+        started_by TEXT, heartbeat_at TEXT, planned_case_ids TEXT, attempt INTEGER NOT NULL DEFAULT 1
       );
       CREATE TABLE eval_suite_trial_results (
         id TEXT PRIMARY KEY, run_id TEXT NOT NULL, seq INTEGER NOT NULL,

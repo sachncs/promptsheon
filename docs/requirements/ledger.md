@@ -12,10 +12,10 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (41 fully evidenced, 25 with known gaps)
-- Endpoints exercised: 275 of 345
+- Endpoints exercised: 276 of 346
 - Pages with a journey: 63 of 83
 - Known gaps: 90
-- Test files: 302; journey files: 25; eval reports cited: 8
+- Test files: 303; journey files: 25; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -58,7 +58,7 @@ and must exist.
 | [REQ-OPENAI-GATEWAY](#req-openai-gateway) | evidenced | 1/1 | 86 | 0 | 0 | 0 |
 | [REQ-MODEL-RUNTIME](#req-model-runtime) | evidenced | - | 65 | 0 | 0 | 0 |
 | [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 5 | 3 | 0 | 0 |
-| [REQ-EVAL-SUITES](#req-eval-suites) | partial | 10/14 | 19 | 3 | 1 | 4 |
+| [REQ-EVAL-SUITES](#req-eval-suites) | partial | 11/15 | 19 | 3 | 1 | 4 |
 | [REQ-EVAL-RUNS](#req-eval-runs) | partial | 4/8 | 3 | 3 | 1 | 6 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 3 | 0 | 6 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
@@ -623,7 +623,7 @@ Datasets and their cases are managed, and proposed cases are accepted or rejecte
 
 Status: **evidenced**
 
-- `api:dataset` in `packages/server/src/routes/dataset.ts`: 4 tests, 0 journeys
+- `api:dataset` in `packages/server/src/routes/dataset.ts`: 4 tests, 1 journeys
 - `api:case-proposals` in `packages/server/src/routes/case-proposals.ts`: 1 tests, 0 journeys
 - `page:/app/capabilities/:capabilityId/datasets` in `frontend/src/app/app/capabilities/[capabilityId]/datasets/page.tsx`: 0 tests, 3 journeys
 

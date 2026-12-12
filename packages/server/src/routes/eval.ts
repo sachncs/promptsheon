@@ -163,15 +163,15 @@ export function registerEvalRoutes(
     const alreadyStarted = () =>
       reply.code(409).send({ error: { code: 'EVAL_RUN_STARTED', message: 'the eval run was already started; create a new run to score again' } });
     const key = externalRunKey(evalRunId);
+    let claimed: EvalRun | null;
     try {
-      background.admit(key, organizationId);
+      claimed = background.claim(key, organizationId, () => repo.claimRun(evalRunId, actingMemberId(request), cases.length));
     } catch (error) {
       if (error instanceof EvalRunAlreadyActiveError) return alreadyStarted();
       const sent = sendEvalRunError(reply, error);
       if (sent) return sent;
       throw error;
     }
-    const claimed = repo.claimRun(evalRunId, actingMemberId(request), cases.length);
     if (!claimed) return alreadyStarted();
 
     const getActual = (signal: AbortSignal) => async (inputs: Record<string, unknown>): Promise<string> => {

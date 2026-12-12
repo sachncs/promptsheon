@@ -2,7 +2,16 @@ import { randomUUID } from 'node:crypto';
 import type { Dataset, DatasetCase, EvalSuite, Manifest, MutationProposal } from '@promptsheon/shared';
 import { actualFromTrace } from '../agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../agents/executor/executor.js';
-import type { EvalSuiteRunInput, EvalSuiteRunResult, EvalSuiteRunStart, EvalTrial } from './eval-suite-service.js';
+import type { EvalRunCanceller } from './background-eval-runs.js';
+import type {
+  EvalSuiteRunInput,
+  EvalSuiteRunResult,
+  EvalSuiteRunResume,
+  EvalSuiteRunStart,
+  EvalTrial,
+  RemainingTrials,
+  SuiteRunRemainder,
+} from './eval-suite-service.js';
 
 /** Most cases one executed suite run may run; each case is a full agent execution. */
 export const MAX_EXECUTED_CASES = 50;
@@ -31,9 +40,16 @@ export interface SubjectExecutor {
   execute(manifestHash: string, manifest: Manifest, options: ExecuteOptions): Promise<ExecutionTrace>;
 }
 
-/** Starts grading trials as a suite run; satisfied by `EvalSuiteService`. */
+/** Starts, or resumes, grading trials as a suite run; satisfied by `EvalSuiteService`. */
 export interface SubjectSuiteGrader {
   start(suiteId: string, organizationId: string, input: EvalSuiteRunInput): EvalSuiteRunStart;
+  resume(
+    organizationId: string,
+    suiteId: string,
+    runId: string,
+    resumer: EvalRunCanceller,
+    remainingTrials: (remainder: SuiteRunRemainder) => Promise<RemainingTrials>,
+  ): Promise<EvalSuiteRunResume>;
 }
 
 /** What to execute and grade. */
@@ -116,10 +132,43 @@ export class SuiteSubjectRunner {
     return this.suites.start(suite.id, organizationId, {
       trials: cases.map((testCase) => (signal: AbortSignal) => this.trialFor(testCase, hash, manifest, organizationId, signal)),
       subject: { hash, datasetId: dataset.id },
+      plannedCaseIds: cases.map((testCase) => testCase.id),
       ...(request.suiteVersionId ? { suiteVersionId: request.suiteVersionId } : {}),
       ...(request.k !== undefined ? { k: request.k } : {}),
       ...(request.startedBy !== undefined ? { startedBy: request.startedBy } : {}),
     });
+  }
+
+  /**
+   * Resumes an interrupted executed run of the suite from the cases it
+   * graded, executing only the cases left, on the manifest it executed; see
+   * `EvalSuiteService.resume`.
+   *
+   * @throws as `EvalSuiteService.resume`.
+   */
+  resume(suiteId: string, runId: string, resumer: EvalRunCanceller, organizationId: string): Promise<EvalSuiteRunResume> {
+    return this.suites.resume(organizationId, suiteId, runId, resumer, (remainder) => this.remainingTrials(remainder, organizationId));
+  }
+
+  /** The trials of the cases a run has left, executed on its manifest, or why they cannot be. */
+  private async remainingTrials(remainder: SuiteRunRemainder, organizationId: string): Promise<RemainingTrials> {
+    const { hash, datasetId } = remainder.subject;
+    const manifest = await this.store.resolveManifest(hash, organizationId);
+    if (!manifest) return { kind: 'unavailable', reason: 'the manifest the run executed can no longer be read' };
+    const cases = this.store.findCasesInOrg(datasetId, organizationId);
+    if (!cases) return { kind: 'unavailable', reason: 'the dataset the run executed no longer exists' };
+    const byId = new Map(cases.map((testCase) => [testCase.id, testCase]));
+    const remaining: DatasetCase[] = [];
+    for (const caseId of remainder.caseIds) {
+      // Cases are never edited, so a case still there is the one the run planned.
+      const testCase = byId.get(caseId);
+      if (!testCase) return { kind: 'unavailable', reason: `case ${caseId} the run had not graded was deleted from the dataset` };
+      remaining.push(testCase);
+    }
+    return {
+      kind: 'trials',
+      trials: remaining.map((testCase) => (signal: AbortSignal) => this.trialFor(testCase, hash, manifest, organizationId, signal)),
+    };
   }
 
   /**

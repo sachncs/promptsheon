@@ -6,7 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The cap of 8 evaluation runs working at once per organization now holds
+  across every server sharing the database: a run is admitted by counting the
+  organization's running suite and eval runs with a fresh heartbeat (a release
+  evaluation counts once), in the same transaction that records it, so two
+  servers cannot both take the last place. A refused run still answers 429
+  `EVAL_RUN_CAPACITY`.
+- The datasets page pages through a capability's datasets (Previous / Next,
+  page N of M), and the evaluation page's dataset select can load more than
+  the first 100.
+
+### Added
+- An interrupted suite run that executed a dataset's cases can be resumed
+  from the trials it graded: `POST /api/eval-suites/:id/runs/:runId/resume`
+  (the member who started it, or an admin) executes and grades only the cases
+  left, and the run's progress shows a Resume button. Migration 112 records
+  each such run's planned cases and which attempt owns it, so a server still
+  working on an earlier attempt can no longer record or end the run. A run
+  whose trials a caller supplied cannot be resumed (422
+  `EVAL_RUN_NOT_RESUMABLE`): the trials it had not graded were never kept.
+  Stored trial results now keep the hard graders that vetoed them, so a
+  resumed run decides its pass as an unbroken one would.
+
 ### Fixed
+- A scheduled release evaluation's decision record now carries what its judge
+  model calls cost as well as its executions, so the autonomy spend cap counts
+  both.
 - The projects, capabilities, releases, repositories, merge requests and
   schedules pages always showed the organization's first workspace, whatever
   was chosen in the sidebar. They now show the workspace chosen there (or the

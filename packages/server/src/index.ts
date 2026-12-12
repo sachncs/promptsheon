@@ -26,6 +26,7 @@ import { AlertRuleMonitor } from './scheduler/alert-rule-monitor.js';
 import { AlertEvaluator } from './application/alert-evaluator.js';
 import { AlertSignalRepo } from './repos/alert-signal.js';
 import { InstallMetricsRepo } from './repos/install-metrics.js';
+import { EvalRunCapacityRepo } from './repos/eval-run-capacity.js';
 import { SelfEvolveMonitor } from './scheduler/self-evolve-monitor.js';
 import { buildSelfEvolveScheduleHandler } from './scheduler/self-evolve-schedule.js';
 import { buildEvalScheduleHandler, buildRedTeamScheduleHandler, buildReleaseRotationScheduleHandler } from './scheduler/release-schedules.js';
@@ -555,7 +556,8 @@ async function main() {
   // Suite runs, external eval runs and release evaluations work in the background, each owned by
   // its rows. Rows whose server stopped beating are ended as interrupted now and then every
   // heartbeat, so a run a crash or restart cut short does not stay running; live servers' runs beat.
-  const backgroundEvalRuns = new BackgroundEvalRuns();
+  // The cap on an organization's concurrent runs counts its running rows, so it holds across servers.
+  const backgroundEvalRuns = new BackgroundEvalRuns({ capacity: new EvalRunCapacityRepo(db) });
   const reconcileInterruptedEvalRunRows = (): void => {
     try {
       const interruptedEvalRuns = reconcileInterruptedEvalRuns([repos.evalSuite, repos.eval]);
@@ -579,7 +581,7 @@ async function main() {
     addResult: (data) => repos.eval.addResult(data),
     endRuns: (ids, status, error) => repos.eval.endRuns(ids, status, error),
     heartbeatRuns: (ids) => repos.eval.heartbeatRuns(ids),
-  }, (organizationId) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor, backgroundEvalRuns);
+  }, (organizationId, onSpent) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, onSpent), executor, backgroundEvalRuns);
   const intentService = new IntentService({
     repo: repos.intent,
     elicitor: new IntentElicitationAgent(config, { spend: spendGate }),

@@ -8,7 +8,11 @@ export const EVAL_RUN_HEARTBEAT_MS = 15_000;
  */
 export const EVAL_RUN_STALE_AFTER_MS = 4 * EVAL_RUN_HEARTBEAT_MS;
 
-/** Most evaluation runs one organization may have working on one server at once. */
+/**
+ * Most evaluation runs one organization may have working at once: across
+ * every server sharing the database when {@link BackgroundEvalRuns} is given
+ * an {@link EvalRunCapacityStore}, else on this server.
+ */
 export const MAX_BACKGROUND_EVAL_RUNS_PER_ORGANIZATION = 8;
 
 /** The error recorded on a run its server stopped working on, which ends `interrupted`. */
@@ -49,13 +53,24 @@ export class EvalRunCancelForbiddenError extends Error {
   }
 }
 
-/** Who asks to cancel a run: the member, and whether they are an admin of its organization. */
+/** Raised when a member who neither started an evaluation run nor is an admin tries to resume it. */
+export class EvalRunResumeForbiddenError extends Error {
+  constructor(readonly runId: string) {
+    super(`only the member who started evaluation run ${runId}, or an admin, may resume it`);
+    this.name = 'EvalRunResumeForbiddenError';
+  }
+}
+
+/** Who asks to cancel or resume a run: the member, and whether they are an admin of its organization. */
 export interface EvalRunCanceller {
   userId: string;
   admin: boolean;
 }
 
-/** Whether `canceller` may cancel a run `startedBy` started: they started it, or they are an admin. */
+/**
+ * Whether `canceller` may cancel (or resume) a run `startedBy` started: they
+ * started it, or they are an admin.
+ */
 export function mayCancel(canceller: EvalRunCanceller, startedBy: string | null): boolean {
   return canceller.admin || (startedBy !== null && startedBy === canceller.userId);
 }
@@ -90,6 +105,32 @@ interface ActiveRun {
   settled: Promise<void>;
 }
 
+/**
+ * The evaluation runs of an organization recorded in the shared database;
+ * satisfied by `EvalRunCapacityRepo`. Lets the per-organization cap hold
+ * across every server that shares the database.
+ */
+export interface EvalRunCapacityStore {
+  /**
+   * How many evaluation runs of the organization are running with a
+   * heartbeat at or after `staleBefore`. A release evaluation counts once,
+   * however many datasets it runs.
+   */
+  countRunningInOrg(organizationId: string, staleBefore: string): number;
+  /** Runs `work` in one write transaction that excludes every other server's, and returns its result. */
+  atomically<T>(work: () => T): T;
+}
+
+/** How {@link BackgroundEvalRuns} paces heartbeats and caps an organization's runs. */
+export interface BackgroundEvalRunsOptions {
+  heartbeatMs?: number;
+  maxPerOrganization?: number;
+  /** A running row whose heartbeat is older than this is not counted toward the cap. */
+  staleAfterMs?: number;
+  /** Counts runs across servers; without it, only this server's runs are counted. */
+  capacity?: EvalRunCapacityStore;
+}
+
 /** Whether `signal` was aborted because the server is stopping, rather than by a cancel. */
 export function stoppedByShutdown(signal: AbortSignal): boolean {
   return signal.aborted && signal.reason === SHUTDOWN;
@@ -107,36 +148,55 @@ export class BackgroundEvalRuns {
   private readonly active = new Map<string, ActiveRun>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private stopping = false;
+  private readonly heartbeatMs: number;
+  private readonly maxPerOrganization: number;
+  private readonly staleAfterMs: number;
+  private readonly capacity: EvalRunCapacityStore | undefined;
 
-  constructor(private readonly options: { heartbeatMs: number; maxPerOrganization: number } = {
-    heartbeatMs: EVAL_RUN_HEARTBEAT_MS,
-    maxPerOrganization: MAX_BACKGROUND_EVAL_RUNS_PER_ORGANIZATION,
-  }) {}
-
-  /**
-   * Checks the run may start: the server is not stopping, its key is free
-   * and its organization is below its limit. Call before recording the run,
-   * so a refused run leaves no row behind.
-   *
-   * @throws EvalRunsStoppingError, EvalRunAlreadyActiveError or EvalRunCapacityError.
-   */
-  admit(key: string, organizationId: string): void {
-    if (this.stopping) throw new EvalRunsStoppingError();
-    if (this.active.has(key)) throw new EvalRunAlreadyActiveError(key);
-    let running = 0;
-    for (const run of this.active.values()) if (run.organizationId === organizationId) running++;
-    if (running >= this.options.maxPerOrganization) throw new EvalRunCapacityError(this.options.maxPerOrganization);
+  constructor(options: BackgroundEvalRunsOptions = {}) {
+    this.heartbeatMs = options.heartbeatMs ?? EVAL_RUN_HEARTBEAT_MS;
+    this.maxPerOrganization = options.maxPerOrganization ?? MAX_BACKGROUND_EVAL_RUNS_PER_ORGANIZATION;
+    this.staleAfterMs = options.staleAfterMs ?? EVAL_RUN_STALE_AFTER_MS;
+    this.capacity = options.capacity;
   }
 
   /**
-   * Starts the run's work in the background and returns what it settles
-   * with. Admission is checked again here, so a run that was admitted and
-   * then lost the race is refused before any work.
+   * Admits a run and records it with `record`, which returns the recorded
+   * run (or null when the run could not be claimed). The server must not be
+   * stopping, the key must be free and the organization below its cap. With
+   * a capacity store the cap counts the organization's running rows on every
+   * server, and the count and `record` are one transaction, so two servers
+   * cannot both take the last place. A refused run records nothing. Call
+   * {@link launch} right after, in the same turn.
    *
-   * @throws as {@link admit}.
+   * @throws EvalRunsStoppingError, EvalRunAlreadyActiveError or EvalRunCapacityError.
+   */
+  claim<T>(key: string, organizationId: string, record: () => T): T {
+    this.checkLaunchable(key);
+    const capacity = this.capacity;
+    if (!capacity) {
+      let running = 0;
+      for (const run of this.active.values()) if (run.organizationId === organizationId) running++;
+      if (running >= this.maxPerOrganization) throw new EvalRunCapacityError(this.maxPerOrganization);
+      return record();
+    }
+    return capacity.atomically(() => {
+      const staleBefore = new Date(Date.now() - this.staleAfterMs).toISOString();
+      if (capacity.countRunningInOrg(organizationId, staleBefore) >= this.maxPerOrganization) {
+        throw new EvalRunCapacityError(this.maxPerOrganization);
+      }
+      return record();
+    });
+  }
+
+  /**
+   * Starts the work of a run {@link claim} recorded in the background and
+   * returns what it settles with.
+   *
+   * @throws EvalRunsStoppingError or EvalRunAlreadyActiveError.
    */
   launch<T>(run: BackgroundEvalRun<T>): Promise<T> {
-    this.admit(run.key, run.organizationId);
+    this.checkLaunchable(run.key);
     const controller = new AbortController();
     const result = Promise.resolve().then(() => run.work(controller.signal));
     const settled = result.then(() => undefined, () => undefined).finally(() => {
@@ -169,9 +229,14 @@ export class BackgroundEvalRuns {
     this.stopBeating();
   }
 
+  private checkLaunchable(key: string): void {
+    if (this.stopping) throw new EvalRunsStoppingError();
+    if (this.active.has(key)) throw new EvalRunAlreadyActiveError(key);
+  }
+
   private startBeating(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => this.beat(), this.options.heartbeatMs);
+    this.timer = setInterval(() => this.beat(), this.heartbeatMs);
     this.timer.unref();
   }
 

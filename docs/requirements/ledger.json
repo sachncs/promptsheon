@@ -5,12 +5,12 @@
     "evidenced": 41,
     "partial": 25,
     "surfaces": 177,
-    "endpoints": 345,
-    "endpointsEvidenced": 275,
+    "endpoints": 346,
+    "endpointsEvidenced": 276,
     "pages": 83,
     "pagesEvidenced": 63,
     "gaps": 90,
-    "testFiles": 302,
+    "testFiles": 303,
     "journeyFiles": 25,
     "evalReports": 8
   },
@@ -3562,7 +3562,9 @@
             "packages/server/test/viewer-read-only.test.ts",
             "packages/server/test/wiring-error-handler.test.ts"
           ],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts"
+          ]
         },
         {
           "id": "api:case-proposals",
@@ -3617,8 +3619,8 @@
       "status": "partial",
       "counts": {
         "surfaces": 4,
-        "endpoints": 14,
-        "endpointsEvidenced": 10,
+        "endpoints": 15,
+        "endpointsEvidenced": 11,
         "tests": 19,
         "journeys": 3,
         "evals": 1,
@@ -3666,6 +3668,10 @@
             },
             {
               "endpoint": "POST /api/eval-suites/:id/runs/:runId/cancel",
+              "evidenced": true
+            },
+            {
+              "endpoint": "POST /api/eval-suites/:id/runs/:runId/resume",
               "evidenced": true
             },
             {

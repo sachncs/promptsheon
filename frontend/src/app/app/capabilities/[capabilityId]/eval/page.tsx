@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
 import { evalApi, releaseApi, datasetApi, type EvalRun, type Dataset } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
@@ -22,6 +22,9 @@ import { getErrorMessage } from '@/lib/errors';
 /** How often the runs are read again while one is running. */
 const EVAL_RUN_POLL_MS = 3_000;
 
+/** Datasets read per page for the dataset select; more are loaded on request. */
+const DATASET_PAGE_SIZE = 100;
+
 export default function EvalRunsPage() {
   const params = useParams<{ capabilityId: string }>();
   const capabilityId = params.capabilityId;
@@ -35,9 +38,11 @@ export default function EvalRunsPage() {
     queryFn: () => releaseApi.list(capabilityId).then((r) => r.data),
     enabled: Boolean(capabilityId) && Boolean(session),
   });
-  const datasets = useQuery({
-    queryKey: ['datasets', capabilityId],
-    queryFn: () => datasetApi.list(capabilityId),
+  const datasets = useInfiniteQuery({
+    queryKey: ['datasets', capabilityId, 'select'],
+    queryFn: ({ pageParam }) => datasetApi.list(capabilityId, pageParam, DATASET_PAGE_SIZE),
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) => (pages.length * DATASET_PAGE_SIZE < last.total ? pages.length + 1 : undefined),
     enabled: Boolean(capabilityId) && Boolean(session),
   });
   const evaluators = useQuery({
@@ -63,7 +68,7 @@ export default function EvalRunsPage() {
   const [scorer, setScorer] = React.useState('deterministic');
   const [actualUrl, setActualUrl] = React.useState('');
   const selectedReleaseId = releaseId || releases.data?.[0]?.id || '';
-  const selectedDatasetId = datasetId || datasets.data?.data[0]?.id || '';
+  const selectedDatasetId = datasetId || datasets.data?.pages[0]?.data[0]?.id || '';
   const selectedScorer = scorer || evaluators.data?.[0] || 'deterministic';
 
   const createRun = useMutation({
@@ -108,8 +113,8 @@ export default function EvalRunsPage() {
   }
 
   const releaseRows = releases.data ?? [];
-  const datasetRows: Dataset[] = datasets.data?.data ?? [];
-  const moreDatasets = (datasets.data?.total ?? 0) - datasetRows.length;
+  const datasetRows: Dataset[] = datasets.data?.pages.flatMap((page) => page.data) ?? [];
+  const moreDatasets = (datasets.data?.pages.at(-1)?.total ?? 0) - datasetRows.length;
 
   return (
     <div className="space-y-6">
@@ -133,7 +138,14 @@ export default function EvalRunsPage() {
               <SelectTrigger><SelectValue placeholder="Select a dataset" /></SelectTrigger>
               <SelectContent>{datasetRows.map((dataset) => <SelectItem key={dataset.id} value={dataset.id}>{dataset.name}</SelectItem>)}</SelectContent>
             </Select>
-            {moreDatasets > 0 ? <p className="mt-1 text-xs text-text-muted">Showing the first {datasetRows.length}; {moreDatasets} more are not listed.</p> : null}
+            {moreDatasets > 0 ? (
+              <div className="mt-1 flex items-center gap-2 text-xs text-text-muted">
+                <span>Showing {datasetRows.length}; {moreDatasets} more.</span>
+                <Button type="button" size="sm" variant="ghost" onClick={() => void datasets.fetchNextPage()} disabled={datasets.isFetchingNextPage}>
+                  {datasets.isFetchingNextPage ? 'Loading…' : 'Load more datasets'}
+                </Button>
+              </div>
+            ) : null}
           </Field>
           <Field label="Scorer">
             <Select value={selectedScorer} onValueChange={setScorer}>

@@ -10,7 +10,10 @@ import type {
   SuiteRunSubject,
   CalibrationPair,
 } from '@promptsheon/shared';
+import { z } from 'zod';
 import { SQL_NOW } from './sql-time.js';
+
+const PlannedCaseIdsSchema = z.array(z.string().min(1));
 
 interface SuiteRow {
   id: string;
@@ -58,6 +61,8 @@ interface SuiteRunRow {
   subject_hash: string | null;
   dataset_id: string | null;
   started_by: string | null;
+  planned_case_ids: string | null;
+  attempt: number;
   completed_trials: number;
 }
 
@@ -92,6 +97,7 @@ function toRun(row: SuiteRunRow): EvalSuiteRun {
     datasetId: row.dataset_id,
     startedBy: row.started_by,
     completedTrials: row.completed_trials,
+    resumable: row.planned_case_ids !== null,
   };
 }
 
@@ -334,7 +340,12 @@ export class EvalSuiteRepo {
     return row ? toVersion(row) : null;
   }
 
-  /** Records a run as running, started by `startedBy` (null for the platform's own), its heartbeat fresh. */
+  /**
+   * Records a run as running, started by `startedBy` (null for the platform's
+   * own), its heartbeat fresh, as its first attempt. `plannedCaseIds` names
+   * the dataset case of each trial when the trials can be produced again,
+   * which makes the run resumable.
+   */
   createRun(input: {
     id: string;
     suiteId: string;
@@ -344,38 +355,50 @@ export class EvalSuiteRepo {
     startedAt: string;
     subject?: SuiteRunSubject;
     startedBy?: string | null;
+    plannedCaseIds?: readonly string[];
   }): void {
     this.db.prepare(`
       INSERT INTO eval_suite_runs
-        (id, suite_id, suite_version_id, n, k, status, started_at, subject_hash, dataset_id, started_by, heartbeat_at)
-      VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)
+        (id, suite_id, suite_version_id, n, k, status, started_at, subject_hash, dataset_id, started_by, heartbeat_at, planned_case_ids)
+      VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)
     `).run(
       input.id, input.suiteId, input.suiteVersionId, input.n, input.k, input.startedAt,
       input.subject?.hash ?? null, input.subject?.datasetId ?? null, input.startedBy ?? null, input.startedAt,
+      input.plannedCaseIds ? JSON.stringify(input.plannedCaseIds) : null,
     );
   }
 
+  /**
+   * Records a graded trial, only while the run runs under `attempt` (any
+   * attempt when omitted); false when it does not, so a server still working
+   * on an ended or resumed attempt records nothing.
+   */
   addTrialResult(input: {
     runId: string;
+    attempt?: number;
     seq: number;
     caseId: string;
     passed: boolean;
     weightedScore: number;
     trial: Record<string, unknown>;
     graderResult: Record<string, unknown>;
-  }): void {
-    this.db.prepare(`
+  }): boolean {
+    return this.db.prepare(`
       INSERT INTO eval_suite_trial_results
         (id, run_id, seq, case_id, passed, weighted_score, trial_json, grader_result_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM eval_suite_runs WHERE id = ? AND status = 'running' AND attempt = COALESCE(?, attempt))
     `).run(
       randomUUID(), input.runId, input.seq, input.caseId, input.passed ? 1 : 0,
       input.weightedScore, JSON.stringify(input.trial), JSON.stringify(input.graderResult),
-    );
+      input.runId, input.attempt ?? null,
+    ).changes > 0;
   }
 
+  /** Records a running run's scores as completed, only under `attempt` when given; false when it had ended. */
   finishRun(input: {
     id: string;
+    attempt?: number;
     passAtK: number;
     passHatK: number;
     rawScore: number;
@@ -387,28 +410,54 @@ export class EvalSuiteRepo {
       UPDATE eval_suite_runs
       SET pass_at_k = ?, pass_hat_k = ?, raw_score = ?, passed = ?, borderline_count = ?,
           status = 'completed', finished_at = ?, error = NULL
-      WHERE id = ? AND status = 'running'
-    `).run(input.passAtK, input.passHatK, input.rawScore, input.passed ? 1 : 0, input.borderlineCount, input.finishedAt, input.id).changes > 0;
+      WHERE id = ? AND status = 'running' AND attempt = COALESCE(?, attempt)
+    `).run(
+      input.passAtK, input.passHatK, input.rawScore, input.passed ? 1 : 0, input.borderlineCount, input.finishedAt,
+      input.id, input.attempt ?? null,
+    ).changes > 0;
   }
 
-  /** Ends a running run as failed; false when it had already ended (say, cancelled). */
-  failRun(id: string, error: string, finishedAt = new Date().toISOString()): boolean {
-    return this.endRun(id, 'failed', error, finishedAt);
+  /** Ends a running run as failed, only under `attempt` when given; false when it had already ended (say, cancelled). */
+  failRun(id: string, error: string, attempt?: number, finishedAt = new Date().toISOString()): boolean {
+    return this.endRun(id, 'failed', error, finishedAt, attempt);
   }
 
-  /** Ends a running run as cancelled; false when it had already ended. */
+  /** Ends a running run as cancelled, whichever attempt works on it; false when it had already ended. */
   cancelRun(id: string, reason: string, finishedAt = new Date().toISOString()): boolean {
     return this.endRun(id, 'cancelled', reason, finishedAt);
   }
 
-  /** Refreshes a running run's heartbeat; false when it no longer runs. */
-  heartbeatRun(id: string, at = new Date().toISOString()): boolean {
-    return this.db.prepare("UPDATE eval_suite_runs SET heartbeat_at = ? WHERE id = ? AND status = 'running'").run(at, id).changes > 0;
+  /** Refreshes a running run's heartbeat, only under `attempt` when given; false when it no longer runs (under it). */
+  heartbeatRun(id: string, attempt?: number, at = new Date().toISOString()): boolean {
+    return this.db.prepare(`UPDATE eval_suite_runs SET heartbeat_at = ?
+      WHERE id = ? AND status = 'running' AND attempt = COALESCE(?, attempt)`).run(at, id, attempt ?? null).changes > 0;
   }
 
-  /** Ends a running run as interrupted, its server having stopped; false when it had already ended. */
-  interruptRun(id: string, error: string, finishedAt = new Date().toISOString()): boolean {
-    return this.endRun(id, 'interrupted', error, finishedAt);
+  /** Ends a running run as interrupted, its server having stopped, only under `attempt` when given; false when it had already ended. */
+  interruptRun(id: string, error: string, attempt?: number, finishedAt = new Date().toISOString()): boolean {
+    return this.endRun(id, 'interrupted', error, finishedAt, attempt);
+  }
+
+  /**
+   * Takes an interrupted run back to running as its next attempt, its
+   * heartbeat fresh and its end cleared. Returns the new attempt, or null
+   * when the run is not interrupted (another request resumed it first).
+   */
+  resumeRun(id: string, at = new Date().toISOString()): number | null {
+    const row = this.db.prepare(`
+      UPDATE eval_suite_runs
+      SET status = 'running', attempt = attempt + 1, heartbeat_at = ?, finished_at = NULL, error = NULL
+      WHERE id = ? AND status = 'interrupted'
+      RETURNING attempt
+    `).get(at, id) as { attempt: number } | undefined;
+    return row?.attempt ?? null;
+  }
+
+  /** The dataset case of each of the run's trials, in order, or null when the run's trials cannot be produced again. */
+  plannedCaseIds(id: string): string[] | null {
+    const row = this.db.prepare('SELECT planned_case_ids FROM eval_suite_runs WHERE id = ?').get(id) as { planned_case_ids: string | null } | undefined;
+    if (!row?.planned_case_ids) return null;
+    return PlannedCaseIdsSchema.parse(JSON.parse(row.planned_case_ids));
   }
 
   /** Ends as interrupted every running run whose heartbeat is older than `staleBefore`; returns how many. */
@@ -419,10 +468,11 @@ export class EvalSuiteRepo {
     `).run(finishedAt, error, staleBefore).changes;
   }
 
-  private endRun(id: string, status: 'failed' | 'cancelled' | 'interrupted', error: string, finishedAt: string): boolean {
+  private endRun(id: string, status: 'failed' | 'cancelled' | 'interrupted', error: string, finishedAt: string, attempt?: number): boolean {
     return this.db.prepare(`
-      UPDATE eval_suite_runs SET status = ?, finished_at = ?, error = ? WHERE id = ? AND status = 'running'
-    `).run(status, finishedAt, error.slice(0, 2000), id).changes > 0;
+      UPDATE eval_suite_runs SET status = ?, finished_at = ?, error = ?
+      WHERE id = ? AND status = 'running' AND attempt = COALESCE(?, attempt)
+    `).run(status, finishedAt, error.slice(0, 2000), id, attempt ?? null).changes > 0;
   }
 
   listRunsInOrg(suiteId: string, organizationId: string): EvalSuiteRun[] {

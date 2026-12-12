@@ -432,6 +432,11 @@
     {
       "file": "packages/server/src/routes/eval-suite.ts",
       "method": "POST",
+      "path": "/api/eval-suites/:id/runs/:runId/resume"
+    },
+    {
+      "file": "packages/server/src/routes/eval-suite.ts",
+      "method": "POST",
       "path": "/api/repos/:id/eval-gate"
     },
     {
@@ -1808,6 +1813,7 @@
     "packages/server/src/repos/cost-reconciliation.ts",
     "packages/server/src/repos/dataset.ts",
     "packages/server/src/repos/decisions.ts",
+    "packages/server/src/repos/eval-run-capacity.ts",
     "packages/server/src/repos/eval-suite.ts",
     "packages/server/src/repos/eval.ts",
     "packages/server/src/repos/evidence.ts",
@@ -1973,7 +1979,8 @@
     "packages/shared/db/migrations/108_intent_outcome_jobs.up.sql",
     "packages/shared/db/migrations/109_eval_run_lifecycle.up.sql",
     "packages/shared/db/migrations/110_scheduled_work_cap.up.sql",
-    "packages/shared/db/migrations/111_canary_rotation_level.up.sql"
+    "packages/shared/db/migrations/111_canary_rotation_level.up.sql",
+    "packages/shared/db/migrations/112_eval_suite_run_resume.up.sql"
   ],
   "frontendRoutes": [
     {

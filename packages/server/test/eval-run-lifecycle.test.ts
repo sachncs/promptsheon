@@ -22,6 +22,7 @@ import { ReleaseEvaluationRunner } from '../src/application/release-evaluation-r
 import { SuiteSubjectRunner } from '../src/application/suite-subject-runner.js';
 import { DatasetRepo } from '../src/repos/dataset.js';
 import { EvalRepo } from '../src/repos/eval.js';
+import { EvalRunCapacityRepo } from '../src/repos/eval-run-capacity.js';
 import { EvalSuiteRepo, HumanReviewRepo } from '../src/repos/eval-suite.js';
 import { MutationProposalRepo } from '../src/repos/mutation-proposal.js';
 import { ReleaseRepo } from '../src/repos/release.js';
@@ -111,6 +112,27 @@ class StallingExecutor {
   /** Lets every execution, now and later, complete. */
   finish(): void {
     this.release.resolve();
+  }
+}
+
+/**
+ * Stands in for the manifest executor at its boundary: records the review of
+ * each case it executes, and holds the executions of `stalled` reviews until
+ * their signal aborts (a shutdown). Every other execution completes.
+ */
+class ScriptedExecutor {
+  readonly executed: string[] = [];
+
+  constructor(private readonly stalled: ReadonlySet<string> = new Set()) {}
+
+  async execute(_manifestHash: string, _manifest: Manifest, options: ExecuteOptions): Promise<ExecutionTrace> {
+    const review = String(options.inputs['review']);
+    this.executed.push(review);
+    if (this.stalled.has(review)) {
+      await new Promise<void>((settle) => options.signal?.addEventListener('abort', () => settle(), { once: true }));
+      throw new Error('aborted');
+    }
+    return { status: 'completed', totalCost: 0, nodeResults: { leaf: { output: 'complaint', toolCalls: [] } } } as unknown as ExecutionTrace;
   }
 }
 
@@ -464,6 +486,203 @@ describe('evaluation runs in the background', () => {
       expect(evals.findRunById(run.id)).toMatchObject({ status: 'cancelled' });
       expect(evals.findResultsByRunId(run.id)).toEqual([]);
       await app.close();
+    });
+  });
+
+  describe('the cap across servers', () => {
+    /** One server's background runs, counting the organization's runs in the shared database. */
+    const serverOver = (maxPerOrganization: number) =>
+      new BackgroundEvalRuns({ heartbeatMs: 1_000, maxPerOrganization, capacity: new EvalRunCapacityRepo(db) });
+
+    it('refuses a run on one server when the organization\'s runs on another fill the cap', async () => {
+      const grader = new GatedGrader();
+      const serverA = serverOver(2);
+      const serverB = serverOver(2);
+      const onA = new EvalSuiteService(suites, grader, new HumanReviewRepo(db), suites, undefined, serverA);
+      const onB = new EvalSuiteService(suites, grader, new HumanReviewRepo(db), suites, undefined, serverB);
+
+      expect(onA.start(suiteId, ORG, { trials }).kind).toBe('started');
+      expect(onA.start(suiteId, ORG, { trials }).kind).toBe('started');
+      // Server B works on nothing itself, yet the organization already has two runs working.
+      expect(() => onB.start(suiteId, ORG, { trials })).toThrow(EvalRunCapacityError);
+      expect(suites.listRunsInOrg(suiteId, ORG)).toHaveLength(2);
+
+      // Another organization is not held back by this one's runs.
+      expect(new EvalRunCapacityRepo(db).countRunningInOrg('org-2', new Date(0).toISOString())).toBe(0);
+
+      // Once one of A's runs ends, B may start one.
+      const [first] = suites.listRunsInOrg(suiteId, ORG);
+      onA.cancel(ORG, first!.id, { userId: 'u-admin', admin: true });
+      await until(() => suites.findRunInOrg(first!.id, ORG)?.status === 'cancelled');
+      expect(onB.start(suiteId, ORG, { trials }).kind).toBe('started');
+
+      const stopping = Promise.all([serverA.stop(), serverB.stop()]);
+      grader.releaseAll();
+      await stopping;
+    });
+
+    it('does not count a run whose server stopped beating, and counts a release evaluation once', () => {
+      const versionId = suites.listVersions(suiteId)[0]!.id;
+      const stale = new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS - 1_000).toISOString();
+      suites.createRun({ id: 'run-dead', suiteId, suiteVersionId: versionId, n: 1, k: 1, startedAt: stale });
+      const releaseId = new ReleaseRepo(db).create({
+        capabilityId: 'cap-1', capabilityVersion: 1, capabilityVersionId: null, manifest: '{}', environment: 'dev', createdBy: 'api', canaryPercent: 0,
+      }).id;
+      const second = datasets.createInOrg({ capabilityId: 'cap-1', name: 'More' }, ORG)!.id;
+      evals.startReleaseRuns({ releaseId, datasetIds: [datasetId, second], scorer: 'deterministic', startedBy: null, staleBefore: stale }, ORG);
+      // An external run created but not started has no heartbeat and does not count.
+      evals.createRun({ releaseId, datasetId, scorer: 'deterministic' }, ORG);
+
+      const staleBefore = new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString();
+      expect(new EvalRunCapacityRepo(db).countRunningInOrg(ORG, staleBefore)).toBe(1);
+    });
+
+    it('counts external runs and release evaluations claimed on any server', async () => {
+      const serverA = serverOver(1);
+      const serverB = serverOver(1);
+      const executor = new StallingExecutor();
+      const manifest = buildLeafManifest({ metadata: { capabilityId: 'cap-1' }, evaluation: { datasets: [], scorers: ['deterministic'], passThreshold: 0.5 } });
+      const releaseId = new ReleaseRepo(db).create({
+        capabilityId: 'cap-1', capabilityVersion: 1, capabilityVersionId: null, manifest: JSON.stringify(manifest), environment: 'dev', createdBy: 'api', canaryPercent: 0,
+      }).id;
+      const runner = new ReleaseEvaluationRunner({
+        findReleaseInOrg: (id, org) => new ReleaseRepo(db).findByIdInOrg(id, org),
+        findDatasetsForCapabilityInOrg: (capabilityId, org) => datasets.findByCapabilityIdInOrg(capabilityId, org),
+        findCases: (id) => datasets.findCases(id),
+        startReleaseRuns: (data, org) => evals.startReleaseRuns(data, org),
+        updateRun: (id, data) => evals.updateRun(id, data),
+        addResult: (data) => evals.addResult(data),
+        endRuns: (ids, status, error) => evals.endRuns(ids, status, error),
+        heartbeatRuns: (ids) => evals.heartbeatRuns(ids),
+      }, () => new EvaluationAgent(buildTestConfig()), executor, serverA);
+      expect(runner.start(releaseId, ORG).kind).toBe('started');
+
+      const service = new EvalSuiteService(suites, new GatedGrader(), new HumanReviewRepo(db), suites, undefined, serverB);
+      expect(() => service.start(suiteId, ORG, { trials })).toThrow(EvalRunCapacityError);
+      const app = await appWith({ service, background: serverB });
+      const external = evals.createRun({ releaseId, datasetId, scorer: 'deterministic' }, ORG)!;
+      const refused = await app.inject({ method: 'POST', url: '/api/eval/run', headers: ASYNC, payload: { evalRunId: external.id, getActualUrl: 'http://127.0.0.1:9/actual' } });
+      expect(refused.statusCode).toBe(429);
+      expect(refused.json()).toMatchObject({ error: { code: 'EVAL_RUN_CAPACITY' } });
+      // The refused claim recorded nothing: the run can still be started later.
+      expect(evals.claimRun(external.id, 'u-starter', 3)).not.toBeNull();
+
+      await serverA.stop();
+      await app.close();
+    });
+  });
+
+  describe('resuming a suite run', () => {
+    let proposalId: string;
+
+    beforeEach(() => {
+      proposalId = new MutationProposalRepo(db).create({
+        organizationId: ORG, sourceHash: 'src-hash', candidateHash: 'cand-hash', mutationKind: 'prompt', changes: {},
+        rationale: 'r', expectedOutcome: 'e', authorType: 'system', authorId: 'evolver', risk: 'low', confidence: 0.5,
+      }).id;
+    });
+
+    /** One server: its background runs, a suite service and an executed-run runner over the shared database. */
+    async function server(executor: ScriptedExecutor) {
+      const background = new BackgroundEvalRuns({ capacity: new EvalRunCapacityRepo(db) });
+      const service = new EvalSuiteService(suites, { create: (specs) => new GraderRunner(specs) }, new HumanReviewRepo(db), suites, undefined, background);
+      const proposals = new MutationProposalRepo(db);
+      const subjectRunner = new SuiteSubjectRunner({
+        findProposalInOrg: (id, org) => proposals.findInOrg(id, org),
+        findSuiteInOrg: (id, org) => suites.findByIdInOrg(id, org),
+        findDatasetInOrg: (id, org) => datasets.findByIdInOrg(id, org),
+        findCasesInOrg: (id, org) => datasets.findCasesInOrg(id, org),
+        resolveManifest: async () => buildLeafManifest({ metadata: { capabilityId: 'cap-1' } }),
+      }, executor, service);
+      const app = await appWith({ service, subjectRunner, background });
+      return { background, app };
+    }
+
+    /** Starts an executed run on `first`, lets it grade the first case, then stops that server mid-run. */
+    async function interruptedRun(): Promise<string> {
+      const executor = new ScriptedExecutor(new Set(['r1']));
+      const first = await server(executor);
+      const response = await first.app.inject({
+        method: 'POST', url: `/api/eval-suites/${suiteId}/execute`, headers: ASYNC, payload: { proposalId, subject: 'candidate', datasetId },
+      });
+      const runId = response.json().run.id as string;
+      expect(response.json().run).toMatchObject({ resumable: true });
+      await until(() => executor.executed.length === 2);
+      await first.background.stop();
+      await first.app.close();
+      expect(suites.findRunInOrg(runId, ORG)).toMatchObject({ status: 'interrupted', completedTrials: 1 });
+      return runId;
+    }
+
+    it('continues from the trials it graded, executing only the cases left', async () => {
+      const runId = await interruptedRun();
+      const executor = new ScriptedExecutor();
+      const second = await server(executor);
+
+      const resumed = await second.app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/runs/${runId}/resume`, headers: ASYNC });
+      expect(resumed.statusCode).toBe(202);
+      expect(resumed.json().run).toMatchObject({ id: runId, status: 'running', completedTrials: 1, error: null, finishedAt: null });
+      await second.background.idle();
+
+      // The first case was graded before the interruption and is not executed again.
+      expect(executor.executed).toEqual(['r1', 'r2']);
+      expect(suites.findRunInOrg(runId, ORG)).toMatchObject({ status: 'completed', n: 3, completedTrials: 3, passed: true, rawScore: 1 });
+      const results = suites.listTrialResults(runId);
+      expect(results.map((result) => result.seq)).toEqual([0, 1, 2]);
+      expect(results.map((result) => result.caseId)).toEqual(datasets.findCases(datasetId).map((testCase) => testCase.id));
+      expect(results[0]!.graderResult).toMatchObject({ vetoedBy: [] });
+      await second.app.close();
+    });
+
+    it('keeps an earlier attempt from recording anything once the run was resumed', async () => {
+      const runId = await interruptedRun();
+      expect(suites.resumeRun(runId)).toBe(2);
+      // A server still working on the first attempt can neither beat, record nor end the run.
+      expect(suites.heartbeatRun(runId, 1)).toBe(false);
+      expect(suites.addTrialResult({ runId, attempt: 1, seq: 1, caseId: 'x', passed: true, weightedScore: 1, trial: {}, graderResult: {} })).toBe(false);
+      expect(suites.failRun(runId, 'late failure', 1)).toBe(false);
+      expect(suites.heartbeatRun(runId, 2)).toBe(true);
+      expect(suites.findRunInOrg(runId, ORG)).toMatchObject({ status: 'running', completedTrials: 1 });
+      // Only an interrupted run is taken back.
+      expect(suites.resumeRun(runId)).toBeNull();
+    });
+
+    it('is for the member who started the run or an admin, and only once', async () => {
+      const runId = await interruptedRun();
+      const second = await server(new ScriptedExecutor());
+      const url = `/api/eval-suites/${suiteId}/runs/${runId}/resume`;
+
+      const other = await second.app.inject({ method: 'POST', url, headers: { ...ASYNC, 'x-user': 'u-other' } });
+      expect(other.statusCode).toBe(403);
+      expect(other.json()).toMatchObject({ error: { code: 'EVAL_RUN_RESUME_FORBIDDEN' } });
+
+      const admin = await second.app.inject({ method: 'POST', url, headers: { ...ASYNC, 'x-user': 'u-admin', 'x-role': 'admin' } });
+      expect(admin.statusCode).toBe(202);
+      await second.background.idle();
+      const again = await second.app.inject({ method: 'POST', url, headers: ASYNC });
+      expect(again.statusCode).toBe(409);
+      expect(again.json()).toMatchObject({ error: { code: 'EVAL_RUN_NOT_INTERRUPTED' } });
+      await second.app.close();
+    });
+
+    it('refuses a run whose planned cases are gone, or whose trials a caller supplied', async () => {
+      const runId = await interruptedRun();
+      const second = await server(new ScriptedExecutor());
+      const remaining = datasets.findCases(datasetId)[2]!;
+      datasets.deleteCaseInOrg(remaining.id, datasetId, ORG);
+      const gone = await second.app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/runs/${runId}/resume`, headers: ASYNC });
+      expect(gone.statusCode).toBe(422);
+      expect(gone.json()).toMatchObject({ error: { code: 'EVAL_RUN_NOT_RESUMABLE' } });
+      expect(suites.findRunInOrg(runId, ORG)).toMatchObject({ status: 'interrupted' });
+
+      const versionId = suites.listVersions(suiteId)[0]!.id;
+      suites.createRun({ id: 'run-supplied', suiteId, suiteVersionId: versionId, n: 2, k: 1, startedAt: new Date().toISOString(), startedBy: 'u-starter' });
+      suites.interruptRun('run-supplied', EVAL_RUN_STOPPED_ERROR);
+      expect(suites.findRunInOrg('run-supplied', ORG)).toMatchObject({ resumable: false });
+      const supplied = await second.app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/runs/run-supplied/resume`, headers: ASYNC });
+      expect(supplied.statusCode).toBe(422);
+      expect(supplied.json().error.message).toMatch(/supplied by its caller/);
+      await second.app.close();
     });
   });
 

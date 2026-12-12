@@ -80,6 +80,13 @@ describe('the Cedar delegation decision', () => {
     expect(decide({ ...wide, delegation: false }).allow).toBe(false);
     expect(decide(wide, 'org2').allow).toBe(false);
   });
+
+  it('decides an agent invoking itself as one entity, which its own organization permits', () => {
+    const self = productionToolPolicy().decideInvoke({
+      organizationId: 'org1', agentId: PARENT, permissions: wide, target: { id: PARENT, organizationId: 'org1' },
+    });
+    expect(self).toEqual({ allow: true, policies: ['agent-delegates'] });
+  });
 });
 
 describe('the delegate tool', () => {

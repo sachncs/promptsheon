@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Square } from 'lucide-react';
+import { Play, Square } from 'lucide-react';
 import { evalSuiteApi, getErrorMessage, type EvalSuiteRun } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
@@ -39,19 +39,19 @@ const STOPPED_LABEL: Partial<Record<EvalSuiteRun['status'], string>> = {
 
 /**
  * A suite run the server grades in the background: its status, the trials
- * graded so far, the time it has taken, and while it runs a cancel button.
+ * graded so far, the time it has taken, while it runs a cancel button, and
+ * once interrupted a resume button when its trials can be produced again.
  * The run is read from the server, so it is found again after a reload.
  */
 export function SuiteRunProgress({ suiteId, runId, label = 'Suite run' }: { suiteId: string; runId: string; label?: string }) {
   const queryClient = useQueryClient();
   const run = useSuiteRun(suiteId, runId);
-  const cancel = useMutation({
-    mutationFn: () => evalSuiteApi.cancel(suiteId, runId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: suiteRunKey(suiteId, runId) });
-      void queryClient.invalidateQueries({ queryKey: ['eval-suite-runs', suiteId] });
-    },
-  });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: suiteRunKey(suiteId, runId) });
+    void queryClient.invalidateQueries({ queryKey: ['eval-suite-runs', suiteId] });
+  };
+  const cancel = useMutation({ mutationFn: () => evalSuiteApi.cancel(suiteId, runId), onSuccess: refresh });
+  const resume = useMutation({ mutationFn: () => evalSuiteApi.resume(suiteId, runId), onSuccess: refresh });
 
   const current = run.data?.run;
   return (
@@ -71,6 +71,11 @@ export function SuiteRunProgress({ suiteId, runId, label = 'Suite run' }: { suit
                 <Square className="mr-1.5 h-3 w-3" />{cancel.isPending ? 'Cancelling…' : 'Cancel run'}
               </Button>
             ) : null}
+            {current.status === 'interrupted' && current.resumable ? (
+              <Button size="sm" variant="outline" onClick={() => resume.mutate()} disabled={resume.isPending}>
+                <Play className="mr-1.5 h-3 w-3" />{resume.isPending ? 'Resuming…' : 'Resume run'}
+              </Button>
+            ) : null}
           </div>
           <p className="text-text-default" aria-live="polite">
             {current.completedTrials} of {current.n} trials graded · {elapsedSeconds(current)}s
@@ -80,6 +85,7 @@ export function SuiteRunProgress({ suiteId, runId, label = 'Suite run' }: { suit
             <p className="text-xs text-text-muted">{STOPPED_LABEL[current.status]}{current.error ? `: ${current.error}` : ''}</p>
           ) : null}
           {cancel.isError ? <p role="alert" className="text-xs text-destructive">{getErrorMessage(cancel.error, 'The run could not be cancelled.')}</p> : null}
+          {resume.isError ? <p role="alert" className="text-xs text-destructive">{getErrorMessage(resume.error, 'The run could not be resumed.')}</p> : null}
         </>
       )}
     </section>

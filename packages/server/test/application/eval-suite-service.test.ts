@@ -58,13 +58,16 @@ function dependencies() {
 function runStoreMock(): EvalSuiteRunStore {
   return {
     createRun: vi.fn(),
-    addTrialResult: vi.fn(),
+    addTrialResult: vi.fn(() => true),
     finishRun: vi.fn(() => true),
     failRun: vi.fn(() => true),
     cancelRun: vi.fn(() => true),
     interruptRun: vi.fn(() => true),
     heartbeatRun: vi.fn(() => true),
     findRunInOrg: vi.fn(() => null),
+    resumeRun: vi.fn(() => null),
+    plannedCaseIds: vi.fn(() => null),
+    listTrialResults: vi.fn(() => []),
   };
 }
 
@@ -249,7 +252,7 @@ describe('EvalSuiteService', () => {
 
     expect(await service.run(suite.id, 'org-a', { trials: [{ caseId: 'a', output: 'ok' }] }))
       .toEqual({ kind: 'failed', runId: expect.stringMatching(/^run-/), error: 'grader exploded' });
-    expect(runStore.failRun).toHaveBeenCalledWith(expect.stringMatching(/^run-/), 'grader exploded');
+    expect(runStore.failRun).toHaveBeenCalledWith(expect.stringMatching(/^run-/), 'grader exploded', 1);
     expect(runStore.finishRun).not.toHaveBeenCalled();
   });
 

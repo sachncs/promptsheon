@@ -72,23 +72,20 @@ Product gaps:
   15 s), and manifest runs from the editor (130 s). Goal evolution and
   self-evolve cycles have no cancel route, and a red-team campaign can be
   cancelled only by an admin, on the server running it.
+- An interrupted suite run that executed a dataset's cases can be resumed
+  from the trials it graded (`eval-run-lifecycle.test.ts`); one whose trials
+  a caller supplied cannot, since the trials it had not graded were never
+  kept, and interrupted external runs and release evaluations are started
+  again rather than resumed.
 - An outcome a shutdown interrupts starts again from its first attempt, so
-  it can spend up to one more run budget. An interrupted evaluation run ends
-  as interrupted and is not resumed. An Architect run or outcome that hits
-  the worker's time limit leaves no record of what it spent.
-- The cap of 8 concurrent evaluation runs per organization is counted per
-  server, not across servers. A cancel made on another server takes up to
-  15 s to stop the work, and a judge call already in flight finishes first.
+  it can spend up to one more run budget. An Architect run or outcome that
+  hits the worker's time limit leaves no record of what it spent.
+- A cancel made on another server takes up to 15 s to stop the work, and a
+  judge call already in flight finishes first.
 - A canary sees no live traffic. Automatic release only files a release for
   review: the platform's own approval never counts toward the release gate, so
   people still approve every release.
 - Model-tier search is limited to Haiku.
-- The datasets and evaluation pages show the first 100 datasets and say when
-  more exist, but cannot page through them.
-
-Autonomy:
-- A scheduled evaluation's decision records what the release's executions
-  spent; judge calls are billed separately and not included.
 
 Operations:
 - A locked database stalls every request for up to 5 s.

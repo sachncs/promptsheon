@@ -2,8 +2,8 @@
 
 import * as React from 'react';
 import { useParams } from 'next/navigation';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { datasetApi, type Dataset } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { useToast } from '@/components/brand/toast';
@@ -19,6 +19,9 @@ import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
 import { CaseProposals } from '@/components/dataset/case-proposals';
 
+/** Datasets shown per page. */
+const DATASET_PAGE_SIZE = 20;
+
 export default function DatasetsPage() {
   const params = useParams<{ capabilityId: string }>();
   const capabilityId = params.capabilityId;
@@ -26,10 +29,12 @@ export default function DatasetsPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
 
+  const [page, setPage] = React.useState(1);
   const datasets = useQuery({
-    queryKey: ['datasets', capabilityId],
-    queryFn: () => datasetApi.list(capabilityId!),
+    queryKey: ['datasets', capabilityId, page],
+    queryFn: () => datasetApi.list(capabilityId!, page, DATASET_PAGE_SIZE),
     enabled: Boolean(capabilityId) && Boolean(session),
+    placeholderData: keepPreviousData,
   });
 
   const [name, setName] = React.useState('');
@@ -51,6 +56,8 @@ export default function DatasetsPage() {
   const deleteDataset = useMutation({
     mutationFn: (id: string) => datasetApi.delete(id),
     onSuccess: () => {
+      // Deleting the only dataset of a page leaves it empty: show the page before it.
+      if (page > 1 && (datasets.data?.data.length ?? 0) <= 1) setPage(page - 1);
       qc.invalidateQueries({ queryKey: ['datasets', capabilityId] });
       toast({ title: 'Dataset deleted', variant: 'success' });
     },
@@ -82,6 +89,7 @@ export default function DatasetsPage() {
 
   const rows: Dataset[] = datasets.data?.data ?? [];
   const total = datasets.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / DATASET_PAGE_SIZE));
 
   if (!session) return null;
 
@@ -112,7 +120,7 @@ export default function DatasetsPage() {
       </Surface>
 
       <Surface padded={false}>
-        <SurfaceHeader className="px-5 pt-5" title="Datasets" description={total > rows.length ? `Showing the first ${rows.length} of ${total}` : `${rows.length} configured`} />
+        <SurfaceHeader className="px-5 pt-5" title="Datasets" description={`${total} configured`} />
         {rows.length === 0 ? (
           <EmptyState
             icon={Plus}
@@ -167,6 +175,15 @@ export default function DatasetsPage() {
             ]}
           />
         )}
+        {totalPages > 1 ? (
+          <nav aria-label="Dataset pages" className="flex items-center justify-between border-t border-border-subtle p-4 text-sm text-text-muted">
+            <span>Page {page} of {totalPages}</span>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}><ChevronLeft className="h-4 w-4" /> Previous</Button>
+              <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((current) => current + 1)}>Next <ChevronRight className="h-4 w-4" /></Button>
+            </div>
+          </nav>
+        ) : null}
       </Surface>
 
       {activeDatasetId && (

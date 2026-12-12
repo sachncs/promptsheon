@@ -159,6 +159,12 @@ export interface EvalSuiteRun {
   startedBy: string | null;
   /** Trials graded so far, out of `n`. */
   completedTrials: number;
+  /**
+   * Whether the run's trials can be produced again (it executed a manifest
+   * on a dataset's cases), so once interrupted it can be resumed from the
+   * trials it graded. A run whose trials a caller supplied cannot.
+   */
+  resumable: boolean;
 }
 
 /** The manifest a suite run's trials came from, and the dataset whose cases it ran. */

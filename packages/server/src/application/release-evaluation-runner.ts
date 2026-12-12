@@ -63,9 +63,11 @@ export interface ReleaseCaseScorer {
 
 /**
  * The scorer for one organization's release evaluations, whose judge model
- * calls are billed to that organization (`EvaluationAgent.billedTo`).
+ * calls are billed to that organization (`EvaluationAgent.billedTo`) and
+ * reported to `onSpent` as each is booked, so an evaluation's cost includes
+ * its judges.
  */
-export type ReleaseScorerFor = (organizationId: string) => ReleaseCaseScorer;
+export type ReleaseScorerFor = (organizationId: string, onSpent: (costUsd: number) => void) => ReleaseCaseScorer;
 
 /** Runs a manifest in-process; satisfied by `ManifestGraphExecutor`. */
 export interface ReleaseManifestExecutor {
@@ -73,9 +75,9 @@ export interface ReleaseManifestExecutor {
 }
 
 /**
- * Outcome of one evaluation request: the runs it recorded and what the
- * release's executions spent (judge model calls are billed to the
- * organization's cost ledger on their own), or why it did not start.
+ * Outcome of one evaluation request: the runs it recorded and what it spent,
+ * the release's executions and its judge model calls together, or why it did
+ * not start.
  * `stopped` is an evaluation cancelled or cut short by shutdown: its `runs`
  * are the datasets it finished before, the rest ended `cancelled` or
  * `interrupted`.
@@ -149,35 +151,38 @@ export class ReleaseEvaluationRunner {
     if (!release) throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} no longer exists`);
     const manifest = parseManifest(release);
     const scorer = manifest.evaluation.primaryScorer ?? manifest.evaluation.scorers[0] ?? DEFAULT_SCORER;
-    const caseScorer = this.scorerFor(organizationId);
+    // One total per evaluation: its executions add to it as they finish, its judges as each call is booked.
+    const spend = { usd: 0 };
+    const caseScorer = this.scorerFor(organizationId, (costUsd) => { spend.usd += costUsd; });
     if (!caseScorer.listEvaluators().includes(scorer)) {
       throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} names unknown evaluation scorer '${scorer}'`);
     }
     const plan = this.planDatasets(release, organizationId);
 
     const key = releaseEvaluationKey(releaseId);
+    let runs: EvalRun[] | null;
     try {
-      this.background.admit(key, organizationId);
+      runs = this.background.claim(key, organizationId, () => this.store.startReleaseRuns({
+        releaseId,
+        datasetIds: plan.map(({ dataset }) => dataset.id),
+        scorer,
+        startedBy: startedBy ?? null,
+        staleBefore: new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString(),
+      }, organizationId));
     } catch (error) {
       if (error instanceof EvalRunAlreadyActiveError) return { kind: 'already_running' };
       throw error;
     }
-    const runs = this.store.startReleaseRuns({
-      releaseId,
-      datasetIds: plan.map(({ dataset }) => dataset.id),
-      scorer,
-      startedBy: startedBy ?? null,
-      staleBefore: new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString(),
-    }, organizationId);
     if (!runs) return { kind: 'already_running' };
-    const ids = runs.map((run) => run.id);
+    const claimed = runs;
+    const ids = claimed.map((run) => run.id);
     const done = this.background.launch({
       key,
       organizationId,
       heartbeat: () => this.store.heartbeatRuns(ids),
-      work: (signal) => this.evaluate(release, organizationId, manifest, caseScorer, plan.map((step, index) => ({ ...step, run: runs[index]! })), signal),
+      work: (signal) => this.evaluate(release, organizationId, manifest, caseScorer, plan.map((step, index) => ({ ...step, run: claimed[index]! })), spend, signal),
     });
-    return { kind: 'started', runs, done };
+    return { kind: 'started', runs: claimed, done };
   }
 
   private async evaluate(
@@ -186,13 +191,13 @@ export class ReleaseEvaluationRunner {
     manifest: Manifest,
     caseScorer: ReleaseCaseScorer,
     plan: Array<PlannedDataset & { run: EvalRun }>,
+    spend: { usd: number },
     signal: AbortSignal,
   ): Promise<ReleaseEvaluationOutcome> {
     const releaseId = release.id;
     const hash = computeManifestHashFromJson(release.manifest);
     const runs: EvalRun[] = [];
     const failures: string[] = [];
-    const spend = { usd: 0 };
     for (const { dataset, cases, run } of plan) {
       if (signal.aborted) break;
       try {

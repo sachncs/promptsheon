@@ -104,11 +104,12 @@ export class EvaluationAgent {
 
   /**
    * A copy of this agent whose judge model calls are admitted by `spend` and
-   * billed to `scope`. Without a gate, judges of the configured provider
-   * refuse billable calls (see `meteredModelFactory`).
+   * billed to `scope`, each call's cost told to `onSpent` once booked. Without
+   * a gate, judges of the configured provider refuse billable calls (see
+   * `meteredModelFactory`).
    */
-  billedTo(spend: SpendGate | undefined, scope: CallScope): EvaluationAgent {
-    return new EvaluationAgent(this.config, meteredModelFactory({ config: this.config, injected: this.modelFactory, spend, scope }));
+  billedTo(spend: SpendGate | undefined, scope: CallScope, onSpent?: (costUsd: number) => void): EvaluationAgent {
+    return new EvaluationAgent(this.config, meteredModelFactory({ config: this.config, injected: this.modelFactory, spend, scope, ...(onSpent ? { onSpent } : {}) }));
   }
 
   /** Return the evaluator names exposed by this agent. */

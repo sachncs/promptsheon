@@ -12,8 +12,10 @@ export default defineConfig({
   test: {
     ...base.test,
     include: [
+      'test/agent-delegation.test.ts',
       'test/agent-security.test.ts',
       'test/alert-evaluator.test.ts',
+      'test/application/eval-suite-service-runs.test.ts',
       'test/application/eval-suite-service.test.ts',
       'test/bootstrap-routes.test.ts',
       'test/cost-caps.test.ts',

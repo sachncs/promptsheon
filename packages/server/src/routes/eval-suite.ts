@@ -238,7 +238,7 @@ const SUBJECT_RUN_ERRORS: Record<Exclude<SubjectRunStart['kind'], 'started'>, { 
 
 /**
  * Registers the eval suite HTTP routes on the Fastify app. Serves `GET /api/eval-suites`, `POST
- * /api/eval-suites`, `GET /api/eval-suites/:id/runs`, `GET /api/eval-suites/:id/runs/:runId` and 6
+ * /api/eval-suites`, `GET /api/eval-suites/:id/runs`, `GET /api/eval-suites/:id/runs/:runId` and 7
  * more.
  */
 export function registerEvalSuiteRoutes(
@@ -458,6 +458,38 @@ export function registerEvalSuiteRoutes(
     method: 'post',
     path: '/api/eval-suites/:id/runs/:runId/cancel',
     summary: 'Cancel a suite run that has not ended, stopping its spending; for the member who started it or an admin. A run already ended is returned as it is',
+    tags: ['evals'],
+    params: RunParamsSchema,
+  });
+
+  app.post('/api/eval-suites/:id/runs/:runId/resume', { preHandler: EXECUTORS }, async (request, reply) => {
+    const parsedParams = parseParams(reply, RunParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    if (!deps.subjectRunner) {
+      return reply.code(503).send({ error: { code: 'EXECUTION_UNAVAILABLE', message: 'executed suite runs are not configured' } });
+    }
+    const { id: suiteId, runId } = parsedParams.data;
+    let resumed;
+    try {
+      resumed = await deps.subjectRunner.resume(suiteId, runId, { userId: actingMemberId(request), admin: request.orgContext?.role === 'admin' }, organizationId);
+    } catch (error) {
+      const sent = sendEvalRunError(reply, error);
+      if (sent) return sent;
+      throw error;
+    }
+    if (resumed.kind === 'run-not-found') return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite run not found' } });
+    if (resumed.kind === 'not-interrupted') {
+      return reply.code(409).send({ error: { code: 'EVAL_RUN_NOT_INTERRUPTED', message: `only an interrupted run can be resumed; this one is ${resumed.run.status}` } });
+    }
+    if (resumed.kind === 'not-resumable') return reply.code(422).send({ error: { code: 'EVAL_RUN_NOT_RESUMABLE', message: resumed.reason } });
+    return sendStarted(request, reply, suiteId, organizationId, resumed);
+  });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/eval-suites/:id/runs/:runId/resume',
+    summary: 'Resume an interrupted executed suite run from the trials it graded, executing and grading only the cases left; for the member who started it or an admin. Answers like POST /api/eval-suites/:id/run',
     tags: ['evals'],
     params: RunParamsSchema,
   });

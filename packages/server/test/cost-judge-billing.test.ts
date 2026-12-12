@@ -128,14 +128,17 @@ describe('scheduled release evaluation', () => {
     const limits = caps(1);
     const gate = new SpendGate(limits);
     const judges = new EvaluationAgent(liveConfig());
-    const runner = new ReleaseEvaluationRunner(store, (organizationId) => judges.billedTo(gate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor);
+    const runner = new ReleaseEvaluationRunner(store, (organizationId, onSpent) => judges.billedTo(gate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, onSpent), executor);
 
     const outcome = await runner.run(release.id, ORG);
 
     expect(outcome).toMatchObject({ kind: 'completed', runs: [{ total: 1 }] });
     expect(replay.requests.length).toBeGreaterThan(0);
-    expect(limits.ledger.todayUsed(ORG, EVAL_JUDGE_CAPABILITY)).toBeGreaterThan(0);
+    const judged = limits.ledger.todayUsed(ORG, EVAL_JUDGE_CAPABILITY);
+    expect(judged).toBeGreaterThan(0);
     expect(limits.ledger.todayUsed('org-2')).toBe(0);
+    // The executions spent nothing, so the evaluation's cost is its judges' spend, as the ledger booked it.
+    expect(outcome).toMatchObject({ costUsd: expect.closeTo(judged, 9) });
   });
 });
 

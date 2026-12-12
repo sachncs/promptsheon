@@ -71,4 +71,46 @@ test.describe('tier 17: proposed dataset cases', () => {
     expect(decisionBody).toEqual({ accept: true, reason: 'Mixed reviews need both tags' });
     await expect(page.getByText('No proposed cases are waiting.')).toBeVisible();
   });
+
+  test('pages through a capability\'s datasets, page N of M', async ({ page, baseURL }) => {
+    if (!baseURL) throw new Error('E2E base URL is required');
+    const stamp = Date.now();
+    const admin = await bootstrapAdminViaApi(baseURL, { orgName: `Dataset Pages Org ${stamp}`, adminEmail: `dataset-pages-${stamp}@promptsheon.test` });
+    const api = await request.newContext({ baseURL });
+    const headers = { Authorization: `Bearer ${admin.apiKey}` };
+    const workspace = await api.post('/api/workspaces', { headers, data: { name: `Dataset Pages ${stamp}`, organization: admin.orgName } });
+    expect(workspace.ok(), await workspace.text()).toBeTruthy();
+    const project = await api.post('/api/projects', { headers, data: { workspaceId: ((await workspace.json()) as { id: string }).id, name: 'Reviews', description: '' } });
+    expect(project.ok(), await project.text()).toBeTruthy();
+    const capability = await api.post('/api/capabilities', { headers, data: { projectId: ((await project.json()) as { id: string }).id, name: 'Review tagger', description: '' } });
+    expect(capability.ok(), await capability.text()).toBeTruthy();
+    const capabilityId = ((await capability.json()) as { id: string }).id;
+    // One more than a page of 20, so the last page holds one dataset.
+    for (let index = 0; index < 21; index += 1) {
+      const created = await api.post('/api/datasets', { headers, data: { capabilityId, name: `set-${String(index).padStart(2, '0')}` } });
+      expect(created.ok(), await created.text()).toBeTruthy();
+    }
+    await api.dispose();
+
+    await seedSession(page, admin);
+    await page.goto(`/app/capabilities/${capabilityId}/datasets`);
+    const pages = page.getByRole('navigation', { name: 'Dataset pages' });
+    await expect(pages).toContainText('Page 1 of 2');
+    await expect(page.getByText('21 configured')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^set-\d\d$/ })).toHaveCount(20);
+    await expect(pages.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    const firstPage = await page.getByRole('button', { name: /^set-\d\d$/ }).allTextContents();
+
+    await pages.getByRole('button', { name: 'Next' }).click();
+    await expect(pages).toContainText('Page 2 of 2');
+    await expect(page.getByRole('button', { name: /^set-\d\d$/ })).toHaveCount(1);
+    await expect(pages.getByRole('button', { name: 'Next' })).toBeDisabled();
+    const lastPage = await page.getByRole('button', { name: /^set-\d\d$/ }).allTextContents();
+    // Every dataset is on exactly one page.
+    expect(new Set([...firstPage, ...lastPage]).size).toBe(21);
+    await expectNoWcagViolations(page, 'the datasets page on its last page');
+
+    await pages.getByRole('button', { name: 'Previous' }).click();
+    await expect(pages).toContainText('Page 1 of 2');
+  });
 });

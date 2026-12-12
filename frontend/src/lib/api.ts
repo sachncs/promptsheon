@@ -278,6 +278,8 @@ export interface EvalSuiteRun {
   startedBy: string | null;
   /** Trials graded so far, out of `n`. */
   completedTrials: number;
+  /** Whether the run executed a dataset's cases, so once interrupted it can be resumed from the trials it graded. */
+  resumable: boolean;
 }
 
 export interface MutationProposal {
@@ -689,6 +691,7 @@ const EvalSuiteRunSchema = z.object({
   datasetId: z.string().nullable(),
   startedBy: z.string().nullable(),
   completedTrials: z.number().int().nonnegative(),
+  resumable: z.boolean(),
 });
 
 /** A suite run as the start and cancel routes answer it. */
@@ -3059,6 +3062,14 @@ export const evalSuiteApi = {
   /** Cancels a suite run that has not ended; for the member who started it or an admin. */
   cancel: async (suiteId: string, runId: string): Promise<{ data: EvalSuiteRun }> => {
     const r = await client.post<unknown>(`/eval-suites/${suiteId}/runs/${runId}/cancel`, {});
+    return { data: parseEvalSuiteRunEnvelope(r.data) };
+  },
+  /**
+   * Resumes an interrupted executed run from the trials it graded, in the
+   * background; for the member who started it or an admin.
+   */
+  resume: async (suiteId: string, runId: string): Promise<{ data: EvalSuiteRun }> => {
+    const r = await client.post<unknown>(`/eval-suites/${suiteId}/runs/${runId}/resume`, {}, { headers: { Prefer: 'respond-async' } });
     return { data: parseEvalSuiteRunEnvelope(r.data) };
   },
   /** How far the suite's model judge agrees with people, and the trials waiting for a person's label. */
