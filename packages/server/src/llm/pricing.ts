@@ -61,6 +61,11 @@ export function priceFor(modelId: string): ModelPrice | undefined {
   return PRICES.get(normalizeModelId(modelId));
 }
 
+/** The provider model ids with a verified price, the only models an evolution may move an agent to. */
+export function pricedModelIds(): readonly string[] {
+  return [...PRICES.keys()];
+}
+
 /** True when {@link computeCostUsd} can price the model. */
 export function isPriced(modelId: string): boolean {
   return priceFor(modelId) !== undefined;

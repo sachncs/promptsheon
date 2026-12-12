@@ -81,6 +81,11 @@ import { createBuiltinToolAdapters } from './tools/builtin.js';
 import { createKnowledgeToolAdapters } from './tools/knowledge.js';
 import { createPlatformToolAdapters } from './tools/platform.js';
 import { CaseProposalService } from './application/case-proposal-service.js';
+import { Augmenter } from './agents/observer/augmenter.js';
+import { FailureMiner, OBSERVER_CAPABILITY, OBSERVER_MAX_TOKENS } from './agents/observer/failure-miner.js';
+import { ObserverService } from './application/observer-service.js';
+import { ObserverMonitor } from './scheduler/observer-monitor.js';
+import { pricedModelIds } from './llm/pricing.js';
 import { KnowledgeService } from './application/knowledge-service.js';
 import { KnowledgeCuratorAgent } from './agents/knowledge/curator.js';
 import { IntentElicitationAgent } from './agents/intent/elicitation.js';
@@ -430,7 +435,28 @@ async function main() {
     evolver: goalEvolver,
     logger: app.log,
     governor: autonomy,
+    // Cycles also try removing tools a node never calls and moving it to another priced model of its provider.
+    search: { mutationKinds: ['prompt', 'tool', 'model'], modelTiers: pricedModelIds().map((modelId) => ({ provider: 'anthropic', modelId })) },
   });
+  // The observer mines an agent's failures, turns them into cases and starts a cycle, each step within the organization's autonomy.
+  const observer = new ObserverService({
+    capabilities: repos.capability,
+    failures: repos.observedFailures,
+    datasets: repos.dataset,
+    decisions: repos.decisions,
+    governor: autonomy,
+    agentsFor: (organizationId, onSpent) => {
+      if (config.llm.defaultProvider !== 'anthropic') return undefined;
+      const transport = strandsStructuredTransport(
+        meteredClaudeModels(config, spendGate, organizationId, { capabilityId: OBSERVER_CAPABILITY, maxTokens: OBSERVER_MAX_TOKENS, purpose: 'failure mining', onSpent })(config.llm.defaultModel),
+        'observer',
+      );
+      return { miner: new FailureMiner(transport), augmenter: new Augmenter(transport) };
+    },
+    evolution: selfEvolve,
+    logger: app.log,
+  });
+  const observerMonitor = new ObserverMonitor({ config, capabilities: repos.capability, observer, logger: app.log });
   const selfEvolveMonitor = new SelfEvolveMonitor({
     config,
     capabilities: repos.capability,
@@ -726,6 +752,7 @@ async function main() {
   canaryRollbackMonitor.start();
   alertRuleMonitor.start();
   selfEvolveMonitor.start();
+  observerMonitor.start();
 
   const port = config.server.port;
   const host = config.server.host;
@@ -742,6 +769,7 @@ async function main() {
     canaryRollbackMonitor.stop();
     alertRuleMonitor.stop();
     selfEvolveMonitor.stop();
+    await observerMonitor.stop();
     // Running cycles and jobs record their outcome before the database closes.
     await Promise.all([selfEvolve.stop(), durableWorker.stop(), redTeam.stop()]);
     retention.stop();

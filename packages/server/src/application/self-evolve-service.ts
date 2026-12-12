@@ -1,5 +1,5 @@
 import { ManifestSchema, type AppConfig, type Capability, type Manifest, type Release } from '@promptsheon/shared';
-import type { EvolutionOptions, EvolutionResult } from '../agents/evolution/goal-evolver.js';
+import { MAX_DATASET_CASES, type EvolutionOptions, type EvolutionResult } from '../agents/evolution/goal-evolver.js';
 import { computeManifestHashFromJson, computeManifestHash } from '../repos/manifest.js';
 import { describeRefusal, type AutonomyGovernor } from './autonomy-governor.js';
 import {
@@ -29,6 +29,16 @@ export type SelfEvolveRefusal =
   | { kind: 'invalid_manifest'; reason: string }
   /** The organization's autonomy settings do not let the platform start this cycle on its own now. */
   | { kind: 'autonomy'; reason: string };
+
+/** What a trigger may add to a cycle beyond the capability's own settings. */
+export interface SelfEvolveStartOptions {
+  /**
+   * Datasets of the capability scored alongside its own evaluation datasets,
+   * such as the cases the observer mined from recent failures. Each must be
+   * the organization's.
+   */
+  extraDatasetIds?: readonly string[];
+}
 
 /** Result of asking for a cycle. */
 export type SelfEvolveStartResult =
@@ -83,7 +93,7 @@ export interface SelfEvolveServiceDeps {
   config: Pick<AppConfig, 'selfEvolve'>;
   capabilities: { findByIdInOrg(id: string, organizationId: string): Capability | null };
   releases: { findActiveByCapabilityAndEnv(capabilityId: string, environment: string): Release[] };
-  datasets: { findByIdInOrg(id: string, organizationId: string): unknown };
+  datasets: { findByIdInOrg(id: string, organizationId: string): unknown; findCasesInOrg(id: string, organizationId: string): readonly unknown[] | null };
   cycles: SelfEvolveCycleRepo;
   evolver: CycleEvolver;
   logger: SelfEvolveLogger;
@@ -94,6 +104,11 @@ export interface SelfEvolveServiceDeps {
    * starts is not the platform's action and is not governed.
    */
   governor?: Pick<AutonomyGovernor, 'permit' | 'recordPlatform' | 'complete'>;
+  /**
+   * What each cycle's evolver searches beyond prompt revisions: model tiers
+   * and unused tools of the weakest node. Prompt revisions only when absent.
+   */
+  search?: Pick<EvolutionOptions, 'mutationKinds' | 'modelTiers'>;
   /** Clock in epoch milliseconds; injectable for deterministic tests. */
   now?: () => number;
 }
@@ -127,7 +142,7 @@ export class SelfEvolveService {
    * Starts a cycle in the background and returns it in `running` state, or
    * says why it cannot start. Never throws for an expected refusal.
    */
-  start(capabilityId: string, organizationId: string, trigger: SelfEvolveTrigger): SelfEvolveStartResult {
+  start(capabilityId: string, organizationId: string, trigger: SelfEvolveTrigger, startOptions: SelfEvolveStartOptions = {}): SelfEvolveStartResult {
     const capability = this.deps.capabilities.findByIdInOrg(capabilityId, organizationId);
     if (!capability) return refuse({ kind: 'not_found' });
     if (!this.deps.config.selfEvolve.enabled || this.stopping.signal.aborted) {
@@ -154,12 +169,19 @@ export class SelfEvolveService {
     }
 
     const datasetId = capability.selfEvolveDatasetId;
-    if (datasetId && !this.deps.datasets.findByIdInOrg(datasetId, organizationId)) {
-      return refuse({ kind: 'dataset_missing', datasetId });
+    const extraDatasetIds = startOptions.extraDatasetIds ?? [];
+    for (const required of datasetId ? [datasetId, ...extraDatasetIds] : extraDatasetIds) {
+      if (!this.deps.datasets.findByIdInOrg(required, organizationId)) return refuse({ kind: 'dataset_missing', datasetId: required });
     }
 
     const prepared = prepareManifest(release, capabilityId);
     if (!prepared.ok) return refuse({ kind: 'invalid_manifest', reason: prepared.reason });
+    // Without a dataset of its own or an extra one, the evolver reads the manifest's datasets itself.
+    const caseCount = (id: string) => this.deps.datasets.findCasesInOrg(id, organizationId)?.length ?? 0;
+    const chosen = datasetId || extraDatasetIds.length > 0
+      ? evaluationDatasets(datasetId ? [datasetId] : prepared.manifest.evaluation.datasets, extraDatasetIds, caseCount)
+      : undefined;
+    const datasetIds = chosen?.datasetIds;
 
     const budgetUsd = this.deps.config.selfEvolve.cycleBudgetUsd ?? DEFAULT_CYCLE_BUDGET_USD;
     const governor = trigger === 'manual' ? undefined : this.deps.governor;
@@ -179,8 +201,8 @@ export class SelfEvolveService {
     // The cycle's whole budget is reserved against the daily cap until it ends and its real cost is known.
     const decision = governor?.recordPlatform(organizationId, {
       actorId: 'self-evolve', action: 'self-evolve.started', subjectKind: 'capability', subjectId: capabilityId,
-      reason: trigger === 'regression' ? `the capability's judged score fell below ${capability.selfEvolveMinScore}` : 'its self-evolve schedule fired',
-      evidence: { cycleId: cycle.id, releaseId: release.id, trigger, budgetUsd }, costUsd: budgetUsd,
+      reason: startReason(trigger, capability.selfEvolveMinScore),
+      evidence: { cycleId: cycle.id, releaseId: release.id, trigger, budgetUsd, ...(chosen && chosen.leftOut.length > 0 ? { datasetsLeftOut: chosen.leftOut } : {}) }, costUsd: budgetUsd,
     });
     const options: EvolutionOptions = {
       maxIterations: CYCLE_MAX_ITERATIONS,
@@ -188,7 +210,9 @@ export class SelfEvolveService {
       costBudget: budgetUsd,
       organizationId,
       passThreshold: capability.selfEvolveMinScore,
-      ...(datasetId ? { datasetIds: [datasetId] } : {}),
+      ...(datasetIds ? { datasetIds } : {}),
+      ...(this.deps.search?.mutationKinds ? { mutationKinds: this.deps.search.mutationKinds } : {}),
+      ...(this.deps.search?.modelTiers ? { modelTiers: this.deps.search.modelTiers } : {}),
       signal: this.stopping.signal,
     };
     this.track(this.run(cycle, prepared.hash, prepared.manifest, options, decision?.id));
@@ -283,6 +307,36 @@ export class SelfEvolveService {
       this.deps.logger.error({ err: error, cycleId: cycle.id, decisionId }, 'self-evolve decision could not be completed');
     }
   }
+}
+
+/** Why the platform started a cycle on its own, for its decision record. */
+function startReason(trigger: SelfEvolveTrigger, minScore: number): string {
+  switch (trigger) {
+    case 'regression': return `the capability's judged score fell below ${minScore}`;
+    case 'schedule': return 'its self-evolve schedule fired';
+    case 'observer': return 'the observer mined failure modes from its recent failures';
+    case 'manual': return 'a person started it';
+  }
+}
+
+/** The capability's own evaluation datasets followed by a trigger's extra ones, each once. */
+/**
+ * The datasets a cycle evaluates on: its own, then each extra one while the
+ * total stays within what one evolution reads, so cases mined later never
+ * make the cycle fail. Extra datasets that did not fit are left out.
+ */
+function evaluationDatasets(own: readonly string[], extra: readonly string[], caseCount: (id: string) => number): { datasetIds: string[]; leftOut: string[] } {
+  const datasetIds = [...new Set(own)];
+  const leftOut: string[] = [];
+  let total = datasetIds.reduce((sum, id) => sum + caseCount(id), 0);
+  for (const id of new Set(extra)) {
+    if (datasetIds.includes(id)) continue;
+    const cases = caseCount(id);
+    if (total + cases > MAX_DATASET_CASES) { leftOut.push(id); continue; }
+    datasetIds.push(id);
+    total += cases;
+  }
+  return { datasetIds, leftOut };
 }
 
 function refuse(refusal: SelfEvolveRefusal): SelfEvolveStartResult {

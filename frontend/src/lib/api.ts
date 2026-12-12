@@ -437,7 +437,7 @@ export type SelfEvolveCycleStatus = 'running' | 'healthy' | 'proposed' | 'no_imp
 /** One self-evolve cycle. Times are epoch milliseconds. */
 export interface SelfEvolveCycle {
   id: string;
-  trigger: 'manual' | 'regression' | 'schedule';
+  trigger: 'manual' | 'regression' | 'schedule' | 'observer';
   status: SelfEvolveCycleStatus;
   releaseId: string;
   sourceHash: string;
@@ -886,7 +886,7 @@ const SelfEvolveCycleStatusSchema = z.enum(['running', 'healthy', 'proposed', 'n
 
 const SelfEvolveCycleSchema = z.object({
   id: z.string(),
-  trigger: z.enum(['manual', 'regression', 'schedule']),
+  trigger: z.enum(['manual', 'regression', 'schedule', 'observer']),
   status: SelfEvolveCycleStatusSchema,
   releaseId: z.string(),
   sourceHash: z.string(),

@@ -152,6 +152,21 @@ describe('self-evolve', () => {
       expect(evolver.calls[0]!.options.datasetIds).toEqual([dataset.id]);
     });
 
+    it('adds mined datasets only while the cycle stays within the cases one evolution reads', async () => {
+      const withCases = (name: string, count: number) => {
+        const dataset = datasets.createInOrg({ capabilityId: CAP, name }, ORG)!;
+        for (let index = 0; index < count; index += 1) datasets.addCaseInOrg(dataset.id, ORG, { inputs: `{"q":"${name} ${index}"}`, expected: 'a' });
+        return dataset.id;
+      };
+      const golden = withCases('golden', 80);
+      const small = withCases('mined small', 20);
+      const large = withCases('mined large', 21);
+      capabilities.updateInOrg(CAP, ORG, { selfEvolveDatasetId: golden });
+      expect(service.start(CAP, ORG, 'manual', { extraDatasetIds: [large, small] }).ok).toBe(true);
+      await service.idle();
+      expect(evolver.calls[0]!.options.datasetIds).toEqual([golden, small]);
+    });
+
     it('ends healthy without revising when the release already meets the minimum score', async () => {
       evolver.result = evolution({ passed: true, scores: [0.92] });
       await runToEnd();

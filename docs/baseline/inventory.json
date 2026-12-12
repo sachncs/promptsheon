@@ -1703,6 +1703,7 @@
     "packages/server/src/application/manifest-approval-service.ts",
     "packages/server/src/application/mutation-evaluation-service.ts",
     "packages/server/src/application/mutation-promotion-service.ts",
+    "packages/server/src/application/observer-service.ts",
     "packages/server/src/application/permission-simulator.ts",
     "packages/server/src/application/project-service.ts",
     "packages/server/src/application/provider-adapters.ts",
@@ -1760,6 +1761,7 @@
     "packages/server/src/repos/manifest.ts",
     "packages/server/src/repos/mr.ts",
     "packages/server/src/repos/mutation-proposal.ts",
+    "packages/server/src/repos/observed-failures.ts",
     "packages/server/src/repos/org-settings.ts",
     "packages/server/src/repos/org.ts",
     "packages/server/src/repos/outgoing-webhook.ts",
@@ -1895,7 +1897,8 @@
     "packages/shared/db/migrations/101_suite_run_subject.up.sql",
     "packages/shared/db/migrations/102_knowledge_chunks.up.sql",
     "packages/shared/db/migrations/103_red_team_campaigns.up.sql",
-    "packages/shared/db/migrations/104_decision_records.up.sql"
+    "packages/shared/db/migrations/104_decision_records.up.sql",
+    "packages/shared/db/migrations/105_self_evolve_observer_trigger.up.sql"
   ],
   "frontendRoutes": [
     {
@@ -2319,6 +2322,8 @@
     "packages/server/src/agents/knowledge/retriever.ts",
     "packages/server/src/agents/model-call.ts",
     "packages/server/src/agents/model.ts",
+    "packages/server/src/agents/observer/augmenter.ts",
+    "packages/server/src/agents/observer/failure-miner.ts",
     "packages/server/src/agents/planner/errors.ts",
     "packages/server/src/agents/planner/index.ts",
     "packages/server/src/agents/planner/intent-planner.ts",
@@ -2332,6 +2337,7 @@
     "packages/server/src/scheduler/alert-rule-monitor.ts",
     "packages/server/src/scheduler/canary-rollback-monitor.ts",
     "packages/server/src/scheduler/cron.ts",
+    "packages/server/src/scheduler/observer-monitor.ts",
     "packages/server/src/scheduler/release-schedules.ts",
     "packages/server/src/scheduler/retention-sweeper.ts",
     "packages/server/src/scheduler/scheduler.ts",

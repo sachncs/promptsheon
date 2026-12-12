@@ -33,6 +33,7 @@ import { ReleaseRepo } from './release.js';
 import { ExecutionRepo } from './execution.js';
 import { DatasetRepo } from './dataset.js';
 import { EvalRepo } from './eval.js';
+import { ObservedFailureRepo } from './observed-failures.js';
 import { PreconditionRepo } from './precondition.js';
 import { AlertRepo } from './alert.js';
 import { ScheduleRepo } from './schedule.js';
@@ -103,6 +104,8 @@ export interface Repos {
   execution: ExecutionRepo;
   dataset: DatasetRepo;
   eval: EvalRepo;
+  /** Failures of an agent the observer mines: errored runs, failed evaluation cases and poorly judged live runs. */
+  observedFailures: ObservedFailureRepo;
   precondition: PreconditionRepo;
   alert: AlertRepo;
   schedule: ScheduleRepo;
@@ -181,6 +184,7 @@ export function buildRepos(db: Database.Database): Repos {
     execution: new ExecutionRepo(db),
     dataset: new DatasetRepo(db),
     eval: new EvalRepo(db),
+    observedFailures: new ObservedFailureRepo(db),
     precondition: new PreconditionRepo(db),
     alert: new AlertRepo(db),
     schedule: new ScheduleRepo(db),

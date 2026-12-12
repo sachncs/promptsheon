@@ -39,6 +39,7 @@ const TRIGGER_LABEL: Record<SelfEvolveCycle['trigger'], string> = {
   manual: 'Manual',
   regression: 'Live score regression',
   schedule: 'Schedule',
+  observer: 'Failures the observer mined',
 };
 
 /** Refresh quickly while a cycle runs, slowly otherwise. */

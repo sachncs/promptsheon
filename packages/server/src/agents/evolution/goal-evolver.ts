@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { AppConfig, CasStore, Manifest, MutationProposal } from '@promptsheon/shared';
+import type { AppConfig, CasStore, Manifest, MutationKind, MutationProposal } from '@promptsheon/shared';
 import { Agent, BeforeModelCallEvent, DefaultModelRetryStrategy, ExponentialBackoff, StructuredOutputError, type Model } from '@strands-agents/sdk';
 import { invokeAgent, ModelRefusedError, ModelTruncatedError } from '../model-call.js';
 import { costCapRefusalOf, type CallScope, type SpendGate } from '../../hardening/cost-caps.js';
@@ -17,14 +17,15 @@ import type { MutationProposalRepo } from '../../repos/mutation-proposal.js';
 import type { DatasetRepo } from '../../repos/dataset.js';
 import { actualFromTrace, type EvaluationAgent } from '../evaluation/evaluation.js';
 import type { GoalEvolutionRepo } from '../../repos/goal-evolution.js';
-import { computeCostUsd, type TokenUsage } from '../../llm/pricing.js';
+import { computeCostUsd, isPriced, type TokenUsage } from '../../llm/pricing.js';
 import { BudgetExceededError, CostMeter } from './cost-meter.js';
 import { DEFAULT_HOLDOUT_FRACTION, splitCases } from './holdout.js';
 import { RunLock, type SharedRunLeases } from './run-lock.js';
 
 export { EvolutionCapacityError, EvolutionInProgressError } from './run-lock.js';
 
-const MAX_DATASET_CASES = 100;
+/** Most cases one evolution reads across its datasets. */
+export const MAX_DATASET_CASES = 100;
 /**
  * Model calls one revision may spend. The SDK feeds structured-output
  * validation errors back to the model and retries without limit, so an
@@ -61,6 +62,15 @@ export interface EvolutionSnapshot {
   timestamp: string;
 }
 
+/** The kinds of mutation an evolution run can search. */
+export type SearchableMutationKind = Extract<MutationKind, 'prompt' | 'model' | 'tool'>;
+
+/** A model a `model` mutation may move a node to. */
+export interface ModelTier {
+  provider: string;
+  modelId: string;
+}
+
 /** Limits and mode for one evolution run. */
 export interface EvolutionOptions {
   maxIterations: number;
@@ -76,6 +86,21 @@ export interface EvolutionOptions {
   passThreshold?: number;
   /** Datasets to score against instead of the manifest's `evaluation.datasets`. */
   datasetIds?: string[];
+  /**
+   * Kinds of mutation to search (default `['prompt']`). `model` tries moving
+   * the weakest node to each of {@link modelTiers}; `tool` tries removing
+   * each tool the weakest node declares but never called while it was
+   * scored. Both apply to a DAG node, need no reviser call, and are tried
+   * before prompt revisions; each is scored on the same held-out check and
+   * proposed only if it beats the baseline by `minImprovement`.
+   */
+  mutationKinds?: readonly SearchableMutationKind[];
+  /**
+   * Models a `model` mutation may move the weakest node to, such as a
+   * cheaper and a stronger tier. Only those of the node's own provider and
+   * with a verified price are tried: a mutation never changes provider.
+   */
+  modelTiers?: readonly ModelTier[];
   /**
    * Stops the run: executions in progress are aborted, no further iteration
    * starts, and the result carries {@link EVOLUTION_CANCELLED_ERROR}. Progress
@@ -183,6 +208,55 @@ interface ScoredManifest {
   /** Worst training cases, never including held-out ones. */
   failures: FailingCase[];
   weakestNode: string | null;
+  /** Which tools each node called across every run this score came from. */
+  toolUse: ToolUse;
+}
+
+/** A manifest the run will score against its baseline, with what to file if it wins. */
+interface Candidate {
+  kind: SearchableMutationKind;
+  manifest: Manifest;
+  hash: string;
+  nodeId: string;
+  /** What the proposal records as changed. */
+  changes: Record<string, unknown>;
+  rationale: string;
+}
+
+/** A structural candidate before it is applied: the node and the change to make. */
+type StructuralChange =
+  | { kind: 'model'; nodeId: string; from: ModelTier; to: ModelTier }
+  | { kind: 'tool'; nodeId: string; tool: string; runs: number };
+
+/**
+ * Tools each node called across the runs of one assessment. A node that ran
+ * without a recorded trajectory (replayed from a checkpoint) has unknown
+ * tool use, so no tool of it is ever judged unused.
+ */
+class ToolUse {
+  private readonly called = new Map<string, { tools: Set<string>; runs: number }>();
+  private readonly unrecorded = new Set<string>();
+
+  record(trace: ExecutionTrace): void {
+    for (const [nodeId, result] of Object.entries(trace.nodeResults)) {
+      if (result.status === 'pending' || result.status === 'skipped') continue;
+      if (!result.toolCalls) {
+        this.unrecorded.add(nodeId);
+        continue;
+      }
+      const entry = this.called.get(nodeId) ?? { tools: new Set<string>(), runs: 0 };
+      for (const call of result.toolCalls) entry.tools.add(call.tool);
+      entry.runs += 1;
+      this.called.set(nodeId, entry);
+    }
+  }
+
+  /** Declared tools the node never called, and over how many runs; null when its tool use is not fully known. */
+  neverCalled(nodeId: string, declared: readonly string[]): { tools: string[]; runs: number } | null {
+    const entry = this.called.get(nodeId);
+    if (!entry || this.unrecorded.has(nodeId)) return null;
+    return { tools: declared.filter((tool) => !entry.tools.has(tool)), runs: entry.runs };
+  }
 }
 
 /** State shared by every step of one evolution run. */
@@ -283,6 +357,8 @@ export class GoalBasedEvolutionAgent {
     const history: IterationRecord[] = [];
     const proposals: MutationProposal[] = [];
     const snapshots: EvolutionSnapshot[] = [];
+    /** Model and tool changes still to try, planned from the baseline's scoring. */
+    const structural: StructuralChange[] = [];
     // The baseline is the only manifest a run can return: an improving
     // candidate becomes a proposal that an independent eval-suite run must
     // approve, so one noisy judged win can never replace a live agent.
@@ -312,7 +388,7 @@ export class GoalBasedEvolutionAgent {
       }
       const spentBefore = context.meter.spentUsd;
       const executionId = `${context.executionIdBase}-${i + 1}`;
-      let candidate: { manifest: Manifest; hash: string; nodeId: string; revision: Revision } | null = null;
+      let candidate: Candidate | null = null;
       let scored: ScoredManifest;
 
       try {
@@ -320,6 +396,7 @@ export class GoalBasedEvolutionAgent {
           this.broadcast(options.organizationId, 'evolution_iteration', { iteration: 1, manifestHash });
           scored = await this.assess(context, manifest, manifestHash, executionId, 'baseline');
           baseline = scored;
+          structural.push(...structuralChanges(scored, options));
         } else {
           if (!baseline) break;
           if (options.cooldownMs > 0) await cooldown(options.cooldownMs, options.signal);
@@ -327,16 +404,20 @@ export class GoalBasedEvolutionAgent {
             lastError = EVOLUTION_CANCELLED_ERROR;
             break;
           }
-          if (!baseline.weakestNode) {
-            lastError = 'no weakest node identified';
-            break;
+          const change = structural.shift();
+          if (change) {
+            candidate = await this.structuralCandidate(baseline.manifest, change);
+          } else {
+            // Structural candidates need no reviser; once they are exhausted only prompt revisions remain.
+            if (!searchKinds(options).includes('prompt')) break;
+            if (!baseline.weakestNode) {
+              lastError = 'no weakest node identified';
+              break;
+            }
+            candidate = await this.promptCandidate(context, baseline, baseline.weakestNode);
           }
-          const revision = await this.reviseNode(context, baseline, baseline.weakestNode);
-          const nextManifest = this.applyRevision(baseline.manifest, baseline.weakestNode, revision);
-          const candidateHash = await this.persistManifest(nextManifest);
-          candidate = { manifest: nextManifest, hash: candidateHash, nodeId: baseline.weakestNode, revision };
-          this.broadcast(options.organizationId, 'evolution_iteration', { iteration: i + 1, manifestHash: candidateHash });
-          scored = await this.assess(context, nextManifest, candidateHash, executionId, 'candidate');
+          this.broadcast(options.organizationId, 'evolution_iteration', { iteration: i + 1, manifestHash: candidate.hash });
+          scored = await this.assess(context, candidate.manifest, candidate.hash, executionId, 'candidate');
         }
       } catch (error) {
         if (options.signal?.aborted) lastError = EVOLUTION_CANCELLED_ERROR;
@@ -411,23 +492,19 @@ export class GoalBasedEvolutionAgent {
     options: EvolutionOptions,
     baseline: ScoredManifest,
     candidateScored: ScoredManifest,
-    candidate: { manifest: Manifest; hash: string; nodeId: string; revision: Revision },
+    candidate: Candidate,
     executionId: string,
   ): MutationProposal {
     if (!this.deps.mutationProposalRepo || !options.organizationId) {
       throw new Error('filing a proposal requires mutation proposal storage and organization context');
     }
-    const promptOf = (manifest: Manifest) => promptAt(manifest, candidate.nodeId) ?? '';
     return this.deps.mutationProposalRepo.create({
       organizationId: options.organizationId,
       sourceHash: baseline.hash,
       candidateHash: candidate.hash,
-      mutationKind: 'prompt',
+      mutationKind: candidate.kind,
       changes: {
-        nodeId: candidate.nodeId,
-        before: promptOf(baseline.manifest),
-        after: promptOf(candidate.manifest),
-        revision: candidate.revision.changes,
+        ...candidate.changes,
         evaluation: {
           source: 'self-reported',
           baselineScore: baseline.score,
@@ -437,7 +514,7 @@ export class GoalBasedEvolutionAgent {
           candidateExecutionId: executionId,
         },
       },
-      rationale: candidate.revision.reasoning,
+      rationale: candidate.rationale,
       expectedOutcome: `Improve the goal score from ${baseline.score.toFixed(2)} to ${candidateScored.score.toFixed(2)} toward ${passThresholdOf(options, baseline.manifest).toFixed(2)}.`,
       authorType: 'system',
       authorId: 'goal-evolver',
@@ -457,8 +534,10 @@ export class GoalBasedEvolutionAgent {
     executionId: string,
     phase: 'baseline' | 'candidate',
   ): Promise<ScoredManifest> {
+    const toolUse = new ToolUse();
     const trace = await this.executeTraced(context, manifest, hash, executionId, phase);
-    const scoring = await this.scoreAgainstGoal(context, trace, manifest, hash, executionId);
+    toolUse.record(trace);
+    const scoring = await this.scoreAgainstGoal(context, trace, manifest, hash, executionId, toolUse);
     return {
       manifest,
       hash,
@@ -466,6 +545,7 @@ export class GoalBasedEvolutionAgent {
       holdoutScore: scoring.holdoutScore,
       failures: scoring.failures,
       weakestNode: this.findWeakestNode(trace, manifest),
+      toolUse,
     };
   }
 
@@ -511,8 +591,9 @@ export class GoalBasedEvolutionAgent {
     manifest: Manifest,
     hash: string,
     executionId: string,
+    toolUse: ToolUse,
   ): Promise<{ score: number; holdoutScore: number | null; failures: FailingCase[] }> {
-    const dataset = await this.scoreAgainstDatasets(context, manifest, hash, executionId);
+    const dataset = await this.scoreAgainstDatasets(context, manifest, hash, executionId, toolUse);
     if (dataset) return dataset;
 
     const { output: actual, toolCalls } = actualFromTrace(trace);
@@ -574,6 +655,7 @@ export class GoalBasedEvolutionAgent {
     manifest: Manifest,
     hash: string,
     executionId: string,
+    toolUse: ToolUse,
   ): Promise<{ score: number; holdoutScore: number | null; failures: FailingCase[] } | null> {
     const plan = this.resolveDatasetPlan(context, manifest);
     if (!plan) return null;
@@ -586,6 +668,7 @@ export class GoalBasedEvolutionAgent {
     for (const [heldOut, group] of [[false, plan.train], [true, plan.holdout]] as const) {
       for (const testCase of group) {
         const caseTrace = await this.executeCase(context, manifest, hash, executionId, testCase);
+        toolUse.record(caseTrace);
         const { output: actual, toolCalls } = actualFromTrace(caseTrace);
         this.chargeJudge(context, NON_LLM_SCORERS.has(plan.scorer) ? 0 : 1);
         const result = await evaluation.evaluate({
@@ -811,6 +894,39 @@ Produce a revised sub-manifest with an improved system prompt. Output JSON match
     return parsed.data;
   }
 
+  /** Asks the reviser for a new prompt for `nodeId` and stores the revised manifest. */
+  private async promptCandidate(context: RunContext, baseline: ScoredManifest, nodeId: string): Promise<Candidate> {
+    const revision = await this.reviseNode(context, baseline, nodeId);
+    const manifest = this.applyRevision(baseline.manifest, nodeId, revision);
+    const promptOf = (of: Manifest) => promptAt(of, nodeId) ?? '';
+    return {
+      kind: 'prompt',
+      manifest,
+      hash: await this.persistManifest(manifest),
+      nodeId,
+      changes: { nodeId, before: promptOf(baseline.manifest), after: promptOf(manifest), revision: revision.changes },
+      rationale: revision.reasoning,
+    };
+  }
+
+  /** Applies a model or tool change to the baseline and stores the result. */
+  private async structuralCandidate(baseline: Manifest, change: StructuralChange): Promise<Candidate> {
+    const { nodeId } = change;
+    const describe = change.kind === 'model'
+      ? {
+        changes: { nodeId, before: change.from, after: change.to },
+        rationale: `Move node ${nodeId} from ${change.from.modelId} to ${change.to.modelId}, a model of the same provider (${change.to.provider}).`,
+      }
+      : {
+        changes: { nodeId, removedTool: change.tool },
+        rationale: `Node ${nodeId} never called ${change.tool} in ${change.runs} scored runs; without it the node has one less tool to choose wrongly.`,
+      };
+    const manifest = editNode(baseline, nodeId, (node) => change.kind === 'model'
+      ? { ...node, model: { ...node.model, provider: change.to.provider, modelId: change.to.modelId } }
+      : { ...node, tools: node.tools.filter((tool) => tool.name !== change.tool) }, { kind: change.kind, ...describe.changes });
+    return { kind: change.kind, manifest, hash: await this.persistManifest(manifest), nodeId, ...describe };
+  }
+
   private applyRevision(manifest: Manifest, nodeId: string, revision: Revision): Manifest {
     const systemPrompt = revision.revisedSubManifest.systemPrompt;
     return {
@@ -902,6 +1018,48 @@ const ROOT_TARGET = '$root';
 function promptAt(manifest: Manifest, nodeId: string): string | undefined {
   if (nodeId === ROOT_TARGET) return manifest.prompt.systemPrompt;
   return manifest.nodes.find((node) => node.id === nodeId)?.manifest.prompt.systemPrompt;
+}
+
+/** The kinds of mutation a run searches. */
+function searchKinds(options: EvolutionOptions): readonly SearchableMutationKind[] {
+  return options.mutationKinds ?? ['prompt'];
+}
+
+/**
+ * Model and tool changes worth trying on the baseline's weakest node, in a
+ * fixed order: model tiers as listed, then unused tools by name. Only a DAG
+ * node is changed; a model change stays within the node's provider and
+ * goes only to a priced model, so its spend stays bounded.
+ */
+function structuralChanges(baseline: ScoredManifest, options: EvolutionOptions): StructuralChange[] {
+  const kinds = searchKinds(options);
+  const nodeId = baseline.weakestNode;
+  const node = baseline.manifest.nodes.find((candidate) => candidate.id === nodeId);
+  if (!nodeId || !node) return [];
+  const changes: StructuralChange[] = [];
+  if (kinds.includes('model')) {
+    const from: ModelTier = { provider: node.manifest.model.provider, modelId: node.manifest.model.modelId };
+    const seen = new Set<string>([from.modelId]);
+    for (const tier of options.modelTiers ?? []) {
+      if (tier.provider !== from.provider || seen.has(tier.modelId) || !isPriced(tier.modelId)) continue;
+      seen.add(tier.modelId);
+      changes.push({ kind: 'model', nodeId, from, to: { provider: tier.provider, modelId: tier.modelId } });
+    }
+  }
+  if (kinds.includes('tool')) {
+    const unused = baseline.toolUse.neverCalled(nodeId, node.manifest.tools.map((tool) => tool.name));
+    for (const tool of [...new Set(unused?.tools ?? [])].sort()) changes.push({ kind: 'tool', nodeId, tool, runs: unused?.runs ?? 0 });
+  }
+  return changes;
+}
+
+/** A copy of `manifest` with one node's own manifest edited, stamped with what changed. */
+function editNode(manifest: Manifest, nodeId: string, edit: (node: Manifest) => Manifest, change: Record<string, unknown>): Manifest {
+  return {
+    ...manifest,
+    nodes: manifest.nodes.map((node) => (node.id === nodeId ? { ...node, manifest: edit(node.manifest) } : node)),
+    metadata: { ...manifest.metadata, lastRevision: { nodeId, changes: change, at: new Date().toISOString() } },
+  };
 }
 
 /** The score that counts as passing for this run. */
