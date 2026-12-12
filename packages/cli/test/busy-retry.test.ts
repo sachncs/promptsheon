@@ -55,6 +55,17 @@ describe('the CLI client on a busy database', () => {
     expect(script.calledAt).toHaveLength(4);
   });
 
+  it('sends a download again and returns its bytes and signature headers unchanged', async () => {
+    const exported = Buffer.from('{"items":[]}\n');
+    const script = scriptedFetch([() => busyResponse(), () => new Response(exported, { status: 200, headers: { 'x-promptsheon-signature': 'c2ln' } })]);
+    const result = makeClient().getRaw('/evidence/export?limit=500');
+    await vi.advanceTimersByTimeAsync(1_000);
+    const response = await result;
+    expect(response.body.equals(exported)).toBe(true);
+    expect(response.headers.get('x-promptsheon-signature')).toBe('c2ln');
+    expect(script.calledAt).toHaveLength(2);
+  });
+
   it('does not send a POST again when the server may have kept part of it', async () => {
     const script = scriptedFetch([() => busyResponse({ nothingKept: false }), () => new Response('{}', { status: 200 })]);
     await expect(makeClient().post('/workspaces/ws-1/execution-jobs/job-1/cancel', {})).rejects.toMatchObject({ status: 503 });

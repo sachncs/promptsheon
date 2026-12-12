@@ -2,7 +2,7 @@ import type { ApiClient, RawApiClient, RawResponse } from './output.js';
 import { ApiError, BadArgsError, NotFoundError } from './errors.js';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
-import { EXPORT_SIGNATURE_HEADER, EXPORT_SIGNATURE_KEY_ID_HEADER, formatSignatureSidecar, parsePublicKeyring, parseSignatureSidecar, verifyDetachedSignature } from './signature.js';
+import { EXPORT_SIGNATURE_HEADER, EXPORT_SIGNATURE_KEY_ID_HEADER, formatSignatureSidecar, isKeyId, parsePublicKeyring, readSignatureFile, verifyWithKeyring } from './signature.js';
 
 /** Authenticated user returned by `login`. */
 export interface LoginResult {
@@ -407,6 +407,8 @@ async function stagePage(file: string, stagedFile: string, response: RawResponse
   const signature = response.headers.get(EXPORT_SIGNATURE_HEADER);
   if (signature === null) return { file, stagedFile, stagedSignatureFile: null, keyId: null, items };
   const keyId = response.headers.get(EXPORT_SIGNATURE_KEY_ID_HEADER);
+  // Every signing server names its key; a signature without one would save a .sig that verifies against no key.
+  if (keyId === null || !isKeyId(keyId)) throw new ApiError(200, `the evidence export is signed but ${EXPORT_SIGNATURE_KEY_ID_HEADER} is ${keyId === null ? 'missing' : 'not a key id'}`, null);
   const stagedSignatureFile = `${stagedFile}.sig`;
   await writeFile(stagedSignatureFile, formatSignatureSidecar(signature, keyId), 'utf8');
   return { file, stagedFile, stagedSignatureFile, keyId, items };
@@ -436,7 +438,7 @@ export async function evidenceSigningKeysCommand(client: ApiClient): Promise<unk
 }
 
 /** Why `evidence verify` accepted or rejected a file. */
-export type EvidenceVerifyReason = 'verified' | 'bad-signature' | 'unknown-key-id' | 'malformed-signature-file';
+export type EvidenceVerifyReason = 'verified' | 'bad-signature' | 'unknown-key-id' | 'unnamed-key' | 'malformed-signature-file';
 
 /** Outcome of `evidence verify`. */
 export interface EvidenceVerifyResult {
@@ -445,6 +447,8 @@ export interface EvidenceVerifyResult {
   valid: boolean;
   /** Key id the signature file names, or null for a bare signature from an older CLI. */
   keyId: string | null;
+  /** Id of the key in the key file that verified the signature, or null when none did. */
+  matchedKeyId: string | null;
   reason: EvidenceVerifyReason;
 }
 
@@ -461,20 +465,22 @@ async function readArgumentFile(path: string): Promise<Buffer> {
  * signature file (default `<file>.sig`) names the signing key's id, and the
  * key with that id is taken from `keysFile`, which holds one or more public
  * keys (such as the output of `evidence signing-keys`, retired keys included).
- * A key id that is not in `keysFile` fails. A bare signature from an older CLI
- * names no key, so it is valid when any key in `keysFile` verifies it.
+ * A key id that is not in `keysFile` fails, as does a JSON signature file
+ * whose key id is null. A bare base64 signature, as the first signing CLI
+ * wrote, names no key, so it is valid when any key in `keysFile` verifies it.
+ * The result names the key that verified the file.
  */
 export async function evidenceVerifyCommand(file: string, keysFile: string, signatureFile = `${file}.sig`): Promise<EvidenceVerifyResult> {
   if (!file || !keysFile) throw new BadArgsError('evidence verify <file> <keys.pem> [signature-file] — file and public key are required');
   const keyring = parsePublicKeyring((await readArgumentFile(keysFile)).toString('utf8'));
   const [data, signatureText] = await Promise.all([readArgumentFile(file), readArgumentFile(signatureFile)]);
-  const sidecar = parseSignatureSidecar(signatureText.toString('utf8'));
-  if (sidecar === null) return { file, signatureFile, valid: false, keyId: null, reason: 'malformed-signature-file' };
-  const { keyId, signature } = sidecar;
-  const candidates = keyId === null ? keyring : keyring.filter((key) => key.keyId === keyId);
-  if (candidates.length === 0) return { file, signatureFile, valid: false, keyId, reason: 'unknown-key-id' };
-  const valid = candidates.some((candidate) => verifyDetachedSignature(data, signature, candidate.key));
-  return { file, signatureFile, valid, keyId, reason: valid ? 'verified' : 'bad-signature' };
+  const parsed = readSignatureFile(signatureText.toString('utf8'));
+  if (parsed === 'malformed') return { file, signatureFile, valid: false, keyId: null, matchedKeyId: null, reason: 'malformed-signature-file' };
+  if (parsed === 'unnamed-key') return { file, signatureFile, valid: false, keyId: null, matchedKeyId: null, reason: 'unnamed-key' };
+  const verification = verifyWithKeyring(data, parsed, keyring);
+  return verification.valid
+    ? { file, signatureFile, valid: true, keyId: parsed.keyId, matchedKeyId: verification.matchedKeyId, reason: 'verified' }
+    : { file, signatureFile, valid: false, keyId: parsed.keyId, matchedKeyId: null, reason: verification.reason };
 }
 
 /** One line per saved page, and the total, for `evidence export` in text mode. */
@@ -489,7 +495,9 @@ export function describeEvidenceExport(result: EvidenceExportResult): string {
 export function describeEvidenceVerify(result: EvidenceVerifyResult): string {
   switch (result.reason) {
     case 'verified':
-      return `valid: ${result.file}${result.keyId ? ` (key ${result.keyId})` : ''}`;
+      return `valid: ${result.file} (key ${result.matchedKeyId ?? ''}${result.keyId === null ? ', found by trying each key: the signature file names none' : ''})`;
+    case 'unnamed-key':
+      return `INVALID: ${result.file}: ${result.signatureFile} names no signing key`;
     case 'unknown-key-id':
       return `INVALID: ${result.file}: signed by key ${result.keyId ?? ''}, which is not in the key file`;
     case 'malformed-signature-file':

@@ -1,2 +1,2 @@
 export { createConnection } from './connection.js';
-export { runMigrations } from './migrate.js';
+export { migrationOptionsFromConfig, runMigrations } from './migrate.js';

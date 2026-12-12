@@ -15,7 +15,7 @@ and must exist.
 - Endpoints exercised: 294 of 360
 - Pages with a journey: 63 of 83
 - Known gaps: 86
-- Test files: 321; journey files: 29; eval reports cited: 8
+- Test files: 323; journey files: 29; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|

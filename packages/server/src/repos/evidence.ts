@@ -204,8 +204,12 @@ export class EvidenceRepo {
   /**
    * One page of the organization's evidence, newest first. `nextCursor` is set
    * only when at least one more record matches, so a caller that follows it
-   * until it is null reads every matching record exactly once, even when many
-   * records share a timestamp.
+   * until it is null reads every matching record stored before its first page
+   * exactly once, even when many records share a timestamp. A record stored
+   * while the caller pages appears only if its `occurred_at` sorts after the
+   * cursor; the evidence sink writes records after their `occurred_at`, so a
+   * late one can fall behind the cursor and be left out (see "Paged evidence
+   * exports" in docs/operations/evidence.md).
    */
   pageByOrganization(organizationId: string, options: EvidenceListOptions = {}): EvidencePage {
     const limit = clampEvidenceLimit(options.limit);

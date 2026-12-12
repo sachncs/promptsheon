@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describeEvidenceExport, describeEvidenceVerify, evidenceExportCommand, evidenceExportPageFile, evidenceVerifyCommand, formatKeyring } from '../src/commands.js';
-import { formatSignatureSidecar, keyIdOf, parsePublicKeyring, parseSignatureSidecar } from '../src/signature.js';
+import { formatSignatureSidecar, keyIdOf, parsePublicKeyring, readSignatureFile } from '../src/signature.js';
 import { BadArgsError } from '../src/errors.js';
 import { makeClient, type RawApiClient } from '../src/output.js';
 import { EXIT } from '../src/version.js';
@@ -41,7 +41,7 @@ describe('evidence export and verify', () => {
     expect(result).toEqual({ file, signatureFile: `${file}.sig`, keyId, items: 1, pages: [{ file, signatureFile: `${file}.sig`, keyId, items: 1 }] });
     expect((await readFile(file)).equals(body)).toBe(true);
     expect(JSON.parse(await readFile(`${file}.sig`, 'utf8'))).toEqual({ algorithm: 'ed25519', keyId, signature });
-    expect(await evidenceVerifyCommand(file, join(dir, 'key.pem'))).toEqual({ file, signatureFile: `${file}.sig`, valid: true, keyId, reason: 'verified' });
+    expect(await evidenceVerifyCommand(file, join(dir, 'key.pem'))).toEqual({ file, signatureFile: `${file}.sig`, valid: true, keyId, matchedKeyId: keyId, reason: 'verified' });
   });
 
   it('saves an unsigned export without a signature file', async () => {
@@ -52,8 +52,16 @@ describe('evidence export and verify', () => {
 
   it('removes a signature left by an earlier signed export when the new export is unsigned', async () => {
     const file = join(dir, 'evidence.json');
-    await evidenceExportCommand(rawClient({ 'x-promptsheon-signature': signature }), file);
+    await evidenceExportCommand(rawClient({ 'x-promptsheon-signature': signature, 'x-promptsheon-signature-key-id': keyIdOf(pair.publicKey) }), file);
     await evidenceExportCommand(rawClient({}), file);
+    await expect(readFile(`${file}.sig`)).rejects.toThrow(/ENOENT/);
+  });
+
+  it('refuses a signed export whose key id header is missing or malformed, and leaves no file behind', async () => {
+    const file = join(dir, 'evidence.json');
+    await expect(evidenceExportCommand(rawClient({ 'x-promptsheon-signature': signature }), file)).rejects.toThrow(/signature-key-id is missing/);
+    await expect(evidenceExportCommand(rawClient({ 'x-promptsheon-signature': signature, 'x-promptsheon-signature-key-id': 'ABC' }), file)).rejects.toThrow(/not a key id/);
+    await expect(readFile(file)).rejects.toThrow(/ENOENT/);
     await expect(readFile(`${file}.sig`)).rejects.toThrow(/ENOENT/);
   });
 
@@ -220,7 +228,7 @@ describe('verifying by key id after a rotation', () => {
     const retiredId = keyIdOf(retiredPair.publicKey);
     await writeFile(`${file}.sig`, formatSignatureSidecar(retiredSignature, retiredId));
     const result = await evidenceVerifyCommand(file, join(dir, 'keys.pem'));
-    expect(result).toEqual({ file, signatureFile: `${file}.sig`, valid: true, keyId: retiredId, reason: 'verified' });
+    expect(result).toEqual({ file, signatureFile: `${file}.sig`, valid: true, keyId: retiredId, matchedKeyId: retiredId, reason: 'verified' });
     expect(describeEvidenceVerify(result)).toBe(`valid: ${file} (key ${retiredId})`);
   });
 
@@ -229,20 +237,31 @@ describe('verifying by key id after a rotation', () => {
     const unknownId = 'f'.repeat(64);
     await writeFile(`${file}.sig`, formatSignatureSidecar(retiredSignature, unknownId));
     const result = await evidenceVerifyCommand(file, join(dir, 'keys.pem'));
-    expect(result).toEqual({ file, signatureFile: `${file}.sig`, valid: false, keyId: unknownId, reason: 'unknown-key-id' });
+    expect(result).toEqual({ file, signatureFile: `${file}.sig`, valid: false, keyId: unknownId, matchedKeyId: null, reason: 'unknown-key-id' });
     expect(describeEvidenceVerify(result)).toMatch(/^INVALID: .*not in the key file/);
   });
 
   it('fails a signature checked against the key its key id names when another key made it', async () => {
     const file = join(dir, 'evidence.json');
     await writeFile(`${file}.sig`, formatSignatureSidecar(retiredSignature, keyIdOf(pair.publicKey)));
-    expect(await evidenceVerifyCommand(file, join(dir, 'keys.pem'))).toMatchObject({ valid: false, reason: 'bad-signature' });
+    expect(await evidenceVerifyCommand(file, join(dir, 'keys.pem'))).toMatchObject({ valid: false, matchedKeyId: null, reason: 'bad-signature' });
   });
 
-  it('accepts a bare signature from an older CLI when any key in the file verifies it', async () => {
+  it('accepts a bare signature from the first signing CLI when any key in the file verifies it, and names that key', async () => {
     const file = join(dir, 'evidence.json');
+    const retiredId = keyIdOf(retiredPair.publicKey);
     await writeFile(`${file}.sig`, `${retiredSignature}\n`);
-    expect(await evidenceVerifyCommand(file, join(dir, 'keys.pem'))).toMatchObject({ valid: true, keyId: null, reason: 'verified' });
+    const result = await evidenceVerifyCommand(file, join(dir, 'keys.pem'));
+    expect(result).toEqual({ file, signatureFile: `${file}.sig`, valid: true, keyId: null, matchedKeyId: retiredId, reason: 'verified' });
+    expect(describeEvidenceVerify(result)).toBe(`valid: ${file} (key ${retiredId}, found by trying each key: the signature file names none)`);
+  });
+
+  it('fails a JSON signature file that names no key, even when a key in the file would verify it', async () => {
+    const file = join(dir, 'evidence.json');
+    await writeFile(`${file}.sig`, `${JSON.stringify({ algorithm: 'ed25519', keyId: null, signature: retiredSignature })}\n`);
+    const result = await evidenceVerifyCommand(file, join(dir, 'keys.pem'));
+    expect(result).toEqual({ file, signatureFile: `${file}.sig`, valid: false, keyId: null, matchedKeyId: null, reason: 'unnamed-key' });
+    expect(describeEvidenceVerify(result)).toMatch(/^INVALID: .*names no signing key/);
   });
 
   it('reports a damaged signature file as invalid', async () => {
@@ -256,7 +275,7 @@ describe('verifying by key id after a rotation', () => {
   it('refuses a key file holding a private key', async () => {
     const privatePem = retiredPair.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
     expect(() => parsePublicKeyring(`${publicKeyPem}${privatePem}`)).toThrow(/PRIVATE KEY block; only PUBLIC KEY blocks/);
-    expect(parseSignatureSidecar(formatSignatureSidecar('sig', null))).toEqual({ keyId: null, signature: 'sig' });
+    expect(readSignatureFile(formatSignatureSidecar('sig', 'a'.repeat(64)))).toEqual({ keyId: 'a'.repeat(64), signature: 'sig' });
   });
 });
 

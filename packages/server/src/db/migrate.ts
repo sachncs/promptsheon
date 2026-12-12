@@ -3,9 +3,11 @@ import { fileURLToPath } from 'node:url';
 import type Database from 'better-sqlite3';
 import {
   applyMigrations,
+  DEFAULT_MIGRATION_LOCK_TIMEOUT_MS,
   loadMigrationsFromDirectory,
   pendingMigrations,
   schemaVersion,
+  type AppConfig,
   type MigrationReport,
 } from '@promptsheon/shared';
 import { backupDatabase, verifyDatabaseIntegrity } from './backup.js';
@@ -17,10 +19,11 @@ const DEFAULT_BACKUP_DIRECTORY_NAME = 'backups';
 
 /**
  * How long a migrating server waits for the write lock another process holds, such as a second
- * server migrating the same database. Far longer than the serving busy timeout: nothing is served
- * yet, and giving up would stop the boot.
+ * server migrating the same database, unless `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` says otherwise.
+ * Defined in `@promptsheon/shared` beside the serving busy timeout; re-exported here for callers
+ * of {@link runMigrations}.
  */
-export const DEFAULT_MIGRATION_LOCK_TIMEOUT_MS = 120_000;
+export { DEFAULT_MIGRATION_LOCK_TIMEOUT_MS };
 
 /** Options for {@link runMigrations}. */
 export interface RunMigrationsOptions {
@@ -28,6 +31,15 @@ export interface RunMigrationsOptions {
   backupDirectory?: string;
   /** Busy timeout while migrating; defaults to {@link DEFAULT_MIGRATION_LOCK_TIMEOUT_MS}. */
   lockTimeoutMs?: number;
+}
+
+/**
+ * The {@link runMigrations} options a server configuration asks for: its migration lock wait
+ * (`PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS`), or the default when the configuration sets none.
+ */
+export function migrationOptionsFromConfig(config: Pick<AppConfig, 'server'>): RunMigrationsOptions {
+  const lockTimeoutMs = config.server.migrationLockTimeoutMs;
+  return lockTimeoutMs === undefined ? {} : { lockTimeoutMs };
 }
 
 /** What {@link runMigrations} did, including the backup it took first. */

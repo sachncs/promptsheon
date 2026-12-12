@@ -49,6 +49,14 @@ export const DEFAULT_EXECUTION_HEARTBEAT_MS = 10_000;
  */
 export const DEFAULT_DB_BUSY_TIMEOUT_MS = 250;
 
+/**
+ * Default time a booting server waits for the write lock another process
+ * holds, such as a second server migrating the same database, before it gives
+ * up and stops the boot. Far longer than {@link DEFAULT_DB_BUSY_TIMEOUT_MS}:
+ * nothing is served while migrating, so the wait stalls no request.
+ */
+export const DEFAULT_MIGRATION_LOCK_TIMEOUT_MS = 120_000;
+
 /** Provider credentials held in memory; never logged or returned by the API. */
 export interface LlmCredentials {
   openaiApiKey?: string;
@@ -101,6 +109,12 @@ export interface AppConfig {
      * {@link DEFAULT_DB_BUSY_TIMEOUT_MS}). The wait blocks the whole process.
      */
     dbBusyTimeoutMs?: number;
+    /**
+     * Milliseconds a migrating server waits on another process's write lock
+     * at boot (`PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS`, default
+     * {@link DEFAULT_MIGRATION_LOCK_TIMEOUT_MS}). Running out stops the boot.
+     */
+    migrationLockTimeoutMs?: number;
   };
   /**
    * Lease timing of the durable job worker. Optional so hand-built configs

@@ -902,7 +902,7 @@ const FINDINGS = [
   'Open findings (not changed here):',
   '',
   '- `GET /api/datasets/:id/cases` and `GET /api/datasets?capabilityId=` return every row with no page bound, so their cost grows with the data. In the load run this is what lowers throughput over time (2,052 req/s without those writes, 677 req/s with them). The first full soak, which sent every case to one dataset, saw p95 latency rise from 3.2 ms to 36.4 ms over 10 minutes as that dataset reached about 4,200 cases, with heap and RSS flat; the soak now rotates datasets at 200 cases so it measures leaks and drift rather than this. Paginating these routes changes the API contract for the frontend, so it needs its own change.',
-  '- better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the 5 s busy timeout on the event loop, and every other request waits behind it (about 10 s for a read in the lock scenario). Requests then succeed; nothing fails or leaks, but the server is unresponsive for that time.',
+  '- better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, 250 ms by default) on the event loop, and every other request waits behind it; the lock scenario measures that stall. The write is then refused with `503 DATABASE_BUSY` and `Retry-After: 1`, which the console, SDK and CLI retry when repeating it cannot do anything twice.',
   '- After `kill -9`, a running job is reclaimed only when its 300 s lease expires, so recovery takes up to one lease. A graceful stop hands the job back at once.',
   '',
   'Not covered by these runs:',

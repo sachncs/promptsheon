@@ -9,6 +9,8 @@ const MAX_JUDGE_VOTES = 9;
 
 /** Longest accepted database busy timeout: the wait blocks the whole process, so a minute is already an outage. */
 const MAX_DB_BUSY_TIMEOUT_MS = 60_000;
+/** Longest migration lock wait: an hour. A lock held longer is not another server migrating. */
+const MAX_MIGRATION_LOCK_TIMEOUT_MS = 3_600_000;
 /** Shortest accepted job lease: below a second, a busy event loop alone would let another worker take a live job. */
 const MIN_EXECUTION_LEASE_MS = 1_000;
 /**
@@ -180,6 +182,10 @@ export function validateConfig(config: AppConfig): void {
   const busyTimeout = config.server.dbBusyTimeoutMs;
   if (busyTimeout !== undefined && (!Number.isInteger(busyTimeout) || busyTimeout < 0 || busyTimeout > MAX_DB_BUSY_TIMEOUT_MS)) {
     throw new Error(`PROMPTSHEON_DB_BUSY_TIMEOUT_MS must be an integer from 0 to ${MAX_DB_BUSY_TIMEOUT_MS}`);
+  }
+  const migrationLockTimeout = config.server.migrationLockTimeoutMs;
+  if (migrationLockTimeout !== undefined && (!Number.isInteger(migrationLockTimeout) || migrationLockTimeout < 0 || migrationLockTimeout > MAX_MIGRATION_LOCK_TIMEOUT_MS)) {
+    throw new Error(`PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS must be an integer from 0 to ${MAX_MIGRATION_LOCK_TIMEOUT_MS}`);
   }
   validateExecutionTiming(config.execution);
   validateAuditReplica(config.auditReplica, isProduction);

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `promptsheon evidence verify` names the key that verified a file. It
+  refuses a JSON `.sig` that names no key (`unnamed-key`); bare signatures
+  from the first signing CLI are still checked against every key. A signed
+  export whose key-id header is missing is refused by the CLI and the console
+  instead of being saved with an unnamed signature.
+- `docs/operations/evidence.md` states what a paged evidence export holds when
+  records arrive while it pages, and `migration-rollback.md` describes the
+  migration lock and its wait.
 - `docs/operations/evidence.md` documents the `503 DATABASE_BUSY` retry
   contract.
 - The console's evidence Export JSON saves every page in turn, one click a
@@ -119,6 +127,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` (default 120000, 0 to 3600000) sets
+  how long a starting server waits on another process's write lock while
+  migrating.
 - The audit report (`GET /api/audit/report`) is paged by cursor: at most 1000
   entries a page in chain order, each page signed, with `cursor` and
   `nextCursor` inside the signed body so a missing or reordered page shows.
@@ -202,6 +213,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Console evidence export and audit report downloads are retried after a 503
+  `DATABASE_BUSY` like other GETs, and show the server's error message
+  instead of a generic failure.
+- The fault run's database-lock scenario expects the current contract: 503
+  `DATABASE_BUSY` with `Retry-After: 1` and `nothingKept: true` within the
+  250 ms busy timeout plus 1 s, and no row kept.
 - A request refused with `503 DATABASE_BUSY` after paying for a model call no
   longer says `nothingKept: true`, so a client does not pay for the call
   twice; model calls are counted per request, including ones started without

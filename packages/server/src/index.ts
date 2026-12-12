@@ -5,7 +5,7 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { loadConfig } from './config/env.js';
 import { validateConfig, validateProviderEnvironment } from './config/validate.js';
-import { createConnection, runMigrations } from './db/index.js';
+import { createConnection, migrationOptionsFromConfig, runMigrations } from './db/index.js';
 import { buildRepos, type Repos } from './repos/factory.js';
 import { registerRoutes } from './routes/index.js';
 import { registerErrorHandler, sendFrameworkError } from './routes/error-handler.js';
@@ -176,7 +176,7 @@ async function main() {
   validateProviderEnvironment(process.env, config.server.nodeEnv === 'production');
 
   const db = createConnection(config);
-  await runMigrations(db);
+  await runMigrations(db, migrationOptionsFromConfig(config));
 
   // Build every repo from the single Database handle. The
   // factory lives in src/repos/factory.ts and replaces the 41

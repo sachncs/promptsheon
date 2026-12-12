@@ -29,8 +29,22 @@ import {
 const SHUTDOWN_GRACE_MS = 30_000;
 /** How long the durable worker keeps a lease without renewing it (DurableExecutionService default). */
 const DURABLE_LEASE_MS = 300_000;
-/** SQLite busy timeout the server sets on its connection. */
-const BUSY_TIMEOUT_MS = 5_000;
+/**
+ * SQLite busy timeout of the locked scenario's server: the shared default
+ * (`DEFAULT_DB_BUSY_TIMEOUT_MS`), passed as `PROMPTSHEON_DB_BUSY_TIMEOUT_MS`
+ * so the server and these expectations cannot drift apart.
+ */
+const BUSY_TIMEOUT_MS = 250;
+/**
+ * Slack on top of the busy timeout for one locked request: the HTTP round
+ * trip, plus one more busy wait if the request is queued behind another
+ * request's on the blocked event loop.
+ */
+const BUSY_SLACK_MS = 1_000;
+/** How long the blocker keeps the lock after the refused write, so the reads and health check land under it. */
+const LOCK_HOLD_AFTER_WRITE_MS = 2_000;
+/** What a write refused by the lock answers (`DATABASE_BUSY` contract, docs/operations/evidence.md). */
+const DATABASE_BUSY = { status: 503, code: 'DATABASE_BUSY', retryAfter: '1' };
 const RAM_DISK_SECTORS = 65_536; // 32 MiB in 512-byte sectors.
 const ABORTED_CLIENTS = 50;
 /** macOS disk tools, by absolute path so no PATH entry can stand in for them. */
@@ -203,10 +217,11 @@ async function clientAborts() {
 }
 
 async function databaseLocked() {
-  const context = await startTenantServer('locked');
+  const context = await startTenantServer('locked', { extraEnv: { PROMPTSHEON_DB_BUSY_TIMEOUT_MS: String(BUSY_TIMEOUT_MS) } });
   const { client, fixtures, options } = context;
+  const casesPath = `/api/datasets/${fixtures.datasetId}/cases`;
   try {
-    const before = await client.request('POST', `/api/datasets/${fixtures.datasetId}/cases`, { body: { inputs: 'before', expected: 'lock' } });
+    const before = await client.request('POST', casesPath, { body: { inputs: 'before', expected: 'lock' } });
     const blocker = new Database(options.databasePath);
     blocker.pragma('busy_timeout = 0');
     blocker.exec('BEGIN EXCLUSIVE');
@@ -215,23 +230,34 @@ async function databaseLocked() {
     let health;
     try {
       [write, read, health] = await Promise.all([
-        client.request('POST', `/api/datasets/${fixtures.datasetId}/cases`, { body: { inputs: 'during', expected: 'lock' } }),
-        (async () => { await sleep(200); return client.request('GET', `/api/datasets/${fixtures.datasetId}/cases`); })(),
+        client.request('POST', casesPath, { body: { inputs: 'during', expected: 'lock' } }),
+        (async () => { await sleep(200); return client.request('GET', casesPath); })(),
         (async () => { await sleep(400); return client.request('GET', '/api/health'); })(),
       ]);
-      await sleep(Math.max(0, BUSY_TIMEOUT_MS + 2_000 - write.ms));
+      await sleep(Math.max(0, LOCK_HOLD_AFTER_WRITE_MS - write.ms));
     } finally {
       blocker.exec('ROLLBACK');
       blocker.close();
     }
-    const after = await client.request('POST', `/api/datasets/${fixtures.datasetId}/cases`, { body: { inputs: 'after', expected: 'lock' } });
-    scenario('Database write lock held by another process', `Another process holds an exclusive SQLite lock for longer than the server's ${BUSY_TIMEOUT_MS / 1_000} s busy timeout. A write must fail with a 5xx error envelope that names no SQLite internals, and writes must succeed once the lock is released. better-sqlite3 is synchronous, so while a write waits on the lock the event loop is blocked; the read and health latencies below measure that.`, [
+    const after = await client.request('POST', casesPath, { body: { inputs: 'after', expected: 'lock' } });
+    const cases = await client.request('GET', casesPath);
+    // `{ items, total }`; the default page holds every case this scenario wrote.
+    const caseList = Array.isArray(cases.json?.items) ? cases.json.items : [];
+    const casesWith = (inputs) => caseList.filter((item) => JSON.stringify(item?.inputs) === JSON.stringify(inputs)).length;
+    const keptDuring = casesWith('during');
+    const keptAfter = casesWith('after');
+    const retryAfter = write.headers.get('retry-after');
+    const answerLimitMs = BUSY_TIMEOUT_MS + BUSY_SLACK_MS;
+    scenario('Database write lock held by another process', `Another process holds an exclusive SQLite lock for longer than the server's ${BUSY_TIMEOUT_MS} ms busy timeout (\`PROMPTSHEON_DB_BUSY_TIMEOUT_MS\`). A write must be refused with \`${DATABASE_BUSY.status} ${DATABASE_BUSY.code}\`, \`Retry-After: ${DATABASE_BUSY.retryAfter}\` and \`nothingKept: true\`, in an error envelope that names no SQLite internals; the refused write must leave no row, and writes must succeed once the lock is released. better-sqlite3 is synchronous, so while a write waits on the lock the event loop is blocked; the read and health latencies below measure that stall, which the busy timeout bounds.`, [
       check('Write before the lock succeeds', before.status === 201, before.status, '201'),
-      check('Write under the lock fails with a 5xx envelope', write.status >= 500 && write.status < 600 && isErrorEnvelope(write.json), `${write.status} ${write.json?.error?.code ?? ''} after ${round(write.ms)} ms`, '5xx with { error: { code, message } }'),
-      check('Write under the lock gives up within the busy timeout', write.ms < BUSY_TIMEOUT_MS + 2_000, `${round(write.ms)} ms`, `< ${BUSY_TIMEOUT_MS + 2_000} ms`),
-      check('Reads still answer under the lock', read.status === 200, `${read.status} in ${round(read.ms)} ms`, '200'),
-      check('Health still answers under the lock', health.status === 200, `${health.status} in ${round(health.ms)} ms`, '200'),
+      check('Write under the lock is refused as database busy', write.status === DATABASE_BUSY.status && write.json?.error?.code === DATABASE_BUSY.code && isErrorEnvelope(write.json), `${write.status} ${write.json?.error?.code ?? ''} after ${round(write.ms)} ms`, `${DATABASE_BUSY.status} with { error: { code: '${DATABASE_BUSY.code}', message } }`),
+      check('Refusal asks the client to retry after a second', retryAfter === DATABASE_BUSY.retryAfter, retryAfter ?? '(none)', `Retry-After: ${DATABASE_BUSY.retryAfter}`),
+      check('Refusal says nothing was kept', write.json?.error?.nothingKept === true, String(write.json?.error?.nothingKept), 'nothingKept: true'),
+      check('Write under the lock gives up within the busy timeout', write.ms < answerLimitMs, `${round(write.ms)} ms`, `< ${answerLimitMs} ms`),
+      check('Reads still answer under the lock', read.status === 200 && read.ms < answerLimitMs, `${read.status} in ${round(read.ms)} ms`, `200 in < ${answerLimitMs} ms`),
+      check('Health still answers under the lock', health.status === 200 && health.ms < answerLimitMs, `${health.status} in ${round(health.ms)} ms`, `200 in < ${answerLimitMs} ms`),
       check('Write after the lock is released succeeds', after.status === 201, after.status, '201'),
+      check('The refused write left no row', cases.status === 200 && keptAfter === 1 && keptDuring === 0, `${keptDuring} refused and ${keptAfter} later cases kept, of ${caseList.length}`, '0 refused, 1 later'),
     ]);
   } finally {
     await stopAndCollect(context);

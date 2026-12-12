@@ -6,6 +6,7 @@ import {
   DEFAULT_EXECUTION_LEASE_MS,
   DEFAULT_LLM_MODEL,
   DEFAULT_LLM_PROVIDER,
+  DEFAULT_MIGRATION_LOCK_TIMEOUT_MS,
   type AppConfig,
 } from '@promptsheon/shared';
 
@@ -130,6 +131,7 @@ export function loadConfig(): AppConfig {
       autoEvalSampleRate: envFloat('PROMPTSHEON_AUTO_EVAL_SAMPLE_RATE', 0),
       chaosEnabled: envBool('PROMPTSHEON_CHAOS_ENABLED', false),
       dbBusyTimeoutMs: envInt('PROMPTSHEON_DB_BUSY_TIMEOUT_MS', DEFAULT_DB_BUSY_TIMEOUT_MS),
+      migrationLockTimeoutMs: envInt('PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS', DEFAULT_MIGRATION_LOCK_TIMEOUT_MS),
     },
     execution: loadExecutionTiming(),
     llm: {

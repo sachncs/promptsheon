@@ -78,42 +78,85 @@ export function parsePublicKeyring(text: string): KeyringKey[] {
 
 /**
  * A detached signature as saved in `<file>.sig`: a JSON object naming the
- * algorithm and the signing key, so a verifier with several keys picks the
- * right one. The console's downloads save the same format.
+ * algorithm and the signing key, so a verifier with several keys checks the
+ * one key that signed it. The console's downloads save the same format. Every
+ * server that signs exports names its key in the key-id header, so a sidecar
+ * always names one.
  */
 export interface SignatureSidecar {
   algorithm: 'ed25519';
-  /** Key id from the signature key-id header; null when the server sent none. */
-  keyId: string | null;
+  /** Key id from the signature key-id header. */
+  keyId: string;
   /** Base64 Ed25519 signature over the saved file's exact bytes. */
   signature: string;
 }
 
 /** Serializes a {@link SignatureSidecar} as one line of JSON. */
-export function formatSignatureSidecar(signature: string, keyId: string | null): string {
+export function formatSignatureSidecar(signature: string, keyId: string): string {
   const sidecar: SignatureSidecar = { algorithm: 'ed25519', keyId, signature };
   return `${JSON.stringify(sidecar)}\n`;
 }
 
 const KEY_ID = /^[0-9a-f]{64}$/;
 
+/** True when `value` has the form of a key id: 64 lowercase hex digits. */
+export function isKeyId(value: string): boolean {
+  return KEY_ID.test(value);
+}
+
+/**
+ * A signature file as read: a {@link SignatureSidecar}, or (`keyId: null`)
+ * the bare base64 signature the first signing CLI wrote, which names no key.
+ */
+export interface ParsedSignatureFile {
+  keyId: string | null;
+  signature: string;
+}
+
+/** Why a signature file could not be read. */
+export type SignatureFileProblem = 'malformed' | 'unnamed-key';
+
 /**
  * Reads a signature file: a {@link SignatureSidecar}, or the bare base64
- * signature earlier CLI versions wrote (which names no key). Returns null when
- * the text is neither, since a damaged signature file is a failed verification.
+ * signature earlier CLI versions wrote (which names no key). Returns the
+ * problem instead when the text is neither (`malformed`), or is a JSON sidecar
+ * whose `keyId` is null (`unnamed-key`): the JSON format came with key-id
+ * headers that every signing server sends, so a sidecar that names no key has
+ * lost its key id, and verifying it against every key would hide that.
  */
-export function parseSignatureSidecar(text: string): Pick<SignatureSidecar, 'keyId' | 'signature'> | null {
+export function readSignatureFile(text: string): ParsedSignatureFile | SignatureFileProblem {
   const trimmed = text.trim();
   if (!trimmed.startsWith('{')) return { keyId: null, signature: trimmed };
   let value: unknown;
   try {
     value = JSON.parse(trimmed);
   } catch {
-    return null;
+    return 'malformed';
   }
-  if (typeof value !== 'object' || value === null) return null;
+  if (typeof value !== 'object' || value === null) return 'malformed';
   const { algorithm, keyId, signature } = value as Record<string, unknown>;
-  if (algorithm !== 'ed25519' || typeof signature !== 'string') return null;
-  if (keyId !== null && (typeof keyId !== 'string' || !KEY_ID.test(keyId))) return null;
+  if (algorithm !== 'ed25519' || typeof signature !== 'string') return 'malformed';
+  if (keyId === null) return 'unnamed-key';
+  if (typeof keyId !== 'string' || !isKeyId(keyId)) return 'malformed';
   return { keyId, signature };
+}
+
+/** Which key in a keyring verified a signature, or why none did. */
+export type KeyringVerification =
+  | { valid: true; matchedKeyId: string }
+  | { valid: false; reason: 'unknown-key-id' | 'bad-signature' };
+
+/**
+ * Verifies `data` against a signature file's signature with the keyring. A
+ * signature that names its key is checked against that key only. A bare
+ * signature from the first signing CLI names none, so each key is tried; at
+ * most one Ed25519 key verifies a given signature, and every key in the
+ * keyring is one the verifier chose to trust. Either way the result names the
+ * key that matched.
+ */
+export function verifyWithKeyring(data: Buffer, parsed: ParsedSignatureFile, keyring: readonly KeyringKey[]): KeyringVerification {
+  const candidates = parsed.keyId === null ? keyring : keyring.filter((key) => key.keyId === parsed.keyId);
+  if (candidates.length === 0) return { valid: false, reason: 'unknown-key-id' };
+  const matched = candidates.find((candidate) => verifyDetachedSignature(data, parsed.signature, candidate.key));
+  return matched ? { valid: true, matchedKeyId: matched.keyId } : { valid: false, reason: 'bad-signature' };
 }

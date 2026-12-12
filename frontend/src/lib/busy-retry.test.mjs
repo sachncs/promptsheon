@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import axios from 'axios';
-import { retryWhenDatabaseBusy } from './busy-retry.ts';
+import { arrayBufferDownload, decodeDownloadErrorBody, retryWhenDatabaseBusy } from './busy-retry.ts';
 
 /** Lets pending promise callbacks and I/O run; setImmediate is not faked. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -87,5 +87,57 @@ describe('retryWhenDatabaseBusy', () => {
     const { client, sentAt } = scriptedClient([stopping]);
     await assert.rejects(client.get('/workspaces'));
     assert.equal(sentAt.length, 1);
+  });
+});
+
+/** `text` as the bytes an arraybuffer download receives. */
+function bytesOf(text) {
+  return new TextEncoder().encode(text).buffer;
+}
+
+/** A database-busy refusal as a download receives it: the JSON envelope as raw bytes. */
+function busyBytes() {
+  const refusal = busy();
+  return { ...refusal, data: bytesOf(JSON.stringify(refusal.data)) };
+}
+
+describe('downloads on a busy database', () => {
+  beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 }));
+  afterEach(() => mock.timers.reset());
+
+  it('sends a download GET again and returns the export bytes unchanged', async () => {
+    const exported = bytesOf('{"items":[]}');
+    const { client, sentAt } = scriptedClient([busyBytes(), { status: 200, data: exported, headers: {} }]);
+    const result = client.get('/evidence/export', arrayBufferDownload);
+    await advance(1_000);
+    const response = await result;
+    assert.equal(response.data, exported);
+    assert.deepEqual(sentAt, [0, 1_000]);
+  });
+
+  it('passes the refusal envelope on once the retries are spent', async () => {
+    const { client, sentAt } = scriptedClient(Array.from({ length: 10 }, () => busyBytes()));
+    const outcome = assert.rejects(client.get('/audit/report', arrayBufferDownload), (err) => err.response?.data?.error?.code === 'DATABASE_BUSY');
+    for (let i = 0; i < 5; i++) await advance(1_000);
+    await outcome;
+    assert.equal(sentAt.length, 4);
+  });
+});
+
+describe('decodeDownloadErrorBody', () => {
+  it('keeps a successful body as the bytes it came as', () => {
+    const body = bytesOf('{"a":1}');
+    assert.equal(decodeDownloadErrorBody(body, {}, 200), body);
+  });
+
+  it('parses an error body from an ArrayBuffer or a byte view', () => {
+    assert.deepEqual(decodeDownloadErrorBody(bytesOf('{"error":{"code":"X"}}'), {}, 503), { error: { code: 'X' } });
+    const view = new Uint8Array([0, ...new TextEncoder().encode('{"ok":false}')]).subarray(1);
+    assert.deepEqual(decodeDownloadErrorBody(view, {}, 500), { ok: false });
+  });
+
+  it('leaves an error body that is not JSON as it came', () => {
+    const body = bytesOf('<html>bad gateway</html>');
+    assert.equal(decodeDownloadErrorBody(body, {}, 502), body);
   });
 });

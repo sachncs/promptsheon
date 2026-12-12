@@ -95,6 +95,36 @@ asked for, or null) and `nextCursor` (null on the last page); pass
 and then record id, so records that share a timestamp are neither skipped nor
 repeated. `GET /api/evidence` returns the same `nextCursor`.
 
+What a paged export holds, exactly:
+
+- Every matching record that was stored before the first page was read, and
+  is still stored when its page is read, is returned exactly once. Records
+  are never changed after they are stored, so none moves between pages.
+- A record stored while the export is paging is returned only if its
+  `occurredAt` (and id) sorts after the cursor of the page that reads it:
+  one that occurred earlier than the last record already returned is not in
+  the export. This happens in practice: the evidence sink stamps
+  `occurredAt` when an event happens and writes it later, after a batch or
+  after a database lock clears ([A locked database](#a-locked-database-503-database_busy)),
+  so a record can be stored with a time the export has already passed.
+- A record deleted by a retention sweep while the export is paging is
+  missing if its page had not been read yet.
+
+To export a closed period completely, pass `before=` the period's end and
+start the export once the period has ended and the evidence sink has
+drained (no `promptsheon_evidence_queue_depth` backlog, no lock in the
+logs); nothing then stored can sort into it. Comparing two exports of the
+same closed period is the check that nothing arrived late.
+
+The cursor stays on time order, not insert order, on purpose. A newest-first
+export in insert order (by `created_at` or rowid) would leave out every record
+stored during paging, the late ones included, so it would not close this gap;
+it would only make the export a snapshot of what existed at its start. Only
+an oldest-first insert order would pick up late records, and that would
+reverse the newest-first order the console, CLI and API callers rely on.
+SQLite may also renumber an implicit rowid on `VACUUM`, which would break
+cursors that hold one.
+
 A signature covers one response, so each page is signed on its own. The CLI
 saves every page as its own file with its own `.sig`: the first page is the
 file you name, and later pages are `<name>.page-2<ext>`, `<name>.page-3<ext>`,

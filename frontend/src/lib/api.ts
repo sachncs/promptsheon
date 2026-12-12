@@ -16,7 +16,7 @@ export type { AlertRule, Precondition };
 export type { User, UserRole };
 export type { FeatureFlag };
 import { clearSession } from './session';
-import { retryWhenDatabaseBusy } from './busy-retry';
+import { arrayBufferDownload, retryWhenDatabaseBusy } from './busy-retry';
 
 export class ApiError extends Error {
   readonly status: number | undefined;
@@ -3706,8 +3706,8 @@ export const traceApi = {
  */
 export interface ExportSignatureSidecar {
   algorithm: 'ed25519';
-  /** Fingerprint of the signing key; picks the key among current and retired ones. */
-  keyId: string | null;
+  /** Fingerprint of the signing key; picks the key among current and retired ones. Every signing server sends it. */
+  keyId: string;
   /** Base64 Ed25519 signature over the export's exact bytes. */
   signature: string;
 }
@@ -3736,11 +3736,16 @@ function readExportResponse(response: { data: ArrayBuffer; headers: Record<strin
     throw new ApiError(`The server returned invalid ${what} JSON.`, { code: 'INVALID_RESPONSE' });
   }
   const signature = headerText(response.headers['x-promptsheon-signature']);
+  const keyId = headerText(response.headers['x-promptsheon-signature-key-id']);
+  // A .sig naming no key is refused by `promptsheon evidence verify`, so a signature without its key id is not saved.
+  if (signature !== null && keyId === null) {
+    throw new ApiError(`The server signed the ${what} without naming its signing key.`, { code: 'INVALID_RESPONSE' });
+  }
   return {
     raw,
     download: {
       bytes: response.data,
-      signature: signature === null ? null : { algorithm: 'ed25519', keyId: headerText(response.headers['x-promptsheon-signature-key-id']), signature },
+      signature: signature === null || keyId === null ? null : { algorithm: 'ed25519', keyId, signature },
     },
   };
 }
@@ -3768,7 +3773,7 @@ export const evidenceApi = {
     document: z.infer<typeof EvidenceExportSchema>;
     download: ExportDownload;
   }> => {
-    const response = await client.get<ArrayBuffer>('/evidence/export', { params: options, responseType: 'arraybuffer' });
+    const response = await client.get<ArrayBuffer>('/evidence/export', { params: options, ...arrayBufferDownload });
     const { raw, download } = readExportResponse(response, 'evidence export');
     const parsed = EvidenceExportSchema.safeParse(raw);
     if (!parsed.success) throw new ApiError('The server returned invalid evidence export data.', { code: 'INVALID_RESPONSE' });
@@ -3915,7 +3920,7 @@ export const auditApi = {
     const response = await client
       .get<ArrayBuffer>('/audit/report', {
         params,
-        responseType: 'arraybuffer',
+        ...arrayBufferDownload,
       });
     const { raw, download } = readExportResponse(response, 'audit report');
     const parsed = AuditReportSchema.safeParse(raw);

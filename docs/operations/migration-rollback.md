@@ -34,8 +34,16 @@ data volume `/data`). For damage that is not caused by an upgrade, follow
   an applied file changed after it was applied. A rolled-back release
   therefore cannot run on an upgraded database: roll the release and the
   database back together.
-- Migrations are not coordinated between processes. Run one server (or one
-  migrating process) against a database file at a time.
+- Migrating holds the database's write lock, so two servers booting on the
+  same database file at once do not both migrate: the second waits for the
+  lock, then finds nothing pending. It waits up to
+  `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` (default 120000, two minutes; 0 to
+  3600000) instead of the short serving busy timeout
+  (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`), and the serving timeout applies again
+  once migrating is done. A server that runs out of the wait stops with
+  `SQLITE_BUSY` and migrates nothing; raise the wait when a slow migration on
+  a large database outlasts it. Any other process holding the lock (a backup,
+  an `sqlite3` shell left in a transaction) makes boot wait the same way.
 
 The content-addressed store (`PROMPTSHEON_CAS_PATH`) is not migrated. Its
 objects are immutable and named by hash, so objects written after the backup
