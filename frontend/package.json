@@ -7,6 +7,7 @@
     "build": "next build",
     "lint": "oxlint",
     "test:lint": "node --test oxlint-plugins/",
+    "test:unit": "node --test src/lib/",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",

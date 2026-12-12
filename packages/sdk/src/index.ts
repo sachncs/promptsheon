@@ -7,6 +7,7 @@ import type {
   SigningKey,
   AgentSpecification,
 } from '@promptsheon/shared';
+import { databaseBusyRetryDelayMs, waitForRetry } from '@promptsheon/shared/http-retry';
 
 /** A stored agent specification as returned by the API. */
 export interface AgentSpecificationRecord {
@@ -114,11 +115,28 @@ interface RequestOptions {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
   body?: unknown;
+  /** The server answers a repeat of this request with the first one's result, such as a POST with an idempotency key. */
+  idempotent?: boolean;
+}
+
+/** The response body parsed as JSON, or the raw text when it is not JSON. */
+function parseBody(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
 }
 
 /**
  * Typed HTTP client for the Promptsheon API. Keep the API key on the server; never construct it in
  * browser code.
+ *
+ * A request the server refuses with 503 `DATABASE_BUSY`, because another process briefly held the
+ * database lock, is sent again after the `Retry-After` the server gave, a bounded number of times,
+ * when sending it again cannot do anything twice: GET, PUT and DELETE, a POST the server
+ * deduplicates by idempotency key, or any request the server says it kept nothing of. See
+ * `databaseBusyRetryDelayMs` in `@promptsheon/shared/http-retry`.
  */
 export class PromptsheonClient {
   private readonly baseUrl: string;
@@ -129,17 +147,25 @@ export class PromptsheonClient {
     this.apiKey = opts.apiKey;
   }
 
-  private async call<T>({ method, path, body }: RequestOptions): Promise<T> {
+  private async call<T>({ method, path, body, idempotent }: RequestOptions): Promise<T> {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (this.apiKey) headers['authorization'] = `Bearer ${this.apiKey}`;
     const init: RequestInit = { method, headers };
     if (body !== undefined) init.body = JSON.stringify(body);
-    const res = await fetch(`${this.baseUrl}/api${path}`, init);
-    if (!res.ok) {
+    for (let retries = 0; ; retries++) {
+      const res = await fetch(`${this.baseUrl}/api${path}`, init);
+      if (res.ok) return (await res.json()) as T;
       const text = await res.text().catch(() => '');
-      throw new Error(`${method} ${path} -> ${res.status}: ${text}`);
+      const delayMs = databaseBusyRetryDelayMs({
+        method,
+        status: res.status,
+        body: parseBody(text),
+        retryAfter: res.headers.get('retry-after'),
+        ...(idempotent === true ? { idempotent } : {}),
+      }, retries);
+      if (delayMs === null) throw new Error(`${method} ${path} -> ${res.status}: ${text}`);
+      await waitForRetry(delayMs);
     }
-    return (await res.json()) as T;
   }
 
   // ---- Repositories
@@ -278,7 +304,7 @@ export class PromptsheonClient {
   }
 
   enqueueExecution(input: { workspaceId: string; agentHash: string; inputs: Record<string, unknown>; idempotencyKey: string; maxAttempts?: number }): Promise<ExecutionJob> {
-    return this.call({ method: 'POST', path: `/workspaces/${encodeURIComponent(input.workspaceId)}/execution-jobs`, body: { agentHash: input.agentHash, inputs: input.inputs, idempotencyKey: input.idempotencyKey, ...(input.maxAttempts === undefined ? {} : { maxAttempts: input.maxAttempts }) } });
+    return this.call({ method: 'POST', idempotent: true, path: `/workspaces/${encodeURIComponent(input.workspaceId)}/execution-jobs`, body: { agentHash: input.agentHash, inputs: input.inputs, idempotencyKey: input.idempotencyKey, ...(input.maxAttempts === undefined ? {} : { maxAttempts: input.maxAttempts }) } });
   }
 
   getExecution(workspaceId: string, id: string): Promise<ExecutionJob> {

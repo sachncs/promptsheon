@@ -15,7 +15,7 @@ and must exist.
 - Endpoints exercised: 290 of 359
 - Pages with a journey: 63 of 83
 - Known gaps: 89
-- Test files: 314; journey files: 28; eval reports cited: 8
+- Test files: 318; journey files: 28; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -83,8 +83,8 @@ and must exist.
 | [REQ-INCOMING-WEBHOOKS](#req-incoming-webhooks) | evidenced | 6/6 | 1 | 0 | 0 | 0 |
 | [REQ-CONSOLE-HOME](#req-console-home) | evidenced | - | 0 | 11 | 0 | 0 |
 | [REQ-PUBLIC-SITE-AND-DOCS](#req-public-site-and-docs) | partial | - | 0 | 23 | 0 | 10 |
-| [REQ-CLI](#req-cli) | evidenced | - | 2 | 0 | 0 | 0 |
-| [REQ-SDK](#req-sdk) | evidenced | - | 2 | 0 | 0 | 0 |
+| [REQ-CLI](#req-cli) | evidenced | - | 3 | 0 | 0 | 0 |
+| [REQ-SDK](#req-sdk) | evidenced | - | 3 | 0 | 0 | 0 |
 
 ## REQ-BOOTSTRAP
 
@@ -1033,9 +1033,9 @@ The operator CLI drives repositories, eval gates, releases, manifests, specifica
 
 Status: **evidenced**
 
-- `module:cli` in `packages/cli/src`: 2 tests, 0 journeys
+- `module:cli` in `packages/cli/src`: 3 tests, 0 journeys
 
-Tests: `packages/cli/test/cli.test.ts`, `packages/cli/test/evidence-signing.test.ts`
+Tests: `packages/cli/test/busy-retry.test.ts`, `packages/cli/test/cli.test.ts`, `packages/cli/test/evidence-signing.test.ts`
 
 ## REQ-SDK
 
@@ -1043,6 +1043,6 @@ The TypeScript SDK exposes the API to integrations with typed calls.
 
 Status: **evidenced**
 
-- `module:sdk` in `packages/sdk/src`: 2 tests, 0 journeys
+- `module:sdk` in `packages/sdk/src`: 3 tests, 0 journeys
 
-Tests: `packages/sdk/test/client-contract.test.ts`, `packages/sdk/test/integrations.test.ts`
+Tests: `packages/sdk/test/busy-retry.test.ts`, `packages/sdk/test/client-contract.test.ts`, `packages/sdk/test/integrations.test.ts`

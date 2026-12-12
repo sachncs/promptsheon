@@ -9,6 +9,7 @@ import { createConnection, runMigrations } from './db/index.js';
 import { buildRepos, type Repos } from './repos/factory.js';
 import { registerRoutes } from './routes/index.js';
 import { registerErrorHandler, sendFrameworkError } from './routes/error-handler.js';
+import { rowChangeCounter } from './db/busy.js';
 import { authMiddleware } from './middleware/index.js';
 import { orgContextMiddleware, viewerReadOnly } from './middleware/org-context.js';
 import { SseHub } from './sse/hub.js';
@@ -107,7 +108,7 @@ import { ModelTaskService, modelTaskProgressData } from './application/model-tas
 import { compileTask, curationTask, decompileTask } from './application/model-tasks.js';
 import { playgroundCompleteTask, playgroundSweepTask } from './application/playground-tasks.js';
 import { CRITERION_VERIFIER_CAPABILITY, CRITERION_VERIFIER_MAX_TOKENS, CriterionVerifier } from './agents/intent/criterion-verifier.js';
-import { AsyncEvidenceSink } from './observability/evidence-sink.js';
+import { AsyncEvidenceSink, EVIDENCE_SHUTDOWN_FLUSH_TIMEOUT_MS } from './observability/evidence-sink.js';
 import { evidenceModelCallObserver } from './observability/model-call-observer.js';
 import { LlmResponseCacheRepo } from './repos/llm-response-cache.js';
 import type Database from 'better-sqlite3';
@@ -288,7 +289,12 @@ async function main() {
   // One gate for every model-call path, so concurrent calls of any kind share
   // the same caps; a path without it refuses billable calls.
   const evidenceSink = new AsyncEvidenceSink(repos.evidence);
-  app.addHook('onClose', async () => { await evidenceSink.flush(); });
+  app.addHook('onClose', async () => {
+    // A lock another process holds past the deadline must not stop the shutdown; say what it cost.
+    await evidenceSink.flush(EVIDENCE_SHUTDOWN_FLUSH_TIMEOUT_MS);
+    const { queued } = evidenceSink.metrics();
+    if (queued > 0) app.log.error({ event: 'evidence.unwritten_at_shutdown', queued }, 'evidence.unwritten_at_shutdown');
+  });
   const spendGate = new SpendGate(buildCostCap(config, db), {
     allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
     // Calls outside an execution are recorded here; the executor records its own.
@@ -565,7 +571,7 @@ async function main() {
   app.addHook('preHandler', viewerReadOnly());
   app.addHook('preHandler', createPrincipalRateLimitHook(app, rateLimitPerMinute));
 
-  registerErrorHandler(app);
+  registerErrorHandler(app, { rowChanges: rowChangeCounter(db) });
 
   const { RetentionSweeper } = await import('./scheduler/retention-sweeper.js');
   const retention = new RetentionSweeper(

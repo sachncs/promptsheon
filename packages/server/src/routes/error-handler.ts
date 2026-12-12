@@ -1,4 +1,5 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { DATABASE_BUSY_ERROR_CODE } from '@promptsheon/shared/http-retry';
 import type { ServerStoppingError } from '../application/durable-execution-service.js';
 import { isDatabaseBusy } from '../db/busy.js';
 
@@ -20,6 +21,16 @@ function isServerErrorStatus(status: number | undefined): status is number {
   return status !== undefined && status >= SERVER_ERROR_STATUS && status <= MAX_ERROR_STATUS;
 }
 
+/** What {@link registerErrorHandler} reads beyond the error itself. */
+export interface ErrorHandlerOptions {
+  /**
+   * The server connection's count of changed rows, such as
+   * `rowChangeCounter(db)`. Without it, a database-busy refusal never claims
+   * that nothing was kept.
+   */
+  rowChanges?: () => number;
+}
+
 /**
  * Installs the API's last-resort error handler, which maps an error no route
  * handled to the `{ error: { code, message } }` envelope. Errors that carry an
@@ -29,20 +40,37 @@ function isServerErrorStatus(status: number | undefined): status is number {
  * hosts or SQL, so it is logged and withheld.
  *
  * A request whose statement found the database locked past the busy timeout
- * is a 503 with Retry-After: its transaction rolled back, so nothing it wrote
- * was kept and sending it again is safe.
+ * is a 503 `DATABASE_BUSY` with Retry-After. The statement's transaction
+ * rolled back, but writes the request committed earlier, in separate
+ * transactions, were kept. So the refusal says `nothingKept: true` only when
+ * the connection changed no row at all while the request was in flight: a
+ * handler that writes in one transaction always qualifies. A row changed by
+ * the request's own earlier transaction, or by another request or background
+ * job sharing the connection meanwhile, makes it `nothingKept: false`; the
+ * two cannot be told apart, so the answer errs towards not repeating a write.
+ * Effects outside the database, such as a model call already paid for, are
+ * not covered by either answer.
  */
-export function registerErrorHandler(app: FastifyInstance): void {
+export function registerErrorHandler(app: FastifyInstance, options: ErrorHandlerOptions = {}): void {
+  const { rowChanges } = options;
+  const rowChangesAtStart = new WeakMap<FastifyRequest, number>();
+  if (rowChanges) {
+    app.addHook('onRequest', async (request) => {
+      rowChangesAtStart.set(request, rowChanges());
+    });
+  }
   // The requested path is not echoed back: a reflected URL is attacker-controlled text.
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'route not found' } }));
-  app.setErrorHandler((error: FastifyError, _request, reply) => {
+  app.setErrorHandler((error: FastifyError, request, reply) => {
     const status = error.statusCode;
     if (isDatabaseBusy(error)) {
-      app.log.warn({ code: error.code }, 'request refused: the database stayed locked past the busy timeout');
+      const atStart = rowChangesAtStart.get(request);
+      const nothingKept = rowChanges !== undefined && atStart !== undefined && rowChanges() === atStart;
+      app.log.warn({ code: error.code, nothingKept }, 'request refused: the database stayed locked past the busy timeout');
       return reply
         .code(SERVICE_UNAVAILABLE_STATUS)
         .header('retry-after', String(DATABASE_BUSY_RETRY_AFTER_SECONDS))
-        .send({ error: { code: 'DATABASE_BUSY', message: 'the database is busy; retry the request shortly' } });
+        .send({ error: { code: DATABASE_BUSY_ERROR_CODE, message: 'the database is busy; retry the request shortly', nothingKept } });
     }
     if (error.name === 'NotFoundError') {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });

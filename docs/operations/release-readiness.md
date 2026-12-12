@@ -132,8 +132,13 @@ Product gaps:
 Operations:
 - A locked database stalls a server for at most the busy timeout (250 ms by
   default). Reads are not blocked; a write still locked out is refused with
-  503 `DATABASE_BUSY` and `Retry-After: 1` (`database-busy.test.ts`). The web
-  console, SDK and CLI do not yet retry it themselves.
+  503 `DATABASE_BUSY` and `Retry-After: 1` (`database-busy.test.ts`); the web
+  console, SDK and CLI retry it when sending again cannot do anything twice.
+  Evidence a lock refused is retried, not dropped (`evidence-sink.test.ts`),
+  and concurrent migrations are serialized (`migration-lock.test.ts`). Still
+  open: a request that makes a paid model call before its first database
+  write is marked `nothingKept` if that write is refused, so a client may pay
+  for it twice; no route the console, SDK or CLI calls does this today.
 - After kill -9, another worker takes the job within about one lease (30 s by
   default, renewed every 10 s). A live job is never taken, and one failed
   renewal does not give it up (`execution-lease-heartbeat.test.ts`).

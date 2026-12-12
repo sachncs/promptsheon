@@ -109,6 +109,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- The web console, SDK and CLI retry a 503 `DATABASE_BUSY` after the server's
+  `Retry-After`, a bounded number of times, when sending again cannot do
+  anything twice: GET, PUT and DELETE, a POST deduplicated by idempotency key,
+  or any request the server says it kept nothing of (`nothingKept`).
 - The eval run page offers Resume on an interrupted external run, asking for
   the agent endpoint again since it is never stored. A release evaluation that
   cannot be continued says why in `freshStartReason` (202 body and log).
@@ -172,6 +176,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Evidence and compliance events a brief database lock refused were dropped;
+  they are now retried in order from a bounded queue (counted in
+  `promptsheon_evidence_busy_retries_total`), and a burst of critical events at
+  capacity during a lock blocks the event loop at most once.
+- Two servers starting at once could both apply the same migrations. The
+  migration run now takes an exclusive lock, so the second waits and finds
+  nothing pending.
+- Retention also covers suite runs' kept trials and trial results in the SOC 2
+  control description.
 - A model call a cancel or time limit cuts off is now booked at its reservation
   in the cost-cap ledger too, so an organization's cap is not under-counted, and
   the tool-loop path counts it like the direct path. A run that fails while

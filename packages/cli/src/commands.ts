@@ -215,7 +215,7 @@ export async function specificationPublishCommand(client: ApiClient, hash: strin
 export async function executionSubmitCommand(client: ApiClient, agentHash: string, inputPath: string, idempotencyKey: string, opts: { dryRun: boolean }): Promise<unknown> {
   if (!agentHash || !/^[0-9a-f]{64}$/.test(agentHash)) throw new BadArgsError('execution submit <agentHash> <input-file> <idempotency-key> — a 64-character agent hash is required');
   if (!idempotencyKey) throw new BadArgsError('execution submit — idempotency key is required');
-  return client.post(`/workspaces/${workspaceId()}/execution-jobs`, { agentHash, inputs: await jsonFile(inputPath), idempotencyKey }, opts);
+  return client.post(`/workspaces/${workspaceId()}/execution-jobs`, { agentHash, inputs: await jsonFile(inputPath), idempotencyKey }, { ...opts, idempotent: true });
 }
 
 /** Fetches one execution job. */

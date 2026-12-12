@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AppConfig } from '@promptsheon/shared';
 import { createConnection } from '../src/db/connection.js';
-import { isDatabaseBusy, retryWhileBusy } from '../src/db/busy.js';
+import { isDatabaseBusy, retryWhileBusy, rowChangeCounter } from '../src/db/busy.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 /** The busy timeout under test: short, so a locked database costs a request this long and no longer. */
@@ -46,10 +46,26 @@ describe('a locked database', () => {
     db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)');
     other = new Database(dbPath);
     app = Fastify({ logger: false });
-    registerErrorHandler(app);
+    registerErrorHandler(app, { rowChanges: rowChangeCounter(db) });
     app.get('/notes', async () => ({ count: (db.prepare('SELECT count(*) AS count FROM notes').get() as { count: number }).count }));
     app.post('/notes', async (_request, reply) => {
       db.prepare("INSERT INTO notes (body) VALUES ('from a request')").run();
+      return reply.code(201).send({ ok: true });
+    });
+    // Writes several rows in one transaction: all or none of them are kept.
+    app.post('/notes/batch', async (_request, reply) => {
+      const insert = db.prepare('INSERT INTO notes (body) VALUES (?)');
+      db.transaction(() => {
+        for (const body of ['batch-1', 'batch-2', 'batch-3']) insert.run(body);
+      })();
+      return reply.code(201).send({ ok: true });
+    });
+    // Commits one write, then makes a second in its own transaction after another process has taken the lock.
+    app.post('/notes/two-step', async (_request, reply) => {
+      db.prepare("INSERT INTO notes (body) VALUES ('first step')").run();
+      await Promise.resolve();
+      holdWriteLock();
+      db.prepare("INSERT INTO notes (body) VALUES ('second step')").run();
       return reply.code(201).send({ ok: true });
     });
     await app.ready();
@@ -83,7 +99,7 @@ describe('a locked database', () => {
     const stalledMs = Date.now() - startedAt;
     expect(refused.statusCode).toBe(503);
     expect(refused.headers['retry-after']).toBe('1');
-    expect(refused.json()).toEqual({ error: { code: 'DATABASE_BUSY', message: 'the database is busy; retry the request shortly' } });
+    expect(refused.json()).toEqual({ error: { code: 'DATABASE_BUSY', message: 'the database is busy; retry the request shortly', nothingKept: true } });
     expect(stalledMs).toBeGreaterThanOrEqual(BUSY_TIMEOUT_MS - 10);
     expect(stalledMs).toBeLessThan(PREVIOUS_BUSY_TIMEOUT_MS / 5);
 
@@ -146,5 +162,34 @@ describe('a locked database', () => {
       throw new Database.SqliteError('constraint failed', 'SQLITE_CONSTRAINT');
     }, { attempts: 5, delayMs: 1 })).rejects.toThrow('constraint failed');
     expect(failures).toBe(1);
+  });
+
+  it('says nothing was kept when a handler that writes in one transaction is refused, and that is true', async () => {
+    holdWriteLock();
+    const refused = await app.inject({ method: 'POST', url: '/notes/batch' });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toMatchObject({ error: { code: 'DATABASE_BUSY', nothingKept: true } });
+    other.exec('ROLLBACK');
+    expect(db.prepare('SELECT count(*) AS count FROM notes').get()).toEqual({ count: 0 });
+  });
+
+  it('does not say nothing was kept when the handler committed a write before it was refused', async () => {
+    const refused = await app.inject({ method: 'POST', url: '/notes/two-step' });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toMatchObject({ error: { code: 'DATABASE_BUSY', nothingKept: false } });
+    other.exec('ROLLBACK');
+    // The first step was kept: sending the request again would write it twice.
+    expect(db.prepare('SELECT body FROM notes ORDER BY id').all()).toEqual([{ body: 'first step' }]);
+  });
+
+  it('never says nothing was kept when it cannot count the connection\'s writes', async () => {
+    const bare = Fastify({ logger: false });
+    registerErrorHandler(bare);
+    bare.post('/notes', async () => db.prepare("INSERT INTO notes (body) VALUES ('blocked')").run());
+    await bare.ready();
+    holdWriteLock();
+    const refused = await bare.inject({ method: 'POST', url: '/notes' });
+    await bare.close();
+    expect(refused.json()).toMatchObject({ error: { code: 'DATABASE_BUSY', nothingKept: false } });
   });
 });

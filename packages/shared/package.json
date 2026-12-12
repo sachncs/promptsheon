@@ -45,6 +45,11 @@
       "import": "./dist/src/types/config.js",
       "default": "./dist/src/types/config.js"
     },
+    "./http-retry": {
+      "types": "./dist/src/http-retry.d.ts",
+      "import": "./dist/src/http-retry.js",
+      "default": "./dist/src/http-retry.js"
+    },
     "./knowledge": {
       "types": "./dist/src/knowledge/index.d.ts",
       "import": "./dist/src/knowledge/index.js",

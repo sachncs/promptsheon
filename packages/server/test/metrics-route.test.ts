@@ -51,7 +51,7 @@ function seed(): void {
 function sources(): MetricsSources {
   return {
     installMetrics: new InstallMetricsRepo(db),
-    evidence: () => ({ queued: 3, accepted: 120, dropped: 2, writeFailures: 1 }),
+    evidence: () => ({ queued: 3, accepted: 120, dropped: 2, writeFailures: 1, busyRetries: 5 }),
     alertEvaluationFailures: () => 4,
     now: () => NOW,
   };
@@ -102,6 +102,7 @@ describe('GET /metrics', () => {
     expect(body).toContain('promptsheon_evidence_events_total{outcome="dropped"} 2');
     expect(body).toContain('promptsheon_evidence_events_total{outcome="write_failed"} 1');
     expect(body).toContain('promptsheon_evidence_queue_depth 3');
+    expect(body).toContain('promptsheon_evidence_busy_retries_total 5');
     expect(body).toContain('promptsheon_execution_jobs{state="failed"} 1');
     expect(body).toContain('promptsheon_execution_jobs{state="queued"} 2');
     // The job held back until later is not waiting yet.

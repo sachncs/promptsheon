@@ -65,6 +65,12 @@ export function collectMetrics(sources: MetricsSources): string {
     },
     { name: 'promptsheon_evidence_queue_depth', help: 'Evidence events waiting to be written.', type: 'gauge', samples: [{ value: evidence.queued }] },
     {
+      name: 'promptsheon_evidence_busy_retries_total',
+      help: 'Evidence writes retried because another connection held the database lock; nothing is lost by a retry.',
+      type: 'counter',
+      samples: [{ value: evidence.busyRetries }],
+    },
+    {
       name: 'promptsheon_execution_jobs',
       help: 'Execution jobs in each state, across all organizations.',
       type: 'gauge',

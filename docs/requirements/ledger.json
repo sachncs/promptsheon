@@ -10,7 +10,7 @@
     "pages": 83,
     "pagesEvidenced": 63,
     "gaps": 89,
-    "testFiles": 314,
+    "testFiles": 318,
     "journeyFiles": 28,
     "evalReports": 8
   },
@@ -6203,7 +6203,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 2,
+        "tests": 3,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -6216,6 +6216,7 @@
           "location": "packages/cli/src",
           "gaps": [],
           "tests": [
+            "packages/cli/test/busy-retry.test.ts",
             "packages/cli/test/cli.test.ts",
             "packages/cli/test/evidence-signing.test.ts"
           ],
@@ -6223,6 +6224,7 @@
         }
       ],
       "tests": [
+        "packages/cli/test/busy-retry.test.ts",
         "packages/cli/test/cli.test.ts",
         "packages/cli/test/evidence-signing.test.ts"
       ],
@@ -6237,7 +6239,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 2,
+        "tests": 3,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -6250,6 +6252,7 @@
           "location": "packages/sdk/src",
           "gaps": [],
           "tests": [
+            "packages/sdk/test/busy-retry.test.ts",
             "packages/sdk/test/client-contract.test.ts",
             "packages/sdk/test/integrations.test.ts"
           ],
@@ -6257,6 +6260,7 @@
         }
       ],
       "tests": [
+        "packages/sdk/test/busy-retry.test.ts",
         "packages/sdk/test/client-contract.test.ts",
         "packages/sdk/test/integrations.test.ts"
       ],

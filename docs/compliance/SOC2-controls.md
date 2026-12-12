@@ -75,7 +75,7 @@ the customer for the out-of-scope layer.
 | CC | Description | Control evidence |
 |---|---|---|
 | C1.1 | Identifies confidential information | Audit chain captures every read of prompts + outputs (auto-logged via `recordNodeRun`). |
-| C1.2 | Disposes of confidential information | Retention sweeper (`RetentionSweeper`) honours per-org retention days. Audit chain is never swept. |
+| C1.2 | Disposes of confidential information | Retention sweeper (`RetentionSweeper`) honours per-org retention days: eval run case results, suite run graded trials and the trials callers supplied to suite runs, human-review entries and evidence records. Runs are kept, marked with when their results were deleted, and an interrupted run whose results are gone is never resumed. Audit chain is never swept. |
 
 ## Processing Integrity (PI1.x)
 

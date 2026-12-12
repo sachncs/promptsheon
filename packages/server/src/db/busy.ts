@@ -36,3 +36,18 @@ export async function retryWhileBusy<T>(write: () => T, options: BusyRetryOption
     await new Promise((resolve) => setTimeout(resolve, options.delayMs * 2 ** (attempt - 1)));
   }
 }
+
+/**
+ * Reads how many rows the connection has inserted, updated or deleted since
+ * it opened (`total_changes()`), counting rows written by triggers and by
+ * transactions that later rolled back. Two equal readings mean the
+ * connection changed no row in between, so it committed none.
+ */
+export function rowChangeCounter(db: Database.Database): () => number {
+  const statement = db.prepare('SELECT total_changes()').pluck();
+  return () => {
+    const value: unknown = statement.get();
+    if (typeof value !== 'number') throw new Error(`total_changes() returned ${String(value)}`);
+    return value;
+  };
+}

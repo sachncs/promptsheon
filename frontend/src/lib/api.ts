@@ -16,6 +16,7 @@ export type { AlertRule, Precondition };
 export type { User, UserRole };
 export type { FeatureFlag };
 import { clearSession } from './session';
+import { retryWhenDatabaseBusy } from './busy-retry';
 
 export class ApiError extends Error {
   readonly status: number | undefined;
@@ -53,6 +54,9 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (res) => res,
   (err) => {
+    // A brief database lock is retried here, so callers and TanStack Query see only its outcome.
+    const retried = retryWhenDatabaseBusy(client, err);
+    if (retried) return retried;
     const status = typeof err.response?.status === 'number' ? err.response.status : undefined;
     const payload = err.response?.data?.error;
     const message = typeof payload?.message === 'string'

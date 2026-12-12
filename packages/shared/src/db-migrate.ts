@@ -252,17 +252,49 @@ function describeViolations(violations: ForeignKeyViolation[]): string {
 }
 
 /**
- * Runs a table-rebuilding migration with foreign keys off. SQLite ignores `PRAGMA foreign_keys`
- * inside a transaction, so the switch happens here, around the transaction; left on, dropping the
- * old table would cascade-delete every row that references it. The migration rolls back if it
- * leaves any foreign key violation behind, and the caller's setting is restored either way.
+ * Runs `work` in a `BEGIN EXCLUSIVE` transaction: no other connection can write until it commits,
+ * and another migrator's own `BEGIN EXCLUSIVE` waits for it (up to that connection's busy
+ * timeout). Everything `work` reads is read under the lock, so it cannot act on a plan another
+ * process has since carried out.
  */
-function applyWithoutForeignKeys(db: Database.Database, migration: MigrationSql): void {
+function exclusively<T>(db: Database.Database, work: () => T): T {
+  return db.transaction(work).exclusive();
+}
+
+/**
+ * Records the checksums missing from `backfill` and applies pending migrations in order, in the
+ * caller's transaction, up to the first that turns foreign keys off; that one is returned for the
+ * caller to apply outside this transaction, since SQLite ignores `PRAGMA foreign_keys` inside one.
+ */
+function applyUntilForeignKeysOff(db: Database.Database, plan: MigrationPlan, applied: number[]): MigrationSql | undefined {
+  const setChecksum = db.prepare('UPDATE _migrations SET checksum = ? WHERE version = ?');
+  for (const migration of plan.backfill) setChecksum.run(checksumOf(migration), migration.version);
+  for (const migration of plan.pending) {
+    if (DISABLES_FOREIGN_KEYS.test(migration.up)) return migration;
+    db.exec(migration.up);
+    recordMigration(db, migration);
+    applied.push(migration.version);
+  }
+  return undefined;
+}
+
+/**
+ * Runs a table-rebuilding migration with foreign keys off, if it is still the next one pending
+ * once the lock is held: another process may have applied it since the caller planned. SQLite
+ * ignores `PRAGMA foreign_keys` inside a transaction, so the switch happens here, around the
+ * transaction; left on, dropping the old table would cascade-delete every row that references it.
+ * The migration rolls back if it leaves any foreign key violation behind, and the caller's setting
+ * is restored either way.
+ *
+ * @returns whether this call applied it
+ */
+function applyWithoutForeignKeys(db: Database.Database, migrations: MigrationSql[], migration: MigrationSql): boolean {
   const setting = db.pragma('foreign_keys', { simple: true });
   const previous = parseRow(foreignKeysSettingSchema, setting, 'PRAGMA foreign_keys');
   db.pragma('foreign_keys = OFF');
   try {
-    db.transaction(() => {
+    return exclusively(db, () => {
+      if (planMigrations(db, migrations).pending[0]?.version !== migration.version) return false;
       db.exec(migration.up);
       const check = db.pragma('foreign_key_check');
       const violations = parseRows(foreignKeyViolationSchema, check, 'PRAGMA foreign_key_check');
@@ -270,7 +302,8 @@ function applyWithoutForeignKeys(db: Database.Database, migration: MigrationSql)
         throw new MigrationError(migration.version, `foreign key violations: ${describeViolations(violations)}`);
       }
       recordMigration(db, migration);
-    })();
+      return true;
+    });
   } finally {
     db.pragma(`foreign_keys = ${previous === 1 ? 'ON' : 'OFF'}`);
   }
@@ -278,8 +311,25 @@ function applyWithoutForeignKeys(db: Database.Database, migration: MigrationSql)
 
 /**
  * Apply a batch of SQL migrations to the database in version order.
- * Each migration is applied in a transaction with its _migrations row and the SHA-256 of its SQL.
+ * Each applied migration is recorded in _migrations with the SHA-256 of its SQL.
  * Already-applied migrations (by version) are skipped.
+ *
+ * The run holds the database's write lock (`BEGIN EXCLUSIVE`) from before it reads what is
+ * applied until it commits, so two processes migrating one database at once are serialised: the
+ * second waits for the first, up to its connection's busy timeout, then finds nothing pending.
+ * Give the connection a busy timeout long enough to outlast another process's migration; a
+ * second migrator that runs out of it fails with `SQLITE_BUSY` and changes nothing. Readers are
+ * not blocked (WAL mode lets them read the last committed state).
+ *
+ * The pending migrations up to the first that turns foreign keys off commit together, so a
+ * failure among them leaves none of them applied. A migration that runs `PRAGMA foreign_keys =
+ * OFF` is applied in its own exclusive transaction, with enforcement switched off outside it,
+ * then checked with `PRAGMA foreign_key_check` before it commits; the connection's previous
+ * setting is restored afterwards. The check covers the whole database, not only the tables the
+ * migration touched, so orphaned rows left by earlier bugs anywhere in the database also abort
+ * it; delete or repair them, then start again. Between these transactions the lock is released
+ * for a moment; each transaction plans again under the lock, so another migrator that takes the
+ * lock in between is not undone or repeated.
  *
  * Before anything is applied the recorded migrations are checked against `migrations`: every
  * applied version must still have a file with an unchanged checksum, the database must not be
@@ -287,48 +337,36 @@ function applyWithoutForeignKeys(db: Database.Database, migration: MigrationSql)
  * numbers that were never used are not gaps. Rows recorded before checksums existed get the
  * checksum of the current file and are listed in the report.
  *
- * A migration that runs `PRAGMA foreign_keys = OFF` is applied with enforcement switched off
- * outside its transaction, then checked with `PRAGMA foreign_key_check` before it commits; the
- * connection's previous setting is restored afterwards. The check covers the whole database, not
- * only the tables the migration touched, so orphaned rows left by earlier bugs anywhere in the
- * database also abort it; delete or repair them, then start again.
- *
- * Run it from one process at a time: concurrent migrators are not coordinated.
- *
- * @param db better-sqlite3 database connection
+ * @param db better-sqlite3 database connection, not inside a transaction
  * @param migrations list of migration SQL with version numbers
  * @returns the resulting schema version and what this call changed
  * @throws MigrationError when the recorded migrations cannot be reconciled with `migrations` or
  *   `_migrations` holds a row it cannot read, or when a foreign-key-disabling migration finds any
  *   foreign key violation in the database
+ * @throws SqliteError `SQLITE_BUSY` when another connection holds the write lock past the busy
+ *   timeout; nothing has been changed by this call's unfinished transaction
  */
 export function applyMigrations(
   db: Database.Database,
   migrations: MigrationSql[],
 ): MigrationReport {
-  const { pending, backfill } = planMigrations(db, migrations);
-  ensureMigrationsTable(db);
-
-  const setChecksum = db.prepare('UPDATE _migrations SET checksum = ? WHERE version = ?');
-  db.transaction(() => {
-    for (const migration of backfill) setChecksum.run(checksumOf(migration), migration.version);
-  })();
-
-  for (const migration of pending) {
-    if (DISABLES_FOREIGN_KEYS.test(migration.up)) {
-      applyWithoutForeignKeys(db, migration);
-      continue;
-    }
-    db.transaction(() => {
-      db.exec(migration.up);
-      recordMigration(db, migration);
-    })();
+  const applied: number[] = [];
+  let backfilledChecksums: number[] | undefined;
+  for (;;) {
+    const next = exclusively(db, () => {
+      const plan = planMigrations(db, migrations);
+      backfilledChecksums ??= plan.backfill.map((migration) => migration.version);
+      ensureMigrationsTable(db);
+      return applyUntilForeignKeysOff(db, plan, applied);
+    });
+    if (next === undefined) break;
+    if (applyWithoutForeignKeys(db, migrations, next)) applied.push(next.version);
   }
 
   return {
     schemaVersion: schemaVersion(db),
-    applied: pending.map((migration) => migration.version),
-    backfilledChecksums: backfill.map((migration) => migration.version),
+    applied,
+    backfilledChecksums: backfilledChecksums ?? [],
   };
 }
 

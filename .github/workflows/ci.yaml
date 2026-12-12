@@ -45,6 +45,8 @@ jobs:
         run: pnpm --dir frontend lint
       - name: frontend lint rule tests
         run: pnpm --dir frontend test:lint
+      - name: frontend unit tests
+        run: pnpm --dir frontend test:unit
       - name: public site check
         run: pnpm --dir site run check
       - name: public site build

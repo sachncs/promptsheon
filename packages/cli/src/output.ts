@@ -1,3 +1,4 @@
+import { databaseBusyRetryDelayMs, waitForRetry } from '@promptsheon/shared/http-retry';
 import { CliError, NetworkError, ApiError, AuthError } from './errors.js';
 
 /** Output format (`text` or `json`) and whether the command is a dry run. */
@@ -21,10 +22,18 @@ export function parseFlags(argv: string[]): { positional: string[]; flags: Outpu
   return { positional, flags: { format, dryRun } };
 }
 
+/** How {@link ApiClient.post} sends a request. */
+export interface PostOptions {
+  /** Print the would-be request instead of sending it. */
+  dryRun?: boolean;
+  /** The server answers a repeat with the first request's result, such as a POST with an idempotency key. */
+  idempotent?: boolean;
+}
+
 /** Minimal HTTP client the commands depend on, so tests can substitute one. */
 export interface ApiClient {
   get<T>(path: string): Promise<T>;
-  post<T>(path: string, body: unknown, opts?: { dryRun?: boolean }): Promise<T>;
+  post<T>(path: string, body: unknown, opts?: PostOptions): Promise<T>;
 }
 
 /** A response body exactly as the server sent it, with its headers. */
@@ -41,7 +50,14 @@ export interface RawApiClient {
   getRaw(path: string): Promise<RawResponse>;
 }
 
-/** Builds an {@link ApiClient} from `PROMPTSHEON_API_URL` and `PROMPTSHEON_API_KEY`. */
+/**
+ * Builds an {@link ApiClient} from `PROMPTSHEON_API_URL` and `PROMPTSHEON_API_KEY`.
+ *
+ * A request the server refuses with 503 `DATABASE_BUSY`, because another process briefly held the
+ * database lock, is sent again after the server's `Retry-After`, a bounded number of times, when
+ * sending it again cannot do anything twice: a GET, a POST marked idempotent, or any request the
+ * server says it kept nothing of. See `databaseBusyRetryDelayMs` in `@promptsheon/shared/http-retry`.
+ */
 export function makeClient(): ApiClient & RawApiClient {
   const base = process.env['PROMPTSHEON_API_URL'] ?? 'http://127.0.0.1:8080';
   const key = process.env['PROMPTSHEON_API_KEY'] ?? '';
@@ -54,31 +70,42 @@ export function makeClient(): ApiClient & RawApiClient {
     }
   }
 
-  /** Sends one request and maps a failure status to its CLI error. */
-  async function send(method: string, path: string, init: RequestInit): Promise<Response> {
-    let res: Response;
-    try {
-      res = await fetch(`${base}/api${path}`, init);
-    } catch (err) {
-      const reason = (err as Error).message ?? 'network error';
-      throw new NetworkError(`${method.toUpperCase()} ${path}: ${reason}`);
+  /** The CLI error for a failure status and its body. */
+  function failure(res: Response, text: string): CliError {
+    if (res.status === 401 || res.status === 403) return new AuthError(`${res.status}: ${text}`);
+    if (res.status === 404) return new ApiError(404, `not found`, parseBody(text));
+    return new ApiError(res.status, text || res.statusText, parseBody(text));
+  }
+
+  /** Sends one request, again while the database is briefly busy, and maps a failure status to its CLI error. */
+  async function send(method: string, path: string, init: RequestInit, idempotent = false): Promise<Response> {
+    for (let retries = 0; ; retries++) {
+      let res: Response;
+      try {
+        res = await fetch(`${base}/api${path}`, init);
+      } catch (err) {
+        const reason = (err as Error).message ?? 'network error';
+        throw new NetworkError(`${method.toUpperCase()} ${path}: ${reason}`);
+      }
+      if (res.ok) return res;
+      const text = await res.text().catch(() => '');
+      const delayMs = databaseBusyRetryDelayMs({
+        method,
+        status: res.status,
+        body: parseBody(text),
+        retryAfter: res.headers.get('retry-after'),
+        idempotent,
+      }, retries);
+      if (delayMs === null) throw failure(res, text);
+      await waitForRetry(delayMs);
     }
-    if (res.ok) return res;
-    const text = await res.text().catch(() => '');
-    if (res.status === 401 || res.status === 403) {
-      throw new AuthError(`${res.status}: ${text}`);
-    }
-    if (res.status === 404) {
-      throw new ApiError(404, `not found`, parseBody(text));
-    }
-    throw new ApiError(res.status, text || res.statusText, parseBody(text));
   }
 
   async function call<T>(
     method: string,
     path: string,
     body: unknown,
-    dryRun: boolean,
+    { dryRun = false, idempotent = false }: PostOptions,
   ): Promise<T> {
     const init: RequestInit = {
       method,
@@ -101,13 +128,13 @@ export function makeClient(): ApiClient & RawApiClient {
       };
       return out as unknown as T;
     }
-    const res = await send(method, path, init);
+    const res = await send(method, path, init, idempotent);
     const text = await res.text().catch(() => '');
     return parseBody(text) as T;
   }
   return {
-    get: (p) => call('GET', p, undefined, false),
-    post: (p, b, opts) => call('POST', p, b, opts?.dryRun ?? false),
+    get: (p) => call('GET', p, undefined, {}),
+    post: (p, b, opts) => call('POST', p, b, opts ?? {}),
     getRaw: async (p) => {
       const res = await send('GET', p, { method: 'GET', headers: key ? { authorization: `Bearer ${key}` } : {} });
       return { body: Buffer.from(await res.arrayBuffer()), headers: res.headers };
