@@ -45,7 +45,7 @@ and must exist.
 | [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 7/9 | 3 | 3 | 0 | 2 |
 | [REQ-INTENTS](#req-intents) | evidenced | 20/20 | 8 | 7 | 2 | 0 |
 | [REQ-IDEA-PLANNING](#req-idea-planning) | evidenced | 1/1 | 8 | 0 | 1 | 0 |
-| [REQ-COMPILER](#req-compiler) | evidenced | 5/5 | 5 | 3 | 1 | 0 |
+| [REQ-COMPILER](#req-compiler) | evidenced | 5/5 | 6 | 3 | 1 | 0 |
 | [REQ-MANIFESTS](#req-manifests) | evidenced | 3/3 | 1 | 10 | 0 | 0 |
 | [REQ-MANIFEST-AND-RELEASE-APPROVALS](#req-manifest-and-release-approvals) | evidenced | 6/6 | 4 | 3 | 0 | 0 |
 | [REQ-CAPABILITIES](#req-capabilities) | partial | 5/5 | 1 | 6 | 0 | 1 |
@@ -456,11 +456,11 @@ Prompts are compiled into manifests and manifests decompiled back to prompts, as
 Status: **evidenced**
 
 - `api:compiler` in `packages/server/src/routes/compiler.ts`: 4 tests, 0 journeys
-- `api:model-tasks` in `packages/server/src/routes/model-tasks.ts`: 1 tests, 1 journeys
+- `api:model-tasks` in `packages/server/src/routes/model-tasks.ts`: 2 tests, 1 journeys
 - `page:/app/compiler` in `frontend/src/app/app/compiler/page.tsx`: 0 tests, 3 journeys
 - `module:server/agents/compiler` in `packages/server/src/agents/compiler`: 4 tests, 0 journeys
 
-Tests: `packages/server/test/compiler-llm.test.ts`, `packages/server/test/compiler-prompt.test.ts`, `packages/server/test/compiler-runtime.test.ts`, `packages/server/test/cost-agents.test.ts`, `packages/server/test/model-tasks.test.ts`
+Tests: `packages/server/test/compiler-llm.test.ts`, `packages/server/test/compiler-prompt.test.ts`, `packages/server/test/compiler-runtime.test.ts`, `packages/server/test/cost-agents.test.ts`, `packages/server/test/model-tasks.test.ts`, `packages/server/test/playground-route.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`
 

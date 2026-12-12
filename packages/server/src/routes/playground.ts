@@ -1,53 +1,30 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { z } from 'zod';
-import { LlmProviderSchema } from '@promptsheon/shared';
-import type { Gateway, GatewayCallOptions, GatewayRequest } from '../llm/gateway.js';
-import { CostCapExceededError } from '../hardening/cost-caps.js';
-import { allowCallerUrl, parseBody, statusCodeOf } from './validate.js';
-import { requireOrganizationId } from '../middleware/org-context.js';
+import type { ModelTaskService } from '../application/model-task-service.js';
+import {
+  PlaygroundCompleteRequestSchema,
+  PlaygroundSweepRequestSchema,
+  storedCompleteInput,
+  storedSweepInput,
+  type SecretSealer,
+} from '../application/playground-tasks.js';
+import { registerRouteDoc } from '../openapi.js';
 import type { OutboundUrlPolicy } from '../security/outbound-url.js';
+import { answerModelTask } from './model-tasks.js';
+import { allowCallerUrl, parseBody } from './validate.js';
 
-const CompleteSchema = z.object({
-  prompt: z.string().min(1).max(64_000),
-  model: z.string().min(1).max(120),
-  provider: LlmProviderSchema,
-  temperature: z.coerce.number().min(0).max(2).default(0.7),
-  baseUrl: z.string().url().optional(),
-  apiKey: z.string().min(1).optional(),
-  signal: z.unknown().optional(),
-});
-
-const SweepVariantSchema = z.object({
-  prompt: z.string().min(1).max(64_000),
-  temperature: z.coerce.number().min(0).max(2).default(0.7),
-});
-
-const SweepSchema = z.object({
-  base: z.object({
-    prompt: z.string().min(1).max(64_000),
-    model: z.string().min(1).max(120),
-    provider: LlmProviderSchema,
-    baseUrl: z.string().url().optional(),
-    apiKey: z.string().min(1).optional(),
-  }),
-  variants: z.array(SweepVariantSchema).min(1).max(10),
-});
-
+/** Who a playground call runs as for its rate limit and cache namespace. */
 function actorOf(request: FastifyRequest): string {
   return request.userId ?? 'unscoped';
 }
 
-/** Ledger capability playground spend is booked under. */
-const PLAYGROUND_CAPABILITY = 'playground';
-
-/** Rate-limit actor, cache namespace and billing target of a playground request by `organizationId`. */
-function callOptionsOf(request: FastifyRequest, organizationId: string): GatewayCallOptions {
-  return {
-    actorId: actorOf(request),
-    scopeId: `${organizationId}:${actorOf(request)}`,
-    organizationId,
-    capabilityId: PLAYGROUND_CAPABILITY,
-  };
+/** Dependencies of the playground routes. */
+export interface PlaygroundRouteDeps {
+  /** Runs each playground call as a durable model task. */
+  tasks: ModelTaskService;
+  /** Seals a caller-supplied API key while it is kept with its task. */
+  sealer: SecretSealer;
+  /** Where a caller-supplied `baseUrl` may point. */
+  outboundPolicy: OutboundUrlPolicy;
 }
 
 /**
@@ -57,83 +34,40 @@ function callOptionsOf(request: FastifyRequest, organizationId: string): Gateway
  *   POST /api/playground/sweep — fire N variants (different
  *     temperatures or prompt edits) and return side-by-side.
  *
- * Both endpoints run as the calling actor for rate-limit purposes and bill
- * the caller's organization, under the cost caps even when the caller
- * supplies its own `apiKey` (the caps are an organization policy). A caller
- * with no organization answers 401 `NO_ORG_CONTEXT`; a refused call answers
- * 402. A caller-supplied `baseUrl` must pass `outboundPolicy`.
+ * Each call is a durable model task (`playground-complete`,
+ * `playground-sweep`), followed and cancelled at `/api/model-tasks/:jobId`.
+ * By default the caller waits for its answer, as before, and leaving cancels
+ * it; under `Prefer: respond-async` the route answers 202 with the task at
+ * once. A caller-supplied `apiKey` is kept sealed by the vault while the task
+ * lives, so a task run again after a restart still reaches the caller's
+ * endpoint.
+ *
+ * Both run as the calling actor for rate-limit purposes and bill the caller's
+ * organization, under the cost caps even when the caller supplies its own
+ * `apiKey` (the caps are an organization policy). A caller with no
+ * organization answers 401 `NO_ORG_CONTEXT`; a refused call answers 402. A
+ * caller-supplied `baseUrl` must pass `outboundPolicy`.
  */
-export function registerPlaygroundRoutes(app: FastifyInstance, deps: { gateway: Gateway; outboundPolicy: OutboundUrlPolicy }) {
+export function registerPlaygroundRoutes(app: FastifyInstance, deps: PlaygroundRouteDeps) {
   app.post('/api/playground/complete', async (request, reply) => {
-    const parsed = parseBody(reply, CompleteSchema, request.body);
+    const parsed = parseBody(reply, PlaygroundCompleteRequestSchema, request.body);
     if (!parsed.ok) return;
-    const data = parsed.data;
-    if (!(await allowCallerUrl(reply, data.baseUrl, deps.outboundPolicy))) return;
-    const organizationId = requireOrganizationId(request, reply);
-    if (!organizationId) return;
-    const gwRequest: GatewayRequest = {
-      prompt: data.prompt,
-      model: data.model,
-      provider: data.provider,
-      temperature: data.temperature,
-    };
-    if (data.baseUrl) gwRequest.baseUrl = data.baseUrl;
-    if (data.apiKey) gwRequest.apiKey = data.apiKey;
-    try {
-      const result = await deps.gateway.complete(gwRequest, callOptionsOf(request, organizationId));
-      return reply.send(result);
-    } catch (err) {
-      if (err instanceof CostCapExceededError) {
-        request.log.warn({ reason: err.reason }, 'playground completion refused by the cost caps');
-        return reply.code(err.statusCode).send({ error: { code: err.code, message: err.message } });
-      }
-      const status = statusCodeOf(err, 502);
-      request.log.error({ err, status }, 'playground provider request failed');
-      return reply.code(status).send({
-        error: {
-          code: status === 429 ? 'RATE_LIMITED' : 'PROVIDER_ERROR',
-          message: status === 429 ? 'The provider rate limit was reached.' : 'The provider request failed.',
-        },
-      });
-    }
+    if (!(await allowCallerUrl(reply, parsed.data.baseUrl, deps.outboundPolicy))) return;
+    return answerModelTask(request, reply, deps.tasks, 'playground-complete', storedCompleteInput(parsed.data, actorOf(request), deps.sealer));
+  });
+  registerRouteDoc({
+    method: 'post', path: '/api/playground/complete', tags: ['playground'], body: PlaygroundCompleteRequestSchema,
+    summary: 'Complete one prompt through the gateway, as a durable model task. Answers with the completion when it ends (leaving cancels it), or at once with the task (202) under Prefer: respond-async',
   });
 
   app.post('/api/playground/sweep', async (request, reply) => {
-    const parsed = parseBody(reply, SweepSchema, request.body);
+    const parsed = parseBody(reply, PlaygroundSweepRequestSchema, request.body);
     if (!parsed.ok) return;
-    const { base, variants } = parsed.data;
-    if (!(await allowCallerUrl(reply, base.baseUrl, deps.outboundPolicy))) return;
-    const organizationId = requireOrganizationId(request, reply);
-    if (!organizationId) return;
-    const callOptions = callOptionsOf(request, organizationId);
-    const results = await Promise.allSettled(
-      variants.map((v) =>
-        deps.gateway.complete(
-          {
-            prompt: v.prompt,
-            model: base.model,
-            provider: base.provider,
-            temperature: v.temperature,
-            ...(base.baseUrl ? { baseUrl: base.baseUrl } : {}),
-            ...(base.apiKey ? { apiKey: base.apiKey } : {}),
-          },
-          callOptions,
-        ),
-      ),
-    );
-    return reply.send({
-      base: { model: base.model, provider: base.provider },
-      variants: results.map((r, i) => ({
-        variant: variants[i],
-        status: r.status,
-        value: r.status === 'fulfilled' ? r.value : undefined,
-        error: r.status === 'rejected' ? variantError(r.reason) : undefined,
-      })),
-    });
+    if (!(await allowCallerUrl(reply, parsed.data.base.baseUrl, deps.outboundPolicy))) return;
+    return answerModelTask(request, reply, deps.tasks, 'playground-sweep', storedSweepInput(parsed.data, actorOf(request), deps.sealer));
   });
-}
-
-/** Message for a failed sweep variant; a cost-cap refusal says so rather than blaming the provider. */
-function variantError(reason: unknown): string {
-  return reason instanceof CostCapExceededError ? reason.message : 'The provider request failed.';
+  registerRouteDoc({
+    method: 'post', path: '/api/playground/sweep', tags: ['playground'], body: PlaygroundSweepRequestSchema,
+    summary: 'Complete up to ten prompt or temperature variants side by side, as a durable model task. Answers with every variant when it ends (leaving cancels it), or at once with the task (202) under Prefer: respond-async',
+  });
 }

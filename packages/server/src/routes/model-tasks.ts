@@ -80,11 +80,11 @@ export function registerModelTaskRoutes(app: FastifyInstance, tasks: ModelTaskSe
     if (!member) return;
     const params = parseParams(reply, JobParamsSchema, request.params);
     if (!params.ok) return;
-    return reply.send(tasks.find(member.orgId, params.data.jobId));
+    return reply.send(tasks.find(member.orgId, params.data.jobId, { userId: member.userId, admin: member.role === 'admin' }));
   });
   registerRouteDoc({
     method: 'get', path: '/api/model-tasks/{jobId}', tags: ['model-tasks'], params: JobParamsSchema,
-    summary: 'One model task: its state, model calls and spend so far and, once it ended, its result or failure',
+    summary: 'One model task: its state, model calls and spend so far and, once it ended, its result or failure. A playground task is visible only to the member who asked for it or an admin',
   });
 
   app.post('/api/model-tasks/:jobId/cancel', async (request, reply) => {

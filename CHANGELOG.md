@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- A playground caller that disconnects while waiting now cancels its run. A
+  run cancelled while the caller waits answers 409 `MODEL_TASK_CANCELLED`; a full
+  queue 429 `QUEUE_CAPACITY_EXCEEDED`. A caller-supplied endpoint `apiKey` is kept
+  with its job, sealed by the vault's active key, and the playground page says so.
 - The evidence export and the audit report are serialized by the server and
   sent as `application/json; charset=utf-8`, so the signed bytes are the bytes
   sent; their JSON is unchanged. The server does not start when
@@ -79,6 +83,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- A playground run's prompt and answer are visible only to the member who
+  asked for it or an admin: `GET /api/model-tasks/:jobId` answers 404 to
+  anyone else.
+- Playground runs and sweeps are durable jobs (`playground-complete`,
+  `playground-sweep`): they show progress, can be cancelled by their starter or
+  an admin (aborting the model call in flight), survive a restart and are found
+  again after a reload. Under `Prefer: respond-async`, `POST /api/playground/complete`
+  and `/sweep` answer 202 with the job to follow at `/api/model-tasks/:jobId`.
 - Compliance exports (`GET /api/evidence/export`, `GET /api/audit/report`)
   carry a detached Ed25519 signature when `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE`
   is set, in the `x-promptsheon-signature`, `x-promptsheon-signature-key-id` and

@@ -1841,6 +1841,7 @@
     "packages/server/src/application/mutation-promotion-service.ts",
     "packages/server/src/application/observer-service.ts",
     "packages/server/src/application/permission-simulator.ts",
+    "packages/server/src/application/playground-tasks.ts",
     "packages/server/src/application/project-service.ts",
     "packages/server/src/application/provider-adapters.ts",
     "packages/server/src/application/record-completeness.ts",

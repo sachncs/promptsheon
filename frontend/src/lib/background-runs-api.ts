@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { ManifestSchema } from '@promptsheon/shared/validation';
-import { ApiError, client, ExecutionReplayResponseSchema, ExecutionRunResponseSchema, SavedConceptSchema } from './api';
+import type { LlmProvider } from '@promptsheon/shared/config';
+import { ApiError, client, ExecutionReplayResponseSchema, ExecutionRunResponseSchema, PlaygroundRunSchema, PlaygroundSweepSchema, SavedConceptSchema } from './api';
 
 /**
  * Clients for work the server runs as durable jobs on a page's behalf: manifest
- * runs from the editor, replays, compiles and knowledge curations. Each is
+ * runs from the editor, replays, compiles, knowledge curations and playground
+ * runs. Each is
  * started with `Prefer: respond-async`, so the request answers at once with the
  * job; the page then polls it until it ends, can cancel it, and finds it again
  * after a reload. The job carries on on the server when the page is closed.
@@ -57,7 +59,7 @@ const ModelTaskFailureSchema = z.object({ status: z.number().int(), code: z.stri
 
 const ModelTaskSchema = z.object({
   jobId: z.string(),
-  task: z.enum(['knowledge-curation', 'compile', 'decompile']),
+  task: z.enum(['knowledge-curation', 'compile', 'decompile', 'playground-complete', 'playground-sweep']),
   state: JobStateSchema,
   startedBy: z.string().nullable(),
   createdAt: z.string(),
@@ -107,7 +109,15 @@ export const replayRunApi = {
     parse(z.object({ replay: ReplayRunSchema.nullable() }), (await client.get<unknown>(`/executions/${encodeURIComponent(executionId)}/replays/latest`)).data, 'replay').replay,
 };
 
-/** Model tasks: start a compile, decompile or curation, follow it, find the caller's newest again, and cancel it. */
+/** What a playground run is sent to: a provider and model, or a custom endpoint with its own key. */
+export interface PlaygroundTarget {
+  model: string;
+  provider: LlmProvider;
+  baseUrl?: string;
+  apiKey?: string;
+}
+
+/** Model tasks: start a compile, decompile, curation or playground run, follow it, find the caller's newest again, and cancel it. */
 export const modelTaskApi = {
   compile: async (manifest: unknown): Promise<ModelTask> =>
     parse(ModelTaskSchema, (await client.post<unknown>('/compiler/compile', { manifest }, respondAsync)).data, 'compile'),
@@ -115,6 +125,12 @@ export const modelTaskApi = {
     parse(ModelTaskSchema, (await client.post<unknown>('/compiler/decompile', { manifest }, respondAsync)).data, 'compile'),
   curate: async (document: { title: string; text: string; resource?: string }): Promise<ModelTask> =>
     parse(ModelTaskSchema, (await client.post<unknown>('/knowledge/curate', document, respondAsync)).data, 'curation'),
+  /** Start one playground completion of `prompt` at `temperature`. */
+  playgroundComplete: async (request: PlaygroundTarget & { prompt: string; temperature: number }): Promise<ModelTask> =>
+    parse(ModelTaskSchema, (await client.post<unknown>('/playground/complete', request, respondAsync)).data, 'playground'),
+  /** Start a playground sweep of `variants` of the base prompt. */
+  playgroundSweep: async (request: { base: PlaygroundTarget & { prompt: string }; variants: Array<{ prompt: string; temperature: number }> }): Promise<ModelTask> =>
+    parse(ModelTaskSchema, (await client.post<unknown>('/playground/sweep', request, respondAsync)).data, 'playground'),
   get: async (jobId: string): Promise<ModelTask> =>
     parse(ModelTaskSchema, (await client.get<unknown>(`/model-tasks/${encodeURIComponent(jobId)}`)).data, 'task'),
   /** The newest of the named tasks the caller asked for, or null. */
@@ -134,3 +150,9 @@ export const decompiledPromptOf = (task: ModelTask): string => parse(z.object({ 
 /** What a completed curation produced: the draft concepts it proposed. */
 export const curatedDraftsOf = (task: ModelTask) =>
   parse(z.object({ drafts: z.array(SavedConceptSchema), producer: z.string() }), task.result, 'knowledge').drafts;
+
+/** What a completed playground completion produced: the model's answer with its tokens, cost and latency. */
+export const playgroundRunOf = (task: ModelTask) => parse(PlaygroundRunSchema, task.result, 'playground');
+
+/** What a completed playground sweep produced: every variant, with its answer or why it has none. */
+export const playgroundSweepOf = (task: ModelTask) => parse(PlaygroundSweepSchema, task.result, 'playground sweep');

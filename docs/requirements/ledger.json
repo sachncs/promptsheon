@@ -2246,7 +2246,7 @@
         "surfaces": 4,
         "endpoints": 5,
         "endpointsEvidenced": 5,
-        "tests": 5,
+        "tests": 6,
         "journeys": 3,
         "evals": 1,
         "gaps": 0
@@ -2296,7 +2296,8 @@
           ],
           "gaps": [],
           "tests": [
-            "packages/server/test/model-tasks.test.ts"
+            "packages/server/test/model-tasks.test.ts",
+            "packages/server/test/playground-route.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-24-durable-jobs.spec.ts"
@@ -2333,7 +2334,8 @@
         "packages/server/test/compiler-prompt.test.ts",
         "packages/server/test/compiler-runtime.test.ts",
         "packages/server/test/cost-agents.test.ts",
-        "packages/server/test/model-tasks.test.ts"
+        "packages/server/test/model-tasks.test.ts",
+        "packages/server/test/playground-route.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",

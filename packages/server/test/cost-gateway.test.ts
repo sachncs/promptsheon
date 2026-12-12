@@ -5,9 +5,9 @@ import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/g
 import type { LlmCompleteRequest, FlaggedCompletion, LlmRouter, LlmStreamChunk } from '../src/llm/router.js';
 import { ProviderError } from '../src/llm/provider-error.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
-import { registerPlaygroundRoutes } from '../src/routes/playground.js';
 import { registerOpenAiGatewayRoutes } from '../src/routes/openai-gateway.js';
 import { buildTestDb } from './helpers/db.js';
+import { registerTestPlayground } from './helpers/playground.js';
 import { testOrgContext } from './helpers/org-context.js';
 
 const MODEL = 'claude-haiku-5-5';
@@ -155,7 +155,7 @@ describe('gateway routes under a spent cap', () => {
     const { gateway, calls } = cappedGateway();
     const app = Fastify();
     withOrg(app);
-    registerPlaygroundRoutes(app, { gateway, outboundPolicy: { allowPrivateNetworks: true } });
+    const playground = registerTestPlayground(app, gateway, { allowPrivateNetworks: true });
 
     const response = await app.inject({ method: 'POST', url: '/api/playground/complete', payload: { prompt: 'p', model: MODEL, provider: 'anthropic' } });
 
@@ -163,6 +163,7 @@ describe('gateway routes under a spent cap', () => {
     expect(response.json()).toMatchObject({ error: { code: 'COST_CAP_EXCEEDED' } });
     expect(calls).toHaveLength(0);
     await app.close();
+    await playground.stop();
   });
 
   it.each([false, true])('answers 402 from the OpenAI-compatible route (stream: %s)', async (stream) => {

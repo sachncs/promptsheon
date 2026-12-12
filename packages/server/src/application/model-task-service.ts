@@ -64,6 +64,9 @@ export interface ModelTaskDeps {
 }
 
 /** No runner serves the task on this server. */
+/** Tasks whose input and result are the asking member's own: only they or an admin may read them. */
+const PRIVATE_MODEL_TASKS: ReadonlySet<ModelTaskName> = new Set(['playground-complete', 'playground-sweep']);
+
 export class ModelTaskUnavailableError extends Error {
   constructor(readonly task: ModelTaskName) {
     super(`this server does not run ${task} tasks`);
@@ -171,12 +174,18 @@ export class ModelTaskService {
   }
 
   /**
-   * One task of the organization.
+   * One task of the organization, as `caller` may see it. A playground task
+   * holds the caller's own prompt and answer, so only the member who asked for
+   * it or an admin sees it; to anyone else it reads as missing.
    *
-   * @throws NotFoundError when the organization has no such task.
+   * @throws NotFoundError when the organization has no such task, or the caller may not see it.
    */
-  find(organizationId: string, jobId: string): ModelTaskView {
-    return this.viewOf(this.jobOf(organizationId, jobId));
+  find(organizationId: string, jobId: string, caller: { userId: string; admin: boolean }): ModelTaskView {
+    const job = this.jobOf(organizationId, jobId);
+    if (PRIVATE_MODEL_TASKS.has(job.modelTask.task) && !caller.admin && job.actorId !== caller.userId) {
+      throw new NotFoundError('model task', jobId);
+    }
+    return this.viewOf(job);
   }
 
   /**

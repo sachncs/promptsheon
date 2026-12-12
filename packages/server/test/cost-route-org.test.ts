@@ -1,8 +1,8 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { registerOpenAiGatewayRoutes } from '../src/routes/openai-gateway.js';
-import { registerPlaygroundRoutes } from '../src/routes/playground.js';
 import type { Gateway } from '../src/llm/gateway.js';
+import { registerTestPlayground } from './helpers/playground.js';
 
 /** A gateway that records whether any call reached it. */
 function untouchedGateway() {
@@ -21,7 +21,7 @@ describe('model routes without an organization', () => {
   ])('answers 401 NO_ORG_CONTEXT on %s without calling the gateway', async (url, payload) => {
     const gateway = untouchedGateway();
     const app = Fastify();
-    registerPlaygroundRoutes(app, { gateway: asGateway(gateway), outboundPolicy: {} });
+    const playground = registerTestPlayground(app, asGateway(gateway));
 
     const response = await app.inject({ method: 'POST', url, payload });
 
@@ -29,6 +29,7 @@ describe('model routes without an organization', () => {
     expect(response.json()).toMatchObject({ error: { code: 'NO_ORG_CONTEXT' } });
     expect(gateway.complete).not.toHaveBeenCalled();
     await app.close();
+    await playground.stop();
   });
 
   it.each([false, true])('answers 401 NO_ORG_CONTEXT on /v1/chat/completions (stream: %s) without calling the gateway', async (stream) => {

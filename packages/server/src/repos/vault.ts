@@ -47,6 +47,9 @@ interface KeyringRow {
 
 const DEV_KEY_FINGERPRINT = 'dev-key-2026';
 
+/** Separates the sealing key's fingerprint from the ciphertext in a sealed value; fingerprints never contain it. */
+const SEAL_SEPARATOR = ':';
+
 function devKeyBytes(): Buffer {
   return createHash('sha256').update('promptsheon-dev-vault-key').digest();
 }
@@ -239,6 +242,27 @@ export class VaultRepo {
     return n;
   }
 
+  /**
+   * Encrypt `value` under the active key, for keeping a secret outside the
+   * vault (a durable job's input). The result names the key that sealed it,
+   * so {@link unseal} reads it back after a key rotation too.
+   */
+  seal(value: string): string {
+    const { fingerprint: fp, key } = this.activeKey();
+    return `${fp}${SEAL_SEPARATOR}${encrypt(value, key)}`;
+  }
+
+  /**
+   * Decrypt a value {@link seal} produced.
+   *
+   * @throws Error when `sealed` was not sealed by this vault, or was altered.
+   */
+  unseal(sealed: string): string {
+    const at = sealed.indexOf(SEAL_SEPARATOR);
+    if (at <= 0) throw new Error('the value was not sealed by the vault');
+    return decrypt(sealed.slice(at + 1), this.requireKeyByFingerprint(sealed.slice(0, at)));
+  }
+
   listKeyring(): VaultKeyringEntry[] {
     const rows = this.db
       .prepare('SELECT * FROM vault_keyring ORDER BY created_at DESC')
@@ -255,13 +279,17 @@ export class VaultRepo {
   }
 
   private requireActiveKey(): Buffer {
+    return this.activeKey().key;
+  }
+
+  private activeKey(): { fingerprint: string; key: Buffer } {
     const row = this.db
       .prepare('SELECT fingerprint FROM vault_keyring WHERE active = 1')
       .get() as { fingerprint: string } | undefined;
     if (!row) throw new Error('no active encryption key');
-    const buf = this.kms.resolve(row.fingerprint);
-    if (!buf) throw new Error(`KMS cannot resolve active key ${row.fingerprint}`);
-    return buf;
+    const key = this.kms.resolve(row.fingerprint);
+    if (!key) throw new Error(`KMS cannot resolve active key ${row.fingerprint}`);
+    return { fingerprint: row.fingerprint, key };
   }
 
   private requireKeyByFingerprint(fp: string): Buffer {

@@ -105,6 +105,7 @@ import { ExecutionReplayService } from './application/execution-replay-service.j
 import { ManifestRunService } from './application/manifest-run-service.js';
 import { ModelTaskService, modelTaskProgressData } from './application/model-task-service.js';
 import { compileTask, curationTask, decompileTask } from './application/model-tasks.js';
+import { playgroundCompleteTask, playgroundSweepTask } from './application/playground-tasks.js';
 import { CRITERION_VERIFIER_CAPABILITY, CRITERION_VERIFIER_MAX_TOKENS, CriterionVerifier } from './agents/intent/criterion-verifier.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { evidenceModelCallObserver } from './observability/model-call-observer.js';
@@ -682,7 +683,7 @@ async function main() {
     run: (job, context) => architectService.runJob(job, context),
     timedOut: (job, cause) => architectService.recordTimedOut(job, cause),
   });
-  // Compiles and curations are durable jobs too; each model call is journaled as a run event, so any server can show it.
+  // Compiles, curations and playground calls are durable jobs too; each model call is journaled as a run event, so any server can show it.
   const modelTasks = new ModelTaskService({
     jobs: durableExecution,
     decisions: autonomy,
@@ -698,6 +699,8 @@ async function main() {
       compile: compileTask(compiler),
       decompile: decompileTask(compiler),
       'knowledge-curation': curationTask(new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink, toolPolicy, secretMarkers })),
+      'playground-complete': playgroundCompleteTask({ gateway, sealer: repos.vault }),
+      'playground-sweep': playgroundSweepTask({ gateway, sealer: repos.vault }),
     },
   });
   durableExecution.serveModelTasks({

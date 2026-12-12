@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Beaker, Play, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
-import { playgroundApi, type PlaygroundRun } from '@/lib/api';
+import type { PlaygroundRun } from '@/lib/api';
+import { isJobActive, JOB_POLL_MS, modelTaskApi, playgroundRunOf, playgroundSweepOf, type ModelTask } from '@/lib/background-runs-api';
+import { BackgroundJobStatus } from '@/components/brand/background-job';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { Button } from '@/components/ui/button';
@@ -25,6 +27,52 @@ interface Variant {
 const DEFAULT_PROMPT = 'You are a helpful assistant. Summarise the following customer feedback in 1 sentence.';
 const DEFAULT_TEMP = 0.7;
 
+type PlaygroundTaskName = 'playground-complete' | 'playground-sweep';
+
+/**
+ * The caller's newest playground task of one kind, polled while it goes, with
+ * ways to start another and to cancel it. The task runs on the server: it
+ * carries on if the page is left, and is found again when the page reloads.
+ */
+function usePlaygroundTask(name: PlaygroundTaskName, start: () => Promise<ModelTask>) {
+  const queryClient = useQueryClient();
+  const key = ['model-tasks', name] as const;
+  const latest = useQuery({
+    queryKey: key,
+    queryFn: () => modelTaskApi.latest([name]),
+    refetchInterval: (query) => (isJobActive(query.state.data) ? JOB_POLL_MS : false),
+  });
+  const run = useMutation({
+    mutationFn: start,
+    onSuccess: (started) => queryClient.setQueryData(key, started),
+  });
+  const cancel = useMutation({
+    mutationFn: (jobId: string) => modelTaskApi.cancel(jobId),
+    onSuccess: (cancelled) => queryClient.setQueryData(key, cancelled),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  });
+  const task = latest.data ?? null;
+  return { latest, task, active: isJobActive(task), run, cancel };
+}
+
+/** What a running playground task is doing: the variants answered so far, or the call it waits on. */
+function playgroundActivity(task: ModelTask, sweep: boolean): string {
+  const { modelCalls, spentUsd } = task.progress;
+  const spent = formatUsd(spentUsd);
+  if (!sweep) return modelCalls === 0 ? 'Waiting for the model' : `Answered, ${spent} spent`;
+  return `${modelCalls} variant${modelCalls === 1 ? '' : 's'} answered, ${spent} spent`;
+}
+
+/** A completed task's result, or why it cannot be read; both null while it goes or when it ended without one. */
+function resultOf<T>(task: ModelTask | null, read: (task: ModelTask) => T): { value: T | null; error: string | null } {
+  if (task?.state !== 'completed') return { value: null, error: null };
+  try {
+    return { value: read(task), error: null };
+  } catch (error) {
+    return { value: null, error: getErrorMessage(error) };
+  }
+}
+
 export default function PlaygroundPage() {
   const session = useRequireSession();
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
@@ -34,36 +82,13 @@ export default function PlaygroundPage() {
   const [apiKey, setApiKey] = useState('');
   const [temperature, setTemperature] = useState(DEFAULT_TEMP);
   const [variants, setVariants] = useState<Variant[]>([]);
-  const [singleResult, setSingleResult] = useState<PlaygroundRun | null>(null);
-  const [sweepResults, setSweepResults] = useState<
-    Array<{ variant: Variant; status: 'fulfilled' | 'rejected'; value?: PlaygroundRun | undefined; error?: string | undefined }>
-  >([]);
 
-  const completeMutation = useMutation({
-    mutationFn: () =>
-      playgroundApi.complete({
-        prompt,
-        model,
-        provider,
-        temperature,
-        ...(provider === 'custom' ? { baseUrl, apiKey } : {}),
-      }),
-    onSuccess: (r) => setSingleResult(r),
-  });
-
-  const sweepMutation = useMutation({
-    mutationFn: () =>
-      playgroundApi.sweep({
-        base: {
-          prompt,
-          model,
-          provider,
-          ...(provider === 'custom' ? { baseUrl, apiKey } : {}),
-        },
-        variants,
-      }),
-    onSuccess: (r) => setSweepResults(r.variants),
-  });
+  const target = { model, provider, ...(provider === 'custom' ? { baseUrl, apiKey } : {}) };
+  const single = usePlaygroundTask('playground-complete', () => modelTaskApi.playgroundComplete({ ...target, prompt, temperature }));
+  const sweep = usePlaygroundTask('playground-sweep', () => modelTaskApi.playgroundSweep({ base: { ...target, prompt }, variants }));
+  const singleResult = resultOf(single.task, playgroundRunOf);
+  const sweepResult = resultOf(sweep.task, playgroundSweepOf);
+  const sweepResults = sweepResult.value?.variants ?? [];
 
   const showSweep = useMemo(() => variants.length >= 1, [variants.length]);
 
@@ -147,11 +172,11 @@ export default function PlaygroundPage() {
             <Field label="" htmlFor="play-run">
               <Button
                 id="play-run"
-                onClick={() => completeMutation.mutate()}
-                disabled={completeMutation.isPending || !prompt}
+                onClick={() => { single.cancel.reset(); single.run.mutate(); }}
+                disabled={single.run.isPending || single.active || !prompt}
               >
                 <Play className="mr-1.5 h-3.5 w-3.5" />
-                {completeMutation.isPending ? 'Running…' : 'Run'}
+                {single.run.isPending || single.active ? 'Running…' : 'Run'}
               </Button>
             </Field>
             {provider === 'custom' && (
@@ -164,7 +189,7 @@ export default function PlaygroundPage() {
                     className="w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5 text-sm font-mono"
                   />
                 </Field>
-                <Field label="API key" htmlFor="play-apikey" hint="not stored">
+                <Field label="API key" htmlFor="play-apikey" hint="kept encrypted with the run">
                   <input
                     id="play-apikey"
                     type="password"
@@ -180,13 +205,24 @@ export default function PlaygroundPage() {
         </FieldGroup>
       </Surface>
 
-      {singleResult && (
-        <RunCard run={singleResult} variant={{ prompt, temperature }} />
+      {single.task && (
+        <Surface>
+          <BackgroundJobStatus
+            job={single.task}
+            noun="run"
+            activity={playgroundActivity(single.task, false)}
+            failure={single.task.failure?.message ?? null}
+            cancelling={single.cancel.isPending}
+            cancelError={single.cancel.isError ? getErrorMessage(single.cancel.error) : null}
+            onCancel={() => { if (single.task) single.cancel.mutate(single.task.jobId); }}
+          />
+        </Surface>
       )}
-      {completeMutation.error && (
+      {singleResult.value && <RunCard run={singleResult.value} />}
+      {(single.run.error || single.latest.error || singleResult.error) && (
         <Surface>
           <div role="alert" className="px-5 py-4 text-sm text-destructive">
-            {getErrorMessage(completeMutation.error, 'The provider request failed.')}
+            {singleResult.error ?? getErrorMessage(single.run.error ?? single.latest.error, 'The provider request failed.')}
           </div>
         </Surface>
       )}
@@ -240,17 +276,30 @@ export default function PlaygroundPage() {
         {showSweep && (
           <div className="border-t border-border-subtle px-5 py-3">
             <Button
-              onClick={() => sweepMutation.mutate()}
-              disabled={sweepMutation.isPending}
+              onClick={() => { sweep.cancel.reset(); sweep.run.mutate(); }}
+              disabled={sweep.run.isPending || sweep.active}
             >
               <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-              {sweepMutation.isPending ? 'Running sweep…' : `Run ${variants.length} variant${variants.length === 1 ? '' : 's'}`}
+              {sweep.run.isPending || sweep.active ? 'Running sweep…' : `Run ${variants.length} variant${variants.length === 1 ? '' : 's'}`}
             </Button>
-            {sweepMutation.isError && (
-              <div role="alert" className="mt-3 text-sm text-destructive">
-                {getErrorMessage(sweepMutation.error, 'The parameter sweep failed.')}
-              </div>
-            )}
+          </div>
+        )}
+        {sweep.task && (
+          <div className="border-t border-border-subtle px-5 py-3">
+            <BackgroundJobStatus
+              job={sweep.task}
+              noun="sweep"
+              activity={playgroundActivity(sweep.task, true)}
+              failure={sweep.task.failure?.message ?? null}
+              cancelling={sweep.cancel.isPending}
+              cancelError={sweep.cancel.isError ? getErrorMessage(sweep.cancel.error) : null}
+              onCancel={() => { if (sweep.task) sweep.cancel.mutate(sweep.task.jobId); }}
+            />
+          </div>
+        )}
+        {(sweep.run.error || sweep.latest.error || sweepResult.error) && (
+          <div role="alert" className="border-t border-border-subtle px-5 py-3 text-sm text-destructive">
+            {sweepResult.error ?? getErrorMessage(sweep.run.error ?? sweep.latest.error, 'The parameter sweep failed.')}
           </div>
         )}
       </Surface>
@@ -291,13 +340,13 @@ export default function PlaygroundPage() {
   );
 }
 
-function RunCard({ run, variant }: { run: PlaygroundRun; variant: Variant }) {
+function RunCard({ run }: { run: PlaygroundRun }) {
   return (
     <Surface padded={false}>
       <SurfaceHeader
         className="px-5 pt-5"
         title="Single run"
-        description={`temp=${variant.temperature} · ${run.provider}/${run.model}`}
+        description={`${run.provider}/${run.model}`}
       />
       <ResultBlock run={run} />
     </Surface>

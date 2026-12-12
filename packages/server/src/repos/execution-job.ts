@@ -87,9 +87,10 @@ const IntentOutcomeJobRunSchema = z.strictObject({
 
 /**
  * The model tasks a model-task job runs: curating a document into draft
- * knowledge, and compiling or decompiling a manifest's system prompt.
+ * knowledge, compiling or decompiling a manifest's system prompt, and a
+ * playground completion or parameter sweep.
  */
-export const MODEL_TASKS = ['knowledge-curation', 'compile', 'decompile'] as const;
+export const MODEL_TASKS = ['knowledge-curation', 'compile', 'decompile', 'playground-complete', 'playground-sweep'] as const;
 
 /** One of {@link MODEL_TASKS}. */
 export type ModelTaskName = typeof MODEL_TASKS[number];

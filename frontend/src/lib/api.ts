@@ -4,7 +4,6 @@ import { ManifestSchema, PlannedDagSchema, type KnowledgeConceptInput } from '@p
 import type { Manifest } from '@promptsheon/shared';
 import { IntentSpecSchema } from '@promptsheon/shared/intent-spec';
 import { IntentPlanSchema } from '@promptsheon/shared/intent-plan';
-import type { LlmProvider } from '@promptsheon/shared/config';
 import type { Execution } from '@promptsheon/shared';
 import type { Schedule } from '@promptsheon/shared';
 import type { Dataset, DatasetCase } from '@promptsheon/shared';
@@ -3598,6 +3597,7 @@ const EvidencePageSchema = z.object({
   total: z.number().int().nonnegative(),
 });
 
+/** A playground completion: the answer, what it used and cost, and whether the cache served it. */
 export interface PlaygroundRun {
   content: string;
   provider: string;
@@ -3609,7 +3609,8 @@ export interface PlaygroundRun {
   latencyMs: number;
 }
 
-const PlaygroundRunSchema = z.object({
+/** A playground completion as the server answers it. */
+export const PlaygroundRunSchema = z.object({
   content: z.string(),
   provider: z.string(),
   model: z.string(),
@@ -3620,7 +3621,8 @@ const PlaygroundRunSchema = z.object({
   latencyMs: z.number().nonnegative(),
 });
 
-const PlaygroundSweepSchema = z.object({
+/** A playground sweep as the server answers it: every variant, with its answer or why it has none. */
+export const PlaygroundSweepSchema = z.object({
   base: z.object({ model: z.string(), provider: z.string() }),
   variants: z.array(z.object({
     variant: z.object({ prompt: z.string(), temperature: z.number() }),
@@ -3629,37 +3631,6 @@ const PlaygroundSweepSchema = z.object({
     error: z.string().optional(),
   })),
 });
-
-export const playgroundApi = {
-  complete: async (data: {
-    prompt: string;
-    model: string;
-    provider: LlmProvider;
-    temperature?: number;
-    baseUrl?: string;
-    apiKey?: string;
-  }): Promise<PlaygroundRun> => {
-    const r = await client.post<unknown>('/playground/complete', data);
-    const parsed = PlaygroundRunSchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned invalid playground output.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
-  },
-  sweep: async (data: {
-    base: {
-      prompt: string;
-      model: string;
-      provider: LlmProvider;
-      baseUrl?: string;
-      apiKey?: string;
-    };
-    variants: Array<{ prompt: string; temperature: number }>;
-  }): Promise<z.infer<typeof PlaygroundSweepSchema>> => {
-    const r = await client.post<unknown>('/playground/sweep', data);
-    const parsed = PlaygroundSweepSchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned invalid playground sweep data.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
-  },
-};
 
 export const traceApi = {
   list: async (opts: { page?: number; pageSize?: number; environment?: string; status?: string; nameLike?: string } = {}): Promise<{ items: TraceRunSummary[]; total: number }> => {
