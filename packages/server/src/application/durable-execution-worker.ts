@@ -41,11 +41,12 @@ const DEFAULT_OWNERSHIP_CHECK_MS = 1_000;
 
 /**
  * Kinds of job that spend their time waiting on jobs they queue themselves:
- * an architect run waits on the manifest run of each case it evaluates. They
+ * an architect run waits on the manifest run of each case it evaluates, and
+ * an intent outcome on the manifest run of each of its attempts. They
  * run in a pool of their own, so coordinators can never hold every slot the
  * runs they wait on need, which would leave each waiting on the others.
  */
-const COORDINATOR_KINDS: readonly ExecutionJobKind[] = ['architect'];
+const COORDINATOR_KINDS: readonly ExecutionJobKind[] = ['architect', 'intent-outcome'];
 
 /** Every kind of job that is not a coordinator: the ones that do the work. */
 const WORKER_KINDS: readonly ExecutionJobKind[] = ['agent-specification', 'manifest-run', 'goal-evolution'];

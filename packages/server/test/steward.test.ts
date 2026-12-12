@@ -3,7 +3,7 @@ import type { IntentSpec } from '@promptsheon/shared';
 import type { z } from 'zod';
 import { CriterionVerifier, outcomeChecks } from '../src/agents/intent/criterion-verifier.js';
 import type { ExecuteOptions, ExecutionTrace } from '../src/agents/executor/executor.js';
-import { Steward, STEWARD_MAX_ATTEMPTS, type StewardRunner } from '../src/application/steward.js';
+import { Steward, STEWARD_MAX_ATTEMPTS, type StewardProgressEvent, type StewardRunner } from '../src/application/steward.js';
 import type { StructuredTransport } from '../src/evaluation/judge.js';
 
 const SPEC: Pick<IntentSpec, 'criteria' | 'nonGoals' | 'budget'> = {
@@ -143,6 +143,22 @@ describe('steward', () => {
     const unverified = await broken.steward.deliver(task());
     expect(unverified.status).toBe('incomplete');
     expect(unverified.missing).toEqual([expect.objectContaining({ id: 'non-goal-1', met: false, evidence: 'could not be verified: judge timed out' })]);
+  });
+
+  it('reports each attempt\'s run and verification as they start, and each attempt as it ends, without stopping for a failing listener', async () => {
+    const runner = new ScriptedRunner(['Your refund confirmed. It will arrive Friday.', { fail: 'tool call denied by policy' }]);
+    const { steward } = stewardWith(runner, KEYWORDS);
+    const events: StewardProgressEvent[] = [];
+    const outcome = await steward.deliver(task({ onProgress: (event) => { events.push(event); throw new Error('listener broke'); } }));
+    expect(outcome.status).toBe('incomplete');
+    expect(events.map((event) => `${event.kind}:${event.kind === 'attempt-ended' ? event.summary.attempt : event.attempt}`))
+      .toEqual(['attempt-started:1', 'verify-started:1', 'attempt-ended:1', 'attempt-started:2', 'attempt-ended:2']);
+    expect(events[0]).toMatchObject({ executionId: runner.calls[0]?.executionId });
+    expect(events[2]).toEqual({ kind: 'attempt-ended', summary: {
+      attempt: 1, executionId: runner.calls[0]?.executionId, runStatus: 'completed', runCostUsd: 0.01, verifyCostUsd: expect.closeTo(0.003, 10), checks: 3, met: 1,
+    } });
+    // A run that did not complete is not verified.
+    expect(events[4]).toMatchObject({ summary: { attempt: 2, runStatus: 'failed', verifyCostUsd: 0, checks: 0, met: 0 } });
   });
 
   it('refuses to deliver an outcome for an intent with nothing to verify', async () => {

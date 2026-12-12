@@ -419,4 +419,67 @@ describe('DurableExecutionService', () => {
       expect(new ExecutionJobRepo(db).get('org1', second.id).state).toBe('queued');
     });
   });
+
+  describe('intent-outcome jobs', () => {
+    const outcomeRun = { intentId: 'intent-1', intentSeq: 1, buildId: 'build-1', manifestHash: 'm'.repeat(64) };
+    const newService = () => new DurableExecutionService(
+      new ExecutionJobRepo(db), { get: async () => { throw new Error('unused'); } }, { execute: async () => ({}) }, new ExecutionCheckpointRepo(db),
+    );
+
+    it('runs an outcome beside the manifest runs its attempts wait on, even when every run slot would be taken', async () => {
+      const service = newService();
+      let manifestRunsStarted = 0;
+      // One run slot: were the outcome counted in it, the attempt it waits on could never be claimed.
+      const worker = service.createWorker({
+        workerId: 'outcome-coordinator-test', pollMs: 2, leaseMs: 2_000, maxBackoffMs: 1, random: () => 0, maxConcurrency: 1,
+        manifestRuns: { run: async () => { manifestRunsStarted += 1; return { status: 'completed' }; } },
+      });
+      service.serveIntentOutcomes({
+        run: async (job) => {
+          const attempt = service.submitManifestRun({
+            organizationId: job.organizationId, executionId: `attempt-of-${job.id}`, inputs: {},
+            manifestRun: { manifestHash: job.intentOutcome.manifestHash, environment: 'dev', releaseId: null, preview: true, traceId: null },
+          });
+          return { attempt: (await service.waitForEnd(job.organizationId, attempt.id, undefined, 2)).state };
+        },
+      });
+      const job = service.submitIntentOutcome({ organizationId: 'org1', actorId: 'user-1', intentOutcome: outcomeRun, inputs: {} });
+      worker.start();
+      await waitFor(() => new ExecutionJobRepo(db).get('org1', job.id).state === 'completed');
+      await worker.stop();
+      expect(JSON.parse(new ExecutionJobRepo(db).get('org1', job.id).resultJson ?? 'null')).toEqual({ attempt: 'completed' });
+      expect(manifestRunsStarted).toBe(1);
+    });
+
+    it('leaves outcome jobs queued until the Steward serves them, rather than failing them', async () => {
+      const service = newService();
+      const worker = service.createWorker({ workerId: 'outcome-unserved-test', pollMs: 2, leaseMs: 2_000, maxBackoffMs: 1, random: () => 0 });
+      const job = service.submitIntentOutcome({ organizationId: 'org1', actorId: 'user-1', intentOutcome: outcomeRun, inputs: {} });
+      worker.start();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(new ExecutionJobRepo(db).get('org1', job.id)).toMatchObject({ state: 'queued', attempts: 0 });
+      service.serveIntentOutcomes({ run: async () => ({ done: true }) });
+      await waitFor(() => new ExecutionJobRepo(db).get('org1', job.id).state === 'completed');
+      await worker.stop();
+    });
+
+    it('holds one unfinished outcome per intent with its inputs, apart from the intent\'s architect runs and from other organizations', () => {
+      const service = newService();
+      const first = service.submitIntentOutcome({ organizationId: 'org1', actorId: 'user-1', intentOutcome: outcomeRun, inputs: { review: 'Love it' } });
+      expect(first).toMatchObject({ kind: 'intent-outcome', intentOutcome: outcomeRun, actorId: 'user-1', maxAttempts: 1, workspaceId: null, architect: null });
+      expect(JSON.parse(first.inputJson)).toEqual({ review: 'Love it' });
+      expect(() => service.submitIntentOutcome({ organizationId: 'org1', actorId: 'user-2', intentOutcome: outcomeRun, inputs: {} })).toThrow(/already queued or running/);
+      // An architect run of the same intent holds another key.
+      service.submitArchitect({ organizationId: 'org1', actorId: 'user-1', architect: { intentId: 'intent-1', projectId: null, capabilityName: null } });
+      expect(service.cancelJob('org1', first.id).state).toBe('cancelled');
+      const second = service.submitIntentOutcome({ organizationId: 'org1', actorId: 'user-2', intentOutcome: { ...outcomeRun, buildId: 'build-2' }, inputs: {} });
+      expect(service.findLatestByExclusiveKey('org1', 'intent-outcome:intent-1')?.id).toBe(second.id);
+      expect(service.findLatestByExclusiveKey('org1', 'intent-outcome:intent-2')).toBeNull();
+      db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org2', 'Two', 'two', '2026-01-01', '2026-01-01')").run();
+      expect(service.findLatestByExclusiveKey('org2', 'intent-outcome:intent-1')).toBeNull();
+      expect(() => service.cancelJob('org2', second.id)).toThrow(/not found/);
+      // Another organization holds its own key for an intent of the same id.
+      expect(service.submitIntentOutcome({ organizationId: 'org2', actorId: 'user-3', intentOutcome: outcomeRun, inputs: {} }).organizationId).toBe('org2');
+    });
+  });
 });

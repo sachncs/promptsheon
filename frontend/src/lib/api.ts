@@ -4200,6 +4200,62 @@ export type OutcomeAttempt = z.infer<typeof OutcomeAttemptSchema>;
  */
 export type IntentOutcome = z.infer<typeof IntentOutcomeSchema>;
 
+const OutcomeRunSchema = z.object({
+  jobId: z.string(),
+  intentId: z.string(),
+  intentSeq: z.number().int(),
+  buildId: z.string(),
+  state: z.enum(['queued', 'running', 'paused', 'completed', 'failed', 'cancelled', 'timed-out', 'partially-completed']),
+  startedBy: z.string().nullable(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  inputs: z.record(z.string(), z.unknown()),
+  progress: z.object({
+    maxAttempts: z.number().int(),
+    current: z.object({ attempt: z.number().int(), phase: z.enum(['run', 'verify']) }).nullable(),
+    attempts: z.array(z.object({
+      attempt: z.number().int(),
+      executionId: z.string(),
+      runStatus: z.string(),
+      runCostUsd: z.number(),
+      verifyCostUsd: z.number(),
+      checks: z.number().int(),
+      met: z.number().int(),
+    })),
+    spentUsd: z.number(),
+  }),
+  outcome: IntentOutcomeSchema.nullable(),
+  error: z.string().nullable(),
+});
+
+/**
+ * One outcome of an intent, as its durable job stands: queued, running with
+ * the attempts ended so far and the one under way, or ended with its result
+ * (or, for one that failed or timed out, why it has none). It runs on the
+ * server whether or not anyone is watching.
+ */
+export type OutcomeRun = z.infer<typeof OutcomeRunSchema>;
+
+/**
+ * The outcomes of an intent's confirmed build. An outcome is a server-side
+ * job: asking for one answers at once, and its progress and result are read
+ * back by polling, from any page load, until it ends.
+ */
+export const outcomeApi = {
+  /** The intent's newest outcome, running or ended, or null when it never had one. */
+  latest: async (intentId: string): Promise<OutcomeRun | null> =>
+    parseIntent(z.object({ run: OutcomeRunSchema.nullable() }), (await client.get<unknown>(`/intents/${encodeURIComponent(intentId)}/outcomes/latest`)).data).run,
+  get: async (intentId: string, jobId: string): Promise<OutcomeRun> =>
+    parseIntent(OutcomeRunSchema, (await client.get<unknown>(`/intents/${encodeURIComponent(intentId)}/outcomes/${encodeURIComponent(jobId)}`)).data),
+  /** Queue an outcome on `inputs`: run the agent, verify every criterion and non-goal, revise within budget; answers once it is queued. */
+  start: async (intentId: string, inputs: Record<string, unknown>): Promise<OutcomeRun> =>
+    parseIntent(OutcomeRunSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(intentId)}/outcomes`, { inputs }, { headers: { Prefer: 'respond-async' } })).data),
+  /** Cancel an outcome that has not ended; for the person who asked for it or an admin. */
+  cancel: async (intentId: string, jobId: string): Promise<OutcomeRun> =>
+    parseIntent(OutcomeRunSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(intentId)}/outcomes/${encodeURIComponent(jobId)}/cancel`)).data),
+};
+
 const ArchitectReportSchema = z.object({
   intentId: z.string(),
   intentSeq: z.number().int(),
@@ -4293,12 +4349,6 @@ export const architectApi = {
     parseIntent(ArchitectRunSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(intentId)}/architect/${encodeURIComponent(jobId)}/cancel`)).data),
 };
 
-/**
- * Longest wait for one outcome: up to three runs of the agent and their
- * verification happen within one request, so it outlasts a single model call.
- */
-const OUTCOME_TIMEOUT_MS = 600_000;
-
 function parseIntent<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.infer<S> {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new ApiError('The server returned invalid intent data.', { code: 'INVALID_RESPONSE' });
@@ -4329,13 +4379,6 @@ export const intentApi = {
     parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.get<unknown>(`/intents/${encodeURIComponent(id)}/builds`)).data).items,
   build: async (id: string, target: IntentBuildTarget): Promise<IntentBuildView> =>
     parseIntent(IntentBuildSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/builds`, target)).data),
-  /**
-   * Delivers one outcome from the confirmed build: runs it on `inputs`, verifies
-   * every criterion and non-goal, and revises within the intent's budget.
-   * Aborting `signal` drops the request, and the server cancels the outcome.
-   */
-  deliverOutcome: async (id: string, inputs: Record<string, unknown>, signal: AbortSignal): Promise<IntentOutcome> =>
-    parseIntent(IntentOutcomeSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/outcomes`, { inputs }, { timeout: OUTCOME_TIMEOUT_MS, signal })).data),
   /** Grants access on `terms`, or denies it. */
   decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied', terms: GrantTerms): Promise<IntentBuildView[]> =>
     parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision, ...terms })).data).items,

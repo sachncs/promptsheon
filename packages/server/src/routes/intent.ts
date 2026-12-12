@@ -23,7 +23,7 @@ import {
   type IntentBuildService,
 } from '../application/intent-build-service.js';
 import { requireOrgMember, requireRole } from '../middleware/org-context.js';
-import { IntentNotBuiltError, type IntentOutcomeService } from '../application/intent-outcome-service.js';
+import { IntentNotBuiltError, IntentOutcomeBusyError, IntentOutcomeCancelForbiddenError, type IntentOutcomeService } from '../application/intent-outcome-service.js';
 import { ArchitectBusyError, ArchitectCancelForbiddenError, ArchitectProjectRequiredError, type ArchitectService } from '../application/architect-service.js';
 import { ServerStoppingError } from '../application/durable-execution-service.js';
 import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
@@ -48,8 +48,9 @@ const ArchitectSchema = z.strictObject({
   /** Name of a new capability to build into; defaults to the intent's goal. */
   capabilityName: z.string().trim().min(1).max(200).optional(),
 });
-const ArchitectRunParamsSchema = IdParamsSchema.extend({ jobId: z.string().uuid() });
-/** `Prefer` value asking to be answered once the run is queued, not when it ends (RFC 7240). */
+/** An intent and one of its durable jobs: an architect run or an outcome. */
+const JobParamsSchema = IdParamsSchema.extend({ jobId: z.string().uuid() });
+/** `Prefer` value asking to be answered once the job is queued, not when it ends (RFC 7240). */
 const RESPOND_ASYNC = /(?:^|,)\s*respond-async\s*(?:,|;|$)/i;
 const ExampleParamsSchema = IdParamsSchema.extend({ exampleId: z.string().trim().min(1).max(64) });
 const ListQuerySchema = z.object({
@@ -134,6 +135,12 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof ArchitectCancelForbiddenError) {
     return reply.code(403).send({ error: { code: 'ARCHITECT_CANCEL_FORBIDDEN', message: error.message } });
   }
+  if (error instanceof IntentOutcomeBusyError) {
+    return reply.code(409).send({ error: { code: 'OUTCOME_BUSY', message: error.message } });
+  }
+  if (error instanceof IntentOutcomeCancelForbiddenError) {
+    return reply.code(403).send({ error: { code: 'OUTCOME_CANCEL_FORBIDDEN', message: error.message } });
+  }
   if (error instanceof ExecutionQueueCapacityError) {
     return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } });
   }
@@ -212,7 +219,7 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
     app.get('/api/intents/:id/architect/:jobId', async (request, reply) => {
       const member = requireOrgMember(request, reply);
       if (!member) return;
-      const params = parseParams(reply, ArchitectRunParamsSchema, request.params);
+      const params = parseParams(reply, JobParamsSchema, request.params);
       if (!params.ok) return;
       try {
         return reply.send(architect.find(member.orgId, params.data.id, params.data.jobId));
@@ -221,14 +228,14 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
       }
     });
     registerRouteDoc({
-      method: 'get', path: '/api/intents/{id}/architect/{jobId}', tags: ['intents'], params: ArchitectRunParamsSchema,
+      method: 'get', path: '/api/intents/{id}/architect/{jobId}', tags: ['intents'], params: JobParamsSchema,
       summary: 'One architect run of the intent: its state, progress and, once it ended, its report',
     });
 
     app.post('/api/intents/:id/architect/:jobId/cancel', { preHandler: WRITERS }, async (request, reply) => {
       const member = requireOrgMember(request, reply);
       if (!member) return;
-      const params = parseParams(reply, ArchitectRunParamsSchema, request.params);
+      const params = parseParams(reply, JobParamsSchema, request.params);
       if (!params.ok) return;
       try {
         return reply.send(architect.cancel(member.orgId, params.data.id, params.data.jobId, { userId: member.userId, admin: member.role === 'admin' }));
@@ -237,7 +244,7 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
       }
     });
     registerRouteDoc({
-      method: 'post', path: '/api/intents/{id}/architect/{jobId}/cancel', tags: ['intents'], params: ArchitectRunParamsSchema,
+      method: 'post', path: '/api/intents/{id}/architect/{jobId}/cancel', tags: ['intents'], params: JobParamsSchema,
       summary: 'Cancel an architect run that has not ended, stopping its spending; for the person who started it or an admin',
     });
   }
@@ -250,17 +257,73 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
       if (!params.ok) return;
       const parsed = parseBody(reply, OutcomeSchema, request.body);
       if (!parsed.ok) return;
-      // A caller that goes away cancels the outcome, so no attempt runs for nobody.
-      const signal = abortOnClientDisconnect(reply);
       try {
-        return reply.send(await outcomes.deliver(member.orgId, params.data.id, member.userId, { inputs: parsed.data.inputs, signal }));
+        const started = outcomes.start(member.orgId, params.data.id, member.userId, { inputs: parsed.data.inputs });
+        const prefer = request.headers['prefer'];
+        if (typeof prefer === 'string' && RESPOND_ASYNC.test(prefer)) {
+          return reply.code(202).header('location', `/api/intents/${params.data.id}/outcomes/${started.jobId}`).send(started);
+        }
+        // A waiting caller that goes away cancels the outcome, so no attempt runs for nobody.
+        const ended = await outcomes.waitForEnd(member.orgId, params.data.id, started.jobId, abortOnClientDisconnect(reply));
+        if (ended.outcome) return reply.send(ended.outcome);
+        if (ended.state === 'cancelled') return reply.code(409).send({ error: { code: 'OUTCOME_CANCELLED', message: 'the outcome was cancelled', jobId: ended.jobId } });
+        request.log.error({ jobId: ended.jobId, state: ended.state, error: ended.error }, 'intent outcome failed');
+        return reply.code(500).send({ error: { code: 'OUTCOME_FAILED', message: ended.error ?? `the outcome ended ${ended.state}`, jobId: ended.jobId } });
       } catch (error) {
         return sendIntentError(reply, error);
       }
     });
     registerRouteDoc({
       method: 'post', path: '/api/intents/{id}/outcomes', tags: ['intents'], params: IdParamsSchema, body: OutcomeSchema,
-      summary: 'Deliver one outcome from the agent the confirmed intent was built into: run it, verify every criterion and non-goal, and revise within its budget',
+      summary: 'Deliver one outcome from the agent the confirmed intent was built into, as a durable job: run it, verify every criterion and non-goal, and revise within its budget. Answers with the outcome when it ends (leaving cancels it), or at once with the job (202) under Prefer: respond-async',
+    });
+
+    app.get('/api/intents/:id/outcomes/latest', async (request, reply) => {
+      const member = requireOrgMember(request, reply);
+      if (!member) return;
+      const params = parseParams(reply, IdParamsSchema, request.params);
+      if (!params.ok) return;
+      try {
+        return reply.send({ run: outcomes.latest(member.orgId, params.data.id) });
+      } catch (error) {
+        return sendIntentError(reply, error);
+      }
+    });
+    registerRouteDoc({
+      method: 'get', path: '/api/intents/{id}/outcomes/latest', tags: ['intents'], params: IdParamsSchema,
+      summary: 'The intent\'s newest outcome, running or ended, with its progress and result; null when it never had one',
+    });
+
+    app.get('/api/intents/:id/outcomes/:jobId', async (request, reply) => {
+      const member = requireOrgMember(request, reply);
+      if (!member) return;
+      const params = parseParams(reply, JobParamsSchema, request.params);
+      if (!params.ok) return;
+      try {
+        return reply.send(outcomes.find(member.orgId, params.data.id, params.data.jobId));
+      } catch (error) {
+        return sendIntentError(reply, error);
+      }
+    });
+    registerRouteDoc({
+      method: 'get', path: '/api/intents/{id}/outcomes/{jobId}', tags: ['intents'], params: JobParamsSchema,
+      summary: 'One outcome of the intent: its state, progress and, once it ended, its result',
+    });
+
+    app.post('/api/intents/:id/outcomes/:jobId/cancel', { preHandler: WRITERS }, async (request, reply) => {
+      const member = requireOrgMember(request, reply);
+      if (!member) return;
+      const params = parseParams(reply, JobParamsSchema, request.params);
+      if (!params.ok) return;
+      try {
+        return reply.send(outcomes.cancel(member.orgId, params.data.id, params.data.jobId, { userId: member.userId, admin: member.role === 'admin' }));
+      } catch (error) {
+        return sendIntentError(reply, error);
+      }
+    });
+    registerRouteDoc({
+      method: 'post', path: '/api/intents/{id}/outcomes/{jobId}/cancel', tags: ['intents'], params: JobParamsSchema,
+      summary: 'Cancel an outcome that has not ended, stopping its spending; for the person who asked for it or an admin',
     });
   }
 

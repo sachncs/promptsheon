@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isTerminalExecutionState, NotFoundError, type Manifest } from '@promptsheon/shared';
 import { guardrailPhases } from './specification-guardrails.js';
 import type { AgentSpecificationRecord } from '../repos/agent-specification.js';
-import type { AgentSpecificationJob, ArchitectJob, ArchitectJobRun, ExecutionAttempt, ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics, GoalEvolutionJob, GoalEvolutionRun, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
+import type { AgentSpecificationJob, ArchitectJob, ArchitectJobRun, ExecutionAttempt, ExecutionJob, ExecutionJobKind, ExecutionJobRepo, ExecutionQueueMetrics, GoalEvolutionJob, GoalEvolutionRun, IntentOutcomeJob, IntentOutcomeJobRun, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
 import { DurableExecutionWorker, type ExecutionWorkerOptions } from './durable-execution-worker.js';
 import { z } from 'zod';
 import type { ExecutionCheckpointRepo } from '../repos/execution-checkpoint.js';
@@ -109,6 +109,16 @@ export function architectExclusiveKey(intentId: string): string {
   return `architect:${intentId}`;
 }
 
+/** Runs an intent-outcome job; returns the outcome or throws an {@link ExecutionWorkError}. */
+export interface IntentOutcomeJobHandler {
+  run(job: IntentOutcomeJob, context: ExecutionWorkContext): Promise<unknown>;
+}
+
+/** The exclusive key of an intent's outcomes: one may be unfinished at a time. */
+export function intentOutcomeExclusiveKey(intentId: string): string {
+  return `intent-outcome:${intentId}`;
+}
+
 interface ExecutionAutoEvaluator {
   run(traceRunId: string): Promise<number>;
 }
@@ -118,6 +128,8 @@ export class DurableExecutionService {
   private worker: DurableExecutionWorker | undefined;
   /** Set by {@link serveArchitectRuns}; until then the worker leaves architect jobs queued. */
   private architectRuns: ArchitectJobHandler | undefined;
+  /** Set by {@link serveIntentOutcomes}; until then the worker leaves intent-outcome jobs queued. */
+  private intentOutcomes: IntentOutcomeJobHandler | undefined;
   constructor(
     private readonly jobs: ExecutionJobRepo,
     private readonly manifests: ManifestStore,
@@ -255,6 +267,33 @@ export class DurableExecutionService {
     return job;
   }
 
+  /**
+   * Queue one outcome of the organization's intent on `inputs`, asked for by
+   * `actorId`. Only one outcome of an intent may be unfinished at a time,
+   * across every server process. It runs once: an outcome a crash interrupts
+   * fails rather than spending again; one a shutdown interrupts goes back to
+   * the queue and runs again from its first attempt.
+   *
+   * @throws ExclusiveJobConflictError when an outcome of the intent is queued or running.
+   * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   */
+  submitIntentOutcome(input: { organizationId: string; actorId: string; intentOutcome: IntentOutcomeJobRun; inputs: Record<string, unknown> }): IntentOutcomeJob {
+    const id = randomUUID();
+    const job = this.jobs.enqueue({
+      id,
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      intentOutcome: input.intentOutcome,
+      exclusiveKey: intentOutcomeExclusiveKey(input.intentOutcome.intentId),
+      inputHash: createHash('sha256').update(stableJson({ intentOutcome: input.intentOutcome, inputs: input.inputs }), 'utf8').digest('hex'),
+      inputJson: JSON.stringify(input.inputs),
+      idempotencyKey: `intent-outcome:${id}`,
+      maxAttempts: 1,
+    });
+    if (job.kind !== 'intent-outcome') throw new Error(`execution job ${job.id} is not an intent outcome`);
+    return job;
+  }
+
   /** The organization's newest job that held `exclusiveKey`, in any state, or null. */
   findLatestByExclusiveKey(organizationId: string, exclusiveKey: string): ExecutionJob | null {
     return this.jobs.findLatestByExclusiveKey(organizationId, exclusiveKey);
@@ -279,6 +318,15 @@ export class DurableExecutionService {
    */
   serveArchitectRuns(handler: ArchitectJobHandler): void {
     this.architectRuns = handler;
+  }
+
+  /**
+   * Run intent-outcome jobs through `handler`. Until it is given, the worker
+   * leaves them queued, so one queued before a restart waits for the Steward
+   * instead of failing.
+   */
+  serveIntentOutcomes(handler: IntentOutcomeJobHandler): void {
+    this.intentOutcomes = handler;
   }
 
   /** The organization's job, or null when it has none with this id. */
@@ -388,7 +436,9 @@ export class DurableExecutionService {
    * run here; manifest-run jobs run through `options.manifestRuns` and
    * goal-evolution jobs through `options.goalEvolutions`, and a job whose
    * handler is missing fails. Architect jobs run through the handler given
-   * to {@link serveArchitectRuns}, and wait in the queue until it is.
+   * to {@link serveArchitectRuns}, and intent-outcome jobs through the one
+   * given to {@link serveIntentOutcomes}; each waits in the queue until its
+   * handler is given.
    */
   createWorker(options: Partial<ExecutionWorkerOptions> & {
     manifestRuns?: ManifestRunHandler;
@@ -409,9 +459,17 @@ export class DurableExecutionService {
           case 'architect':
             if (!this.architectRuns) throw new ExecutionWorkError('this worker does not run the architect');
             return this.architectRuns.run(job, context);
+          case 'intent-outcome':
+            if (!this.intentOutcomes) throw new ExecutionWorkError('this worker does not deliver intent outcomes');
+            return this.intentOutcomes.run(job, context);
         }
       },
-      unavailableKinds: () => (this.architectRuns ? [] : ['architect']),
+      unavailableKinds: () => {
+        const kinds: ExecutionJobKind[] = [];
+        if (!this.architectRuns) kinds.push('architect');
+        if (!this.intentOutcomes) kinds.push('intent-outcome');
+        return kinds;
+      },
     }, {
       workerId: options.workerId ?? `worker-${randomUUID()}`,
       maxConcurrency: options.maxConcurrency ?? 4,

@@ -21,7 +21,13 @@ import { testOrgContext } from './helpers/org-context.js';
 import { seedTenant, seedWorkspace, type SeededTenant } from './tenancy-fixtures.js';
 import { CriterionVerifier } from '../src/agents/intent/criterion-verifier.js';
 import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
-import { durableStewardRunner, IntentOutcomeService } from '../src/application/intent-outcome-service.js';
+import { durableStewardRunner, intentOutcomeProgressData, IntentOutcomeService, type IntentOutcomeRunView } from '../src/application/intent-outcome-service.js';
+import { DurableExecutionService } from '../src/application/durable-execution-service.js';
+import type { DurableExecutionWorker } from '../src/application/durable-execution-worker.js';
+import { ExecutionJobRepo } from '../src/repos/execution-job.js';
+import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
+import { RunEventRepo } from '../src/repos/run-event.js';
+import type { ExecuteOptions } from '../src/agents/executor/executor.js';
 import { ManifestRunFailedError, type ExecutionRunOptions } from '../src/application/execution-service.js';
 import { Steward, type StewardRunTrace } from '../src/application/steward.js';
 import { AuditChain } from '../src/audit/chain.js';
@@ -61,6 +67,18 @@ describe('intent builds', () => {
   let stewardRuns: Array<{ manifestHash: string; memory: readonly string[] | undefined }>;
   /** What the scripted agent answers. */
   let agentOutput: string;
+  /** Called as each run of the agent starts, to hold or cancel it. */
+  let onRun: ((options: ExecuteOptions) => Promise<void> | void) | undefined;
+  let queue: DurableExecutionService;
+  let worker: DurableExecutionWorker;
+  let jobs: ExecutionJobRepo;
+  /** Each signal the Steward's runs were given, in order. */
+  let runSignals: Array<AbortSignal | undefined>;
+  const startWorker = (workerId: string): DurableExecutionWorker => {
+    const started = queue.createWorker({ workerId, pollMs: 2, leaseMs: 2_000, maxBackoffMs: 1, random: () => 0 });
+    started.start();
+    return started;
+  };
 
   /** A confirmed, planned intent in tenant a's workspace, asking for `permissions` beyond reading the reviews feed. */
   const plannedIntent = (systemPrompt?: string, permissions: IntentSpec['permissions'] = []): string => {
@@ -103,11 +121,16 @@ describe('intent builds', () => {
     });
     decisions = new DecisionStore(db);
     stewardRuns = [];
+    runSignals = [];
     agentOutput = 'tag: praise';
+    onRun = undefined;
     const steward = new Steward({
       runner: {
         execute: async (manifestHash, options): Promise<StewardRunTrace> => {
           stewardRuns.push({ manifestHash, memory: options.memory });
+          runSignals.push(options.signal);
+          await onRun?.(options);
+          if (options.signal?.aborted) return { status: 'cancelled', totalCost: 0, error: 'cancelled', nodeResults: {} };
           return { status: 'completed', totalCost: 0.001, nodeResults: { tagger: { output: agentOutput } } };
         },
       },
@@ -118,13 +141,26 @@ describe('intent builds', () => {
         return schema.parse({ met, evidence: met ? 'the result is a tag' : 'no tag in the result' });
       }),
     });
-    const outcomes = new IntentOutcomeService({ intents, builds, steward, decisions: new AutonomyGovernor({ store: decisions, audit: new AuditChain(db, false) }) });
+    const refuseRun = () => { throw new Error('no agent specification or manifest run is expected'); };
+    jobs = new ExecutionJobRepo(db);
+    queue = new DurableExecutionService(jobs, { get: refuseRun }, { execute: refuseRun }, new ExecutionCheckpointRepo(db));
+    const runEvents = new RunEventRepo(db);
+    const outcomes = new IntentOutcomeService({
+      intents, builds, steward, decisions: new AutonomyGovernor({ store: decisions, audit: new AuditChain(db, false) }), jobs: queue,
+      progress: {
+        publish: (organizationId, jobId, event) => { runEvents.append(organizationId, jobId, { type: 'progress', executionId: jobId, data: intentOutcomeProgressData(jobId, event), timestamp: AT }); },
+        read: (organizationId, jobId) => runEvents.listAfter(organizationId, jobId, 0).map((event) => event.data),
+      },
+    });
+    queue.serveIntentOutcomes({ run: (job, context) => outcomes.runJob(job, context) });
+    worker = startWorker('outcome-test');
     registerIntentRoutes(app, intents, builds, outcomes);
     await app.ready();
     caller = testOrgContext(a.orgId, 'editor', a.userId);
   });
   afterEach(async () => {
     caller = undefined;
+    await worker.stop();
     await app.close();
     db.close();
   });
@@ -386,6 +422,187 @@ describe('intent builds', () => {
       repo.appendVersion(id, a.orgId, 1, { hash: hashIntentSpec(next), spec: next, restatement: 'r', questions: [], cause: 'answered', createdBy: a.userId, createdAt: AT });
       repo.confirm(id, a.orgId, 2, AT);
       expect((await deliver(id)).json()).toMatchObject({ error: { code: 'INTENT_NOT_BUILT' } });
+    });
+
+    describe('as a durable job', () => {
+      /** Ask for an outcome and be answered at once with its job, as the page does. */
+      const startOutcome = (id: string, inputs: unknown = { review: 'Love it' }) =>
+        app.inject({ method: 'POST', url: `/api/intents/${id}/outcomes`, payload: { inputs } as object, headers: { prefer: 'respond-async' } });
+      const readOutcome = (id: string, jobId: string) => app.inject({ method: 'GET', url: `/api/intents/${id}/outcomes/${jobId}` });
+      const latestOutcome = (id: string) => app.inject({ method: 'GET', url: `/api/intents/${id}/outcomes/latest` });
+      const cancelOutcome = (id: string, jobId: string) => app.inject({ method: 'POST', url: `/api/intents/${id}/outcomes/${jobId}/cancel` });
+      /** Read the outcome until `done` holds of it. */
+      const waitForOutcome = async (id: string, jobId: string, done: (view: IntentOutcomeRunView) => boolean): Promise<IntentOutcomeRunView> => {
+        for (let poll = 0; poll < 400; poll += 1) {
+          const response = await readOutcome(id, jobId);
+          if (response.statusCode === 200 && done(response.json<IntentOutcomeRunView>())) return response.json<IntentOutcomeRunView>();
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        throw new Error(`outcome ${jobId} did not reach the expected state`);
+      };
+      /** Resolves once `released` resolves or `signal` aborts, as a run held mid-way that a cancel or shutdown stops. */
+      const holdUntil = (released: Promise<void>, signal: AbortSignal | undefined): Promise<void> => new Promise((resolve) => {
+        void released.then(resolve);
+        if (signal?.aborted) resolve();
+        signal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+      const never = new Promise<void>(() => undefined);
+      const outcomeDecisions = (orgId: string, id: string) => decisions.list(orgId, { subjectKind: 'intent', subjectId: id, limit: 20 }).filter((record) => record.action.startsWith('intent.outcome.'));
+      /** A planned intent built once, ready to deliver outcomes. */
+      const builtIntent = async (): Promise<{ id: string; build: IntentBuildView }> => {
+        const id = plannedIntent();
+        const build = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' })).json<IntentBuildView>();
+        return { id, build };
+      };
+
+      it('answers at once with the queued outcome, which runs without the request and stays readable afterwards', async () => {
+        const { id, build } = await builtIntent();
+        const started = await startOutcome(id);
+        expect(started.statusCode, started.body).toBe(202);
+        const view = started.json<IntentOutcomeRunView>();
+        expect(view).toMatchObject({ intentId: id, intentSeq: 1, buildId: build.id, state: 'queued', startedBy: a.userId, inputs: { review: 'Love it' }, outcome: null, error: null });
+        expect(started.headers['location']).toBe(`/api/intents/${id}/outcomes/${view.jobId}`);
+
+        const ended = await waitForOutcome(id, view.jobId, (current) => current.state === 'completed');
+        expect(ended.outcome).toMatchObject({ status: 'delivered', output: 'tag: praise', intentId: id, buildId: build.id, manifestHash: build.manifestHash });
+        expect(ended.progress).toMatchObject({ maxAttempts: 3, current: null, attempts: [{ attempt: 1, runStatus: 'completed', checks: 1, met: 1 }] });
+        expect(ended.progress.spentUsd).toBeCloseTo(ended.outcome?.costUsd ?? -1, 10);
+        expect(outcomeDecisions(a.orgId, id)).toEqual([expect.objectContaining({ action: 'intent.outcome.delivered', actorId: a.userId })]);
+
+        // A page opened later finds the intent's newest outcome, ended, with its result.
+        expect((await latestOutcome(id)).json<{ run: IntentOutcomeRunView }>().run).toMatchObject({ jobId: view.jobId, state: 'completed', outcome: { status: 'delivered' } });
+      });
+
+      it('shows each attempt as it goes, and a reopened page attaches to the outcome under way', async () => {
+        const { id } = await builtIntent();
+        agentOutput = 'I am not sure.';
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        onRun = (options) => (stewardRuns.length === 2 ? holdUntil(held, options.signal) : undefined);
+        const { jobId } = (await startOutcome(id)).json<IntentOutcomeRunView>();
+
+        const midway = await waitForOutcome(id, jobId, (view) => view.progress.current?.attempt === 2);
+        expect(midway).toMatchObject({ state: 'running', outcome: null, progress: { current: { attempt: 2, phase: 'run' }, attempts: [{ attempt: 1, checks: 1, met: 0 }] } });
+        expect((await latestOutcome(id)).json<{ run: IntentOutcomeRunView }>().run).toMatchObject({ jobId, state: 'running' });
+
+        release();
+        const ended = await waitForOutcome(id, jobId, (view) => view.state === 'completed');
+        expect(ended.outcome?.status).toBe('incomplete');
+        expect(ended.progress.attempts.map((attempt) => attempt.attempt)).toEqual([1, 2, 3]);
+      });
+
+      it('runs one outcome of an intent at a time', async () => {
+        const { id } = await builtIntent();
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        onRun = (options) => holdUntil(held, options.signal);
+        const first = (await startOutcome(id)).json<IntentOutcomeRunView>();
+        const second = await startOutcome(id);
+        expect(second.statusCode).toBe(409);
+        expect(second.json()).toMatchObject({ error: { code: 'OUTCOME_BUSY' } });
+        expect((await deliver(id)).statusCode).toBe(409);
+        onRun = undefined;
+        release();
+        await waitForOutcome(id, first.jobId, (view) => view.state === 'completed');
+        expect((await deliver(id)).statusCode).toBe(200);
+      });
+
+      it('runs the build it was asked of, even when the intent is built again before it runs', async () => {
+        const { id, build } = await builtIntent();
+        await worker.stop();
+        const { jobId } = (await startOutcome(id)).json<IntentOutcomeRunView>();
+        const rebuilt = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityId: build.capabilityId })).json<IntentBuildView>();
+        expect(rebuilt.manifestHash).not.toBe(build.manifestHash);
+        worker = startWorker('outcome-test-after-rebuild');
+        const ended = await waitForOutcome(id, jobId, (view) => view.state === 'completed');
+        expect(ended.outcome).toMatchObject({ buildId: build.id, manifestHash: build.manifestHash });
+        expect(stewardRuns.map((run) => run.manifestHash)).toEqual([build.manifestHash]);
+      });
+
+      it('stops spending when the person who asked cancels: the run under way is cancelled and no attempt follows', async () => {
+        const { id } = await builtIntent();
+        let started: () => void = () => undefined;
+        const running = new Promise<void>((resolve) => { started = resolve; });
+        onRun = async (options) => { started(); await holdUntil(never, options.signal); };
+        const { jobId } = (await startOutcome(id)).json<IntentOutcomeRunView>();
+        await running;
+
+        const cancelled = await cancelOutcome(id, jobId);
+        expect(cancelled.statusCode, cancelled.body).toBe(200);
+        expect(cancelled.json<IntentOutcomeRunView>().state).toBe('cancelled');
+        expect(runSignals[0]?.aborted).toBe(true);
+        // The cancelled attempt is recorded with what it spent, and no revision runs after it.
+        for (let poll = 0; poll < 100 && outcomeDecisions(a.orgId, id).length === 0; poll += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(outcomeDecisions(a.orgId, id)).toEqual([expect.objectContaining({ action: 'intent.outcome.failed', reason: 'the run did not complete: cancelled' })]);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(stewardRuns).toHaveLength(1);
+        expect((await readOutcome(id, jobId)).json<IntentOutcomeRunView>()).toMatchObject({ state: 'cancelled', outcome: null });
+        // Cancelling again changes nothing; the intent is free for a new outcome.
+        expect((await cancelOutcome(id, jobId)).json<IntentOutcomeRunView>().state).toBe('cancelled');
+        onRun = undefined;
+        expect((await deliver(id)).statusCode).toBe(200);
+      });
+
+      it('lets only the person who asked, or an admin, cancel it', async () => {
+        const { id } = await builtIntent();
+        onRun = (options) => holdUntil(never, options.signal);
+        const { jobId } = (await startOutcome(id)).json<IntentOutcomeRunView>();
+
+        caller = testOrgContext(a.orgId, 'editor', 'another-editor');
+        const refused = await cancelOutcome(id, jobId);
+        expect(refused.statusCode).toBe(403);
+        expect(refused.json()).toMatchObject({ error: { code: 'OUTCOME_CANCEL_FORBIDDEN' } });
+        caller = testOrgContext(a.orgId, 'viewer', a.userId);
+        expect((await cancelOutcome(id, jobId)).statusCode).toBe(403);
+        expect(jobs.get(a.orgId, jobId).state).not.toBe('cancelled');
+
+        caller = testOrgContext(a.orgId, 'admin', 'an-admin');
+        expect((await cancelOutcome(id, jobId)).json<IntentOutcomeRunView>().state).toBe('cancelled');
+      });
+
+      it('keeps another organization from reading or cancelling an outcome, and finds it only under its own intent', async () => {
+        const { id } = await builtIntent();
+        onRun = (options) => holdUntil(never, options.signal);
+        const { jobId } = (await startOutcome(id)).json<IntentOutcomeRunView>();
+
+        caller = testOrgContext(b.orgId, 'admin', b.userId);
+        expect((await readOutcome(id, jobId)).statusCode).toBe(404);
+        expect((await latestOutcome(id)).statusCode).toBe(404);
+        expect((await cancelOutcome(id, jobId)).statusCode).toBe(404);
+        expect(jobs.get(a.orgId, jobId).state).not.toBe('cancelled');
+        caller = testOrgContext(a.orgId, 'editor', a.userId);
+        const other = plannedIntent();
+        expect((await readOutcome(other, jobId)).statusCode).toBe(404);
+        expect((await cancelOutcome(other, jobId)).statusCode).toBe(404);
+        expect((await latestOutcome(other)).json()).toEqual({ run: null });
+      });
+
+      it('runs again after a shutdown, recording nothing for the interrupted pass', async () => {
+        const { id } = await builtIntent();
+        // The first attempt misses the criterion; the shutdown comes during the revision.
+        agentOutput = 'I am not sure.';
+        let started: () => void = () => undefined;
+        const revising = new Promise<void>((resolve) => { started = resolve; });
+        onRun = async (options) => {
+          if (stewardRuns.length !== 2) return;
+          started();
+          await holdUntil(never, options.signal);
+        };
+        const { jobId } = (await startOutcome(id)).json<IntentOutcomeRunView>();
+        await revising;
+        await worker.stop();
+        expect(jobs.get(a.orgId, jobId).state).toBe('queued');
+        expect(outcomeDecisions(a.orgId, id)).toEqual([]);
+
+        agentOutput = 'tag: praise';
+        onRun = undefined;
+        worker = startWorker('outcome-test-after-restart');
+        const ended = await waitForOutcome(id, jobId, (view) => view.state === 'completed');
+        expect(ended.outcome?.status).toBe('delivered');
+        // The new pass started over, so only its attempt is shown, not the interrupted pass's two.
+        expect(ended.progress.attempts).toEqual([expect.objectContaining({ attempt: 1, runStatus: 'completed' })]);
+        expect(outcomeDecisions(a.orgId, id)).toEqual([expect.objectContaining({ action: 'intent.outcome.delivered' })]);
+      });
     });
   });
 });

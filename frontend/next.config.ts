@@ -7,14 +7,16 @@ import path from 'node:path';
 // changing the frontend.
 const BACKEND_PORT = process.env['PROMPTSHEON_PORT'] ?? '8080';
 
-// The /api rewrite is a proxy that gives up after 30 s by default. It must
-// outlast the longest wait the browser allows any request (src/lib/api.ts):
-// an outcome, up to three runs of an agent and their verification, waits up
-// to 10 min (OUTCOME_TIMEOUT_MS). Otherwise the proxy drops the request and
-// the server, seeing its caller gone, cancels the outcome. Architect runs are
-// server-side jobs the page polls, so no request waits on one. Each request is
-// still bounded by its own, shorter browser timeout.
-const PROXY_TIMEOUT_MS = 605_000;
+// The /api rewrite is a proxy that gives up on a connection idle for 30 s by
+// default. It must outlast the longest wait the browser allows any request
+// (src/lib/api.ts): a request whose handler calls Claude waits up to 130 s
+// (MODEL_CALL_TIMEOUT_MS), and a slower answer would otherwise be dropped by
+// the proxy before the browser gives up on it. Architect runs and intent
+// outcomes are server-side jobs the page polls, so no request waits on one.
+// The timeout counts idle time, not total time: an execution event stream
+// (executionApi.stream, which no page opens today) sends no heartbeat, so it
+// is dropped only if a run goes this long between two events.
+const PROXY_TIMEOUT_MS = 135_000;
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

@@ -41,7 +41,30 @@ export interface StewardTask {
   spec: Pick<IntentSpec, 'criteria' | 'nonGoals' | 'budget'>;
   userId?: string;
   signal?: AbortSignal;
+  /** Told as each attempt's run and verification start, and as each attempt ends. */
+  onProgress?: (event: StewardProgressEvent) => void;
 }
+
+/** One attempt as it ended, without its output: what it cost and how many checks it met. */
+export interface StewardAttemptSummary {
+  attempt: number;
+  executionId: string;
+  runStatus: ExecutionTrace['status'];
+  runCostUsd: number;
+  verifyCostUsd: number;
+  /** Checks verified; zero when the run did not complete, so nothing was verified. */
+  checks: number;
+  met: number;
+}
+
+/**
+ * What the Steward reports as it goes: an attempt's run starting, its
+ * verification starting, and the attempt ending.
+ */
+export type StewardProgressEvent =
+  | { kind: 'attempt-started'; attempt: number; executionId: string }
+  | { kind: 'verify-started'; attempt: number }
+  | { kind: 'attempt-ended'; summary: StewardAttemptSummary };
 
 /** One run of the agent and its verification. */
 export interface StewardAttempt {
@@ -104,6 +127,7 @@ export class Steward {
       if (task.signal?.aborted) return end('failed', 'cancelled', last ? unmet(last) : unverified(checks), null);
 
       const executionId = `steward-${randomUUID()}`;
+      report(task, { kind: 'attempt-started', attempt, executionId });
       const trace = await this.deps.runner.execute(task.manifestHash, {
         executionId,
         inputs: task.inputs,
@@ -116,7 +140,9 @@ export class Steward {
       spent += trace.totalCost;
       const { output } = actualFromTrace(trace);
       if (trace.status !== 'completed') {
-        attempts.push({ attempt, executionId, runStatus: trace.status, output, runCostUsd: trace.totalCost, verifyCostUsd: 0, verdicts: [] });
+        const failedAttempt: StewardAttempt = { attempt, executionId, runStatus: trace.status, output, runCostUsd: trace.totalCost, verifyCostUsd: 0, verdicts: [] };
+        attempts.push(failedAttempt);
+        report(task, { kind: 'attempt-ended', summary: summaryOf(failedAttempt) });
         const failure = trace.error ?? trace.status;
         // A revision that could not finish leaves the last verified result, and what it missed, as the answer.
         if (last) return end('incomplete', `attempt ${attempt} did not complete: ${failure}`, unmet(last), last.output);
@@ -124,12 +150,14 @@ export class Steward {
       }
 
       let verifyCost = 0;
+      report(task, { kind: 'verify-started', attempt });
       const verifier = this.deps.verifierFor(task.organizationId, (costUsd) => { verifyCost += costUsd; });
       const verdicts = await Promise.all(checks.map((check) => verifyFailClosed(verifier, check, { inputs: task.inputs, output })));
       spent += verifyCost;
       verifyReserve = Math.max(verifyReserve, verifyCost);
       const record: StewardAttempt = { attempt, executionId, runStatus: trace.status, output, runCostUsd: trace.totalCost, verifyCostUsd: verifyCost, verdicts };
       attempts.push(record);
+      report(task, { kind: 'attempt-ended', summary: summaryOf(record) });
 
       const missing = unmet(record);
       if (missing.length === 0) return end('delivered', `all ${checks.length} checks verified on attempt ${attempt}`, [], output);
@@ -138,6 +166,27 @@ export class Steward {
     const last = attempts.at(-1);
     return end('incomplete', `${STEWARD_MAX_ATTEMPTS} attempts left checks unmet`, last ? unmet(last) : unverified(checks), last?.output ?? null);
   }
+}
+
+/** Tell the task's listener how far the outcome got; a listener that fails never stops the outcome. */
+function report(task: StewardTask, event: StewardProgressEvent): void {
+  try {
+    task.onProgress?.(event);
+  } catch {
+    // Progress is a view of the outcome; the outcome itself stays authoritative.
+  }
+}
+
+function summaryOf(attempt: StewardAttempt): StewardAttemptSummary {
+  return {
+    attempt: attempt.attempt,
+    executionId: attempt.executionId,
+    runStatus: attempt.runStatus,
+    runCostUsd: attempt.runCostUsd,
+    verifyCostUsd: attempt.verifyCostUsd,
+    checks: attempt.verdicts.length,
+    met: attempt.verdicts.filter((verdict) => verdict.met).length,
+  };
 }
 
 /** A check whose verification failed is not met: an outcome is delivered only on positive evidence. */

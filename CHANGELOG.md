@@ -155,6 +155,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   self-evolve and runbooks.
 
 ### Changed
+- **Breaking for API callers:** `POST /api/intents/:id/outcomes` answers
+  409 `OUTCOME_BUSY` while another outcome of the same intent is queued or
+  running. It now runs as a server-side job: send `Prefer: respond-async` to
+  get 202 with the job at once, then read it at
+  `GET /api/intents/:id/outcomes/:jobId` or cancel it at
+  `POST /api/intents/:id/outcomes/:jobId/cancel`. Without the header the
+  call still waits for the result.
 - **Breaking for CLI scripts:** `promptsheon eval gate <repoId> <trials.json>`
   now gates on the trials in the file and exits with the new code 9
   (`GATE_FAILED`) when the gate fails; it used to post a sample trial and

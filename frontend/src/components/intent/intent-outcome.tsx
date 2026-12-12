@@ -2,9 +2,9 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, XCircle } from 'lucide-react';
-import { intentApi, type CheckVerdict, type IntentOutcome, type OutcomeAttempt } from '@/lib/api';
+import { intentApi, outcomeApi, type CheckVerdict, type IntentOutcome, type OutcomeAttempt, type OutcomeRun } from '@/lib/api';
 import { getErrorMessage } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -17,6 +17,8 @@ const MAX_ATTEMPTS = 3;
 /** Largest task input the server accepts, as JSON. */
 const MAX_INPUT_BYTES = 64 * 1024;
 const ELAPSED_TICK_MS = 1_000;
+/** How often an outcome that has not ended is read again: often enough to feel live, rare enough to cost nothing. */
+const RUN_POLL_MS = 1_500;
 
 const STATUS: Record<IntentOutcome['status'], { kind: StatusKind; label: string }> = {
   delivered: { kind: 'active', label: 'Delivered' },
@@ -48,15 +50,18 @@ function withinLimit(inputs: Record<string, unknown>): Parsed {
 }
 
 function elapsedText(ms: number): string {
-  const seconds = Math.floor(ms / 1000);
+  const seconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
 /**
  * Running a task through the agent the confirmed intent was built into: the
  * Steward runs it, has every acceptance criterion and non-goal verified, and
- * revises within the intent's budget. Shows what came out, attempt by
- * attempt, with the verifier's evidence for each check.
+ * revises within the intent's budget. The task is a server-side job, so it
+ * carries on when the page is closed; reopening the page shows the intent's
+ * newest task, still going or ended, and the person who started it (or an
+ * admin) can cancel it, which stops its spending. Shows what came out,
+ * attempt by attempt, with the verifier's evidence for each check.
  */
 export function IntentOutcomeRunner({ intentId, confirmedSeq }: { intentId: string; confirmedSeq: number }) {
   const versions = useQuery({ queryKey: ['intents', 'versions', intentId], queryFn: () => intentApi.versions(intentId) });
@@ -77,47 +82,42 @@ export function IntentOutcomeRunner({ intentId, confirmedSeq }: { intentId: stri
   );
 }
 
+/** Whether the outcome may still change: it is queued, running, or paused for a person. */
+function isActive(run: OutcomeRun | null | undefined): boolean {
+  return run?.state === 'queued' || run?.state === 'running' || run?.state === 'paused';
+}
+
 function Runner({ intentId, channels, checks, budgetUsd }: { intentId: string; channels: InputChannel[]; checks: number; budgetUsd: number }) {
+  const qc = useQueryClient();
+  const runKey = React.useMemo(() => ['intents', 'outcome', intentId] as const, [intentId]);
   const [json, setJson] = React.useState('{\n  \n}');
   const [fields, setFields] = React.useState<Record<string, string>>({});
-  const [startedAt, setStartedAt] = React.useState<number | null>(null);
-  const [elapsedMs, setElapsedMs] = React.useState(0);
-  const [cancelRequested, setCancelRequested] = React.useState(false);
-  const controller = React.useRef<AbortController | null>(null);
   const formId = React.useId();
+
+  const latest = useQuery({
+    queryKey: runKey,
+    queryFn: () => outcomeApi.latest(intentId),
+    refetchInterval: (query) => (isActive(query.state.data) ? RUN_POLL_MS : false),
+  });
+  const run = latest.data ?? null;
+  const active = isActive(run);
 
   const parsed: Parsed = channels.length > 0
     ? withinLimit(Object.fromEntries(channels.map((channel) => [channel.name, fields[channel.name] ?? ''])))
     : parseJsonInputs(json);
 
-  const run = useMutation({
-    mutationFn: (inputs: Record<string, unknown>) => {
-      controller.current?.abort();
-      const current = new AbortController();
-      controller.current = current;
-      return intentApi.deliverOutcome(intentId, inputs, current.signal);
-    },
-    onSettled: () => setStartedAt(null),
+  const start = useMutation({
+    mutationFn: (inputs: Record<string, unknown>) => outcomeApi.start(intentId, inputs),
+    onSuccess: (started) => qc.setQueryData(runKey, started),
   });
-  const cancelled = run.isError && cancelRequested;
+  const cancel = useMutation({
+    mutationFn: (jobId: string) => outcomeApi.cancel(intentId, jobId),
+    onSuccess: (cancelled) => qc.setQueryData(runKey, cancelled),
+    // The outcome may have moved on (or ended) meanwhile; read it again either way.
+    onSettled: () => qc.invalidateQueries({ queryKey: runKey }),
+  });
 
-  // A task left running when the page goes away is cancelled, so the server stops spending on it.
-  React.useEffect(() => () => controller.current?.abort(), []);
-
-  React.useEffect(() => {
-    if (startedAt === null) return undefined;
-    const tick = () => setElapsedMs(Date.now() - startedAt);
-    const timer = window.setInterval(tick, ELAPSED_TICK_MS);
-    return () => window.clearInterval(timer);
-  }, [startedAt]);
-
-  const start = () => {
-    if (!parsed.ok) return;
-    setElapsedMs(0);
-    setCancelRequested(false);
-    setStartedAt(Date.now());
-    run.mutate(parsed.inputs);
-  };
+  const busy = active || start.isPending || latest.isLoading;
 
   return (
     <div className="space-y-4 text-sm">
@@ -126,17 +126,15 @@ function Runner({ intentId, channels, checks, budgetUsd }: { intentId: string; c
         aria-describedby={`${formId}-about`}
         onSubmit={(event) => {
           event.preventDefault();
-          if (run.isPending) {
-            setCancelRequested(true);
-            controller.current?.abort();
-          } else {
-            start();
-          }
+          if (!parsed.ok || busy) return;
+          cancel.reset();
+          start.mutate(parsed.inputs);
         }}
       >
         <p id={`${formId}-about`} className="text-text-muted">
           The agent runs on these inputs, then a separate verifier checks each of the {checks} acceptance criteria and non-goals against the result.
           Unmet checks are sent back for up to {MAX_ATTEMPTS} attempts, all within the intent&apos;s budget of {usd(budgetUsd)} per run.
+          The task continues on the server if you leave this page.
         </p>
         {channels.length > 0 ? (
           channels.map((channel) => {
@@ -148,7 +146,7 @@ function Runner({ intentId, channels, checks, budgetUsd }: { intentId: string; c
                   id={id}
                   rows={3}
                   value={fields[channel.name] ?? ''}
-                  disabled={run.isPending}
+                  disabled={busy}
                   aria-describedby={`${id}-help`}
                   onChange={(event) => setFields((current) => ({ ...current, [channel.name]: event.target.value }))}
                 />
@@ -165,7 +163,7 @@ function Runner({ intentId, channels, checks, budgetUsd }: { intentId: string; c
               id={`${formId}-json`}
               rows={5}
               value={json}
-              disabled={run.isPending}
+              disabled={busy}
               className="font-mono text-xs"
               aria-invalid={!parsed.ok}
               aria-describedby={`${formId}-json-error`}
@@ -175,29 +173,105 @@ function Runner({ intentId, channels, checks, budgetUsd }: { intentId: string; c
           </div>
         )}
         {channels.length > 0 && !parsed.ok ? <p role="alert" className="text-xs text-destructive">{parsed.error}</p> : null}
-        <Button type="submit" variant={run.isPending ? 'outline' : 'default'} disabled={!run.isPending && !parsed.ok}>
-          {run.isPending ? 'Cancel task' : 'Run task'}
+        <Button type="submit" disabled={busy || !parsed.ok}>
+          {start.isPending ? 'Starting…' : 'Run task'}
         </Button>
       </form>
 
-      <div aria-live="polite" className="space-y-3">
-        {run.isPending ? (
+      {start.isError ? <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-destructive">{getErrorMessage(start.error)}</p> : null}
+      {latest.isError ? <p role="alert" className="text-destructive">Unable to read the last task: {getErrorMessage(latest.error)}</p> : null}
+
+      {run ? (
+        <RunView
+          run={run}
+          cancelling={cancel.isPending}
+          cancelError={cancel.isError ? getErrorMessage(cancel.error) : null}
+          onCancel={() => cancel.mutate(run.jobId)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** An outcome as it stands: live progress and a cancel button while it goes, its result once it ended. */
+function RunView({ run, cancelling, cancelError, onCancel }: { run: OutcomeRun; cancelling: boolean; cancelError: string | null; onCancel: () => void }) {
+  return (
+    <div className="space-y-3">
+      {/* Polite, and only the one-line status: the attempts below change on every poll and would be read out again each time. */}
+      <div aria-live="polite" className="space-y-2">
+        {isActive(run) ? (
+          <RunProgressLine run={run} cancelling={cancelling} onCancel={onCancel} />
+        ) : run.state === 'cancelled' ? (
           <p className="flex flex-wrap items-center gap-2 text-text-default">
-            <StatusPill kind="pending" label="Running" />
-            Running and verifying. This can take a few minutes; cancel stops it and its spending.
-            <span aria-hidden="true" className="text-text-muted">{elapsedText(elapsedMs)} elapsed</span>
-          </p>
-        ) : null}
-        {cancelled ? (
-          <p className="flex items-center gap-2 text-text-default">
             <StatusPill kind="neutral" label="Cancelled" />
             The task was cancelled. Anything it spent before stopping is still charged.
           </p>
+        ) : run.state === 'failed' || run.state === 'timed-out' ? (
+          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-destructive">
+            The task {run.state === 'timed-out' ? 'ran out of time' : 'failed'}{run.error ? `: ${run.error}` : '.'}
+          </p>
         ) : null}
-        {run.isError && !cancelled ? <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-destructive">{getErrorMessage(run.error)}</p> : null}
-        {run.isSuccess && !run.isPending ? <OutcomeView outcome={run.data} /> : null}
+        {cancelError ? <p role="alert" className="text-destructive">{cancelError}</p> : null}
       </div>
+      {run.outcome ? <OutcomeView outcome={run.outcome} /> : <ProgressView run={run} />}
+      <details className="rounded border border-border-subtle p-3">
+        <summary className="cursor-pointer text-text-default">Inputs of this task</summary>
+        <pre tabIndex={0} className="mt-2 max-h-60 overflow-auto rounded bg-surface-2 p-3 font-mono text-xs whitespace-pre-wrap">{JSON.stringify(run.inputs, null, 2)}</pre>
+      </details>
     </div>
+  );
+}
+
+/** One line for an outcome that has not ended: what it is doing, for how long, and a way to stop it. */
+function RunProgressLine({ run, cancelling, onCancel }: { run: OutcomeRun; cancelling: boolean; onCancel: () => void }) {
+  const since = Date.parse(run.startedAt ?? run.createdAt);
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), ELAPSED_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  const { current, maxAttempts, attempts } = run.progress;
+  const activity = run.state === 'queued'
+    ? 'Waiting for a free worker'
+    : run.state === 'paused'
+      ? 'Paused for a person to decide'
+      : current === null
+        ? 'Working'
+        : `Attempt ${current.attempt} of up to ${maxAttempts}: ${current.phase === 'run' ? 'running the agent' : 'verifying the result'}`;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-text-default">
+      <StatusPill kind={run.state === 'queued' ? 'neutral' : run.state === 'paused' ? 'warning' : 'pending'} label={run.state === 'queued' ? 'Queued' : run.state === 'paused' ? 'Paused' : 'Running'} />
+      <span>{activity}.</span>
+      <span aria-hidden="true" className="text-text-muted">{elapsedText(now - since)} elapsed</span>
+      {attempts.length > 0 ? <span className="text-text-muted">{usd(run.progress.spentUsd)} spent so far</span> : null}
+      <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={cancelling}>
+        {cancelling ? 'Cancelling…' : 'Cancel task'}
+      </Button>
+      <span className="basis-full text-xs text-text-muted">This can take a few minutes, and goes on if you leave. Cancelling stops it and its spending.</span>
+    </div>
+  );
+}
+
+/** The attempts of an outcome without a result: how each that ended fared, and where to open its run. */
+function ProgressView({ run }: { run: OutcomeRun }) {
+  const { attempts } = run.progress;
+  if (attempts.length === 0) return null;
+  return (
+    <section aria-label="Task progress" className="space-y-2 rounded-lg border border-border-subtle p-4">
+      <h4 className="text-xs font-medium text-text-strong">Attempts so far</h4>
+      <ul className="space-y-2">
+        {attempts.map((attempt) => (
+          <li key={attempt.executionId} className="flex flex-wrap items-center gap-2">
+            <span className="text-text-default">
+              Attempt {attempt.attempt}: run {attempt.runStatus}
+              {attempt.checks > 0 ? `, ${attempt.met} of ${attempt.checks} checks met` : ', not verified'}
+              {` · ${usd(attempt.runCostUsd + attempt.verifyCostUsd)}`}
+            </span>
+            <Link href={`/app/executions/${encodeURIComponent(attempt.executionId)}`} className="text-xs text-brand hover:underline">Open the run</Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -13,7 +13,7 @@ import type { DurableExecutionWorker } from '../src/application/durable-executio
 import { ExecutionJobRepo } from '../src/repos/execution-job.js';
 import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
 import { RunEventRepo } from '../src/repos/run-event.js';
-import { IntentOutcomeService } from '../src/application/intent-outcome-service.js';
+import { intentOutcomeProgressData, IntentOutcomeService } from '../src/application/intent-outcome-service.js';
 import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
 import { Steward, type StewardRunTrace } from '../src/application/steward.js';
 import { CriterionVerifier } from '../src/agents/intent/criterion-verifier.js';
@@ -200,13 +200,21 @@ describe('architect', () => {
       },
     });
     queue.serveArchitectRuns({ run: (job, context) => architect.runJob(job, context) });
+    const outcomes = new IntentOutcomeService({
+      intents, builds, steward, decisions: governor, jobs: queue,
+      progress: {
+        publish: (organizationId, jobId, event) => { runEvents.append(organizationId, jobId, { type: 'progress', executionId: jobId, data: intentOutcomeProgressData(jobId, event), timestamp: AT }); },
+        read: (organizationId, jobId) => runEvents.listAfter(organizationId, jobId, 0).map((event) => event.data),
+      },
+    });
+    queue.serveIntentOutcomes({ run: (job, context) => outcomes.runJob(job, context) });
     worker = startWorker('architect-test');
     app = Fastify({ logger: false });
     registerErrorHandler(app);
     app.addHook('preHandler', async (request) => {
       if (caller) request.orgContext = caller;
     });
-    registerIntentRoutes(app, intents, builds, new IntentOutcomeService({ intents, builds, steward, decisions: governor }), architect);
+    registerIntentRoutes(app, intents, builds, outcomes, architect);
     await app.ready();
     caller = testOrgContext(a.orgId, 'editor', a.userId);
   });

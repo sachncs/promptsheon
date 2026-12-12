@@ -707,6 +707,21 @@
     {
       "file": "packages/server/src/routes/intent.ts",
       "method": "GET",
+      "path": "/api/intents/:id/outcomes/latest"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "GET",
+      "path": "/api/intents/:id/outcomes/:jobId"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "POST",
+      "path": "/api/intents/:id/outcomes/:jobId/cancel"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
+      "method": "GET",
       "path": "/api/intents"
     },
     {
@@ -1938,7 +1953,8 @@
     "packages/shared/db/migrations/104_decision_records.up.sql",
     "packages/shared/db/migrations/105_self_evolve_observer_trigger.up.sql",
     "packages/shared/db/migrations/106_redteam_runs_organization.up.sql",
-    "packages/shared/db/migrations/107_architect_jobs.up.sql"
+    "packages/shared/db/migrations/107_architect_jobs.up.sql",
+    "packages/shared/db/migrations/108_intent_outcome_jobs.up.sql"
   ],
   "frontendRoutes": [
     {

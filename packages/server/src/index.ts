@@ -95,7 +95,7 @@ import { IntentElicitationAgent } from './agents/intent/elicitation.js';
 import { IntentPlanner } from './agents/planner/intent-planner.js';
 import { IntentBuildService } from './application/intent-build-service.js';
 import { IntentService } from './application/intent-service.js';
-import { durableStewardRunner, IntentOutcomeService } from './application/intent-outcome-service.js';
+import { durableStewardRunner, intentOutcomeProgressData, IntentOutcomeService } from './application/intent-outcome-service.js';
 import { Steward } from './application/steward.js';
 import { ArchitectService, architectProgressData } from './application/architect-service.js';
 import { CRITERION_VERIFIER_CAPABILITY, CRITERION_VERIFIER_MAX_TOKENS, CriterionVerifier } from './agents/intent/criterion-verifier.js';
@@ -583,7 +583,22 @@ async function main() {
       'criterion verification',
     )),
   });
-  const intentOutcomeService = new IntentOutcomeService({ intents: intentService, builds: intentBuildService, steward, decisions: autonomy });
+  const intentOutcomeService = new IntentOutcomeService({
+    intents: intentService,
+    builds: intentBuildService,
+    steward,
+    decisions: autonomy,
+    // Outcomes are durable jobs; each attempt is journaled as a run event, so any server can show their progress.
+    jobs: durableExecution,
+    progress: {
+      publish: (organizationId, jobId, event) => sseHub.broadcast(
+        { type: 'progress', executionId: jobId, data: intentOutcomeProgressData(jobId, event), timestamp: new Date().toISOString() },
+        organizationId,
+      ),
+      read: (organizationId, jobId) => repos.runEvent.listAfter(organizationId, jobId, 0).map((event) => event.data),
+    },
+  });
+  durableExecution.serveIntentOutcomes({ run: (job, context) => intentOutcomeService.runJob(job, context) });
   // The architect evaluates a build by having the same Steward deliver each of its dev cases; no release is made.
   const architectService = new ArchitectService({
     intents: intentService,
