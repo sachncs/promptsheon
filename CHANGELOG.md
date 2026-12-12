@@ -189,6 +189,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The retention sweep no longer deletes the results, graded trials or
+  supplied trials of a run that is still running, or marks it purged; a
+  resumed suite run keeps its original start time, so one resumed near the
+  horizon could lose what it had scored. A run is swept at the first sweep
+  after it ends.
+- A release evaluation that starts afresh because a finished run recorded no
+  plan and retention deleted its results says so, instead of saying the
+  dataset gained cases.
+- When two servers race to continue a cut-short release evaluation, the loser
+  re-reads it: `409 EVALUATION_ENDED` if the winner already finished it,
+  `EVALUATION_RUNNING` while it runs, a continuation of the winner's if that
+  was cut short too, and a fresh start with `freshStartReason` if retention
+  purged it between the read and the claim (previously `409
+  EVALUATION_RUNNING`). A scheduled evaluation records the ended case as
+  skipped at no cost.
 - A run paused for a person (a drift review, or waiting for tool access)
   records the nodes it interrupted as cancelled ("execution paused") rather
   than failed, publishes no `node_failed` for them, and re-runs them on

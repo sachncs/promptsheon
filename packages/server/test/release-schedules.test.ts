@@ -327,6 +327,22 @@ describe('scheduled release evaluation and rotation', () => {
       expect(recorder.settle).toHaveBeenCalledWith('org-a', 'decision-1', { succeeded: true, costUsd: 0, outcome: { status: 'skipped', reason: expect.any(String) } });
     });
 
+    it('skips, at no cost, when another request continued the release\'s cut-short evaluation to its end first', async () => {
+      const info = vi.fn();
+      const recorder = fakeDecisions();
+      const handler = buildEvalScheduleHandler({
+        workspaces: { findOrganizationId: () => 'org-a' },
+        evaluations: { start: () => ({ kind: 'already_ended', runs: [] }) },
+        history: { findRunsByReleaseIdInOrg: () => [] },
+        alerts: { broadcast: vi.fn() },
+        decisions: recorder,
+        logger: { info, warn: vi.fn() },
+      });
+      await handler(schedule('ws-a', 'rel', 'eval'));
+      expect(info).toHaveBeenCalledWith(expect.anything(), 'scheduled evaluation skipped: another request continued the evaluation to its end');
+      expect(recorder.settle).toHaveBeenCalledWith('org-a', 'decision-1', { succeeded: true, costUsd: 0, outcome: { status: 'skipped', reason: expect.stringMatching(/already ended/) } });
+    });
+
     it('settles a stopped evaluation as unsuccessful, with what it spent before it stopped', async () => {
       const recorder = fakeDecisions();
       const handler = buildEvalScheduleHandler({

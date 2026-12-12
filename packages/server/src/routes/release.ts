@@ -450,6 +450,13 @@ export function registerReleaseRoutes(
     if (started.kind === 'already_running') {
       return reply.code(409).send({ error: { code: 'EVALUATION_RUNNING', message: 'this release is already being evaluated' } });
     }
+    if (started.kind === 'already_ended') {
+      const ended = started.runs.map((run) => `run ${run.id} on dataset ${run.datasetId} ${run.status}`).join('; ');
+      return reply.code(409).send({ error: {
+        code: 'EVALUATION_ENDED',
+        message: `another request continued this release's evaluation, and it has already ended (${ended}); evaluate again to start a new one`,
+      } });
+    }
     const log = request.log;
     const { freshStartReason } = started;
     if (freshStartReason !== undefined) {
@@ -464,7 +471,7 @@ export function registerReleaseRoutes(
   registerRouteDoc({
     method: 'post',
     path: '/api/releases/:id/evaluate',
-    summary: 'Evaluate the release by executing its own manifest on every case of its capability\'s datasets, in the background; answers 202 with the run recorded for each dataset. An evaluation a server stop cut short is continued, over its datasets\' current cases it had not scored; when it cannot be, freshStartReason says why it started afresh',
+    summary: 'Evaluate the release by executing its own manifest on every case of its capability\'s datasets, in the background; answers 202 with the run recorded for each dataset. An evaluation a server stop cut short is continued, over its datasets\' current cases it had not scored; when it cannot be, freshStartReason says why it started afresh. 409 EVALUATION_RUNNING while one runs; 409 EVALUATION_ENDED when another request continued the cut-short evaluation first and it has already ended',
     tags: ['releases'],
     params: ReleaseParamsSchema,
   });

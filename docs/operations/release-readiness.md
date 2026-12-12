@@ -104,7 +104,10 @@ Product gaps:
   its endpoint URL again. A continued release evaluation covers its datasets'
   current cases; one that cannot be continued starts again and says why
   (`freshStartReason`). A run whose results retention deleted is refused, not
-  re-charged (`retention-sweeper.test.ts`).
+  re-charged, and retention never sweeps a run still running
+  (`retention-sweeper.test.ts`). Two servers racing to continue one
+  evaluation answer with its actual state: ended, running, continued, or
+  started afresh with its reason (`release-evaluate-route.test.ts`).
 - An outcome a shutdown interrupts continues from the attempts it saved,
   within one run budget across every pass, and an Architect run or outcome
   that hits the worker's time limit is recorded once with what it spent

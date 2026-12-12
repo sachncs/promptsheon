@@ -26,7 +26,7 @@ async function seededDb(): Promise<{ db: Database.Database; evidence: EvidenceRe
   db.prepare(`INSERT INTO datasets (id, capability_id, name, description, created_at, updated_at) VALUES ('dataset-a', 'cap-a', 'A', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
   db.prepare(`INSERT INTO eval_suites (id, capability_id, name, created_by, created_at, updated_at) VALUES ('suite-a', 'cap-a', 'A', 'user-a', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
   db.prepare(`INSERT INTO system_config (key, value, updated_by) VALUES ('org.retention.days.org-a', '30', 'system')`).run();
-  db.prepare(`INSERT INTO eval_runs (id, release_id, dataset_id, scorer, started_at) VALUES ('run-old', 'release-a', 'dataset-a', 'test', '2020-01-01T00:00:00.000Z')`).run();
+  db.prepare(`INSERT INTO eval_runs (id, release_id, dataset_id, scorer, status, started_at) VALUES ('run-old', 'release-a', 'dataset-a', 'test', 'passed', '2020-01-01T00:00:00.000Z')`).run();
   db.prepare(`INSERT INTO eval_results (id, run_id, seq, actual) VALUES ('result-old', 'run-old', 1, '{}')`).run();
   db.prepare(`INSERT INTO human_review_queue (id, case_id, suite_id, submitted_at) VALUES ('review-old', 'case-a', 'suite-a', '2020-01-01T00:00:00.000Z')`).run();
   const evidence = new EvidenceRepo(db);
@@ -138,6 +138,35 @@ describe('RetentionSweeper', () => {
     expect(db.prepare(`SELECT results_purged_at FROM eval_runs WHERE id = 'run-old'`).get()).toEqual({ results_purged_at: NOW.toISOString() });
     // The runs themselves are kept.
     expect(db.prepare('SELECT COUNT(*) AS count FROM eval_suite_runs').get()).toEqual({ count: 4 });
+    db.close();
+  });
+
+  it('keeps what a running run scored, however long ago it started, and clears it at the first sweep after the run ends', async () => {
+    const { db, evidence } = await seededDb();
+    db.prepare(`INSERT INTO eval_suite_versions (id, suite_id, version, created_by) VALUES ('suite-a-v1', 'suite-a', 1, 'user-a')`).run();
+    // Both started before the horizon: a resumed suite run keeps its first start, and an eval run can outlive its start.
+    db.prepare(`INSERT INTO eval_suite_runs (id, suite_id, suite_version_id, n, k, status, started_at) VALUES ('suite-run-resumed', 'suite-a', 'suite-a-v1', 2, 1, 'running', '2020-01-01T00:00:00.000Z')`).run();
+    db.prepare(`INSERT INTO eval_suite_trial_results (id, run_id, seq, case_id, passed, weighted_score, trial_json, grader_result_json) VALUES ('t0', 'suite-run-resumed', 0, 'c', 1, 1, '{}', '{}')`).run();
+    db.prepare(`INSERT INTO eval_suite_run_supplied_trials (run_id, trials_json) VALUES ('suite-run-resumed', '[]')`).run();
+    db.prepare(`INSERT INTO eval_runs (id, release_id, dataset_id, scorer, status, started_at) VALUES ('run-long', 'release-a', 'dataset-a', 'test', 'running', '2020-01-01T00:00:00.000Z')`).run();
+    db.prepare(`INSERT INTO eval_results (id, run_id, seq, actual) VALUES ('result-long', 'run-long', 1, '{}')`).run();
+    const sweeper = new RetentionSweeper(db, { append: () => undefined }, () => NOW, evidence);
+    const count = (table: string, runId: string) => z.object({ count: z.number() }).parse(db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE run_id = ?`).get(runId)).count;
+    const purgedAt = (table: string, id: string) => db.prepare(`SELECT results_purged_at AS at FROM ${table} WHERE id = ?`).get(id);
+
+    sweeper.sweepOnce('org-a');
+    expect([count('eval_suite_trial_results', 'suite-run-resumed'), count('eval_suite_run_supplied_trials', 'suite-run-resumed'), count('eval_results', 'run-long')]).toEqual([1, 1, 1]);
+    expect(purgedAt('eval_suite_runs', 'suite-run-resumed')).toEqual({ at: null });
+    expect(purgedAt('eval_runs', 'run-long')).toEqual({ at: null });
+    // The ended run beside them was swept as before.
+    expect(purgedAt('eval_runs', 'run-old')).toEqual({ at: NOW.toISOString() });
+
+    db.prepare(`UPDATE eval_suite_runs SET status = 'interrupted' WHERE id = 'suite-run-resumed'`).run();
+    db.prepare(`UPDATE eval_runs SET status = 'passed' WHERE id = 'run-long'`).run();
+    sweeper.sweepOnce('org-a');
+    expect([count('eval_suite_trial_results', 'suite-run-resumed'), count('eval_suite_run_supplied_trials', 'suite-run-resumed'), count('eval_results', 'run-long')]).toEqual([0, 0, 0]);
+    expect(purgedAt('eval_suite_runs', 'suite-run-resumed')).toEqual({ at: NOW.toISOString() });
+    expect(purgedAt('eval_runs', 'run-long')).toEqual({ at: NOW.toISOString() });
     db.close();
   });
 

@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyMigrations, loadMigrationsFromDirectory, type OrgRole } from '@promptsheon/shared';
+import { applyMigrations, loadMigrationsFromDirectory, type EvalRun, type OrgRole } from '@promptsheon/shared';
 import { fileURLToPath } from 'node:url';
 import { ReleaseEvaluationRunner, type ReleaseEvaluationStart } from '../src/application/release-evaluation-runner.js';
 import { ReleaseService } from '../src/application/release-service.js';
@@ -92,6 +92,17 @@ describe('POST /api/releases/:id/evaluate', () => {
   it('answers 409 while the release is already being evaluated', async () => {
     await build('admin', { start: () => ({ kind: 'already_running' }) });
     expect((await evaluate()).statusCode).toBe(409);
+  });
+
+  it('answers 409, naming how each run ended, when another request continued the evaluation to its end first', async () => {
+    const ended: EvalRun = {
+      id: 'run-1', releaseId, datasetId: 'dataset-1', source: 'release', scorer: 'deterministic', score: 1, passed: 1, failed: 0, total: 1,
+      status: 'passed', startedAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:01:00.000Z', startedBy: 'u-winner', error: null,
+    };
+    await build('admin', { start: (): ReleaseEvaluationStart => ({ kind: 'already_ended', runs: [ended] }) });
+    const response = await evaluate();
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: { code: 'EVALUATION_ENDED', message: expect.stringMatching(/already ended \(run run-1 on dataset dataset-1 passed\)/) } });
   });
 
   it('answers 422 for a release whose capability datasets have no cases, before running anything', async () => {

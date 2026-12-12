@@ -21,6 +21,17 @@ const SUITE_RUN_ORG_SCOPE = `JOIN eval_suites es ON es.id = sr.suite_id
   JOIN projects p ON p.id = c.project_id
   JOIN workspaces w ON w.id = p.workspace_id`;
 
+/**
+ * Which runs (`er` or `sr`) the sweep may clear the results of: those started
+ * before the cutoff (bound first) in the organization (bound second) that are
+ * not running. A run keeps the `started_at` it began with when resumed, and a
+ * long run outlives its start, so the horizon alone would delete what a
+ * running run scored or is reading and mark it purged mid-run. A running run
+ * is cleared at the first sweep after it ends (an abandoned one is ended
+ * interrupted by the stale-run reconciler first).
+ */
+const sweepableRun = (alias: 'er' | 'sr') => `${alias}.started_at < ? AND w.org_id = ? AND ${alias}.status <> 'running'`;
+
 interface SweepResult {
   table: string;
   deletedRows: number;
@@ -47,7 +58,8 @@ interface AuditAppender {
  * graded trials and the trials callers supplied to suite runs, and
  * human-review decided entries are cleared per workspace at the
  * configured horizon; the workspace boundary is the closest scoped
- * identifier the eval tables carry. The runs themselves are kept,
+ * identifier the eval tables carry. A run still running keeps its
+ * results until it ends, whenever it started. The runs themselves are kept,
  * each marked with when its results went (`results_purged_at`), so
  * an interrupted run is never resumed as if it had scored nothing.
  *
@@ -150,13 +162,13 @@ export class RetentionSweeper {
             `UPDATE eval_runs SET results_purged_at = ?
              WHERE results_purged_at IS NULL
                AND EXISTS (SELECT 1 FROM eval_results res WHERE res.run_id = eval_runs.id)
-               AND EXISTS (SELECT 1 FROM eval_runs er ${EVAL_RUN_ORG_SCOPE} WHERE er.id = eval_runs.id AND er.started_at < ? AND w.org_id = ?)`,
+               AND EXISTS (SELECT 1 FROM eval_runs er ${EVAL_RUN_ORG_SCOPE} WHERE er.id = eval_runs.id AND ${sweepableRun('er')})`,
           )
           .run(now, cutoff, currentOrgId);
         const evalResults = this.db
           .prepare(
             `DELETE FROM eval_results
-             WHERE EXISTS (SELECT 1 FROM eval_runs er ${EVAL_RUN_ORG_SCOPE} WHERE er.id = eval_results.run_id AND er.started_at < ? AND w.org_id = ?)`,
+             WHERE EXISTS (SELECT 1 FROM eval_runs er ${EVAL_RUN_ORG_SCOPE} WHERE er.id = eval_results.run_id AND ${sweepableRun('er')})`,
           )
           .run(cutoff, currentOrgId);
         if (evalResults.changes > 0) {
@@ -168,13 +180,13 @@ export class RetentionSweeper {
             `UPDATE eval_suite_runs SET results_purged_at = ?
              WHERE results_purged_at IS NULL
                AND EXISTS (SELECT 1 FROM eval_suite_trial_results t WHERE t.run_id = eval_suite_runs.id)
-               AND EXISTS (SELECT 1 FROM eval_suite_runs sr ${SUITE_RUN_ORG_SCOPE} WHERE sr.id = eval_suite_runs.id AND sr.started_at < ? AND w.org_id = ?)`,
+               AND EXISTS (SELECT 1 FROM eval_suite_runs sr ${SUITE_RUN_ORG_SCOPE} WHERE sr.id = eval_suite_runs.id AND ${sweepableRun('sr')})`,
           )
           .run(now, cutoff, currentOrgId);
         const trialResults = this.db
           .prepare(
             `DELETE FROM eval_suite_trial_results
-             WHERE EXISTS (SELECT 1 FROM eval_suite_runs sr ${SUITE_RUN_ORG_SCOPE} WHERE sr.id = eval_suite_trial_results.run_id AND sr.started_at < ? AND w.org_id = ?)`,
+             WHERE EXISTS (SELECT 1 FROM eval_suite_runs sr ${SUITE_RUN_ORG_SCOPE} WHERE sr.id = eval_suite_trial_results.run_id AND ${sweepableRun('sr')})`,
           )
           .run(cutoff, currentOrgId);
         if (trialResults.changes > 0) {
@@ -184,7 +196,7 @@ export class RetentionSweeper {
         const suppliedTrials = this.db
           .prepare(
             `DELETE FROM eval_suite_run_supplied_trials
-             WHERE EXISTS (SELECT 1 FROM eval_suite_runs sr ${SUITE_RUN_ORG_SCOPE} WHERE sr.id = eval_suite_run_supplied_trials.run_id AND sr.started_at < ? AND w.org_id = ?)`,
+             WHERE EXISTS (SELECT 1 FROM eval_suite_runs sr ${SUITE_RUN_ORG_SCOPE} WHERE sr.id = eval_suite_run_supplied_trials.run_id AND ${sweepableRun('sr')})`,
           )
           .run(cutoff, currentOrgId);
         if (suppliedTrials.changes > 0) {

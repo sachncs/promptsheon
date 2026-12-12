@@ -15,6 +15,9 @@ import {
 /** Scorer used when the manifest declares none; needs no judge model. */
 const DEFAULT_SCORER = 'deterministic';
 
+/** Why a finished run with no recorded plan no longer says which cases it covered. */
+const FINISHED_RESULTS_PURGED_REASON = 'the retention sweep deleted the results it recorded, so which cases it scored is no longer known';
+
 /**
  * Raised when a release cannot be evaluated until an operator fixes its setup.
  * `costUsd` is what its executions spent before it failed (0 when nothing ran).
@@ -131,7 +134,19 @@ export interface ReleaseManifestExecutor {
 export type ReleaseEvaluationOutcome =
   | { kind: 'completed'; runs: EvalRun[]; costUsd: number }
   | { kind: 'stopped'; runs: EvalRun[]; costUsd: number }
-  | { kind: 'already_running' };
+  | { kind: 'already_running' }
+  | ReleaseEvaluationAlreadyEnded;
+
+/**
+ * The cut-short evaluation a request set out to continue was continued by
+ * another request (another server) in the meantime, and that has already
+ * ended: `runs` are the release's latest evaluation as it ended. Nothing ran
+ * and nothing was spent for this request.
+ */
+export interface ReleaseEvaluationAlreadyEnded {
+  kind: 'already_ended';
+  runs: EvalRun[];
+}
 
 /**
  * A started evaluation, with the run it recorded for each dataset, whose
@@ -142,7 +157,8 @@ export type ReleaseEvaluationOutcome =
  */
 export type ReleaseEvaluationStart =
   | { kind: 'started'; runs: EvalRun[]; done: Promise<ReleaseEvaluationOutcome>; freshStartReason?: string }
-  | { kind: 'already_running' };
+  | { kind: 'already_running' }
+  | ReleaseEvaluationAlreadyEnded;
 
 /** The key a release's evaluation works under in {@link BackgroundEvalRuns}. */
 export function releaseEvaluationKey(releaseId: string): string {
@@ -175,6 +191,16 @@ interface ContinuedDataset {
 type Continuation =
   | { kind: 'continue'; datasets: ContinuedDataset[] }
   | { kind: 'fresh'; reason?: string };
+
+/**
+ * How many times one request claims the release before it answers
+ * `already_running`. A claim that continues an interrupted evaluation can be
+ * refused because the evaluation changed since it was read (another server
+ * continued it, or the retention sweep purged it); the request reads it again
+ * and claims what it finds. Each further refusal means another server won a
+ * further race, so a small bound suffices.
+ */
+const MAX_CLAIMS = 3;
 
 /** Statuses every run of an evaluation that can be continued has: it scored its dataset, or was cut short. */
 const CONTINUABLE_STATUSES: ReadonlySet<EvalRun['status']> = new Set(['passed', 'failed', 'interrupted']);
@@ -221,7 +247,9 @@ export class ReleaseEvaluationRunner {
    * background and `done` settles when every dataset's run has ended. When
    * the release's latest evaluation was interrupted and can be continued
    * (see {@link continuation}), its interrupted runs are continued instead:
-   * a run is recorded for each, and only their cases left run. It
+   * a run is recorded for each, and only their cases left run. When another
+   * server continued that evaluation first, it answers with what the
+   * evaluation is now (see {@link afterRefusedContinuation}). `done`
    * rejects with {@link ReleaseEvaluationMisconfiguredError} when a dataset
    * could not be scored at all.
    *
@@ -242,31 +270,24 @@ export class ReleaseEvaluationRunner {
 
     const key = releaseEvaluationKey(releaseId);
     const staleBefore = new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString();
-    const continuation = this.continuation(releaseId, organizationId, plan, scorer);
-    const continued = continuation.kind === 'continue' ? continuation.datasets : null;
-    let runs: EvalRun[] | null;
-    try {
-      runs = this.background.claim(key, organizationId, () => (continued && this.resumes
-        ? this.resumes.resumeReleaseRuns({
-          releaseId,
-          runIds: continued.map(({ run }) => run.id),
-          startedBy: startedBy ?? null,
-          staleBefore,
-          plannedCaseIds: Object.fromEntries(continued.map(({ run, remainder }) => [run.id, remainder.plannedCaseIds])),
-        }, organizationId)
-        : this.store.startReleaseRuns({
-          releaseId,
-          datasetIds: plan.map(({ dataset }) => dataset.id),
-          scorer,
-          startedBy: startedBy ?? null,
-          staleBefore,
-          plannedCaseIds: Object.fromEntries(plan.map(({ dataset, cases }) => [dataset.id, cases.map((testCase) => testCase.id)])),
-        }, organizationId)));
-    } catch (error) {
-      if (error instanceof EvalRunAlreadyActiveError) return { kind: 'already_running' };
-      throw error;
+    let continuation = this.continuation(releaseId, organizationId, plan, scorer);
+    let runs: EvalRun[] | null = null;
+    for (let claims = 1; ; claims++) {
+      const next = continuation;
+      try {
+        runs = this.background.claim(key, organizationId, () => this.record(releaseId, organizationId, plan, scorer, next, startedBy ?? null, staleBefore));
+      } catch (error) {
+        if (error instanceof EvalRunAlreadyActiveError) return { kind: 'already_running' };
+        throw error;
+      }
+      if (runs) break;
+      // A fresh start is refused only while a live server evaluates the release.
+      if (next.kind !== 'continue' || claims >= MAX_CLAIMS) return { kind: 'already_running' };
+      const reread = this.afterRefusedContinuation(releaseId, organizationId, plan, scorer);
+      if (reread.kind !== 'claim') return reread.answer;
+      continuation = reread.continuation;
     }
-    if (!runs) return { kind: 'already_running' };
+    const continued = continuation.kind === 'continue' ? continuation.datasets : null;
     const claimed = runs;
     const steps = continued
       ? continued.map(({ dataset, remainder }, index): DatasetStep => ({ dataset, cases: remainder.cases, prior: remainder, run: claimed[index]! }))
@@ -284,6 +305,66 @@ export class ReleaseEvaluationRunner {
   }
 
   /**
+   * Records the evaluation's runs as `continuation` decides: the interrupted
+   * runs continued, or a run per dataset of `plan`. Null when refused (see
+   * {@link ReleaseEvaluationResumeStore.resumeReleaseRuns} and
+   * {@link ReleaseEvaluationStore.startReleaseRuns}).
+   */
+  private record(
+    releaseId: string,
+    organizationId: string,
+    plan: readonly PlannedDataset[],
+    scorer: string,
+    continuation: Continuation,
+    startedBy: string | null,
+    staleBefore: string,
+  ): EvalRun[] | null {
+    if (continuation.kind === 'continue' && this.resumes) {
+      return this.resumes.resumeReleaseRuns({
+        releaseId,
+        runIds: continuation.datasets.map(({ run }) => run.id),
+        startedBy,
+        staleBefore,
+        plannedCaseIds: Object.fromEntries(continuation.datasets.map(({ run, remainder }) => [run.id, remainder.plannedCaseIds])),
+      }, organizationId);
+    }
+    return this.store.startReleaseRuns({
+      releaseId,
+      datasetIds: plan.map(({ dataset }) => dataset.id),
+      scorer,
+      startedBy,
+      staleBefore,
+      plannedCaseIds: Object.fromEntries(plan.map(({ dataset, cases }) => [dataset.id, cases.map((testCase) => testCase.id)])),
+    }, organizationId);
+  }
+
+  /**
+   * What a request does once its claim to continue the release's latest
+   * evaluation was refused, the evaluation having changed since it was read:
+   * reads it again and answers with its actual state. Still running (another
+   * server continued it): `already_running`. Ended with nothing left
+   * interrupted (another server continued it to its end): `already_ended`,
+   * with its runs. Otherwise the request claims again over what it read: the
+   * evaluation's new remainder when it was cut short again, or a fresh start,
+   * with its reason, when it can no longer be continued (say, the retention
+   * sweep purged what it scored).
+   */
+  private afterRefusedContinuation(
+    releaseId: string,
+    organizationId: string,
+    plan: readonly PlannedDataset[],
+    scorer: string,
+  ): { kind: 'claim'; continuation: Continuation } | { kind: 'answer'; answer: ReleaseEvaluationStart } {
+    const runs = this.resumes?.latestReleaseEvaluationInOrg(releaseId, organizationId) ?? [];
+    if (runs.some((run) => run.status === 'running')) return { kind: 'answer', answer: { kind: 'already_running' } };
+    const continuation = this.continuation(releaseId, organizationId, plan, scorer, runs);
+    if (continuation.kind === 'fresh' && continuation.reason === undefined && runs.length > 0) {
+      return { kind: 'answer', answer: { kind: 'already_ended', runs } };
+    }
+    return { kind: 'claim', continuation };
+  }
+
+  /**
    * The interrupted runs of the release's latest evaluation to continue, or
    * why a new evaluation starts instead. It is continued only when it was cut
    * short (a run is interrupted) and nothing else went wrong (every other run
@@ -294,10 +375,16 @@ export class ReleaseEvaluationRunner {
    * since included. A run that finished is not scored again, so the
    * evaluation starts afresh when its dataset gained a case it did not score.
    */
-  private continuation(releaseId: string, organizationId: string, plan: readonly PlannedDataset[], scorer: string): Continuation {
+  private continuation(
+    releaseId: string,
+    organizationId: string,
+    plan: readonly PlannedDataset[],
+    scorer: string,
+    latest?: readonly EvalRun[],
+  ): Continuation {
     const resumes = this.resumes;
     if (!resumes) return { kind: 'fresh' };
-    const runs = resumes.latestReleaseEvaluationInOrg(releaseId, organizationId);
+    const runs = latest ?? resumes.latestReleaseEvaluationInOrg(releaseId, organizationId);
     if (!runs.some((run) => run.status === 'interrupted')) return { kind: 'fresh' };
     const ended = runs.find((run) => !CONTINUABLE_STATUSES.has(run.status));
     if (ended) return { kind: 'fresh', reason: `its run ${ended.id} on dataset ${ended.datasetId} ended ${ended.status}` };
@@ -313,7 +400,12 @@ export class ReleaseEvaluationRunner {
       if (!step) continue;
       if (run.status !== 'interrupted') {
         // A finished run is not scored again, so a case added to its dataset since would never be scored.
-        const covered = new Set(resumes.plannedCaseIds(run.id) ?? resumes.findResultsByRunId(run.id).flatMap((result) => (result.caseId === null ? [] : [result.caseId])));
+        const planned = resumes.plannedCaseIds(run.id);
+        // With no plan its results say what it scored; once retention deleted them, nothing does.
+        if (planned === null && run.resultsPurgedAt !== undefined) {
+          return { kind: 'fresh', reason: `its finished run ${run.id} on dataset ${run.datasetId} recorded no plan and ${FINISHED_RESULTS_PURGED_REASON}` };
+        }
+        const covered = new Set(planned ?? resumes.findResultsByRunId(run.id).flatMap((result) => (result.caseId === null ? [] : [result.caseId])));
         const unscored = step.cases.find((testCase) => !covered.has(testCase.id));
         if (unscored) return { kind: 'fresh', reason: `dataset ${run.datasetId} has cases its finished run ${run.id} did not score, such as case ${unscored.id}` };
         continue;

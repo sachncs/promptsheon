@@ -93,6 +93,11 @@ export function buildEvalScheduleHandler(deps: EvalScheduleDeps): ScheduleHandle
       deps.logger.info({ scheduleId: schedule.id, releaseId: schedule.releaseId }, 'scheduled evaluation skipped: one is already running');
       return;
     }
+    if (outcome.kind === 'already_ended') {
+      settle(true, 0, { status: 'skipped', reason: 'another request continued the release\'s cut-short evaluation, and it has already ended' });
+      deps.logger.info({ scheduleId: schedule.id, releaseId: schedule.releaseId }, 'scheduled evaluation skipped: another request continued the evaluation to its end');
+      return;
+    }
     // A stopped evaluation (cancelled, or cut short by shutdown) spent what it spent but did not succeed.
     settle(outcome.kind === 'completed', outcome.costUsd, { status: outcome.kind, runs: outcome.runs.map((run) => ({ id: run.id, status: run.status, score: run.score })) });
     deps.logger.info({
