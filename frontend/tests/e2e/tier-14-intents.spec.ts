@@ -31,7 +31,12 @@ test.describe('tier 14: intents', () => {
     await clearClientState(page);
     await seedSession(page, admin);
     await page.goto('/app');
-    await page.getByRole('button', { name: 'Build' }).click();
+    // A click that lands before hydration does nothing, so retry until the group is open.
+    const build = page.getByRole('button', { name: 'Build' });
+    await expect(async () => {
+      if ((await build.getAttribute('aria-expanded')) !== 'true') await build.click();
+      await expect(build).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+    }).toPass();
     await page.getByRole('link', { name: 'Intents' }).click();
     await expect(page).toHaveURL(/\/app\/intents$/);
 
