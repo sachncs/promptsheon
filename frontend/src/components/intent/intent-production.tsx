@@ -36,6 +36,8 @@ export function IntentProduction({ intentId, confirmedSeq }: { intentId: string;
   return <BuildInProduction intentId={intentId} build={build} />;
 }
 
+// Each section is named with aria-label rather than aria-labelledby: Firefox's
+// content process crashes when axe inspects a <section> named by aria-labelledby.
 function BuildInProduction({ intentId, build }: { intentId: string; build: IntentBuildView }) {
   const qc = useQueryClient();
   const releases = useQuery({ queryKey: ['releases', 'capability', build.capabilityId], queryFn: () => releaseApi.list(build.capabilityId).then((r) => r.data) });
@@ -50,8 +52,8 @@ function BuildInProduction({ intentId, build }: { intentId: string; build: Inten
 
   return (
     <div className="space-y-5 text-sm">
-      <section aria-labelledby="production-releases" className="space-y-2">
-        <h3 id="production-releases" className="font-medium text-text-strong">Releases of capability version {build.version}</h3>
+      <section aria-label={`Releases of capability version ${build.version}`} className="space-y-2">
+        <h3 className="font-medium text-text-strong">Releases of capability version {build.version}</h3>
         {releases.isError ? <QueryError message={releases.error} onRetry={() => void releases.refetch()} /> : null}
         {build.releases.length === 0 ? (
           <p className="text-text-muted">Not released. A release is drafted, reviewed and approved by two people other than its maker, then rolled out as a canary before it serves all traffic.</p>
@@ -78,8 +80,8 @@ function BuildInProduction({ intentId, build }: { intentId: string; build: Inten
         />
       </section>
 
-      <section aria-labelledby="production-runs" className="space-y-2">
-        <h3 id="production-runs" className="font-medium text-text-strong">Runs</h3>
+      <section aria-label="Runs" className="space-y-2">
+        <h3 className="font-medium text-text-strong">Runs</h3>
         {runs.isError ? <QueryError message={runs.error} onRetry={() => void runs.refetch()} /> : null}
         {runs.data?.total === 0 ? <p className="text-text-muted">No run of this build has been recorded yet.</p> : null}
         {runs.data && runs.data.total > 0 ? (
@@ -101,8 +103,8 @@ function BuildInProduction({ intentId, build }: { intentId: string; build: Inten
         ) : null}
       </section>
 
-      <section aria-labelledby="production-decisions" className="space-y-2">
-        <h3 id="production-decisions" className="font-medium text-text-strong">What the observer and the platform decided</h3>
+      <section aria-label="What the observer and the platform decided" className="space-y-2">
+        <h3 className="font-medium text-text-strong">What the observer and the platform decided</h3>
         {decisions.isError ? <QueryError message={decisions.error} onRetry={() => void decisions.refetch()} /> : null}
         {decisions.data?.length === 0 ? <p className="text-text-muted">No decision about this capability has been recorded yet: the observer has not mined its failures, and nothing was released or rolled back on its own.</p> : null}
         {decisions.data && decisions.data.length > 0 ? (

@@ -50,8 +50,8 @@ export function AccessRequests() {
       {requests.data?.length === 0 ? <p className="text-sm text-text-muted">No agent built from an intent has asked for access yet.</p> : null}
       {requests.data && requests.data.length > 0 ? (
         <div className="space-y-5 text-sm">
-          <section aria-labelledby="access-waiting">
-            <h3 id="access-waiting" className="font-medium text-text-strong">Waiting for a decision ({pending.length})</h3>
+          <section aria-label="Waiting for a decision">
+            <h3 className="font-medium text-text-strong">Waiting for a decision ({pending.length})</h3>
             {pending.length === 0 ? <p className="mt-1 text-text-muted">Nothing is waiting.</p> : (
               <ul className="mt-2 space-y-2">
                 {pending.map((request) => (
@@ -63,8 +63,8 @@ export function AccessRequests() {
               </ul>
             )}
           </section>
-          <section aria-labelledby="access-decided">
-            <h3 id="access-decided" className="font-medium text-text-strong">Decided ({decided.length})</h3>
+          <section aria-label="Decided">
+            <h3 className="font-medium text-text-strong">Decided ({decided.length})</h3>
             {decided.length === 0 ? <p className="mt-1 text-text-muted">Nothing has been decided yet.</p> : (
               <ul className="mt-2 space-y-2">
                 {decided.map((request) => {
