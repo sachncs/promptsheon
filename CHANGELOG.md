@@ -226,6 +226,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A node's tool calls, kept in its checkpoint for a resumed review, are sealed
+  with the vault key instead of kept in plain text, and erased once the
+  verdict is marked and once the run ends for good (completed, failed,
+  cancelled or timed out; a partially completed run can still resume). With
+  the key unavailable the review counts as failed. Migration 124 removes
+  plain-text calls from ended runs and marks those in runs that may still
+  resume, so their reviews fail rather than pass with nothing to check.
 - The firewall sidecar and the restore drill migrate with the validated
   `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` instead of a fixed two-minute wait,
   refusing a bad value before opening a database. The firewall sidecar

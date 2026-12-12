@@ -324,7 +324,7 @@ async function main() {
   for (const tool of [...createBuiltinToolAdapters(), ...createKnowledgeToolAdapters(knowledgeService), ...platformTools]) toolRegistry.register(tool);
   const chaosConfig = buildChaosConfig(config);
   const secretMarkers = serverSecretMarkers(config);
-  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy, evidence: evidenceSink, canaryStrings: secretMarkers, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
+  const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy, evidence: evidenceSink, canaryStrings: secretMarkers, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log, toolCallSealer: repos.vault });
   // Campaigns whose server stopped can never finish; say so instead of leaving them running. Campaigns other live
   // servers run keep beating and are kept, so this runs at startup and then every beat.
   const interruptStaleCampaigns = (): void => {

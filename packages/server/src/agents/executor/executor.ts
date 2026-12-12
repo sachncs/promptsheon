@@ -21,7 +21,8 @@ import { ChaosConfig, ChaosFailureError } from '../../hardening/chaos.js';
 import { SpendGate, estimateCallCostUsd, promptUsageOfCompletion, promptUsageOfStrands, type CostLimitConfig, type PromptTokenUsage, type SpendHold } from '../../hardening/cost-caps.js';
 import { findRedTeamMatches } from '../../hardening/redteam.js';
 import { CircuitBreaker, ConcurrencyLimiter } from '../../application/execution-resilience.js';
-import type { AgentPermissions, AttemptSpend, CheckpointPort, ModelAdapter, ToolAdapter, ToolAuthorizer, ToolPolicy, ToolRegistry } from '../../application/execution-ports.js';
+import { REVIEW_TOOL_CALLS_KEY, type AgentPermissions, type AttemptSpend, type CheckpointPort, type ModelAdapter, type ToolAdapter, type ToolAuthorizer, type ToolPolicy, type ToolRegistry } from '../../application/execution-ports.js';
+import type { SecretSealer } from '../../application/playground-tasks.js';
 import type { EvidenceRecorder } from '../../observability/evidence-sink.js';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import { hashTelemetry } from '../../observability/redaction.js';
@@ -127,18 +128,29 @@ const TOOL_JOURNAL_PREFIX = 'tool:';
 const REVIEWED_MARK = 'reviewed';
 
 /**
- * Metadata key of a completed node checkpoint holding the tool calls the node
- * made, saved when the run has a reviewer and kept until the node's review is
- * marked, so a resumed run reviews the node with the same trajectory a live
- * review saw. The tool journal cannot stand in: it keeps only a hash of each
- * call's arguments, and keeps calls from attempts of the node that later failed.
+ * Metadata key ({@link REVIEW_TOOL_CALLS_KEY}) of a completed node checkpoint
+ * holding the tool calls the node made, saved when the run has a reviewer and
+ * kept until the node's review is marked, so a resumed run reviews the node
+ * with the same trajectory a live review saw. The tool journal cannot stand
+ * in: it keeps only a hash of each call's arguments, and keeps calls from
+ * attempts of the node that later failed.
+ *
+ * Arguments and results may hold personal data or secrets, so the calls are
+ * kept sealed by the executor's `toolCallSealer`: the value is a sealed JSON
+ * array, or null when the node made calls that could not be sealed (no
+ * sealer, or no vault key to seal with), so a resumed review of it fails
+ * rather than pass the node on calls it never saw.
  */
-const REVIEWED_TOOL_CALLS = 'toolCalls';
+const REVIEWED_TOOL_CALLS = REVIEW_TOOL_CALLS_KEY;
 
-/** A node's tool calls as saved under {@link REVIEWED_TOOL_CALLS}: JSON, so a result of `undefined` is absent. */
+/** A node's tool calls as sealed under {@link REVIEWED_TOOL_CALLS}: JSON, so a result of `undefined` is absent. */
 const SavedToolCallsSchema = z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()), result: z.unknown().optional() }));
 
-/** Raised when a completed checkpoint's saved tool calls cannot be read; the node's review counts as failed. */
+/**
+ * Raised when a completed checkpoint's saved tool calls cannot be read (they
+ * were not sealed, the vault key that sealed them is gone, or they were
+ * altered); the node's review counts as failed.
+ */
 class SavedToolCallsUnreadableError extends Error {
   constructor(nodeId: string, options?: ErrorOptions) {
     super(`saved tool calls of node ${nodeId} cannot be read`, options);
@@ -147,15 +159,36 @@ class SavedToolCallsUnreadableError extends Error {
 }
 
 /**
- * The tool calls a replayed node made, from its completed checkpoint's
- * metadata: none when the checkpoint saved none. Throws
- * {@link SavedToolCallsUnreadableError} when what it saved is malformed, so a
- * review never passes a node on a trajectory it could not read.
+ * The value saved under {@link REVIEWED_TOOL_CALLS} for a node that made
+ * `trajectory`: the calls sealed as JSON, or null when they cannot be sealed.
  */
-function savedToolCalls(nodeId: string, metadata: Record<string, unknown> | undefined): ToolCallRecord[] {
+function sealToolCalls(trajectory: readonly ToolCallRecord[], sealer: SecretSealer | undefined): string | null {
+  if (!sealer) return null;
+  try {
+    return sealer.seal(JSON.stringify(trajectory));
+  } catch {
+    // No vault key to seal with: keep nothing readable, so the resumed review fails closed.
+    return null;
+  }
+}
+
+/**
+ * The tool calls a replayed node made, unsealed from its completed
+ * checkpoint's metadata: none when the checkpoint saved none. Throws
+ * {@link SavedToolCallsUnreadableError} when what it saved cannot be unsealed
+ * or is malformed, so a review never passes a node on a trajectory it could not read.
+ */
+function savedToolCalls(nodeId: string, metadata: Record<string, unknown> | undefined, sealer: SecretSealer | undefined): ToolCallRecord[] {
   const saved = metadata?.[REVIEWED_TOOL_CALLS];
   if (saved === undefined) return [];
-  const parsed = SavedToolCallsSchema.safeParse(saved);
+  if (typeof saved !== 'string' || !sealer) throw new SavedToolCallsUnreadableError(nodeId);
+  let calls: unknown;
+  try {
+    calls = JSON.parse(sealer.unseal(saved));
+  } catch (error) {
+    throw new SavedToolCallsUnreadableError(nodeId, { cause: error });
+  }
+  const parsed = SavedToolCallsSchema.safeParse(calls);
   if (!parsed.success) throw new SavedToolCallsUnreadableError(nodeId, { cause: parsed.error });
   return parsed.data;
 }
@@ -352,10 +385,13 @@ export interface ExecuteOptions {
    * completed while the run was stopping, or whose review failed or was cut
    * off) before that node's dependents start; branches that do not depend on
    * it proceed meanwhile. Such a review takes a concurrency slot as a node
-   * does, and sees the tool calls the node made, saved in its checkpoint
-   * until its verdict is marked. A replayed node whose checkpoint saved none
-   * (written before tool calls were saved, or by an attempt with no reviewer)
-   * is reviewed with none.
+   * does, and sees the tool calls the node made, saved sealed in its
+   * checkpoint until its verdict is marked or the run's job ends. A replayed
+   * node whose checkpoint saved none (written before tool calls were saved,
+   * or by an attempt with no reviewer) is reviewed with none. Calls that
+   * cannot be unsealed (no sealer, or the vault key that sealed them is gone)
+   * fail the review, which, as any failed review, leaves the node unmarked
+   * and lets its dependents run.
    */
   reviewNode?: (review: NodeReview, signal: AbortSignal) => Promise<string | undefined>;
   /**
@@ -452,6 +488,13 @@ export class ManifestGraphExecutor {
       evidence?: EvidenceRecorder;
       /** Secrets that must never appear in tool arguments, in addition to each node's system prompt. */
       canaryStrings?: readonly string[];
+      /**
+       * Seals the tool calls a reviewed node made while its checkpoint keeps
+       * them for a resumed review (the vault, as for playground keys).
+       * Without one the calls are not kept, and a resumed review of such a
+       * node fails.
+       */
+      toolCallSealer?: SecretSealer;
       /** Receives a warning when a tool result is flagged as a prompt-injection attempt. */
       logger?: { warn(obj: object, msg: string): void };
       /** Overrides provider model construction for the Strands path (tests point it at recorded Claude exchanges). */
@@ -567,7 +610,7 @@ export class ManifestGraphExecutor {
       let reason: string | undefined;
       try {
         // A node this attempt ran has its trajectory on the trace; a replayed one only in its checkpoint.
-        const toolCalls = result.toolCalls ?? savedToolCalls(node.id, completedMetadata.get(node.id));
+        const toolCalls = result.toolCalls ?? savedToolCalls(node.id, completedMetadata.get(node.id), this.deps.toolCallSealer);
         reason = await options.reviewNode({ nodeId: node.id, output: result.output, toolCalls }, runSignal);
       } catch (error) {
         // A review the run's stop cut off did not fail; it runs again on resume.
@@ -1024,8 +1067,8 @@ export class ManifestGraphExecutor {
         const completedStep = {
           totalTokens, latencyMs, costUsd: cost,
           ...(taint.tainted ? { tainted: true } : {}),
-          // Saved only for a review to read: a run nobody reviews keeps no tool arguments here.
-          ...(options.reviewNode && trajectory.length > 0 ? { [REVIEWED_TOOL_CALLS]: trajectory } : {}),
+          // Saved, sealed, only for a review to read: a run nobody reviews keeps no tool arguments here.
+          ...(options.reviewNode && trajectory.length > 0 ? { [REVIEWED_TOOL_CALLS]: sealToolCalls(trajectory, this.deps.toolCallSealer) } : {}),
         };
         await options.checkpoints?.save({
           executionId: options.executionId,

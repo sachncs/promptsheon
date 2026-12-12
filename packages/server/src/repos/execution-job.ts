@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { assertExecutionTransition, isTerminalExecutionState, type ExecutionState } from '@promptsheon/shared';
 import { NotFoundError } from '@promptsheon/shared';
+import { REVIEW_TOOL_CALLS_KEY } from '../application/execution-ports.js';
 
 /**
  * How a manifest-run job runs its manifest: the content hash, the release
@@ -112,6 +113,9 @@ export interface ModelTaskRun {
  * they outlive the run only as long as a restart could still need them.
  */
 export const MODEL_TASK_SEALED_PATHS = ['$.target.sealedApiKey', '$.target.sealedBaseUrl'] as const;
+
+/** JSON path of a node checkpoint's sealed tool calls; see {@link ExecutionJobRepo.eraseEndedRunToolCalls}. */
+const TOOL_CALLS_PATH = `$.${REVIEW_TOOL_CALLS_KEY}`;
 
 /** Where a model task's input keeps the plain-text origin and path of a caller's endpoint. */
 const MODEL_TASK_BASE_URL_PATH = '$.target.baseUrl';
@@ -618,7 +622,10 @@ export class ExecutionJobRepo {
           WHERE job_id = ? AND ended_at IS NULL
         `).run(now, outcome, fields.error ?? null, id);
       }
-      if (isTerminalExecutionState(to)) this.eraseEndedModelTaskKey(organizationId, id);
+      if (isTerminalExecutionState(to)) {
+        this.eraseEndedModelTaskKey(organizationId, id);
+        this.eraseEndedRunToolCalls(organizationId, id);
+      }
       const job = this.get(organizationId, id);
       fields.afterTransition?.(job);
       return job;
@@ -641,6 +648,25 @@ export class ExecutionJobRepo {
       WHERE organization_id = ? AND id = ? AND kind = 'model-task' AND state NOT IN ('queued', 'running', 'paused')
         AND ${MODEL_TASK_INPUT_HAS_SECRET}
     `).run(...SCRUB_MODEL_TASK_INPUT_PARAMS.set, organizationId, id, ...SCRUB_MODEL_TASK_INPUT_PARAMS.where).changes === 1;
+  }
+
+  /**
+   * Erase the sealed tool calls (arguments and results) that the
+   * organization's job keeps in its node checkpoints under
+   * {@link REVIEW_TOOL_CALLS_KEY} for a resumed review, once the job is in a
+   * terminal state: no resume can review them any more. A job that may still
+   * run or resume (including one partially completed) keeps them. Every transition to an ended state calls this; it
+   * returns how many checkpoints lost their tool calls.
+   */
+  eraseEndedRunToolCalls(organizationId: string, id: string): number {
+    return this.db.prepare(`
+      UPDATE execution_checkpoints SET metadata = json_remove(metadata, ?)
+      WHERE execution_id = ? AND json_type(metadata, ?) IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM execution_jobs
+          WHERE organization_id = ? AND id = ? AND state IN ('completed', 'failed', 'cancelled', 'timed-out')
+        )
+    `).run(TOOL_CALLS_PATH, id, TOOL_CALLS_PATH, organizationId, id).changes;
   }
 
   /**
@@ -762,7 +788,8 @@ export class ExecutionJobRepo {
   /**
    * Requeue every running job whose lease expired by `now` and that has
    * attempts left; fail the rest, erasing a failed model task's sealed
-   * secrets with {@link eraseEndedModelTaskKey}. Returns how many were requeued.
+   * secrets with {@link eraseEndedModelTaskKey} and a failed run's sealed
+   * tool calls with {@link eraseEndedRunToolCalls}. Returns how many were requeued.
    */
   requeueExpired(now = new Date()): number {
     return this.db.transaction(() => {
@@ -787,6 +814,7 @@ export class ExecutionJobRepo {
       `).all(now.toISOString(), now.toISOString()) as Array<{ organization_id: string; id: string; kind: string }>;
       for (const job of failed) {
         if (job.kind === 'model-task') this.eraseEndedModelTaskKey(job.organization_id, job.id);
+        this.eraseEndedRunToolCalls(job.organization_id, job.id);
       }
       return requeued;
     })();

@@ -187,6 +187,14 @@ export class ToolRegistry {
  */
 export type CheckpointState = 'started' | 'completed' | 'failed';
 
+/**
+ * Metadata key of a completed node checkpoint that keeps the node's tool
+ * calls, sealed, until its review verdict is marked. The calls' arguments
+ * and results may carry personal data or secrets, so the value is never
+ * plain text, and it is erased once the run ends for good.
+ */
+export const REVIEW_TOOL_CALLS_KEY = 'toolCalls';
+
 /** One persisted execution step, as returned by a {@link CheckpointPort}. */
 export interface CheckpointEntry {
   stepId: string;

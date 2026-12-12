@@ -15,6 +15,11 @@ import {
   HARNESS_ORG, MemoryCheckpoints, RecordingEvidence, buildExecutorHarness, buildTool, buildToolRegistry, claudeAdapter, claudeDeps, claudeNode, withTool,
 } from './helpers/executor-harness.js';
 import { EvidenceRepo } from '../src/repos/evidence.js';
+import type Database from 'better-sqlite3';
+import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
+import { ExecutionJobRepo } from '../src/repos/execution-job.js';
+import { LocalKms, VaultRepo } from '../src/repos/vault.js';
+import type { SecretSealer } from '../src/application/playground-tasks.js';
 import { MAX_IDENTICAL_TOOL_CALLS, ManifestGraphExecutor, type NodeReview } from '../src/agents/executor/executor.js';
 import { SseHub } from '../src/sse/hub.js';
 import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
@@ -1003,29 +1008,69 @@ describe('ManifestGraphExecutor failure classification', () => {
 });
 
 describe('ManifestGraphExecutor review of a replayed tool-using node', () => {
-  it('reviews a replayed node on resume with the tool calls its live review saw, so drift through tools alone still pauses the run', async () => {
+  const LIVE_CALLS = [
+    { tool: 'lookup', args: { q: 'a' }, result: { found: 'a' } },
+    { tool: 'lookup', args: { q: 'b' }, result: { found: 'b' } },
+  ];
+  let db: Database.Database;
+  let jobs: ExecutionJobRepo;
+  let vault: VaultRepo;
+  let checkpoints: ExecutionCheckpointRepo;
+
+  beforeEach(() => {
+    db = buildTestDb();
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'One', 'one', '2026-01-01', '2026-01-01')").run(HARNESS_ORG);
+    db.prepare("INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES ('ws1', 'Workspace', '', ?, '2026-01-01', '2026-01-01')").run(HARNESS_ORG);
+    // The run's checkpoints belong to its job, which a worker holds while the run is under way.
+    db.prepare(`
+      INSERT INTO execution_jobs (id, organization_id, kind, workspace_id, agent_hash, input_hash, input_json, idempotency_key, state, attempts, max_attempts, available_at, created_at)
+      VALUES ('e1', ?, 'agent-specification', 'ws1', ?, ?, '{}', 'e1', 'running', 1, 3, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+    `).run(HARNESS_ORG, 'a'.repeat(64), 'i'.repeat(64));
+    jobs = new ExecutionJobRepo(db);
+    vault = new VaultRepo(db, new LocalKms(db));
+    checkpoints = new ExecutionCheckpointRepo(db);
+  });
+  afterEach(() => { db.close(); });
+
+  /** The n1 checkpoint row's metadata exactly as stored, unparsed. */
+  const storedText = (): string =>
+    (db.prepare("SELECT metadata FROM execution_checkpoints WHERE execution_id = 'e1' AND step_id = 'n1'").get() as { metadata: string }).metadata;
+  const storedMetadata = (): Record<string, unknown> => JSON.parse(storedText()) as Record<string, unknown>;
+
+  /** Runs n1 (two lookups) once with a reviewer that is down, so it completes unreviewed; returns what the live review saw. */
+  const runUnreviewed = async (sealer: SecretSealer | undefined) => {
     const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
     const { registry, authorizer } = buildToolRegistry([tool]);
-    const checkpoints = new MemoryCheckpoints();
     const manifest = buildManifest([lookupNode('n1', LOOKUP_TWICE)]);
     const options = { executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
+    const executorWith = (extra: { modelAdapter?: ModelAdapter } = {}) => buildExecutorHarness({ ...claudeDeps(replay), ...(sealer ? { toolCallSealer: sealer } : {}), ...extra }).executor;
     const live: NodeReview[] = [];
-
-    // The live review fails, as an unavailable reviewer does, so the node completes unreviewed.
-    const first = await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', manifest, {
+    const first = await executorWith().execute('hash', manifest, {
       ...options,
       reviewNode: async (review) => { live.push(structuredClone(review)); throw new Error('reviewer unavailable'); },
     });
     expect(first.status).toBe('completed');
-    expect(live[0]?.toolCalls).toEqual([
-      { tool: 'lookup', args: { q: 'a' }, result: { found: 'a' } },
-      { tool: 'lookup', args: { q: 'b' }, result: { found: 'b' } },
-    ]);
+    expect(live[0]?.toolCalls).toEqual(LIVE_CALLS);
+    return { tool, manifest, options, executorWith, live };
+  };
+
+  it('keeps the tool calls sealed in the checkpoint row, with no argument or result in plain text', async () => {
+    await runUnreviewed(vault);
+
+    const text = storedText();
+    const sealed = storedMetadata()['toolCalls'];
+    expect(typeof sealed).toBe('string');
+    for (const plain of ['"q"', '"found"', '"args"', '"result"', 'lookup']) expect(text).not.toContain(plain);
+    expect(JSON.parse(vault.unseal(String(sealed)))).toEqual(LIVE_CALLS);
+  });
+
+  it('reviews a replayed node on resume with the tool calls its live review saw, so drift through tools alone still pauses the run, then erases them', async () => {
+    const { tool, manifest, options, executorWith, live } = await runUnreviewed(vault);
     const requestsSent = replay.requests.length;
 
     // The output alone looks fine; only the tool calls show the drift.
     const resumedReviews: NodeReview[] = [];
-    const resumed = await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', manifest, {
+    const resumed = await executorWith().execute('hash', manifest, {
       ...options,
       reviewNode: async (review) => {
         resumedReviews.push(review);
@@ -1040,10 +1085,58 @@ describe('ManifestGraphExecutor review of a replayed tool-using node', () => {
     expect({ status: resumed.status, pausedFor: resumed.pausedFor }).toEqual({ status: 'cancelled', pausedFor: 'looked up b, which a non-goal rules out' });
     // The replayed trace still reports no tool calls for n1, which this attempt did not run.
     expect(resumed.nodeResults['n1']?.toolCalls).toBeUndefined();
-    // Once marked, the node is never reviewed again, so its saved tool calls are dropped.
-    const metadata = checkpoints.list('e1').find((entry) => entry.stepId === 'n1')?.metadata;
-    expect(metadata).toMatchObject({ reviewed: true });
-    expect(metadata).not.toHaveProperty('toolCalls');
+    // Once marked, the node is never reviewed again, so its sealed tool calls are erased.
+    expect(storedMetadata()).toMatchObject({ reviewed: true });
+    expect(storedMetadata()).not.toHaveProperty('toolCalls');
+  });
+
+  it.each([
+    ['completed', (jobRepo: ExecutionJobRepo) => jobRepo.transition(HARNESS_ORG, 'e1', 'running', 'completed', { resultJson: '{}' })],
+    ['failed', (jobRepo: ExecutionJobRepo) => jobRepo.transition(HARNESS_ORG, 'e1', 'running', 'failed', { error: 'boom' })],
+    ['cancelled', (jobRepo: ExecutionJobRepo) => jobRepo.cancel(HARNESS_ORG, 'e1')],
+  ] as const)('erases the sealed tool calls of a node never reviewed once its run\'s job is %s', async (_state, end) => {
+    await runUnreviewed(vault);
+    // The job may still run again, so they are kept.
+    expect(jobs.eraseEndedRunToolCalls(HARNESS_ORG, 'e1')).toBe(0);
+    expect(storedMetadata()).toHaveProperty('toolCalls');
+
+    end(jobs);
+
+    expect(storedMetadata()).not.toHaveProperty('toolCalls');
+    expect(storedMetadata()).not.toHaveProperty('reviewed');
+    expect(typeof storedMetadata()['totalTokens']).toBe('number');
+  });
+
+  it.each([
+    ['the vault key that sealed them is lost', 'lost-key'],
+    ['the executor has no sealer', 'no-sealer'],
+  ] as const)('counts the resumed review as failed when %s: the reviewer never sees the node, which stays unmarked, and its dependents still run', async (_case, kind) => {
+    if (kind === 'lost-key') vault.rotateActiveKey('run key', false);
+    const { tool, options, executorWith } = await runUnreviewed(kind === 'lost-key' ? vault : undefined);
+    const saved = storedMetadata()['toolCalls'];
+    if (kind === 'lost-key') {
+      expect(typeof saved).toBe('string');
+      // The key that sealed them is lost: its keyring row is gone, so the KMS resolves nothing.
+      db.prepare('DELETE FROM vault_keyring WHERE fingerprint = ?').run(String(saved).split(':')[0]);
+    } else {
+      // Calls that could not be sealed are not kept, only marked as made.
+      expect(saved).toBeNull();
+    }
+
+    const reviewed: string[] = [];
+    const withDependent = buildManifest([lookupNode('n1', LOOKUP_TWICE), claudeNode('n2', SAY_OK, { node: { dependsOn: ['n1'] } })]);
+    // The dependent n2 answers from a stub, since no exchange of it was recorded.
+    const answered: ModelAdapter = { provider: 'anthropic', invoke: async () => ({ text: 'ok', promptTokens: 1, completionTokens: 1, costUsd: 0 }) };
+    const resumed = await executorWith({ modelAdapter: answered }).execute('hash', withDependent, {
+      ...options,
+      reviewNode: async (review) => { reviewed.push(review.nodeId); return undefined; },
+    });
+
+    expect(tool.calls).toHaveLength(2);
+    expect(reviewed).toEqual(['n2']);
+    expect(resumed.status).toBe('completed');
+    expect(resumed.nodeResults['n2']?.status).toBe('completed');
+    expect(storedMetadata()).not.toHaveProperty('reviewed');
   });
 });
 

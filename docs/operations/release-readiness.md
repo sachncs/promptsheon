@@ -125,7 +125,8 @@ Product gaps:
   are recorded as cancelled and re-run on resume, and a halted run starts no
   drift review after it fails; a review in flight is aborted with the run
   and booked as an estimate, and a node left unreviewed is reviewed on resume,
-  with the tool calls it made, before anything downstream of it runs (`executor-scheduling.test.ts`,
+  with the tool calls it made, sealed at rest by the vault and erased at the
+  verdict or when the run ends, before anything downstream of it runs (`executor-scheduling.test.ts`,
   `intent-drift-review.test.ts`).
 - A cancel made on another server stops an evaluation run, self-evolve cycle,
   red-team campaign or goal evolution within about 1 s: each reads its

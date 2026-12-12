@@ -303,3 +303,134 @@ describe('migration 121: erase the sealed secrets of model tasks that had alread
     expect((db.prepare('SELECT total_changes() AS n').get() as { n: number }).n).toBe(changesBefore);
   });
 });
+
+describe('ExecutionJobRepo: a run\'s sealed tool calls', () => {
+  let db: Database.Database;
+  let repo: ExecutionJobRepo;
+  const SEALED = 'fp:sealed-calls';
+  const agentRun = (key: string, maxAttempts = 2) => repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: key.padEnd(64, '0'), inputJson: '{}', idempotencyKey: key, maxAttempts });
+  const saveNode = (executionId: string, metadata: Record<string, unknown>, stepId = 'n1'): void => {
+    db.prepare("INSERT INTO execution_checkpoints (execution_id, step_id, state, output, metadata, created_at) VALUES (?, ?, 'completed', 'out', ?, '2026-01-01')")
+      .run(executionId, stepId, JSON.stringify(metadata));
+  };
+  const metadataOf = (executionId: string, stepId = 'n1'): Record<string, unknown> =>
+    JSON.parse((db.prepare('SELECT metadata FROM execution_checkpoints WHERE execution_id = ? AND step_id = ?').get(executionId, stepId) as { metadata: string }).metadata) as Record<string, unknown>;
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    applyMigrations(db, migrations);
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org1', 'One', 'one', '2026-01-01', '2026-01-01')").run();
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org2', 'Two', 'two', '2026-01-01', '2026-01-01')").run();
+    db.prepare("INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES ('ws1', 'Workspace', '', 'org1', '2026-01-01', '2026-01-01')").run();
+    repo = new ExecutionJobRepo(db);
+  });
+
+  it('keeps them while the run may resume (running, paused, queued again) and erases only them once it completes', () => {
+    const job = agentRun('run-1');
+    saveNode(job.id, { totalTokens: 3, costUsd: 0.1, toolCalls: SEALED });
+    saveNode(job.id, { tool: 'lookup' }, 'tool:n1:lookup:h:0');
+    const claimed = repo.claimNext('worker-1', 60_000)!;
+    repo.pause('org1', job.id, { owner: 'worker-1', attempt: claimed.attempts }, 'drift');
+    repo.resume('org1', job.id);
+    expect(repo.eraseEndedRunToolCalls('org1', job.id)).toBe(0);
+    expect(metadataOf(job.id)).toHaveProperty('toolCalls', SEALED);
+
+    repo.claimNext('worker-1', 60_000);
+    // Another organization cannot reach the run's checkpoints.
+    expect(repo.eraseEndedRunToolCalls('org2', job.id)).toBe(0);
+    repo.transition('org1', job.id, 'running', 'completed', { resultJson: '{}' });
+
+    expect(metadataOf(job.id)).toEqual({ totalTokens: 3, costUsd: 0.1 });
+    expect(metadataOf(job.id, 'tool:n1:lookup:h:0')).toEqual({ tool: 'lookup' });
+    expect(repo.eraseEndedRunToolCalls('org1', job.id)).toBe(0);
+  });
+
+  it('keeps them for a partially completed run, which may still run again', () => {
+    const job = agentRun('run-partial');
+    saveNode(job.id, { toolCalls: SEALED });
+    db.prepare("UPDATE execution_jobs SET state = 'partially-completed' WHERE id = ?").run(job.id);
+
+    expect(repo.eraseEndedRunToolCalls('org1', job.id)).toBe(0);
+    expect(metadataOf(job.id)).toEqual({ toolCalls: SEALED });
+  });
+
+  it('erases them when a paused run is cancelled, so no resume is left to read them', () => {
+    const job = agentRun('run-2');
+    saveNode(job.id, { toolCalls: SEALED });
+    const claimed = repo.claimNext('worker-1', 60_000)!;
+    repo.pause('org1', job.id, { owner: 'worker-1', attempt: claimed.attempts }, 'drift');
+
+    repo.cancel('org1', job.id);
+
+    expect(metadataOf(job.id)).toEqual({});
+  });
+
+  it('erases them when an expired lease fails the run for good, and keeps them when it requeues the run', () => {
+    const last = agentRun('run-3', 1);
+    const retried = agentRun('run-4', 2);
+    saveNode(last.id, { toolCalls: SEALED });
+    saveNode(retried.id, { toolCalls: SEALED });
+    repo.claimNext('worker-1', 60_000);
+    repo.claimNext('worker-1', 60_000);
+    db.prepare("UPDATE execution_jobs SET lease_expires_at = '2020-01-01T00:00:00.000Z'").run();
+
+    repo.requeueExpired(new Date('2026-01-01T00:00:00.000Z'));
+
+    expect(repo.get('org1', last.id).state).toBe('failed');
+    expect(metadataOf(last.id)).toEqual({});
+    expect(repo.get('org1', retried.id).state).toBe('queued');
+    expect(metadataOf(retried.id)).toEqual({ toolCalls: SEALED });
+  });
+});
+
+describe('migration 124: tool calls kept in plain text in node checkpoints', () => {
+  const PLAIN_CALLS = [{ tool: 'lookup', args: { email: 'person@example.test' }, result: { found: true } }];
+  const migration124 = migrations.find((migration) => migration.version === 124);
+  let db: Database.Database;
+  const insertJob = (id: string, state: string): void => {
+    db.prepare(`
+      INSERT INTO execution_jobs (id, organization_id, kind, workspace_id, agent_hash, input_hash, input_json, idempotency_key, state, attempts, max_attempts, available_at, created_at, completed_at)
+      VALUES (?, 'org1', 'agent-specification', 'ws1', ?, ?, '{}', ?, ?, 1, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ?)
+    `).run(id, 'a'.repeat(64), id.padEnd(64, '0'), id, state, ['queued', 'running', 'paused', 'partially-completed'].includes(state) ? null : '2026-01-01T00:00:00.000Z');
+  };
+  const insertNode = (executionId: string, metadata: Record<string, unknown>): void => {
+    db.prepare("INSERT INTO execution_checkpoints (execution_id, step_id, state, output, metadata, created_at) VALUES (?, 'n1', 'completed', 'out', ?, '2026-01-01')")
+      .run(executionId, JSON.stringify(metadata));
+  };
+  const stored = (executionId: string): string =>
+    (db.prepare("SELECT metadata FROM execution_checkpoints WHERE execution_id = ? AND step_id = 'n1'").get(executionId) as { metadata: string }).metadata;
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    applyMigrations(db, migrations.filter((migration) => migration.version < 124));
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org1', 'One', 'one', '2026-01-01', '2026-01-01')").run();
+    db.prepare("INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES ('ws1', 'Workspace', '', 'org1', '2026-01-01', '2026-01-01')").run();
+  });
+
+  it('erases them from ended runs, replaces them with null in runs that may resume, leaves sealed ones alone, and changes nothing when run again', () => {
+    for (const state of ['completed', 'failed', 'cancelled', 'timed-out']) {
+      insertJob(`ended-${state}`, state);
+      insertNode(`ended-${state}`, { costUsd: 1, toolCalls: PLAIN_CALLS });
+    }
+    for (const state of ['queued', 'running', 'paused', 'partially-completed']) {
+      insertJob(`open-${state}`, state);
+      insertNode(`open-${state}`, { costUsd: 1, toolCalls: PLAIN_CALLS });
+    }
+    insertJob('sealed', 'paused');
+    insertNode('sealed', { costUsd: 1, toolCalls: 'fp:sealed' });
+
+    applyMigrations(db, migrations);
+
+    for (const state of ['completed', 'failed', 'cancelled', 'timed-out']) expect(JSON.parse(stored(`ended-${state}`))).toEqual({ costUsd: 1 });
+    for (const state of ['queued', 'running', 'paused', 'partially-completed']) expect(JSON.parse(stored(`open-${state}`))).toEqual({ costUsd: 1, toolCalls: null });
+    expect(JSON.parse(stored('sealed'))).toEqual({ costUsd: 1, toolCalls: 'fp:sealed' });
+    const everything = (db.prepare('SELECT group_concat(metadata) AS all_metadata FROM execution_checkpoints').get() as { all_metadata: string }).all_metadata;
+    expect(everything).not.toContain('person@example.test');
+    expect(migration124).toBeDefined();
+    const changesBefore = (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+    db.exec(migration124?.up ?? '');
+    expect((db.prepare('SELECT total_changes() AS n').get() as { n: number }).n).toBe(changesBefore);
+  });
+});
