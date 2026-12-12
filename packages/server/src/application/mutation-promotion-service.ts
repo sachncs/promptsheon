@@ -108,12 +108,14 @@ export class MutationPromotionService {
       release = this.releases.findByPromotionProposalInOrg(input.proposalId, input.organizationId);
     }
     if (!release) throw new MutationPromotionError('candidate capability is not visible in the organization');
-    // Registered only once the release proves the capability is the organization's.
+    // Registered only once the release proves the capability is the organization's, under the
+    // manifest's content hash: the identity people vote on, sign and the release gate checks. The
+    // candidate hash is its storage address, which the release approval route never looks up.
     this.manifests.registerFromRaw({
       organizationId: input.organizationId,
       capabilityId,
       version: manifest.version,
-      manifestHash: proposal.candidateHash,
+      manifestHash: computeManifestHashFromJson(manifestJson),
       manifestJson,
       goal: typeof manifest.metadata['goal'] === 'string' ? manifest.metadata['goal'] : undefined,
       createdBy: input.actorId,

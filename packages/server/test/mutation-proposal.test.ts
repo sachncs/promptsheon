@@ -135,7 +135,9 @@ describe('MutationProposalRepo', () => {
     expect(repeated.release).toEqual(release);
     expect(releaseCreates).toBe(1);
     expect(result.proposal.promotedReleaseId).toBe('release-a');
-    expect(registeredHash).toBe(candidateHash);
+    // Registered under the identity the release gate and the approval route look up, not the storage address.
+    expect(registeredHash).toBe(computeManifestHashFromJson(JSON.stringify(manifest)));
+    expect(registeredHash).not.toBe(candidateHash);
 
     // A process restart removes the in-memory lock. The durable promotion
     // reference and unique release constraint must still make a retry safe.
