@@ -3,7 +3,10 @@ import type { IntentSpec } from '@promptsheon/shared';
 import type { z } from 'zod';
 import { CriterionVerifier, outcomeChecks } from '../src/agents/intent/criterion-verifier.js';
 import type { ExecuteOptions, ExecutionTrace } from '../src/agents/executor/executor.js';
-import { Steward, STEWARD_MAX_ATTEMPTS, type StewardProgressEvent, type StewardRunner } from '../src/application/steward.js';
+import {
+  Steward, STEWARD_MAX_ATTEMPTS, StewardCheckpointsInvalidError,
+  type StewardAttempt, type StewardCheckpoints, type StewardProgressEvent, type StewardRunner, type StewardSavedAttempts, type StewardUnfinishedAttempt,
+} from '../src/application/steward.js';
 import type { StructuredTransport } from '../src/evaluation/judge.js';
 
 const SPEC: Pick<IntentSpec, 'criteria' | 'nonGoals' | 'budget'> = {
@@ -65,6 +68,54 @@ const task = (overrides: Partial<Parameters<Steward['deliver']>[0]> = {}) => ({
   organizationId: 'org-a', manifestHash: 'h', inputs: { message: 'Refund order 42 please' }, spec: SPEC, ...overrides,
 });
 const KEYWORDS = { 'confirms the refund': 'refund confirmed', 'order number': '#42', 'delivery date': '!will arrive' };
+
+/** Checkpoints kept in memory, as a job's checkpoint store keeps them: one entry per attempt, replaced as it ends. */
+class MemoryCheckpoints implements StewardCheckpoints {
+  readonly ended = new Map<number, StewardAttempt>();
+  unfinished: StewardUnfinishedAttempt | null = null;
+
+  async load(): Promise<StewardSavedAttempts> {
+    return { ended: [...this.ended.values()].sort((a, b) => a.attempt - b.attempt), unfinished: this.unfinished };
+  }
+
+  async saveUnfinished(attempt: StewardUnfinishedAttempt): Promise<void> {
+    this.unfinished = structuredClone(attempt);
+  }
+
+  async saveEnded(attempt: StewardAttempt): Promise<void> {
+    this.ended.set(attempt.attempt, structuredClone(attempt));
+    if (this.unfinished?.attempt === attempt.attempt) this.unfinished = null;
+  }
+}
+
+/** A runner that a shutdown interrupts at run `at` (counting from 1): that run throws, as a durable run handed back to the queue does. */
+class InterruptedRunner extends ScriptedRunner {
+  constructor(outputs: string[], private readonly at: number, costUsd?: number) {
+    super(outputs, costUsd);
+  }
+
+  override async execute(manifestHash: string, options: ExecuteOptions): Promise<ExecutionTrace> {
+    if (this.calls.length + 1 === this.at) {
+      this.calls.push(options);
+      throw new Error('the server is shutting down');
+    }
+    return super.execute(manifestHash, options);
+  }
+}
+
+/** A runner whose run `at` is cancelled under the delivery, having spent `spentUsd`: it aborts the delivery's signal and ends cancelled. */
+class CancelledRunner extends ScriptedRunner {
+  constructor(outputs: string[], private readonly at: number, private readonly spentUsd: number, private readonly controller: AbortController) {
+    super(outputs);
+  }
+
+  override async execute(manifestHash: string, options: ExecuteOptions): Promise<ExecutionTrace> {
+    if (this.calls.length + 1 !== this.at) return super.execute(manifestHash, options);
+    this.calls.push(options);
+    this.controller.abort();
+    return { executionId: options.executionId, manifestHash, status: 'cancelled', startedAt: '', endedAt: '', nodeResults: {}, totalCost: this.spentUsd, totalLatencyMs: 1, totalTokens: 1 };
+  }
+}
 
 describe('steward', () => {
   it('turns every criterion and non-goal into a check', () => {
@@ -159,6 +210,78 @@ describe('steward', () => {
     } });
     // A run that did not complete is not verified.
     expect(events[4]).toMatchObject({ summary: { attempt: 2, runStatus: 'failed', verifyCostUsd: 0, checks: 0, met: 0 } });
+  });
+
+  describe('continuing from checkpoints', () => {
+    it('rejoins the run an interruption left under way, with the budget it was given, and does not run the ended attempts again', async () => {
+      const checkpoints = new MemoryCheckpoints();
+      const outputs = ['Refund confirmed. It will arrive Friday.', 'Your refund confirmed for order #42.'];
+      const interrupted = new InterruptedRunner(outputs, 2);
+      await expect(stewardWith(interrupted, KEYWORDS).steward.deliver(task({ checkpoints }))).rejects.toThrow(/shutting down/);
+      expect([...checkpoints.ended.keys()]).toEqual([1]);
+      const stopped = interrupted.calls[1];
+      expect(checkpoints.unfinished).toEqual({ attempt: 2, run: { executionId: stopped?.executionId, maxCostUsd: stopped?.maxCostUsd }, spentUsd: 0 });
+
+      // Run again, the delivery goes on with the revision: same run, same budget, same memory.
+      const resumed = new ScriptedRunner(outputs.slice(1));
+      const events: StewardProgressEvent[] = [];
+      const outcome = await stewardWith(resumed, KEYWORDS).steward.deliver(task({ checkpoints, onProgress: (event) => { events.push(event); } }));
+      expect(resumed.calls).toHaveLength(1);
+      expect(resumed.calls[0]).toMatchObject({ executionId: stopped?.executionId, maxCostUsd: stopped?.maxCostUsd, memory: stopped?.memory });
+      expect(outcome.status).toBe('delivered');
+      expect(outcome.attempts.map((attempt) => attempt.executionId)).toEqual([interrupted.calls[0]?.executionId, stopped?.executionId]);
+      // Both attempts' runs and verification are counted once.
+      expect(outcome.costUsd).toBeCloseTo(2 * (0.01 + 3 * 0.001), 10);
+      expect(events[0]).toEqual({ kind: 'attempt-started', attempt: 2, executionId: stopped?.executionId });
+      expect(checkpoints.unfinished).toBeNull();
+    });
+
+    it('redoes a run its signal cancelled as a fresh run, counting what the cancelled run spent against what is left', async () => {
+      const checkpoints = new MemoryCheckpoints();
+      const shutdown = new AbortController();
+      // The revision is cancelled under the delivery, having spent 0.03.
+      const cancelling = new CancelledRunner(['Refund confirmed. It will arrive Friday.'], 2, 0.03, shutdown);
+      const stopped = await stewardWith(cancelling, KEYWORDS).steward.deliver(task({ checkpoints, signal: shutdown.signal }));
+      expect(stopped).toMatchObject({ status: 'incomplete', reason: 'attempt 2 did not complete: cancelled' });
+      expect(checkpoints.unfinished).toEqual({ attempt: 2, run: null, spentUsd: 0.03 });
+
+      const resumed = new ScriptedRunner(['Your refund confirmed for order #42.']);
+      const outcome = await stewardWith(resumed, KEYWORDS).steward.deliver(task({ checkpoints }));
+      expect(outcome.status).toBe('delivered');
+      // A fresh run, given what is left of 0.1 after attempt 1 (0.013), the cancelled run (0.03) and the verification reserve (0.003).
+      expect(resumed.calls[0]?.executionId).not.toBe(cancelling.calls[1]?.executionId);
+      expect(resumed.calls[0]?.maxCostUsd).toBeCloseTo(0.1 - 0.013 - 0.03 - 0.003, 10);
+      expect(outcome.costUsd).toBeCloseTo(0.013 + 0.03 + 0.013, 10);
+      expect(outcome.costUsd).toBeLessThanOrEqual(SPEC.budget.maxCostUsdPerRun);
+    });
+
+    it('takes saved attempts through the same rules: one that delivered, or that failed, ends the delivery without a new run', async () => {
+      const checkpoints = new MemoryCheckpoints();
+      await stewardWith(new ScriptedRunner(['Your refund confirmed for order #42.']), KEYWORDS).steward.deliver(task({ checkpoints }));
+      const idle = new ScriptedRunner([]);
+      const again = await stewardWith(idle, KEYWORDS).steward.deliver(task({ checkpoints }));
+      expect(again).toMatchObject({ status: 'delivered', output: 'Your refund confirmed for order #42.', reason: 'all 3 checks verified on attempt 1' });
+      expect(idle.calls).toHaveLength(0);
+
+      const failed = new MemoryCheckpoints();
+      await stewardWith(new ScriptedRunner([{ fail: 'tool call denied by policy' }]), KEYWORDS).steward.deliver(task({ checkpoints: failed }));
+      const afterFailure = await stewardWith(idle, KEYWORDS).steward.deliver(task({ checkpoints: failed }));
+      expect(afterFailure).toMatchObject({ status: 'failed', reason: 'the run did not complete: failed', costUsd: 0 });
+      expect(idle.calls).toHaveLength(0);
+    });
+
+    it('refuses saved attempts that do not follow one another, and stops when an attempt cannot be saved', async () => {
+      const gap = new MemoryCheckpoints();
+      gap.unfinished = { attempt: 3, run: null, spentUsd: 0 };
+      const runner = new ScriptedRunner(['anything']);
+      await expect(stewardWith(runner, KEYWORDS).steward.deliver(task({ checkpoints: gap }))).rejects.toThrow(StewardCheckpointsInvalidError);
+      expect(runner.calls).toHaveLength(0);
+
+      const broken = new MemoryCheckpoints();
+      broken.saveUnfinished = async () => { throw new Error('disk full'); };
+      await expect(stewardWith(runner, KEYWORDS).steward.deliver(task({ checkpoints: broken }))).rejects.toThrow(/disk full/);
+      expect(runner.calls).toHaveLength(0);
+    });
   });
 
   it('refuses to deliver an outcome for an intent with nothing to verify', async () => {

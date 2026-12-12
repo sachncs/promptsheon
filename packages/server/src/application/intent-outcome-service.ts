@@ -7,16 +7,21 @@ import type { IntentBuild } from '../repos/intent.js';
 import type { AutonomyGovernor } from './autonomy-governor.js';
 import { intentOutcomeExclusiveKey } from './durable-execution-service.js';
 import type { ExecutionWorkContext } from './durable-execution-worker.js';
+import type { CheckpointPort } from './execution-ports.js';
 import { ManifestRunFailedError, type ExecutionRunOptions, type ExecutionRunResult } from './execution-service.js';
 import { IntentNotFoundError } from './intent-service.js';
 import {
   STEWARD_MAX_ATTEMPTS,
+  StewardCheckpointsInvalidError,
   type Steward,
+  type StewardAttempt,
   type StewardAttemptSummary,
+  type StewardCheckpoints,
   type StewardOutcome,
   type StewardProgressEvent,
   type StewardRunner,
   type StewardRunTrace,
+  type StewardUnfinishedAttempt,
 } from './steward.js';
 
 /** The intent cannot deliver outcomes yet: it has no confirmed version, or that version is not built. */
@@ -43,10 +48,16 @@ export class IntentOutcomeCancelForbiddenError extends Error {
   }
 }
 
-/** The outcome was interrupted rather than cancelled; it runs again, so nothing is recorded for the stop. */
+/**
+ * The outcome was interrupted rather than cancelled. Interrupted by a
+ * shutdown, it runs again and nothing is recorded for the stop; stopped by
+ * its time limit, it ends timed out and {@link IntentOutcomeService.recordTimedOut}
+ * records what `outcome` spent.
+ */
 export class IntentOutcomeInterruptedError extends Error {
-  constructor() {
-    super('the outcome was interrupted and runs again later');
+  /** @param outcome how the Steward left the outcome when it stopped, with what it spent */
+  constructor(readonly outcome: StewardOutcome) {
+    super('the outcome was interrupted before it ended');
     this.name = 'IntentOutcomeInterruptedError';
   }
 }
@@ -99,18 +110,26 @@ const CheckVerdictSchema = z.strictObject({
   evidence: z.string(),
 }) satisfies z.ZodType<CheckVerdict>;
 
+const StewardAttemptSchema = z.strictObject({
+  attempt: z.number().int(),
+  executionId: z.string(),
+  runStatus: z.enum(RUN_STATUSES),
+  output: z.string(),
+  runCostUsd: z.number(),
+  verifyCostUsd: z.number(),
+  verdicts: z.array(CheckVerdictSchema),
+}) satisfies z.ZodType<StewardAttempt>;
+
+const StewardUnfinishedAttemptSchema = z.strictObject({
+  attempt: z.number().int().positive(),
+  run: z.strictObject({ executionId: z.string().min(1), maxCostUsd: z.number() }).nullable(),
+  spentUsd: z.number().nonnegative(),
+}) satisfies z.ZodType<StewardUnfinishedAttempt>;
+
 const IntentOutcomeSchema = z.strictObject({
   status: z.enum(['delivered', 'incomplete', 'failed']),
   output: z.string().nullable(),
-  attempts: z.array(z.strictObject({
-    attempt: z.number().int(),
-    executionId: z.string(),
-    runStatus: z.enum(RUN_STATUSES),
-    output: z.string(),
-    runCostUsd: z.number(),
-    verifyCostUsd: z.number(),
-    verdicts: z.array(CheckVerdictSchema),
-  })),
+  attempts: z.array(StewardAttemptSchema),
   missing: z.array(CheckVerdictSchema),
   costUsd: z.number(),
   budgetUsd: z.number(),
@@ -194,7 +213,10 @@ export interface IntentOutcomeRunView {
  * An outcome is a durable job: {@link start} queues it and returns at once,
  * the queue's worker runs it through {@link runJob}, and its progress and
  * result stay readable from any server, after the request that asked for it
- * ended, until it is cancelled or ends.
+ * ended, until it is cancelled or ends. Each attempt is saved in the job's
+ * checkpoints as it starts and ends, so an outcome a shutdown interrupts
+ * continues from its attempts within the same budget instead of starting
+ * over.
  */
 export class IntentOutcomeService {
   constructor(private readonly deps: IntentOutcomeDeps) {}
@@ -275,15 +297,17 @@ export class IntentOutcomeService {
 
   /**
    * Deliver one intent-outcome job: the queue's worker calls this. An outcome
-   * a person cancels is recorded with what it spent; one interrupted by a
-   * shutdown or its time limit records nothing, since it runs again or ends
-   * timed out.
+   * a person cancels is recorded with what it spent. One a shutdown
+   * interrupts records nothing: it runs again, continuing from the attempts
+   * it saved. One its time limit stops ends timed out, and the worker has
+   * {@link recordTimedOut} record it.
    *
    * @throws IntentNotFoundError when the pinned version of the intent is gone.
    * @throws IntentOutcomeInterruptedError when the job was stopped without being cancelled.
+   * @throws StewardCheckpointsInvalidError when the attempts it saved cannot be continued from.
    */
   async runJob(job: IntentOutcomeJob, context: ExecutionWorkContext): Promise<IntentOutcome> {
-    if (job.actorId === null) throw new Error(`intent outcome job ${job.id} has no person who asked for it`);
+    const actorId = actorOf(job);
     const { organizationId } = job;
     const { intentId, intentSeq, buildId, manifestHash } = job.intentOutcome;
     const spec = this.deps.intents.versions(organizationId, intentId).find((version) => version.seq === intentSeq)?.spec;
@@ -291,24 +315,49 @@ export class IntentOutcomeService {
     const inputs = JobInputsSchema.parse(JSON.parse(job.inputJson));
 
     const outcome = await this.deps.steward.deliver({
-      organizationId, manifestHash, inputs, spec, userId: job.actorId, signal: context.signal,
+      organizationId, manifestHash, inputs, spec, userId: actorId, signal: context.signal,
       onProgress: (event) => this.deps.progress.publish(organizationId, job.id, event),
+      checkpoints: stewardCheckpoints(job.id, context.checkpoint),
     });
     // A cancelled job reads as cancelled at once; anything else that stops it (a shutdown, its time limit) is an interruption.
-    if (context.signal.aborted && this.deps.jobs.findJob(organizationId, job.id)?.state !== 'cancelled') throw new IntentOutcomeInterruptedError();
-    this.deps.decisions.recordPerson(organizationId, job.actorId, {
-      action: `intent.outcome.${outcome.status}`,
+    if (context.signal.aborted && this.deps.jobs.findJob(organizationId, job.id)?.state !== 'cancelled') throw new IntentOutcomeInterruptedError(outcome);
+    this.record(job, outcome.status, outcome.reason, outcome);
+    return { ...outcome, intentId, intentSeq, buildId, manifestHash };
+  }
+
+  /**
+   * Record an outcome that ended timed out, with what it spent until then.
+   * The worker calls this inside the transition that ends the job timed out,
+   * so it is recorded once, by the server whose attempt ended the job.
+   * `cause` is what the attempt threw: an {@link IntentOutcomeInterruptedError}
+   * carries the spend; anything else leaves it unknown, and the record says so.
+   */
+  recordTimedOut(job: IntentOutcomeJob, cause: unknown): void {
+    const outcome = cause instanceof IntentOutcomeInterruptedError ? cause.outcome : null;
+    const reason = outcome
+      ? `the outcome ran out of time after ${outcome.attempts.length} attempt${outcome.attempts.length === 1 ? '' : 's'}, having spent $${outcome.costUsd.toFixed(4)} of $${outcome.budgetUsd.toFixed(4)}`
+      : 'the outcome ran out of time; what it spent is not known';
+    this.record(job, 'timed-out', reason, outcome);
+  }
+
+  /** Record how an outcome ended as a decision of the person who asked for it, with what it spent when that is known. */
+  private record(job: IntentOutcomeJob, status: StewardOutcome['status'] | 'timed-out', reason: string, outcome: StewardOutcome | null): void {
+    const { intentId, intentSeq, buildId } = job.intentOutcome;
+    this.deps.decisions.recordPerson(job.organizationId, actorOf(job), {
+      action: `intent.outcome.${status}`,
       subjectKind: 'intent',
       subjectId: intentId,
-      reason: outcome.reason,
+      reason,
       evidence: {
-        buildId, intentSeq, attempts: outcome.attempts.length, costUsd: outcome.costUsd, budgetUsd: outcome.budgetUsd,
-        missing: outcome.missing.map((verdict) => ({ id: verdict.id, evidence: verdict.evidence })),
-        executions: outcome.attempts.map((attempt) => attempt.executionId),
+        buildId, intentSeq, status,
+        ...(outcome ? {
+          attempts: outcome.attempts.length, costUsd: outcome.costUsd, budgetUsd: outcome.budgetUsd,
+          missing: outcome.missing.map((verdict) => ({ id: verdict.id, evidence: verdict.evidence })),
+          executions: outcome.attempts.map((attempt) => attempt.executionId),
+        } : { costUsd: null }),
       },
-      costUsd: outcome.costUsd,
+      ...(outcome ? { costUsd: outcome.costUsd } : {}),
     });
-    return { ...outcome, intentId, intentSeq, buildId, manifestHash };
   }
 
   private jobOf(organizationId: string, intentId: string, jobId: string): IntentOutcomeJob {
@@ -342,8 +391,9 @@ export class IntentOutcomeService {
 
 /**
  * How far an outcome got, from its stored events. An outcome run again after
- * an interruption starts over from its first attempt, so only its newest pass
- * is kept.
+ * an interruption continues from the attempts it saved, reporting the one it
+ * redoes again, so each attempt's newest summary is kept. An outcome that
+ * saved no attempts starts over from its first, and only that pass is kept.
  */
 function progressOf(stored: readonly unknown[], running: boolean): IntentOutcomeProgress {
   let attempts = new Map<number, StewardAttemptSummary>();
@@ -372,6 +422,45 @@ function progressOf(stored: readonly unknown[], running: boolean): IntentOutcome
     current: running ? current : null,
     attempts: ended,
     spentUsd: ended.reduce((sum, attempt) => sum + attempt.runCostUsd + attempt.verifyCostUsd, 0),
+  };
+}
+
+/** The person who asked for an outcome; every outcome job has one. */
+function actorOf(job: IntentOutcomeJob): string {
+  if (job.actorId === null) throw new Error(`intent outcome job ${job.id} has no person who asked for it`);
+  return job.actorId;
+}
+
+/** Id of the checkpoint an outcome's attempt is saved under. */
+const attemptStepId = (attempt: number): string => `steward.attempt:${attempt}`;
+const ATTEMPT_STEP_PREFIX = 'steward.attempt:';
+
+/**
+ * The Steward's attempts of an outcome, saved in its job's checkpoints: one
+ * step per attempt, `started` while it is unfinished and `completed` once it
+ * ended. Saves are fenced by the job's lease, so an attempt that lost the
+ * job cannot write over the one that holds it.
+ */
+function stewardCheckpoints(jobId: string, port: CheckpointPort): StewardCheckpoints {
+  return {
+    async load() {
+      const ended: StewardAttempt[] = [];
+      const unfinished: StewardUnfinishedAttempt[] = [];
+      for (const entry of await port.list(jobId)) {
+        if (!entry.stepId.startsWith(ATTEMPT_STEP_PREFIX)) continue;
+        const saved: unknown = JSON.parse(entry.output);
+        if (entry.state === 'completed') ended.push(StewardAttemptSchema.parse(saved));
+        else if (entry.state === 'started') unfinished.push(StewardUnfinishedAttemptSchema.parse(saved));
+      }
+      if (unfinished.length > 1) throw new StewardCheckpointsInvalidError(`${unfinished.length} attempts are saved unfinished`);
+      return { ended: ended.sort((a, b) => a.attempt - b.attempt), unfinished: unfinished[0] ?? null };
+    },
+    async saveUnfinished(attempt) {
+      await port.save({ executionId: jobId, stepId: attemptStepId(attempt.attempt), state: 'started', output: JSON.stringify(attempt), metadata: { costUsd: attempt.spentUsd } });
+    },
+    async saveEnded(attempt) {
+      await port.save({ executionId: jobId, stepId: attemptStepId(attempt.attempt), state: 'completed', output: JSON.stringify(attempt), metadata: { costUsd: attempt.runCostUsd + attempt.verifyCostUsd } });
+    },
   };
 }
 

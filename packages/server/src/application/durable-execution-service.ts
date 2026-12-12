@@ -102,6 +102,8 @@ export interface GoalEvolutionHandler {
 /** Runs an architect job; returns the architect's report or throws an {@link ExecutionWorkError}. */
 export interface ArchitectJobHandler {
   run(job: ArchitectJob, context: ExecutionWorkContext): Promise<unknown>;
+  /** Records a run that ended timed out; see {@link ExecutionWorkHandler.timedOut}. */
+  timedOut?(job: ArchitectJob, cause: unknown): void;
 }
 
 /** The exclusive key of an intent's architect runs: one may be unfinished at a time. */
@@ -112,6 +114,8 @@ export function architectExclusiveKey(intentId: string): string {
 /** Runs an intent-outcome job; returns the outcome or throws an {@link ExecutionWorkError}. */
 export interface IntentOutcomeJobHandler {
   run(job: IntentOutcomeJob, context: ExecutionWorkContext): Promise<unknown>;
+  /** Records an outcome that ended timed out; see {@link ExecutionWorkHandler.timedOut}. */
+  timedOut?(job: IntentOutcomeJob, cause: unknown): void;
 }
 
 /** The exclusive key of an intent's outcomes: one may be unfinished at a time. */
@@ -272,7 +276,7 @@ export class DurableExecutionService {
    * `actorId`. Only one outcome of an intent may be unfinished at a time,
    * across every server process. It runs once: an outcome a crash interrupts
    * fails rather than spending again; one a shutdown interrupts goes back to
-   * the queue and runs again from its first attempt.
+   * the queue and continues from the attempts it saved.
    *
    * @throws ExclusiveJobConflictError when an outcome of the intent is queued or running.
    * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
@@ -438,7 +442,7 @@ export class DurableExecutionService {
    * handler is missing fails. Architect jobs run through the handler given
    * to {@link serveArchitectRuns}, and intent-outcome jobs through the one
    * given to {@link serveIntentOutcomes}; each waits in the queue until its
-   * handler is given.
+   * handler is given, and its handler records it when it ends timed out.
    */
   createWorker(options: Partial<ExecutionWorkerOptions> & {
     manifestRuns?: ManifestRunHandler;
@@ -470,6 +474,10 @@ export class DurableExecutionService {
         if (!this.intentOutcomes) kinds.push('intent-outcome');
         return kinds;
       },
+      timedOut: (job, cause) => {
+        if (job.kind === 'architect') this.architectRuns?.timedOut?.(job, cause);
+        else if (job.kind === 'intent-outcome') this.intentOutcomes?.timedOut?.(job, cause);
+      },
     }, {
       workerId: options.workerId ?? `worker-${randomUUID()}`,
       maxConcurrency: options.maxConcurrency ?? 4,
@@ -477,6 +485,7 @@ export class DurableExecutionService {
       leaseMs: options.leaseMs ?? 300_000,
       maxBackoffMs: options.maxBackoffMs ?? 30_000,
       maxConcurrencyPerOrganization: options.maxConcurrencyPerOrganization ?? 2,
+      ...(options.maxExecutionMs === undefined ? {} : { maxExecutionMs: options.maxExecutionMs }),
       ...(options.random === undefined ? {} : { random: options.random }),
       ...(this.logger === undefined ? {} : { logger: this.logger }),
     }, this.checkpoints);

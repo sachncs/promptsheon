@@ -74,8 +74,14 @@ describe('intent builds', () => {
   let jobs: ExecutionJobRepo;
   /** Each signal the Steward's runs were given, in order. */
   let runSignals: Array<AbortSignal | undefined>;
-  const startWorker = (workerId: string): DurableExecutionWorker => {
-    const started = queue.createWorker({ workerId, pollMs: 2, leaseMs: 2_000, maxBackoffMs: 1, random: () => 0 });
+  /** Each execution id and budget the Steward's runs were given, in order. */
+  let runBudgets: Array<{ executionId: string; maxCostUsd: number | undefined }>;
+  /** What a run spends before its signal cancels it. */
+  let cancelledRunCost: number;
+  /** Everything the scripted agent and verifier were charged, across every pass of every outcome. */
+  let charged: number;
+  const startWorker = (workerId: string, limits: { leaseMs?: number; maxExecutionMs?: number } = {}): DurableExecutionWorker => {
+    const started = queue.createWorker({ workerId, pollMs: 2, leaseMs: limits.leaseMs ?? 2_000, maxBackoffMs: 1, random: () => 0, ...(limits.maxExecutionMs === undefined ? {} : { maxExecutionMs: limits.maxExecutionMs }) });
     started.start();
     return started;
   };
@@ -122,6 +128,9 @@ describe('intent builds', () => {
     decisions = new DecisionStore(db);
     stewardRuns = [];
     runSignals = [];
+    runBudgets = [];
+    cancelledRunCost = 0;
+    charged = 0;
     agentOutput = 'tag: praise';
     onRun = undefined;
     const steward = new Steward({
@@ -129,13 +138,19 @@ describe('intent builds', () => {
         execute: async (manifestHash, options): Promise<StewardRunTrace> => {
           stewardRuns.push({ manifestHash, memory: options.memory });
           runSignals.push(options.signal);
+          runBudgets.push({ executionId: options.executionId, maxCostUsd: options.maxCostUsd });
           await onRun?.(options);
-          if (options.signal?.aborted) return { status: 'cancelled', totalCost: 0, error: 'cancelled', nodeResults: {} };
+          if (options.signal?.aborted) {
+            charged += cancelledRunCost;
+            return { status: 'cancelled', totalCost: cancelledRunCost, error: 'cancelled', nodeResults: {} };
+          }
+          charged += 0.001;
           return { status: 'completed', totalCost: 0.001, nodeResults: { tagger: { output: agentOutput } } };
         },
       },
       // Met when the result carries a tag.
       verifierFor: (_organizationId, onSpent) => new CriterionVerifier(async (_system, payload, schema) => {
+        charged += 0.0001;
         onSpent(0.0001);
         const met = (JSON.parse(payload) as { result: string }).result.startsWith('tag:');
         return schema.parse({ met, evidence: met ? 'the result is a tag' : 'no tag in the result' });
@@ -152,7 +167,7 @@ describe('intent builds', () => {
         read: (organizationId, jobId) => runEvents.listAfter(organizationId, jobId, 0).map((event) => event.data),
       },
     });
-    queue.serveIntentOutcomes({ run: (job, context) => outcomes.runJob(job, context) });
+    queue.serveIntentOutcomes({ run: (job, context) => outcomes.runJob(job, context), timedOut: (job, cause) => outcomes.recordTimedOut(job, cause) });
     worker = startWorker('outcome-test');
     registerIntentRoutes(app, intents, builds, outcomes);
     await app.ready();
@@ -577,10 +592,11 @@ describe('intent builds', () => {
         expect((await latestOutcome(other)).json()).toEqual({ run: null });
       });
 
-      it('runs again after a shutdown, recording nothing for the interrupted pass', async () => {
+      it('continues after a shutdown from the attempt it was on, counting what the interrupted run spent, and records nothing for the stop', async () => {
         const { id } = await builtIntent();
-        // The first attempt misses the criterion; the shutdown comes during the revision.
+        // The first attempt misses the criterion; the shutdown comes during the revision, which has spent by then.
         agentOutput = 'I am not sure.';
+        cancelledRunCost = 0.002;
         let started: () => void = () => undefined;
         const revising = new Promise<void>((resolve) => { started = resolve; });
         onRun = async (options) => {
@@ -593,15 +609,71 @@ describe('intent builds', () => {
         await worker.stop();
         expect(jobs.get(a.orgId, jobId).state).toBe('queued');
         expect(outcomeDecisions(a.orgId, id)).toEqual([]);
+        const firstAttempt = runBudgets[0]?.executionId;
 
         agentOutput = 'tag: praise';
         onRun = undefined;
         worker = startWorker('outcome-test-after-restart');
         const ended = await waitForOutcome(id, jobId, (view) => view.state === 'completed');
         expect(ended.outcome?.status).toBe('delivered');
-        // The new pass started over, so only its attempt is shown, not the interrupted pass's two.
-        expect(ended.progress.attempts).toEqual([expect.objectContaining({ attempt: 1, runStatus: 'completed' })]);
-        expect(outcomeDecisions(a.orgId, id)).toEqual([expect.objectContaining({ action: 'intent.outcome.delivered' })]);
+        // The first attempt is not run again: only the revision is redone, told what the first attempt missed.
+        expect(stewardRuns).toHaveLength(3);
+        expect(stewardRuns[2]?.memory?.[0]).toContain('Your result on attempt 1');
+        expect(ended.outcome?.attempts.map((attempt) => [attempt.attempt, attempt.executionId])).toEqual([[1, firstAttempt], [2, runBudgets[2]?.executionId]]);
+        // The redo gets what is left after the first attempt, the interrupted run and the verification reserve.
+        expect(runBudgets[2]?.maxCostUsd).toBeCloseTo(0.01 - 0.0011 - 0.002 - 0.002, 10);
+        // One budget covers both passes, and the outcome's cost is everything they spent.
+        expect(ended.outcome?.costUsd).toBeCloseTo(0.0011 + 0.002 + 0.0011, 10);
+        expect(ended.outcome?.costUsd).toBeCloseTo(charged, 10);
+        expect(charged).toBeLessThanOrEqual(0.01);
+        expect(ended.progress.attempts.map((attempt) => attempt.attempt)).toEqual([1, 2]);
+        expect(outcomeDecisions(a.orgId, id)).toEqual([expect.objectContaining({ action: 'intent.outcome.delivered', costUsd: expect.closeTo(0.0042, 10) })]);
+      });
+
+      it('never spends past one budget across passes: what an interrupted pass spent leaves the resumed one no room to run', async () => {
+        const { id } = await builtIntent();
+        agentOutput = 'I am not sure.';
+        // The interrupted revision spent most of what was left.
+        cancelledRunCost = 0.007;
+        let started: () => void = () => undefined;
+        const revising = new Promise<void>((resolve) => { started = resolve; });
+        onRun = async (options) => {
+          if (stewardRuns.length !== 2) return;
+          started();
+          await holdUntil(never, options.signal);
+        };
+        const { jobId } = (await startOutcome(id)).json<IntentOutcomeRunView>();
+        await revising;
+        await worker.stop();
+
+        onRun = undefined;
+        worker = startWorker('outcome-test-after-restart');
+        const ended = await waitForOutcome(id, jobId, (view) => view.state === 'completed');
+        expect(ended.outcome).toMatchObject({ status: 'incomplete', missing: [{ id: 'tag' }] });
+        expect(ended.outcome?.reason).toMatch(/cannot cover another attempt/);
+        expect(stewardRuns).toHaveLength(2);
+        expect(ended.outcome?.costUsd).toBeCloseTo(0.0011 + 0.007, 10);
+        expect(charged).toBeLessThanOrEqual(0.01);
+      });
+
+      it('records an outcome that runs out of time once, with what it spent until then', async () => {
+        const { id } = await builtIntent();
+        await worker.stop();
+        worker = startWorker('outcome-test-time-limit', { leaseMs: 150, maxExecutionMs: 150 });
+        agentOutput = 'I am not sure.';
+        cancelledRunCost = 0.003;
+        // The revision runs until the time limit stops it.
+        onRun = (options) => (stewardRuns.length === 2 ? holdUntil(never, options.signal) : undefined);
+        const { jobId } = (await startOutcome(id)).json<IntentOutcomeRunView>();
+
+        const ended = await waitForOutcome(id, jobId, (view) => view.state === 'timed-out');
+        expect(ended).toMatchObject({ outcome: null, error: expect.stringMatching(/maximum duration/) });
+        expect(outcomeDecisions(a.orgId, id)).toEqual([expect.objectContaining({
+          action: 'intent.outcome.timed-out', actorId: a.userId, costUsd: expect.closeTo(0.0011 + 0.003, 10),
+          evidence: expect.objectContaining({ status: 'timed-out', attempts: 2, costUsd: expect.closeTo(0.0041, 10), budgetUsd: 0.01 }),
+        })]);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(outcomeDecisions(a.orgId, id)).toHaveLength(1);
       });
     });
   });

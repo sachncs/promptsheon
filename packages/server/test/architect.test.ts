@@ -121,8 +121,8 @@ describe('architect', () => {
     }
     throw new Error(`architect run ${jobId} did not reach the expected state`);
   };
-  const startWorker = (workerId: string): DurableExecutionWorker => {
-    const started = queue.createWorker({ workerId, pollMs: 2, leaseMs: 2_000, maxBackoffMs: 1, random: () => 0 });
+  const startWorker = (workerId: string, limits: { leaseMs?: number; maxExecutionMs?: number } = {}): DurableExecutionWorker => {
+    const started = queue.createWorker({ workerId, pollMs: 2, leaseMs: limits.leaseMs ?? 2_000, maxBackoffMs: 1, random: () => 0, ...(limits.maxExecutionMs === undefined ? {} : { maxExecutionMs: limits.maxExecutionMs }) });
     started.start();
     return started;
   };
@@ -199,7 +199,7 @@ describe('architect', () => {
         read: (organizationId, jobId) => runEvents.listAfter(organizationId, jobId, 0).map((event) => event.data),
       },
     });
-    queue.serveArchitectRuns({ run: (job, context) => architect.runJob(job, context) });
+    queue.serveArchitectRuns({ run: (job, context) => architect.runJob(job, context), timedOut: (job, cause) => architect.recordTimedOut(job, cause) });
     const outcomes = new IntentOutcomeService({
       intents, builds, steward, decisions: governor, jobs: queue,
       progress: {
@@ -562,6 +562,28 @@ describe('architect', () => {
       // The first case was not delivered again: one run before the shutdown, the interrupted one, then the two left.
       expect(runs.map((run) => run.inputs)).toEqual([{ input: 'review a' }, { input: 'review b' }, { input: 'review b' }, { input: 'review d' }]);
       expect(ended.progress.steps.map((step) => `${step.step}:${step.outcome}`)).toEqual(['plan:reused', 'build:reused', 'grants:done', 'evaluate:done']);
+      expect(decisionsOf(a.orgId, id).filter((record) => record.action === 'architect.evaluate')).toHaveLength(1);
+    });
+
+    it('records a run that runs out of time once, on the step under way, with what its evaluation spent', async () => {
+      const id = confirmedIntent();
+      await worker.stop();
+      worker = startWorker('architect-test-time-limit', { leaseMs: 300, maxExecutionMs: 300 });
+      // The first dev case is delivered; the second runs until the time limit stops it.
+      agent.onRun = (options) => (runs.length === 2 ? holdUntil(new Promise<void>(() => undefined), options.signal) : undefined);
+      const { jobId } = (await startRun(id)).json<ArchitectRunView>();
+
+      const ended = await waitForRun(id, jobId, (view) => view.state === 'timed-out');
+      expect(ended).toMatchObject({ report: null, error: expect.stringMatching(/maximum duration/) });
+      const build = builds.currentBuild(a.orgId, id);
+      const timedOut = decisionsOf(a.orgId, id).filter((record) => record.evidence['outcome'] === 'timed-out');
+      expect(timedOut).toEqual([expect.objectContaining({
+        action: 'architect.evaluate', actorId: a.userId, costUsd: expect.closeTo(0.001 + 0.0001, 10),
+        evidence: expect.objectContaining({ outcome: 'timed-out', intentSeq: 1, buildId: build?.id, costUsd: expect.closeTo(0.0011, 10) }),
+      })]);
+      // Nothing else was recorded for the step it was on.
+      expect(decisionsOf(a.orgId, id).filter((record) => record.action === 'architect.evaluate')).toHaveLength(1);
+      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(decisionsOf(a.orgId, id).filter((record) => record.action === 'architect.evaluate')).toHaveLength(1);
     });
 

@@ -208,10 +208,26 @@ export class ArchitectCancelForbiddenError extends Error {
   }
 }
 
-/** The run was interrupted rather than cancelled; it resumes, so nothing is recorded for the stop. */
+/** How far an interrupted architect run got. */
+export interface ArchitectInterruption {
+  /** The step under way. */
+  step: ArchitectStepName;
+  intentSeq: number;
+  /** The build being evaluated, once evaluation started. */
+  buildId: string | null;
+  /** What evaluation spent that no step's decision has recorded yet. */
+  spentUsd: number;
+}
+
+/**
+ * The run was interrupted rather than cancelled. Interrupted by a shutdown,
+ * it resumes and nothing is recorded for the stop; stopped by its time
+ * limit, it ends timed out and {@link ArchitectService.recordTimedOut}
+ * records how far it got.
+ */
 export class ArchitectInterruptedError extends Error {
-  constructor() {
-    super('the architect run was interrupted and resumes later');
+  constructor(readonly interruption: ArchitectInterruption) {
+    super('the architect run was interrupted before it ended');
     this.name = 'ArchitectInterruptedError';
   }
 }
@@ -370,7 +386,9 @@ export class ArchitectService {
   /**
    * Run one architect job: the queue's worker calls this. A run interrupted
    * by a shutdown is handed back to the queue and resumes from the dev cases
-   * it saved; one a person cancels records how far it got and stops.
+   * it saved; one a person cancels records how far it got and stops; one its
+   * time limit stops ends timed out, and the worker has {@link recordTimedOut}
+   * record it.
    */
   async runJob(job: ArchitectJob, context: ExecutionWorkContext): Promise<ArchitectReport> {
     if (job.actorId === null) throw new Error(`architect job ${job.id} has no person who started it`);
@@ -383,6 +401,37 @@ export class ArchitectService {
       onProgress: (event) => this.deps.progress.publish(job.organizationId, job.id, event),
       // A cancelled job reads as cancelled at once; anything else that stops it (a shutdown, its time limit) is an interruption.
       isInterrupted: () => this.deps.jobs.findJob(job.organizationId, job.id)?.state !== 'cancelled',
+    });
+  }
+
+  /**
+   * Record a run that ended timed out as a decision of the person who
+   * started it, on the step under way, with what its evaluation spent that
+   * no step recorded. The worker calls this inside the transition that ends
+   * the job timed out, so it is recorded once, by the server whose attempt
+   * ended the job. `cause` is what the attempt threw: an
+   * {@link ArchitectInterruptedError} says how far it got; with anything
+   * else, the step is read from the run's progress and the spend is unknown.
+   */
+  recordTimedOut(job: ArchitectJob, cause: unknown): void {
+    if (job.actorId === null) throw new Error(`architect job ${job.id} has no person who started it`);
+    const interruption = cause instanceof ArchitectInterruptedError ? cause.interruption : null;
+    const progress = progressOf(this.deps.progress.read(job.organizationId, job.id), true);
+    const step = interruption?.step ?? progress.current ?? progress.steps.at(-1)?.step ?? 'plan';
+    const spentUsd = interruption?.spentUsd ?? null;
+    this.deps.decisions.recordPerson(job.organizationId, job.actorId, {
+      action: `architect.${step}`,
+      subjectKind: 'intent',
+      subjectId: job.architect.intentId,
+      reason: spentUsd === null
+        ? `the run ran out of time during ${step}; what it spent is not known`
+        : `the run ran out of time during ${step}, after its evaluation spent $${spentUsd.toFixed(4)}`,
+      evidence: {
+        outcome: 'timed-out', costUsd: spentUsd,
+        ...(interruption ? { intentSeq: interruption.intentSeq } : {}),
+        ...(interruption?.buildId ? { buildId: interruption.buildId } : {}),
+      },
+      ...(spentUsd === null ? {} : { costUsd: spentUsd }),
     });
   }
 
@@ -482,6 +531,10 @@ class ArchitectRun {
   private readonly signal: AbortSignal | undefined;
   /** What evaluation has spent so far, so a step that fails part way still records it. */
   private spentUsd = 0;
+  /** The step under way, or the one about to start; an interruption reports it. */
+  private step: ArchitectStepName = 'plan';
+  /** The build under evaluation, once evaluation started. */
+  private buildId: string | null = null;
 
   constructor(
     private readonly deps: ArchitectServiceDeps,
@@ -584,6 +637,7 @@ class ArchitectRun {
    * evaluation's cap, and stopping once the cap is spent.
    */
   private async evaluate(build: IntentBuildView, spec: IntentSpec): Promise<StepResult<ArchitectEvaluation | 'cancelled'>> {
+    this.buildId = build.id;
     if (build.devDatasetId === null) throw new StepFailedError('the build has no dev cases to evaluate it on');
     const all = this.deps.datasetCases(build.devDatasetId, this.organizationId);
     if (all === null) throw new IntentNotFoundError('dev dataset');
@@ -671,13 +725,15 @@ class ArchitectRun {
    * propagates.
    */
   private async attempt<T>(step: ArchitectStepName, work: () => Promise<StepResult<T>>): Promise<T | null> {
+    this.step = step;
     this.report({ kind: 'step-started', step });
     let result: StepResult<T>;
     try {
       result = await work();
     } catch (error) {
-      // An interrupted run resumes; it records no failure for a step it did not finish.
-      if (error instanceof ArchitectInterruptedError || error instanceof ServerStoppingError) throw new ArchitectInterruptedError();
+      // An interrupted run resumes or ends timed out; it records no failure for a step it did not finish.
+      if (error instanceof ArchitectInterruptedError) throw error;
+      if (error instanceof ServerStoppingError) throw this.interrupted();
       const reason = safeFailure(error);
       if (reason === null) {
         if (isCallerError(error)) throw error;
@@ -693,6 +749,7 @@ class ArchitectRun {
 
   /** Record that the caller cancelled before `step`, if they did. */
   private cancelled(step: ArchitectStepName): boolean {
+    this.step = step;
     if (!this.stopped()) return false;
     this.record(step, 'cancelled', 'cancelled before the step started', {});
     return true;
@@ -705,8 +762,12 @@ class ArchitectRun {
    */
   private stopped(): boolean {
     if (!this.signal?.aborted) return false;
-    if (this.request.isInterrupted?.()) throw new ArchitectInterruptedError();
+    if (this.request.isInterrupted?.()) throw this.interrupted();
     return true;
+  }
+
+  private interrupted(): ArchitectInterruptedError {
+    return new ArchitectInterruptedError({ step: this.step, intentSeq: this.seq, buildId: this.buildId, spentUsd: this.spentUsd });
   }
 
   /** Tell the caller how far the run got; a listener that fails never stops the run. */

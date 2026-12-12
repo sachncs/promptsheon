@@ -467,6 +467,12 @@ export class ExecutionJobRepo {
     leaseExpiresAt?: string | null;
     /** When given, the transition applies only while this attempt still holds the lease. */
     lease?: ExecutionLease;
+    /**
+     * Run inside the transition's database transaction once it applied, with
+     * the job as it now stands: what it writes commits with the transition, or
+     * not at all. Whatever it throws rolls the transition back.
+     */
+    afterTransition?: (job: ExecutionJob) => void;
   } = {}): ExecutionJob {
     assertExecutionTransition(from, to);
     const now = new Date().toISOString();
@@ -491,7 +497,9 @@ export class ExecutionJobRepo {
           WHERE job_id = ? AND ended_at IS NULL
         `).run(now, outcome, fields.error ?? null, id);
       }
-      return this.get(organizationId, id);
+      const job = this.get(organizationId, id);
+      fields.afterTransition?.(job);
+      return job;
     })();
   }
 

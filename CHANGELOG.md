@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- An intent outcome a shutdown interrupts now continues from the attempts it
+  saved instead of starting over: attempts that ended are not run again, the
+  attempt under way is redone (rejoining its durable run when one is still
+  under way), and everything every pass spent counts toward the one run
+  budget. Its progress keeps the earlier attempts.
 - The cap of 8 evaluation runs working at once per organization now holds
   across every server sharing the database: a run is admitted by counting the
   organization's running suite and eval runs with a fresh heartbeat (a release
@@ -30,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- An Architect run or intent outcome that hits the worker's time limit is now
+  recorded as a decision, once, by the server whose attempt ended it, with
+  what it spent: `intent.outcome.timed-out`, or the Architect step under way
+  with evidence outcome `timed-out`.
 - A scheduled release evaluation's decision record now carries what its judge
   model calls cost as well as its executions, so the autonomy spend cap counts
   both.

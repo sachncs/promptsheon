@@ -621,7 +621,10 @@ async function main() {
       read: (organizationId, jobId) => repos.runEvent.listAfter(organizationId, jobId, 0).map((event) => event.data),
     },
   });
-  durableExecution.serveIntentOutcomes({ run: (job, context) => intentOutcomeService.runJob(job, context) });
+  durableExecution.serveIntentOutcomes({
+    run: (job, context) => intentOutcomeService.runJob(job, context),
+    timedOut: (job, cause) => intentOutcomeService.recordTimedOut(job, cause),
+  });
   // The architect evaluates a build by having the same Steward deliver each of its dev cases; no release is made.
   const architectService = new ArchitectService({
     intents: intentService,
@@ -641,7 +644,10 @@ async function main() {
       read: (organizationId, jobId) => repos.runEvent.listAfter(organizationId, jobId, 0).map((event) => event.data),
     },
   });
-  durableExecution.serveArchitectRuns({ run: (job, context) => architectService.runJob(job, context) });
+  durableExecution.serveArchitectRuns({
+    run: (job, context) => architectService.runJob(job, context),
+    timedOut: (job, cause) => architectService.recordTimedOut(job, cause),
+  });
 
   await registerRoutes(app, {
     nodeEnvironment: config.server.nodeEnv,

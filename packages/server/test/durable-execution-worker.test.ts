@@ -421,4 +421,66 @@ describe('DurableExecutionWorker', () => {
     expect(unhandled).toEqual([]);
     expect(warnings.map((warning) => warning['failedPolls'])).toEqual([1, 2]);
   });
+
+  describe('a job that runs out of time', () => {
+    const limits = { maxConcurrency: 1, pollMs: 2, leaseMs: 60, maxExecutionMs: 60, maxBackoffMs: 1, random: () => 0 };
+    /** Runs until its time runs out, then throws `cause`, after `beforeThrow` (another server acting, say). */
+    const outlasting = (cause: Error, beforeThrow: () => void = () => undefined) => async (_job: unknown, context: { signal: AbortSignal }) => {
+      await new Promise<void>((resolve) => context.signal.addEventListener('abort', () => resolve(), { once: true }));
+      beforeThrow();
+      throw cause;
+    };
+
+    it('is handed to the handler once, inside the transition that ends it timed out, with what the attempt threw', async () => {
+      const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('t'), inputHash: hash('timed'), inputJson: '{}', idempotencyKey: 'timed', maxAttempts: 1 });
+      const cause = new Error('stopped with $0.42 spent');
+      const told: Array<{ state: string; cause: unknown }> = [];
+      const worker = new DurableExecutionWorker(jobs, {
+        run: outlasting(cause),
+        timedOut: (ended, thrown) => { told.push({ state: ended.state, cause: thrown }); },
+      }, { workerId: 'worker-1', ...limits });
+      worker.start();
+      await waitFor(() => jobs.get('org1', job.id).state === 'timed-out');
+      await worker.stop();
+      expect(told).toEqual([{ state: 'timed-out', cause }]);
+    });
+
+    it('is not handed to the handler when another server ended the job first', async () => {
+      const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('r'), inputHash: hash('raced'), inputJson: '{}', idempotencyKey: 'raced', maxAttempts: 1 });
+      let told = 0;
+      const worker = new DurableExecutionWorker(jobs, {
+        // Another server finds the lease expired and fails the job before this attempt can end it.
+        run: outlasting(new Error('stopped'), () => {
+          db.prepare("UPDATE execution_jobs SET lease_expires_at = '2020-01-01T00:00:00.000Z'").run();
+          jobs.requeueExpired();
+        }),
+        timedOut: () => { told += 1; },
+      }, { workerId: 'worker-1', ...limits });
+      worker.start();
+      await waitFor(() => jobs.get('org1', job.id).state === 'failed');
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await worker.stop();
+      expect(told).toBe(0);
+      expect(jobs.get('org1', job.id).state).toBe('failed');
+    });
+
+    it('still ends timed out when the record fails, writing nothing of it, and says so', async () => {
+      const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('f'), inputHash: hash('failing'), inputJson: '{}', idempotencyKey: 'failing', maxAttempts: 1 });
+      const checkpoints = new ExecutionCheckpointRepo(db);
+      const warnings: string[] = [];
+      const worker = new DurableExecutionWorker(jobs, {
+        run: outlasting(new Error('stopped')),
+        timedOut: (ended) => {
+          checkpoints.save({ executionId: ended.id, stepId: 'record', state: 'completed', output: 'half-written', metadata: {} });
+          throw new Error('decision store unavailable');
+        },
+      }, { workerId: 'worker-1', ...limits, logger: { warn: (_data, message) => { warnings.push(message); } } });
+      worker.start();
+      await waitFor(() => jobs.get('org1', job.id).state === 'timed-out');
+      await worker.stop();
+      // What the record wrote before it failed went with the rolled-back transition.
+      expect(checkpoints.list(job.id)).toEqual([]);
+      expect(warnings).toEqual([expect.stringMatching(/could not be recorded/)]);
+    });
+  });
 });

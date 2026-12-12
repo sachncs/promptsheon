@@ -77,9 +77,14 @@ Product gaps:
   a caller supplied cannot, since the trials it had not graded were never
   kept, and interrupted external runs and release evaluations are started
   again rather than resumed.
-- An outcome a shutdown interrupts starts again from its first attempt, so
-  it can spend up to one more run budget. An Architect run or outcome that
-  hits the worker's time limit leaves no record of what it spent.
+- An outcome a shutdown interrupts continues from the attempts it saved,
+  within one run budget across every pass, and an Architect run or outcome
+  that hits the worker's time limit is recorded once with what it spent
+  (`steward.test.ts`, `intent-builds.test.ts`, `architect.test.ts`). Still
+  open: an Architect dev case a shutdown interrupts is delivered again from
+  its first attempt, and what the interrupted delivery spent does not count
+  toward the evaluation's cap. A run a time limit or cancel stops is charged
+  its whole run budget, since what it spent is not returned.
 - A cancel made on another server takes up to 15 s to stop the work, and a
   judge call already in flight finishes first.
 - A canary sees no live traffic. Automatic release only files a release for

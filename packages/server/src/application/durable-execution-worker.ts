@@ -93,6 +93,15 @@ export interface ExecutionWorkHandler {
    * rather than claiming and failing them. Read before every claim.
    */
   unavailableKinds?(): readonly ExecutionJobKind[];
+  /**
+   * Told that `job` ended timed out, inside the transition that ended it, so
+   * what it records commits with that transition: once, by the attempt that
+   * ended the job, never when a cancellation or another server ended it
+   * first. `cause` is what the attempt threw, or what it returned when it
+   * returned after its time ran out. Should it throw, the job still ends
+   * timed out, without the record, and the failure is logged.
+   */
+  timedOut?(job: ExecutionJob, cause: unknown): void;
 }
 
 /** What a handler gets for one attempt: its cancellation signal and the job's checkpoint store. */
@@ -328,7 +337,7 @@ export class DurableExecutionWorker {
         if (this.stopping) {
           this.requeue(job, 'worker shutdown');
         } else {
-          this.safeTransition(job, 'timed-out', 'execution exceeded lease');
+          this.safeTransition(job, 'timed-out', 'execution exceeded lease', undefined, result);
         }
         return;
       }
@@ -343,12 +352,12 @@ export class DurableExecutionWorker {
         return;
       }
       if (controller.signal.aborted) {
-        this.safeTransition(job, 'timed-out', 'execution exceeded maximum duration or lost its lease');
+        this.safeTransition(job, 'timed-out', 'execution exceeded maximum duration or lost its lease', undefined, error);
         return;
       }
       const workError = toWorkError(error);
       if (workError.timedOut) {
-        this.safeTransition(job, 'timed-out', safeErrorMessage(workError), workError.result);
+        this.safeTransition(job, 'timed-out', safeErrorMessage(workError), workError.result, error);
       } else if (workError.retryable && job.attempts < job.maxAttempts) {
         this.requeue(job, safeErrorMessage(workError), workError.retryAfterMs);
       } else {
@@ -392,7 +401,13 @@ export class DurableExecutionWorker {
     }
   }
 
-  private safeTransition(job: ExecutionJob, state: 'failed' | 'timed-out', message: string, result?: unknown): void {
+  /**
+   * End the attempt's job failed or timed out, unless a cancellation or
+   * lease recovery ended it first. A job that ends timed out is handed to
+   * the handler's {@link ExecutionWorkHandler.timedOut} inside the same
+   * transition, with `cause`.
+   */
+  private safeTransition(job: ExecutionJob, state: 'failed' | 'timed-out', message: string, result?: unknown, cause?: unknown): void {
     // A result that cannot be serialized is dropped; the error alone still ends the job.
     let resultJson: string | null = null;
     try {
@@ -400,8 +415,31 @@ export class DurableExecutionWorker {
     } catch {
       resultJson = null;
     }
+    const fields = { error: message, resultJson, lease: this.leaseOf(job) };
+    const timedOut = state === 'timed-out' ? this.handler.timedOut?.bind(this.handler) : undefined;
+    let recordFailure: { error: unknown } | undefined;
     try {
-      this.jobs.transition(job.organizationId, job.id, 'running', state, { error: message, resultJson, lease: this.leaseOf(job) });
+      this.jobs.transition(job.organizationId, job.id, 'running', state, {
+        ...fields,
+        ...(timedOut ? {
+          afterTransition: (ended: ExecutionJob) => {
+            try {
+              timedOut(ended, cause);
+            } catch (error) {
+              recordFailure = { error };
+              throw error;
+            }
+          },
+        } : {}),
+      });
+      return;
+    } catch {
+      // A concurrent cancellation or lease recovery owns the state now, unless the record failed and rolled the transition back.
+      if (recordFailure === undefined) return;
+    }
+    this.options.logger?.warn({ err: recordFailure.error, jobId: job.id }, 'a timed-out job could not be recorded; it ends timed out without the record');
+    try {
+      this.jobs.transition(job.organizationId, job.id, 'running', state, fields);
     } catch {
       // A concurrent cancellation or lease recovery owns the state now.
     }
