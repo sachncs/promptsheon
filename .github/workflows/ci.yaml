@@ -237,6 +237,10 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.2-noble
     steps:
+      # The image carries the browsers but no compiler; better-sqlite3 builds
+      # its native module during install.
+      - name: install native build tools
+        run: apt-get update && apt-get install -y --no-install-recommends build-essential python3
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
