@@ -28,7 +28,7 @@ export default function DatasetsPage() {
 
   const datasets = useQuery({
     queryKey: ['datasets', capabilityId],
-    queryFn: () => datasetApi.list(capabilityId!).then((r) => r.data),
+    queryFn: () => datasetApi.list(capabilityId!),
     enabled: Boolean(capabilityId) && Boolean(session),
   });
 
@@ -80,7 +80,8 @@ export default function DatasetsPage() {
     onError: (err) => toast({ title: 'Add case failed', variant: 'destructive', description: getErrorMessage(err) }),
   });
 
-  const rows: Dataset[] = datasets.data ?? [];
+  const rows: Dataset[] = datasets.data?.data ?? [];
+  const total = datasets.data?.total ?? 0;
 
   if (!session) return null;
 
@@ -111,7 +112,7 @@ export default function DatasetsPage() {
       </Surface>
 
       <Surface padded={false}>
-        <SurfaceHeader className="px-5 pt-5" title="Datasets" description={`${rows.length} configured`} />
+        <SurfaceHeader className="px-5 pt-5" title="Datasets" description={total > rows.length ? `Showing the first ${rows.length} of ${total}` : `${rows.length} configured`} />
         {rows.length === 0 ? (
           <EmptyState
             icon={Plus}

@@ -12,10 +12,10 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (41 fully evidenced, 25 with known gaps)
-- Endpoints exercised: 270 of 342
+- Endpoints exercised: 271 of 343
 - Pages with a journey: 62 of 83
 - Known gaps: 93
-- Test files: 300; journey files: 24; eval reports cited: 8
+- Test files: 301; journey files: 24; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -42,7 +42,7 @@ and must exist.
 | [REQ-CHAOS](#req-chaos) | evidenced | 3/3 | 1 | 0 | 0 | 0 |
 | [REQ-HEALTH-AND-OPERATIONS](#req-health-and-operations) | evidenced | 3/3 | 3 | 3 | 0 | 0 |
 | [REQ-LIVE-EVENTS](#req-live-events) | evidenced | 1/1 | 2 | 0 | 0 | 0 |
-| [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 6/8 | 3 | 3 | 0 | 2 |
+| [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 7/9 | 3 | 3 | 0 | 2 |
 | [REQ-INTENTS](#req-intents) | evidenced | 20/20 | 8 | 7 | 2 | 0 |
 | [REQ-IDEA-PLANNING](#req-idea-planning) | evidenced | 1/1 | 8 | 0 | 1 | 0 |
 | [REQ-COMPILER](#req-compiler) | evidenced | 2/2 | 4 | 2 | 1 | 0 |
@@ -57,7 +57,7 @@ and must exist.
 | [REQ-PLAYGROUND](#req-playground) | evidenced | 2/2 | 2 | 1 | 0 | 0 |
 | [REQ-OPENAI-GATEWAY](#req-openai-gateway) | evidenced | 1/1 | 85 | 0 | 0 | 0 |
 | [REQ-MODEL-RUNTIME](#req-model-runtime) | evidenced | - | 64 | 0 | 0 | 0 |
-| [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 4 | 3 | 0 | 0 |
+| [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 5 | 3 | 0 | 0 |
 | [REQ-EVAL-SUITES](#req-eval-suites) | partial | 8/13 | 18 | 2 | 1 | 6 |
 | [REQ-EVAL-RUNS](#req-eval-runs) | partial | 2/7 | 2 | 3 | 1 | 7 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 3 | 0 | 6 |
@@ -623,11 +623,11 @@ Datasets and their cases are managed, and proposed cases are accepted or rejecte
 
 Status: **evidenced**
 
-- `api:dataset` in `packages/server/src/routes/dataset.ts`: 3 tests, 0 journeys
+- `api:dataset` in `packages/server/src/routes/dataset.ts`: 4 tests, 0 journeys
 - `api:case-proposals` in `packages/server/src/routes/case-proposals.ts`: 1 tests, 0 journeys
 - `page:/app/capabilities/:capabilityId/datasets` in `frontend/src/app/app/capabilities/[capabilityId]/datasets/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/case-proposals.test.ts`, `packages/server/test/dataset-sealed-route.test.ts`, `packages/server/test/viewer-read-only.test.ts`, `packages/server/test/wiring-error-handler.test.ts`
+Tests: `packages/server/test/case-proposals.test.ts`, `packages/server/test/dataset-pagination.test.ts`, `packages/server/test/dataset-sealed-route.test.ts`, `packages/server/test/viewer-read-only.test.ts`, `packages/server/test/wiring-error-handler.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`
 

@@ -5,12 +5,12 @@
     "evidenced": 41,
     "partial": 25,
     "surfaces": 177,
-    "endpoints": 342,
-    "endpointsEvidenced": 270,
+    "endpoints": 343,
+    "endpointsEvidenced": 271,
     "pages": 83,
     "pagesEvidenced": 62,
     "gaps": 93,
-    "testFiles": 300,
+    "testFiles": 301,
     "journeyFiles": 24,
     "evalReports": 8
   },
@@ -1838,8 +1838,8 @@
       "status": "partial",
       "counts": {
         "surfaces": 5,
-        "endpoints": 8,
-        "endpointsEvidenced": 6,
+        "endpoints": 9,
+        "endpointsEvidenced": 7,
         "tests": 3,
         "journeys": 3,
         "evals": 0,
@@ -1901,6 +1901,10 @@
           "endpoints": [
             {
               "endpoint": "GET /api/workspaces/:workspaceId/agent-specifications/:hash/memories",
+              "evidenced": true
+            },
+            {
+              "endpoint": "DELETE /api/workspaces/:workspaceId/agent-specifications/:hash/memories/:memoryId",
               "evidenced": true
             }
           ],
@@ -3494,7 +3498,7 @@
         "surfaces": 3,
         "endpoints": 9,
         "endpointsEvidenced": 9,
-        "tests": 4,
+        "tests": 5,
         "journeys": 3,
         "evals": 0,
         "gaps": 0
@@ -3537,6 +3541,7 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/dataset-pagination.test.ts",
             "packages/server/test/dataset-sealed-route.test.ts",
             "packages/server/test/viewer-read-only.test.ts",
             "packages/server/test/wiring-error-handler.test.ts"
@@ -3578,6 +3583,7 @@
       ],
       "tests": [
         "packages/server/test/case-proposals.test.ts",
+        "packages/server/test/dataset-pagination.test.ts",
         "packages/server/test/dataset-sealed-route.test.ts",
         "packages/server/test/viewer-read-only.test.ts",
         "packages/server/test/wiring-error-handler.test.ts"

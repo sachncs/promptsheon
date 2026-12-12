@@ -2073,11 +2073,12 @@ const CaseProposalDecisionSchema = z.discriminatedUnion('decision', [
 export type CaseProposalDecision = z.infer<typeof CaseProposalDecisionSchema>;
 
 export const datasetApi = {
-  list: async (capabilityId: string): Promise<{ data: Dataset[] }> => {
-    const r = await client.get<unknown>('/datasets', { params: { capabilityId } });
-    const parsed = z.array(DatasetSchema).safeParse(unwrapList<unknown>(r.data));
+  /** One page (by default the first, of the most the server allows) of a capability's datasets, newest first. */
+  list: async (capabilityId: string, page = 1, pageSize = 100): Promise<{ data: Dataset[]; total: number }> => {
+    const r = await client.get<unknown>('/datasets', { params: { capabilityId, page, pageSize } });
+    const parsed = z.object({ items: z.array(DatasetSchema), total: z.number().int().nonnegative() }).safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid dataset data.', { code: 'INVALID_RESPONSE' });
-    return { data: parsed.data };
+    return { data: parsed.data.items, total: parsed.data.total };
   },
   get: async (id: string): Promise<{ data: Dataset }> => {
     const r = await client.get<unknown>(`/datasets/${id}`);
@@ -2092,11 +2093,12 @@ export const datasetApi = {
     return { data: parsed.data };
   },
   delete: (id: string) => client.delete(`/datasets/${id}`),
-  getCases: async (id: string): Promise<{ data: DatasetCase[] }> => {
-    const r = await client.get<unknown>(`/datasets/${id}/cases`);
-    const parsed = z.array(DatasetCaseSchema).safeParse(r.data);
+  /** One page (by default the first, of the most the server allows) of a dataset's cases, in order. */
+  getCases: async (id: string, page = 1, pageSize = 100): Promise<{ data: DatasetCase[]; total: number }> => {
+    const r = await client.get<unknown>(`/datasets/${id}/cases`, { params: { page, pageSize } });
+    const parsed = z.object({ items: z.array(DatasetCaseSchema), total: z.number().int().nonnegative() }).safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid dataset cases.', { code: 'INVALID_RESPONSE' });
-    return { data: parsed.data };
+    return { data: parsed.data.items, total: parsed.data.total };
   },
   addCase: async (id: string, data: { inputs: string; expected: string; description?: string }): Promise<{ data: DatasetCase }> => {
     const r = await client.post<unknown>(`/datasets/${id}/cases`, data);
@@ -4430,14 +4432,23 @@ const AgentMemorySchema = z.object({
  */
 export type AgentMemory = z.infer<typeof AgentMemorySchema>;
 
-/** What an agent version remembers in a workspace. Admins only; the server offers no way to remove a memory. */
+/** The memories path of an agent version in a workspace. */
+function agentMemoriesPath(workspaceId: string, agentHash: string): string {
+  return `/workspaces/${encodeURIComponent(workspaceId)}/agent-specifications/${encodeURIComponent(agentHash)}/memories`;
+}
+
+/** What an agent version remembers in a workspace, and removing one memory of it. Admins only. */
 export const agentMemoryApi = {
   list: async (workspaceId: string, agentHash: string): Promise<AgentMemory[]> =>
     parseResponse(
       z.object({ items: z.array(AgentMemorySchema) }),
-      (await client.get<unknown>(`/workspaces/${encodeURIComponent(workspaceId)}/agent-specifications/${encodeURIComponent(agentHash)}/memories`)).data,
+      (await client.get<unknown>(agentMemoriesPath(workspaceId, agentHash))).data,
       'agent memories',
     ).items,
+  /** Removes one memory so no run reads it back again; the server audits the removal. */
+  remove: async (workspaceId: string, agentHash: string, memoryId: string): Promise<void> => {
+    await client.delete(`${agentMemoriesPath(workspaceId, agentHash)}/${encodeURIComponent(memoryId)}`);
+  },
 };
 
 const RunContextSchema = z.object({

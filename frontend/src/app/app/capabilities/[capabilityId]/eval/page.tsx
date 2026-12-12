@@ -34,7 +34,7 @@ export default function EvalRunsPage() {
   });
   const datasets = useQuery({
     queryKey: ['datasets', capabilityId],
-    queryFn: () => datasetApi.list(capabilityId).then((r) => r.data),
+    queryFn: () => datasetApi.list(capabilityId),
     enabled: Boolean(capabilityId) && Boolean(session),
   });
   const evaluators = useQuery({
@@ -58,7 +58,7 @@ export default function EvalRunsPage() {
   const [scorer, setScorer] = React.useState('deterministic');
   const [actualUrl, setActualUrl] = React.useState('');
   const selectedReleaseId = releaseId || releases.data?.[0]?.id || '';
-  const selectedDatasetId = datasetId || datasets.data?.[0]?.id || '';
+  const selectedDatasetId = datasetId || datasets.data?.data[0]?.id || '';
   const selectedScorer = scorer || evaluators.data?.[0] || 'deterministic';
 
   const createRun = useMutation({
@@ -93,7 +93,8 @@ export default function EvalRunsPage() {
   }
 
   const releaseRows = releases.data ?? [];
-  const datasetRows: Dataset[] = datasets.data ?? [];
+  const datasetRows: Dataset[] = datasets.data?.data ?? [];
+  const moreDatasets = (datasets.data?.total ?? 0) - datasetRows.length;
 
   return (
     <div className="space-y-6">
@@ -117,6 +118,7 @@ export default function EvalRunsPage() {
               <SelectTrigger><SelectValue placeholder="Select a dataset" /></SelectTrigger>
               <SelectContent>{datasetRows.map((dataset) => <SelectItem key={dataset.id} value={dataset.id}>{dataset.name}</SelectItem>)}</SelectContent>
             </Select>
+            {moreDatasets > 0 ? <p className="mt-1 text-xs text-text-muted">Showing the first {datasetRows.length}; {moreDatasets} more are not listed.</p> : null}
           </Field>
           <Field label="Scorer">
             <Select value={selectedScorer} onValueChange={setScorer}>

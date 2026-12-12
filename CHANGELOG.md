@@ -155,6 +155,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   self-evolve and runbooks.
 
 ### Changed
+- **Breaking for API callers:** `GET /api/datasets?capabilityId=` and
+  `GET /api/datasets/:id/cases` return one page, `{ items, total }`, instead
+  of every row as a plain array. They take `page` (from 1) and `pageSize`
+  (at most 100, the default). To read everything, request pages until
+  `page × pageSize ≥ total`. The SDK and CLI never called these routes; the
+  web app reads the first page and says when more exist.
 - **Breaking for API callers:** `POST /api/intents/:id/outcomes` answers
   409 `OUTCOME_BUSY` while another outcome of the same intent is queued or
   running. It now runs as a server-side job: send `Prefer: respond-async` to

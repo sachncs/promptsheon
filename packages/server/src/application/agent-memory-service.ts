@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AgentSpecification } from '@promptsheon/shared';
 import { findEgressLeak } from '../agents/executor/tool-boundary.js';
-import type { AgentMemoryRepo, MemoryOwner, MemoryStatus, StoredAgentMemory } from '../repos/agent-memory.js';
+import type { AgentMemory, AgentMemoryRepo, MemoryOwner, MemoryStatus, StoredAgentMemory } from '../repos/agent-memory.js';
 
 /** Most memories of earlier runs one run reads. */
 export const MEMORY_RECALL_LIMIT = 5;
@@ -82,6 +82,15 @@ export class AgentMemoryService {
       const live = memory.expiresAt === null || memory.expiresAt > now;
       return { ...memory, intact, readBack: intact && live && memory.status === 'kept' };
     });
+  }
+
+  /**
+   * Removes one memory of an agent version in a workspace of the
+   * organization, so no run reads it back again. Returns what it held, or
+   * null when the agent holds no such memory there.
+   */
+  remove(organizationId: string, workspaceId: string, agentHash: string, memoryId: string): AgentMemory | null {
+    return this.repo.removeForAgentInOrg(organizationId, workspaceId, agentHash, memoryId);
   }
 
   /** Offers a completed run's output to the owner's memory. */

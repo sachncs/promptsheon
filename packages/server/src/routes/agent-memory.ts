@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AgentMemoryService } from '../application/agent-memory-service.js';
+import type { AuditWriter } from '../application/release-service.js';
 import { requireOrgMember, requireRole } from '../middleware/org-context.js';
 import { registerRouteDoc } from '../openapi.js';
 import { parseParams } from './validate.js';
@@ -9,15 +10,24 @@ const ParamsSchema = z.object({
   workspaceId: z.string().trim().min(1).max(255),
   hash: z.string().regex(/^[0-9a-f]{64}$/),
 });
-/** Memories hold what runs for other people produced, so reading them is for admins. */
+const MemoryParamsSchema = ParamsSchema.extend({ memoryId: z.string().uuid() });
+/** Memories hold what runs for other people produced, so reading and removing them is for admins. */
 const ADMINS = requireRole(['admin']);
+/** Audit action of a removed memory. */
+export const AGENT_MEMORY_REMOVED_ACTION = 'agent-memory.removed';
 
 /**
- * Route for inspecting what an agent version remembers in a workspace:
- * each memory with the run and person that wrote it, when, until when it is
- * kept, and whether runs read it back.
+ * Routes for inspecting what an agent version remembers in a workspace (each
+ * memory with the run and person that wrote it, when, until when it is kept,
+ * and whether runs read it back) and for removing one memory so no run reads
+ * it back again. Every removal is written to the audit chain; its content is
+ * not, since it is a run's output.
  */
-export function registerAgentMemoryRoutes(app: FastifyInstance, memory: Pick<AgentMemoryService, 'inspect'>): void {
+export function registerAgentMemoryRoutes(
+  app: FastifyInstance,
+  memory: Pick<AgentMemoryService, 'inspect' | 'remove'>,
+  audit: AuditWriter,
+): void {
   app.get('/api/workspaces/:workspaceId/agent-specifications/:hash/memories', { preHandler: ADMINS }, async (request, reply) => {
     const member = requireOrgMember(request, reply);
     if (!member) return;
@@ -28,5 +38,28 @@ export function registerAgentMemoryRoutes(app: FastifyInstance, memory: Pick<Age
   registerRouteDoc({
     method: 'get', path: '/api/workspaces/{workspaceId}/agent-specifications/{hash}/memories', tags: ['agent-specifications'], params: ParamsSchema,
     summary: 'What an agent version remembers in a workspace, newest first: each memory with the run and person that wrote it and whether runs read it back',
+  });
+
+  app.delete('/api/workspaces/:workspaceId/agent-specifications/:hash/memories/:memoryId', { preHandler: ADMINS }, async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const params = parseParams(reply, MemoryParamsSchema, request.params);
+    if (!params.ok) return;
+    const { workspaceId, hash, memoryId } = params.data;
+    const removed = memory.remove(member.orgId, workspaceId, hash, memoryId);
+    if (!removed) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'memory not found' } });
+    audit.append({
+      userId: member.userId,
+      action: AGENT_MEMORY_REMOVED_ACTION,
+      resource: 'agent-memory',
+      details: JSON.stringify({ organizationId: member.orgId, workspaceId, agentHash: hash, memoryId, executionId: removed.executionId, outputHash: removed.outputHash, status: removed.status }),
+      resourceKind: 'agent-memory',
+      resourceId: memoryId,
+    });
+    return reply.code(204).send();
+  });
+  registerRouteDoc({
+    method: 'delete', path: '/api/workspaces/{workspaceId}/agent-specifications/{hash}/memories/{memoryId}', tags: ['agent-specifications'], params: MemoryParamsSchema,
+    summary: 'Remove one memory of an agent version so no run reads it back again; audited',
   });
 }

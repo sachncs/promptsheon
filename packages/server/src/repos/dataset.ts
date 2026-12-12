@@ -1,6 +1,9 @@
 import type { Dataset, DatasetCase } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
+import { z } from 'zod';
 import { BaseRepo, camelize, type Paginated } from './base.js';
+
+const CountRowSchema = z.object({ count: z.number().int().nonnegative() });
 
 /** A `datasets` row as the domain type; `sealed` is stored as 0 or 1. */
 function toDataset(row: Record<string, unknown>): Dataset {
@@ -40,16 +43,18 @@ export class DatasetRepo extends BaseRepo<Dataset> {
     ).all(capabilityId, organizationId).map((row) => toDataset(row as Record<string, unknown>));
   }
 
-  findManyInOrg(organizationId: string, opts: { page: number; pageSize: number }): Paginated<Dataset> {
+  /** A page of the organization's datasets, newest first, optionally of one capability. */
+  findManyInOrg(organizationId: string, opts: { page: number; pageSize: number; capabilityId?: string | undefined }): Paginated<Dataset> {
     const joins = `
       FROM datasets d
       JOIN capabilities c ON c.id = d.capability_id
       JOIN projects p ON p.id = c.project_id
       JOIN workspaces w ON w.id = p.workspace_id
-      WHERE w.org_id = ?`;
-    const total = (this.db.prepare(`SELECT COUNT(*) AS count ${joins}`).get(organizationId) as { count: number }).count;
-    const rows = this.db.prepare(`SELECT d.* ${joins} ORDER BY d.created_at DESC LIMIT ? OFFSET ?`)
-      .all(organizationId, opts.pageSize, (opts.page - 1) * opts.pageSize) as Array<Record<string, unknown>>;
+      WHERE w.org_id = ?${opts.capabilityId ? ' AND d.capability_id = ?' : ''}`;
+    const params = [organizationId, opts.capabilityId].filter((value): value is string => Boolean(value));
+    const total = CountRowSchema.parse(this.db.prepare(`SELECT COUNT(*) AS count ${joins}`).get(...params)).count;
+    const rows = this.db.prepare(`SELECT d.* ${joins} ORDER BY d.created_at DESC, d.id LIMIT ? OFFSET ?`)
+      .all(...params, opts.pageSize, (opts.page - 1) * opts.pageSize) as Array<Record<string, unknown>>;
     return { items: rows.map((row) => toDataset(row)), total };
   }
 
@@ -98,6 +103,16 @@ export class DatasetRepo extends BaseRepo<Dataset> {
   findCasesInOrg(datasetId: string, organizationId: string): DatasetCase[] | null {
     if (!this.findByIdInOrg(datasetId, organizationId)) return null;
     return this.findCases(datasetId);
+  }
+
+  /** A page of an organization's dataset's cases in order; null when the organization has no such dataset. */
+  findCasePageInOrg(datasetId: string, organizationId: string, opts: { page: number; pageSize: number }): Paginated<DatasetCase> | null {
+    if (!this.findByIdInOrg(datasetId, organizationId)) return null;
+    const total = CountRowSchema.parse(this.db.prepare('SELECT COUNT(*) AS count FROM dataset_cases WHERE dataset_id = ?').get(datasetId)).count;
+    const items = this.db.prepare('SELECT * FROM dataset_cases WHERE dataset_id = ? ORDER BY seq, id LIMIT ? OFFSET ?')
+      .all(datasetId, opts.pageSize, (opts.page - 1) * opts.pageSize)
+      .map((row) => camelize(row as Record<string, unknown>) as unknown as DatasetCase);
+    return { items, total };
   }
 
   addCase(datasetId: string, data: { inputs: string; expected: string; description?: string }): DatasetCase {

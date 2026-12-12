@@ -7,6 +7,7 @@ import {
 import type { DatasetRepo } from '../repos/dataset.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { requireOrganizationId } from '../middleware/org-context.js';
+import { registerRouteDoc } from '../openapi.js';
 
 const ListQuerySchema = PaginationSchema.extend({
   capabilityId: z.string().uuid().optional(),
@@ -46,8 +47,11 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
     const { capabilityId, page, pageSize } = parsed.data;
-    if (capabilityId) return reply.send(repo.findByCapabilityIdInOrg(capabilityId, organizationId));
-    return reply.send(repo.findManyInOrg(organizationId, { page, pageSize }));
+    return reply.send(repo.findManyInOrg(organizationId, { page, pageSize, capabilityId }));
+  });
+  registerRouteDoc({
+    method: 'get', path: '/api/datasets', tags: ['datasets'], query: ListQuerySchema,
+    summary: 'A page of the organization\'s datasets, newest first, optionally of one capability: { items, total }',
   });
 
   app.get('/api/datasets/:id', async (request, reply) => {
@@ -93,9 +97,15 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
     if (dataset?.sealed && request.orgContext?.role !== 'admin') {
       return reply.code(403).send({ error: { code: 'DATASET_SEALED', message: 'the cases of a sealed dataset are visible to admins only' } });
     }
-    const cases = repo.findCasesInOrg(id, organizationId);
+    const parsedQuery = parseQuery(reply, PaginationSchema, request.query);
+    if (!parsedQuery.ok) return;
+    const cases = repo.findCasePageInOrg(id, organizationId, parsedQuery.data);
     if (!cases) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'dataset not found' } });
     return reply.send(cases);
+  });
+  registerRouteDoc({
+    method: 'get', path: '/api/datasets/{id}/cases', tags: ['datasets'], params: DatasetParamsSchema, query: PaginationSchema,
+    summary: 'A page of a dataset\'s cases in order: { items, total }. A sealed dataset\'s cases are for admins only',
   });
 
   app.post('/api/datasets/:id/cases', async (request, reply) => {

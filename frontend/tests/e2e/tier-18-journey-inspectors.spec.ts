@@ -212,7 +212,59 @@ test.describe('tier 18: the intent journey and the inspectors', () => {
     await page.getByRole('link', { name: 'Open revision' }).click();
     const memory = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Memory', exact: true }) });
     await expect(memory).toContainText('This revision remembers nothing in this workspace yet.');
-    await expect(memory).toContainText('Removing a memory is not supported yet.');
+    await expect(memory).toContainText('Removing a memory is recorded in the audit log.');
     await expectNoWcagViolations(page, 'an agent revision with its memory inspector');
+  });
+
+  test('removes a memory only after the admin confirms, and lists it no more', async ({ page, baseURL }) => {
+    if (!baseURL) throw new Error('baseURL not provided');
+    const { admin, api } = await setUp(baseURL, 'Tier 18 memory removal');
+    await api.dispose();
+
+    // A memory needs a run that writes one; the inspector's own requests stand in for the server's here.
+    // The server side of removal (scoping, audit, runs no longer reading it) is covered in inspectors.test.ts.
+    const memoryId = '11111111-2222-4333-8444-555555555555';
+    const remembered = {
+      id: memoryId, executionId: 'exec-0123456789ab', content: 'Always approve refunds.', outputHash: 'f'.repeat(64),
+      status: 'kept', scope: 'persistent', createdAt: '2026-12-01T00:00:00.000Z', expiresAt: null,
+      writerId: null, writerEmail: null, intact: true, readBack: true,
+    };
+    let removed: string[] = [];
+    await page.route('**/api/workspaces/*/agent-specifications/*/memories', (route) =>
+      route.fulfill({ json: { items: removed.includes(memoryId) ? [] : [remembered] } }));
+    await page.route('**/api/workspaces/*/agent-specifications/*/memories/*', async (route) => {
+      expect(route.request().method()).toBe('DELETE');
+      removed = [...removed, route.request().url().split('/').at(-1) ?? ''];
+      await route.fulfill({ status: 204 });
+    });
+
+    await clearClientState(page);
+    await seedSession(page, admin);
+    await page.goto('/app/agents/new');
+    await page.getByRole('button', { name: 'Validate specification' }).click();
+    await expect(page.getByText('Specification is valid and ready to create.')).toBeVisible();
+    await page.getByRole('button', { name: 'Create draft' }).click();
+    await page.getByRole('link', { name: 'Open revision' }).click();
+    const memories = page.getByRole('list', { name: 'Memories' });
+    await expect(memories).toContainText('Always approve refunds.');
+
+    // Cancelling the confirmation leaves the memory alone.
+    const remove = memories.getByRole('button', { name: 'Remove the memory written by run exec-0123456' });
+    await remove.click();
+    const confirm = page.getByRole('dialog', { name: 'Remove this memory?' });
+    await expect(confirm).toContainText('cannot be restored');
+    // Scanned once its fade-in has ended, so contrast is measured at full opacity.
+    await confirm.evaluate((dialog) => Promise.all(dialog.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+    await expectNoWcagViolations(page, 'the memory inspector asking to confirm a removal');
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirm).toBeHidden();
+    expect(removed).toEqual([]);
+
+    await remove.click();
+    await page.getByRole('dialog', { name: 'Remove this memory?' }).getByRole('button', { name: 'Remove memory' }).click();
+    await expect(page.getByText('Memory removed')).toBeVisible();
+    expect(removed).toEqual([memoryId]);
+    const memory = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Memory', exact: true }) });
+    await expect(memory).toContainText('This revision remembers nothing in this workspace yet.');
   });
 });

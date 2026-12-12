@@ -243,8 +243,8 @@ export interface AppDeps {
   agentSpecificationRepo: AgentSpecificationRepo;
   /** Intents' builds and access requests, read by the access-requests inspector. */
   intentRepo: Pick<import('../repos/intent.js').IntentRepo, 'accessRequestsInOrg'>;
-  /** Agents' memories, read by the memory inspector. */
-  agentMemoryService: Pick<import('../application/agent-memory-service.js').AgentMemoryService, 'inspect'>;
+  /** Agents' memories, read and pruned by the memory inspector. */
+  agentMemoryService: Pick<import('../application/agent-memory-service.js').AgentMemoryService, 'inspect' | 'remove'>;
   /** Whether models without a verified price may run (`llm.allowUnpricedModels`). */
   allowUnpricedModels: boolean;
   durableExecutionService: DurableExecutionService;
@@ -450,7 +450,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerEvidenceRoutes(app, { repo: deps.evidenceRepo, requireAdmin });
   registerRunContextRoutes(app, { executions: deps.executionRepo, versions: deps.versionRepo, traces: deps.traceRepo, evidence: deps.evidenceRepo });
   registerAccessRequestRoutes(app, deps.intentRepo);
-  registerAgentMemoryRoutes(app, deps.agentMemoryService);
+  registerAgentMemoryRoutes(app, deps.agentMemoryService, deps.auditChain);
   registerMutationProposalRoutes(app, deps.mutationProposalDeps);
   registerPlaygroundRoutes(app, { gateway: deps.gateway, outboundPolicy: providerUrlPolicy });
   registerOpenAiGatewayRoutes(app, { gateway: deps.gateway });

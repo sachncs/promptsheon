@@ -20,6 +20,11 @@
       "path": "/api/workspaces/:workspaceId/agent-specifications/:hash/memories"
     },
     {
+      "file": "packages/server/src/routes/agent-memory.ts",
+      "method": "DELETE",
+      "path": "/api/workspaces/:workspaceId/agent-specifications/:hash/memories/:memoryId"
+    },
+    {
       "file": "packages/server/src/routes/agent-specification.ts",
       "method": "POST",
       "path": "/api/workspaces/:workspaceId/agent-specifications/validate"

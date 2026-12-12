@@ -144,5 +144,19 @@ export class AgentMemoryRepo {
       return { ...toMemory(row), scope: writer.scope, writerId: writer.writer_id, writerEmail: writer.writer_email };
     });
   }
+
+  /**
+   * Deletes memory `id` of an organization's agent version in one workspace
+   * and returns what it held, or null when that agent holds no such memory
+   * there: another organization's, workspace's or agent's memory reads as
+   * missing and is left alone.
+   */
+  removeForAgentInOrg(organizationId: string, workspaceId: string, agentHash: string, id: string): AgentMemory | null {
+    const row = this.db.prepare(`
+      DELETE FROM agent_memories WHERE id = ? AND organization_id = ? AND workspace_id = ? AND agent_hash = ?
+      RETURNING ${COLUMNS}
+    `).get(id, organizationId, workspaceId, agentHash);
+    return row === undefined ? null : toMemory(row);
+  }
 }
 
