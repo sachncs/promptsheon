@@ -151,8 +151,9 @@ Operations:
   console, SDK and CLI retry it when sending again cannot do anything twice.
   Evidence a lock refused is retried, not dropped (`evidence-sink.test.ts`),
   and concurrent migrations are serialized, waiting up to
-  `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` (`migration-lock.test.ts`,
-  `migration-lock-config.test.ts`). Export downloads retry a busy database
+  `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` in the server and in every operator
+  tool that migrates (`migration-lock.test.ts`, `migration-lock-config.test.ts`,
+  `operator-cli-migration-lock.test.ts`). Export downloads retry a busy database
   like other reads (`busy-retry.test.mjs`). A
   request that paid for a model call is never marked `nothingKept`, and every
   PUT and DELETE commits its change with its audit entry, so a retry neither

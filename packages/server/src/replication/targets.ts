@@ -71,11 +71,14 @@ export interface ReplicationTarget {
  * File-backed target: appends frames to a sibling SQLite replica that has the audit schema
  * applied. Each frame goes through {@link AuditChain.ingest}, so the replica applies exactly the
  * same linkage and hash checks as a replica server.
+ *
+ * The target takes ownership of the replica connection it is given: {@link FileTarget.close}
+ * closes it, so a daemon that stops leaves no open handle on the replica.
  */
 export class FileTarget implements ReplicationTarget {
   private readonly chain: AuditChain;
 
-  constructor(replica: Database.Database) {
+  constructor(private readonly replica: Database.Database) {
     this.chain = new AuditChain(replica);
   }
 
@@ -87,8 +90,9 @@ export class FileTarget implements ReplicationTarget {
     return this.chain.getChainState().lastRowid;
   }
 
+  /** Closes the replica connection; calling it again does nothing. */
   async close(): Promise<void> {
-    // The replica is owned by the caller; do not close here.
+    if (this.replica.open) this.replica.close();
   }
 }
 

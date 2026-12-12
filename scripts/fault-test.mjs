@@ -14,7 +14,9 @@
 //
 // FAULT_ONLY=malformedRequests,diskFull (scenario function names) runs a subset
 // while investigating. A subset run prints its checks and writes its result to
-// a temporary directory; only a full run publishes.
+// <tmpdir>/promptsheon-unpublished/fault.json, replacing the previous subset
+// run's (and removing the one-file temp directories older runs left); only a
+// full run publishes.
 
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, openSync, closeSync, rmSync, writeSync } from 'node:fs';

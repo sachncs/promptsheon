@@ -35,6 +35,21 @@ export function validateMigrationLockTimeout(lockTimeoutMs: number): void {
   }
 }
 
+/** Highest TCP port number. */
+const MAX_PORT = 65_535;
+
+/**
+ * Checks a listening port read from `variable`: an integer from 1 to 65535.
+ * Shared by the server configuration and the command-line tools that listen.
+ *
+ * @throws Error naming `variable` when the port is out of range
+ */
+export function validatePort(variable: string, port: number): void {
+  if (!Number.isInteger(port) || port < 1 || port > MAX_PORT) {
+    throw new Error(`${variable} must be between 1 and ${MAX_PORT}`);
+  }
+}
+
 /**
  * Checks an operator-configured endpoint and returns it parsed. It must be an
  * http(s) URL with no embedded username or password, since a URL is logged
@@ -149,9 +164,7 @@ export function validateConfig(config: AppConfig): void {
     // Telemetry is redacted before export and the exporter sends no credential.
     validateEndpointUrl('PROMPTSHEON_OTEL_ENDPOINT', config.server.otelEndpoint, { production: isProduction, carriesCredential: false });
   }
-  if (config.server.port < 1 || config.server.port > 65535) {
-    throw new Error('PROMPTSHEON_PORT must be between 1 and 65535');
-  }
+  validatePort('PROMPTSHEON_PORT', config.server.port);
   if (config.server.rateLimitMax !== undefined
     && (!Number.isInteger(config.server.rateLimitMax) || config.server.rateLimitMax < 1)) {
     throw new Error('PROMPTSHEON_RATE_LIMIT_MAX must be a positive integer');

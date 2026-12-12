@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `FAULT_ONLY` subset fault runs write their result to
+  `<tmpdir>/promptsheon-unpublished/fault.json`, replacing the previous subset
+  result, and remove the temp directories earlier subset runs left.
 - Agent models on the openai provider add `/v1` to a base URL that lacks it,
   as the gateway does.
 - `migration-rollback.md` describes how migrations are applied: in batches,
@@ -223,6 +226,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The firewall sidecar and the restore drill migrate with the validated
+  `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` instead of a fixed two-minute wait,
+  refusing a bad value before opening a database. The firewall sidecar
+  refuses a `PROMPTSHEON_FIREWALL_PORT` outside 1 to 65535 instead of quietly
+  listening on 9090.
+- The replication daemon closes its file replica's connection when it stops.
+- The migration-lock docs no longer say that running out of the wait
+  migrates nothing: batches committed earlier in the same boot stay applied.
 - Agent models on the custom provider refuse to run without a custom key, as
   the gateway does, so the Anthropic SDK can no longer send the server's
   `ANTHROPIC_API_KEY` or a credential profile to the custom host.

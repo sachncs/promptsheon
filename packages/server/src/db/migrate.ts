@@ -104,7 +104,8 @@ function assertQuickCheckPasses(db: Database.Database): void {
  * @throws Error when the database fails `quick_check`, or the backup cannot be written or
  *   verified; nothing is migrated then
  * @throws SqliteError `SQLITE_BUSY` when another process holds the write lock for longer than
- *   `lockTimeoutMs`; nothing is migrated then
+ *   `lockTimeoutMs`; the batch being waited for is not applied, but batches this call committed
+ *   before it stay applied (see `applyMigrations`)
  */
 export async function runMigrations(db: Database.Database, options: RunMigrationsOptions = {}): Promise<MigrationRun> {
   const lockTimeoutMs = options.lockTimeoutMs ?? DEFAULT_MIGRATION_LOCK_TIMEOUT_MS;

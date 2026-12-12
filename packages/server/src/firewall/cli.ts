@@ -10,29 +10,28 @@
  *   PROMPTSHEON_FIREWALL_INTERCEPT_PATH (default /v1/chat/completions)
  *   PROMPTSHEON_FIREWALL_UPSTREAM_HEADERS (JSON object, default {})
  *   PROMPTSHEON_FIREWALL_ACTOR_ID      (default 'firewall-sidecar')
+ *   PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS (default 120000, 0 to 3600000, as
+ *     for the server): how long migrating the database waits for another
+ *     process's write lock
+ *
+ * The port and the lock wait are validated before the database is opened.
  *
  * Run:
  *   pnpm --filter @promptsheon/server firewall
  */
 import Fastify from 'fastify';
-import { validateEndpointUrl } from '../config/validate.js';
-import Database from 'better-sqlite3';
-import { runMigrations } from '../db/index.js';
+import { envInt, migrationLockTimeoutFromEnv } from '../config/env.js';
+import { validateEndpointUrl, validatePort } from '../config/validate.js';
+import { openMigratedDatabase } from '../db/index.js';
 import { AuditChain } from '../audit/chain.js';
 import { registerFirewallPlugin } from './middleware.js';
 import { redactingLoggerOptions } from '../observability/redaction.js';
 
-
+/** Port the sidecar listens on unless `PROMPTSHEON_FIREWALL_PORT` says otherwise. */
+const DEFAULT_FIREWALL_PORT = 9090;
 
 function envString(key: string, fallback = ''): string {
   return process.env[key] || fallback;
-}
-
-function envInt(key: string, fallback: number): number {
-  const raw = process.env[key];
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 function envHeaders(): Record<string, string> {
@@ -55,7 +54,10 @@ function envHeaders(): Record<string, string> {
 }
 
 async function main(): Promise<void> {
-  const port = envInt('PROMPTSHEON_FIREWALL_PORT', 9090);
+  const port = envInt('PROMPTSHEON_FIREWALL_PORT', DEFAULT_FIREWALL_PORT);
+  validatePort('PROMPTSHEON_FIREWALL_PORT', port);
+  // Read before opening anything, so a bad value stops the sidecar before it touches the database.
+  const lockTimeoutMs = migrationLockTimeoutFromEnv();
   const host = envString('PROMPTSHEON_FIREWALL_HOST', '127.0.0.1');
   const upstreamUrl = envString('PROMPTSHEON_FIREWALL_UPSTREAM_URL', '');
   if (!upstreamUrl) {
@@ -66,9 +68,7 @@ async function main(): Promise<void> {
   validateEndpointUrl('PROMPTSHEON_FIREWALL_UPSTREAM_URL', upstreamUrl, { production: process.env['NODE_ENV'] === 'production', carriesCredential: true });
   const dbPath = envString('PROMPTSHEON_FIREWALL_DB_PATH', './promptsheon.db');
 
-  const db = new Database(dbPath);
-  db.pragma('foreign_keys = ON');
-  await runMigrations(db);
+  const db = await openMigratedDatabase(dbPath, { lockTimeoutMs });
 
   const chain = new AuditChain(db, false);
   const app = Fastify({ logger: redactingLoggerOptions('info') });

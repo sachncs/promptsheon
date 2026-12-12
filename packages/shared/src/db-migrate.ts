@@ -318,7 +318,8 @@ function applyWithoutForeignKeys(db: Database.Database, migrations: MigrationSql
  * applied until it commits, so two processes migrating one database at once are serialised: the
  * second waits for the first, up to its connection's busy timeout, then finds nothing pending.
  * Give the connection a busy timeout long enough to outlast another process's migration; a
- * second migrator that runs out of it fails with `SQLITE_BUSY` and changes nothing. Readers are
+ * second migrator that runs out of it fails with `SQLITE_BUSY`, leaving the batch it waited for
+ * unapplied and any batch it committed earlier in the same call applied. Readers are
  * not blocked (WAL mode lets them read the last committed state).
  *
  * The pending migrations up to the first that turns foreign keys off commit together, so a

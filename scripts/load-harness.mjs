@@ -11,7 +11,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem, tmpdir, release, platform, arch } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -775,14 +775,48 @@ export function publishResult(kind, result) {
 }
 
 /**
- * Stores a partial run's result in a fresh temporary directory and prints its
- * checks, leaving the published results and report untouched: a subset run
- * must never replace a full run's evidence. Returns whether every check passed.
+ * Where partial runs leave their results: one fixed directory, so each subset
+ * run replaces the last one's result instead of leaving another directory.
+ */
+const UNPUBLISHED_DIRECTORY = join(tmpdir(), 'promptsheon-unpublished');
+
+/**
+ * Stores a partial run's result as `<tmpdir>/promptsheon-unpublished/<kind>.json`,
+ * replacing the previous partial run's, and prints its checks and that path,
+ * leaving the published results and report untouched: a subset run must never
+ * replace a full run's evidence. Returns whether every check passed.
  */
 export function writeUnpublishedResult(kind, result) {
-  const path = join(mkdtempSync(join(tmpdir(), `promptsheon-${kind}-`)), `${kind}.json`);
+  removeEarlierUnpublishedResults(kind);
+  mkdirSync(UNPUBLISHED_DIRECTORY, { recursive: true });
+  const path = join(UNPUBLISHED_DIRECTORY, `${kind}.json`);
   writeFileSync(path, `${JSON.stringify(result, null, 2)}\n`);
   return printChecks(kind, result, `not published; result: ${path}`);
+}
+
+/**
+ * Removes the one-file directories (`<tmpdir>/promptsheon-<kind>-XXXXXX/<kind>.json`)
+ * that partial runs left before they wrote to {@link UNPUBLISHED_DIRECTORY}.
+ * Work directories share the prefix but hold a database and logs, so a directory
+ * is removed only when the result file is all it holds.
+ */
+function removeEarlierUnpublishedResults(kind) {
+  const prefix = `promptsheon-${kind}-`;
+  for (const entry of readdirSync(tmpdir(), { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith(prefix)) continue;
+    const directory = join(tmpdir(), entry.name);
+    let contents;
+    try {
+      contents = readdirSync(directory);
+    } catch {
+      // Another user's directory in a shared /tmp, or one removed since the listing: not ours to clean.
+      continue;
+    }
+    if (contents.length === 1 && contents[0] === `${kind}.json`) {
+      rmSync(directory, { recursive: true, force: true });
+      console.error(`removed an earlier partial result: ${directory}`);
+    }
+  }
 }
 
 /** Prints one line per check and a summary naming where the result went; returns whether every check passed. */
@@ -918,8 +952,8 @@ const FINDINGS = [
   'Open findings (not changed here):',
   '',
   '- `GET /api/datasets/:id/cases` and `GET /api/datasets?capabilityId=` return every row with no page bound, so their cost grows with the data. In the load run this is what lowers throughput over time (2,052 req/s without those writes, 677 req/s with them). The first full soak, which sent every case to one dataset, saw p95 latency rise from 3.2 ms to 36.4 ms over 10 minutes as that dataset reached about 4,200 cases, with heap and RSS flat; the soak now rotates datasets at 200 cases so it measures leaks and drift rather than this. Paginating these routes changes the API contract for the frontend, so it needs its own change.',
-  '- better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, 250 ms by default) on the event loop, and every other request waits behind it; the lock scenario measures that stall. The write is then refused with `503 DATABASE_BUSY` and `Retry-After: 1`, which the console, SDK and CLI retry when repeating it cannot do anything twice ([the contract](evidence.md#a-locked-database-503-database_busy)). Migrations at boot wait for the lock up to `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` instead ([migration rollback](migration-rollback.md#how-migrations-are-applied)).',
-  '- After `kill -9`, a running job is reclaimed only when its lease expires: 30 s by default (`PROMPTSHEON_EXECUTION_LEASE_MS`), renewed every 10 s while the job runs, so recovery takes up to one lease plus a queue poll. A graceful stop hands the job back at once.',
+  '- better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, 250 ms by default) on the event loop, and every other request waits behind it; the lock scenario measures that stall. The write is then refused with `503 DATABASE_BUSY` and `Retry-After: 1`, which the console, SDK and CLI retry when repeating it cannot do anything twice ([the contract](evidence.md#a-locked-database-503-database_busy); `database-busy.test.ts`, and the retries in `frontend/src/lib/busy-retry.test.mjs`, `packages/sdk/test/busy-retry.test.ts` and `packages/cli/test/busy-retry.test.ts`). Evidence refused by the lock is kept and written in order once it is released, within the sink\'s bound (`evidence-sink.test.ts`). Migrations at boot wait for the lock up to `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` instead, so a second server waits and then finds nothing pending ([migration rollback](migration-rollback.md#how-migrations-are-applied); `migration-lock.test.ts`).',
+  '- After `kill -9`, a running job is reclaimed only when its lease expires: 30 s by default (`PROMPTSHEON_EXECUTION_LEASE_MS`), renewed every 10 s while the job runs, so recovery takes up to one lease plus a queue poll, and a live job\'s lease is never taken (`execution-lease-heartbeat.test.ts`). A graceful stop hands the job back at once.',
   '',
   'Not covered by these runs:',
   '',

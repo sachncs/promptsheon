@@ -57,8 +57,10 @@ data volume `/data`). For damage that is not caused by an upgrade, follow
   3600000) instead of the short serving busy timeout
   (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`), and the serving timeout applies again
   once migrating is done. A server that runs out of the wait stops with
-  `SQLITE_BUSY` and migrates nothing; raise the wait when a slow migration on
-  a large database outlasts it. Any other process holding the lock (a backup,
+  `SQLITE_BUSY`. The batch it was waiting for is not applied, but batches it
+  committed earlier in the same boot stay applied (only possible when the
+  upgrade includes a table rebuild), and the next boot applies the rest. Raise
+  the wait when a slow migration on a large database outlasts it. Any other process holding the lock (a backup,
   an `sqlite3` shell left in a transaction) makes boot wait the same way.
 
 The content-addressed store (`PROMPTSHEON_CAS_PATH`) is not migrated. Its

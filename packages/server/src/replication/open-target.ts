@@ -1,6 +1,5 @@
-import Database from 'better-sqlite3';
 import { validateEndpointUrl } from '../config/validate.js';
-import { runMigrations } from '../db/index.js';
+import { openMigratedDatabase } from '../db/index.js';
 import { FileTarget, HttpTarget, type ReplicationTarget } from './targets.js';
 
 /** Prefix of a replica target that is a SQLite file on this host. */
@@ -27,18 +26,12 @@ export interface ReplicationTargetOptions {
  *
  * @throws Error when the spec is neither, an HTTP target has no ingest token
  *   or an unsafe URL, or a file replica cannot be migrated (`SQLITE_BUSY` once
- *   the lock wait runs out); a file replica's connection is closed then
+ *   the lock wait runs out); a file replica's connection is closed then. A
+ *   file target owns its connection and closes it in `close()`.
  */
 export async function openReplicationTarget(spec: string, options: ReplicationTargetOptions): Promise<ReplicationTarget> {
   if (spec.startsWith(FILE_TARGET_PREFIX)) {
-    const db = new Database(spec.slice(FILE_TARGET_PREFIX.length));
-    try {
-      db.pragma('foreign_keys = ON');
-      await runMigrations(db, { lockTimeoutMs: options.lockTimeoutMs });
-    } catch (err) {
-      db.close();
-      throw err;
-    }
+    const db = await openMigratedDatabase(spec.slice(FILE_TARGET_PREFIX.length), { lockTimeoutMs: options.lockTimeoutMs });
     return new FileTarget(db);
   }
   if (spec.startsWith('http://') || spec.startsWith('https://')) {
