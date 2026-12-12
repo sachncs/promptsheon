@@ -16,7 +16,7 @@ These are local, manual runs; CI does not run them.
 |---|---|---|---|---|
 | Load | `pnpm -s load` | 2026-12-12T05:13:56.678Z | 18/18 | pass |
 | Soak | `pnpm -s soak` | 2026-12-12T05:31:42.051Z | 16/16 | pass |
-| Fault | `pnpm -s fault` | 2026-12-12T22:30:57.209Z | 44/44 | pass |
+| Fault | `pnpm -s fault` | 2026-12-12T22:58:42.719Z | 44/44 | pass |
 
 ## Load
 
@@ -133,9 +133,9 @@ The first window is warm-up (JIT, caches, connection pool) and is excluded; the 
 
 ## Fault
 
-Captured 2026-12-12T22:30:57.209Z at commit `830df02c` (with uncommitted changes) on darwin 25.6.0 arm64, Apple M3 Pro × 12, 18 GB RAM, Node.js v26.11.0, pnpm 11.23.0.
+Captured 2026-12-12T22:58:42.719Z at commit `6b567579` on darwin 25.6.0 arm64, Apple M3 Pro × 12, 18 GB RAM, Node.js v26.11.0, pnpm 11.23.0.
 
-Command: `pnpm -s fault`. 8 fault scenarios on freshly booted servers, 1 min in total (the longest part is the SIGKILL scenario waiting out the durable lease).
+Command: `pnpm -s fault`. 8 fault scenarios on freshly booted servers, 0.9 min in total (the longest part is the SIGKILL scenario waiting out the durable lease).
 
 ### Malformed and oversized requests
 
@@ -155,7 +155,7 @@ Each request is malformed, oversized, unauthenticated or aimed at a route that d
 |---|---|---|---|
 | Server sockets back to baseline | pass | 2 → 2 | <= 2 |
 | Active handles back to baseline | pass | 9 → 9 | baseline + 2 |
-| Heap after GC within 16 MB of baseline | pass | 0.48 MB | < 16 MB |
+| Heap after GC within 16 MB of baseline | pass | 0.71 MB | < 16 MB |
 | Abandoned runs are not left queued or running | pass | 0 | 0 |
 | Server healthy afterwards | pass | 200 | 200 |
 
@@ -166,12 +166,12 @@ Another process holds an exclusive SQLite lock for longer than the server's 250 
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
 | Write before the lock succeeds | pass | 201 | 201 |
-| Write under the lock is refused as database busy | pass | 503 DATABASE_BUSY after 341.73 ms | 503 with { error: { code: 'DATABASE_BUSY', message } } |
+| Write under the lock is refused as database busy | pass | 503 DATABASE_BUSY after 329.15 ms | 503 with { error: { code: 'DATABASE_BUSY', message } } |
 | Refusal asks the client to retry after a second | pass | 1 | Retry-After: 1 |
 | Refusal says nothing was kept | pass | true | nothingKept: true |
-| Write under the lock gives up within the busy timeout | pass | 341.73 ms | < 1250 ms |
-| Reads still answer under the lock | pass | 200 in 466.45 ms | 200 in < 1250 ms |
-| Health still answers under the lock | pass | 200 in 262.23 ms | 200 in < 1250 ms |
+| Write under the lock gives up within the busy timeout | pass | 329.15 ms | < 1250 ms |
+| Reads still answer under the lock | pass | 200 in 449.3 ms | 200 in < 1250 ms |
+| Health still answers under the lock | pass | 200 in 249.72 ms | 200 in < 1250 ms |
 | Write after the lock is released succeeds | pass | 201 | 201 |
 | The refused write left no row | pass | 0 refused and 1 later cases kept, of 7 | 0 refused, 1 later |
 
@@ -204,9 +204,9 @@ The database files and their directory are made read-only and the server is rest
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
 | Shutdown completes and exits 0 | pass | exit 0, shutdown completed | exit 0 after server.stopped |
-| Shutdown within the grace period | pass | 22.4 ms | < 30000 ms |
+| Shutdown within the grace period | pass | 23.37 ms | < 30000 ms |
 | No 5xx other than 503 during shutdown | pass | 0 | 0 |
-| No accepted request cut mid-flight | pass | 2108 answered, 0 answered 503, 2784 refused at connect, 0 cut | 0 cut |
+| No accepted request cut mid-flight | pass | 2043 answered, 0 answered 503, 2912 refused at connect, 0 cut | 0 cut |
 | Open event streams are ended, not left hanging | pass | ended | ended |
 
 ### SIGTERM with a durable job running and a caller waiting on it
@@ -216,7 +216,7 @@ A manifest run is held in its node by a 3 s chaos delay while its caller waits f
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
 | Shutdown completes and exits 0 | pass | exit 0, shutdown completed | exit 0 after server.stopped |
-| Shutdown within the grace period | pass | 2986.94 ms | < 30000 ms |
+| Shutdown within the grace period | pass | 3010.31 ms | < 30000 ms |
 | Running job handed back to the queue | pass | queued, lease released | queued, lease released |
 | Waiting caller is answered or closed | pass | 503 | not left hanging |
 | Waiting caller gets no 5xx other than 503 | pass | 503 | not 500 |
@@ -229,7 +229,7 @@ A manifest run is held in its node; the server is killed with SIGKILL and restar
 |---|---|---|---|
 | Process was killed | pass | SIGKILL | SIGKILL |
 | Job still leased to the dead worker after the kill | pass | running, leased: true | running, leased |
-| Job recovered to a terminal state after restart | pass | failed after 31.1 s | terminal within 90 s (lease + 60 s) |
+| Job recovered to a terminal state after restart | pass | failed after 30 s | terminal within 90 s (lease + 60 s) |
 | Interrupted attempt recorded as lease-expired | pass | 1:lease-expired, 2:failed | 1:lease-expired, then one more attempt |
 | Execution recorded at most once | pass | 0 | <= 1 |
 | Recovered job error leaks nothing | pass | none | none |
@@ -240,7 +240,7 @@ Every response of every scenario is audited for stack traces, file paths, SQL or
 
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
-| No leak or non-envelope error in any response | pass | 0 of 2243 responses | 0 |
+| No leak or non-envelope error in any response | pass | 0 of 2178 responses | 0 |
 | No run secret in server logs | pass | 0 | 0 |
 | No model call | pass | 0 | 0 |
 
