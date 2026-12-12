@@ -331,6 +331,7 @@ async function main() {
     }
   };
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider }, spend: spendGate });
+  const agentMemory = new AgentMemoryService(repos.agentMemory, secretMarkers);
   const durableExecution = new DurableExecutionService(
     repos.executionJob,
     repos.agentSpecification!,
@@ -346,7 +347,7 @@ async function main() {
     Math.random,
     app.log,
     repos.evidence,
-    new AgentMemoryService(repos.agentMemory, secretMarkers),
+    agentMemory,
     // An agent whose specification allows delegation may invoke another agent of its workspace, as the policy decides.
     toolPolicy,
   );
@@ -751,6 +752,8 @@ async function main() {
     vaultRepo: repos.vault,
     promptScanRepo: repos.promptScan,
     agentSpecificationRepo: repos.agentSpecification!,
+    intentRepo: repos.intent,
+    agentMemoryService: agentMemory,
     allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
     durableExecutionService: durableExecution,
     canaryRollbackService,

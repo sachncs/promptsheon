@@ -111,6 +111,27 @@ export interface IntentBuild {
   releases: IntentBuildRelease[];
 }
 
+/**
+ * An access request of one of an organization's intent builds, with the
+ * intent and capability version it is for and, once decided, who decided it.
+ */
+export interface AccessRequest extends IntentGrantRequest {
+  intentId: string;
+  /** The goal of the intent version that was built. */
+  intentGoal: string;
+  buildId: string;
+  /** The intent version that was built. */
+  buildSeq: number;
+  capabilityId: string;
+  capabilityVersion: number;
+  manifestHash: string;
+  /** Who made the build, and so may not decide its requests. */
+  requestedBy: string;
+  requestedAt: string;
+  /** The email of the person who decided it; null while pending or when that user is gone. */
+  deciderEmail: string | null;
+}
+
 /** A build to record; the capability version and datasets already exist. */
 export interface NewIntentBuild {
   id: string;
@@ -149,6 +170,19 @@ const GrantRowSchema = z.object({
   max_calls: z.number().int().nullable(),
   calls_used: z.number().int(),
   data_ceiling: z.enum(DATA_CLASSES).nullable(),
+});
+
+const AccessRequestRowSchema = GrantRowSchema.extend({
+  intent_id: z.string(),
+  spec_json: z.string(),
+  build_id: z.string(),
+  seq: z.number().int(),
+  capability_id: z.string(),
+  version: z.number().int(),
+  manifest_hash: z.string(),
+  created_by: z.string(),
+  created_at: z.string(),
+  decider_email: z.string().nullable(),
 });
 
 const ReleaseRowSchema = z.object({ id: z.string(), environment: z.string(), status: z.string() });
@@ -341,6 +375,35 @@ export class IntentRepo {
           };
         }),
         releases: releases.all(row.capability_version_id, row.capability_id, row.version).map((release) => ReleaseRowSchema.parse(release)),
+      };
+    });
+  }
+
+  /**
+   * The organization's access requests, optionally only those of one status:
+   * pending ones first, oldest build first, so the longest wait leads; then
+   * decided ones, most recently decided first. At most `limit`.
+   */
+  accessRequestsInOrg(orgId: string, options: { status?: GrantStatus; limit: number }): AccessRequest[] {
+    const rows = this.db.prepare(`SELECT g.id, g.resource, g.access, g.reason, g.status, g.decided_by, g.decided_at, g.expires_at, g.max_calls, g.calls_used, g.data_ceiling,
+        b.intent_id, v.spec_json, b.id AS build_id, b.seq, cv.capability_id, cv.version, cv.manifest_hash, b.created_by, b.created_at, u.email AS decider_email
+      FROM intent_grant_requests g
+      JOIN intent_builds b ON b.id = g.build_id
+      JOIN intents i ON i.id = b.intent_id
+      JOIN intent_versions v ON v.intent_id = b.intent_id AND v.seq = b.seq
+      JOIN capability_versions cv ON cv.id = b.capability_version_id
+      LEFT JOIN users u ON u.id = g.decided_by
+      WHERE i.org_id = ? AND (? IS NULL OR g.status = ?)
+      ORDER BY g.status = 'pending' DESC, CASE WHEN g.status = 'pending' THEN b.created_at END ASC, g.decided_at DESC, g.resource, g.id
+      LIMIT ?`).all(orgId, options.status ?? null, options.status ?? null, options.limit);
+    return rows.map((raw) => {
+      const row = AccessRequestRowSchema.parse(raw);
+      return {
+        id: row.id, resource: row.resource, access: row.access, reason: row.reason, status: row.status, decidedBy: row.decided_by, decidedAt: row.decided_at,
+        expiresAt: row.expires_at, maxCalls: row.max_calls, callsUsed: row.calls_used, dataCeiling: row.data_ceiling,
+        intentId: row.intent_id, intentGoal: IntentSpecSchema.parse(JSON.parse(row.spec_json)).goal, buildId: row.build_id, buildSeq: row.seq,
+        capabilityId: row.capability_id, capabilityVersion: row.version, manifestHash: row.manifest_hash,
+        requestedBy: row.created_by, requestedAt: row.created_at, deciderEmail: row.decider_email,
       };
     });
   }

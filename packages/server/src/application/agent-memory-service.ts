@@ -2,10 +2,23 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AgentSpecification } from '@promptsheon/shared';
 import { findEgressLeak } from '../agents/executor/tool-boundary.js';
-import type { AgentMemoryRepo, MemoryOwner, MemoryStatus } from '../repos/agent-memory.js';
+import type { AgentMemoryRepo, MemoryOwner, MemoryStatus, StoredAgentMemory } from '../repos/agent-memory.js';
 
 /** Most memories of earlier runs one run reads. */
 export const MEMORY_RECALL_LIMIT = 5;
+/** Most memories one inspection of an agent returns. */
+export const MEMORY_INSPECT_LIMIT = 200;
+
+/**
+ * A stored memory as a person inspects it. `intact`: its content still
+ * matches the hash stored with it. `readBack`: a run of its owner would read
+ * it now, being kept, unexpired and intact (and among the newest
+ * {@link MEMORY_RECALL_LIMIT} of its owner, which is not checked here).
+ */
+export interface InspectedMemory extends StoredAgentMemory {
+  intact: boolean;
+  readBack: boolean;
+}
 
 /** What happened to a run's output when it was offered to memory. */
 export type MemoryWriteOutcome =
@@ -59,6 +72,16 @@ export class AgentMemoryService {
     return this.repo.recall(owner, this.now().toISOString(), MEMORY_RECALL_LIMIT)
       .filter((memory) => sha256(memory.content) === memory.outputHash)
       .map((memory) => memory.content);
+  }
+
+  /** Every memory an agent version holds in a workspace of the organization, newest first. */
+  inspect(organizationId: string, workspaceId: string, agentHash: string): InspectedMemory[] {
+    const now = this.now().toISOString();
+    return this.repo.listForAgentInOrg(organizationId, workspaceId, agentHash, MEMORY_INSPECT_LIMIT).map((memory) => {
+      const intact = sha256(memory.content) === memory.outputHash;
+      const live = memory.expiresAt === null || memory.expiresAt > now;
+      return { ...memory, intact, readBack: intact && live && memory.status === 'kept' };
+    });
   }
 
   /** Offers a completed run's output to the owner's memory. */

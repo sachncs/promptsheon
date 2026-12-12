@@ -53,6 +53,20 @@ const MemoryRowSchema = z.object({
   expires_at: z.string().nullable(),
 });
 
+/** A stored memory as an inspector sees it: who it is shared with, and the person whose run wrote it, when known. */
+export interface StoredAgentMemory extends AgentMemory {
+  scope: MemoryScope;
+  /** The caller of the run that wrote it; null when the run had none or is gone. */
+  writerId: string | null;
+  writerEmail: string | null;
+}
+
+const StoredMemoryRowSchema = z.object({
+  scope: z.enum(['session', 'persistent']),
+  writer_id: z.string().nullable(),
+  writer_email: z.string().nullable(),
+});
+
 function toMemory(row: unknown): AgentMemory {
   const parsed = MemoryRowSchema.parse(row);
   return {
@@ -109,4 +123,26 @@ export class AgentMemoryRepo {
     `).all(...ownerParams(owner), now, limit);
     return rows.map(toMemory).reverse();
   }
+
+  /**
+   * Every memory an organization's agent version holds in one workspace,
+   * newest first and at most `limit`, expired and quarantined ones included,
+   * each with the run that wrote it and the person that run was for.
+   */
+  listForAgentInOrg(organizationId: string, workspaceId: string, agentHash: string, limit: number): StoredAgentMemory[] {
+    const rows = this.db.prepare(`
+      SELECT m.id, m.execution_id, m.content, m.output_hash, m.status, m.created_at, m.expires_at, m.scope,
+        COALESCE(m.actor_id, j.actor_id) AS writer_id, u.email AS writer_email
+      FROM agent_memories m
+      LEFT JOIN execution_jobs j ON j.id = m.execution_id AND j.organization_id = m.organization_id
+      LEFT JOIN users u ON u.id = COALESCE(m.actor_id, j.actor_id)
+      WHERE m.organization_id = ? AND m.workspace_id = ? AND m.agent_hash = ?
+      ORDER BY m.created_at DESC, m.id DESC LIMIT ?
+    `).all(organizationId, workspaceId, agentHash, limit);
+    return rows.map((row) => {
+      const writer = StoredMemoryRowSchema.parse(row);
+      return { ...toMemory(row), scope: writer.scope, writerId: writer.writer_id, writerEmail: writer.writer_email };
+    });
+  }
 }
+

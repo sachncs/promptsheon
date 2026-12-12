@@ -80,6 +80,9 @@ import { registerPermissionRoutes } from './permissions.js';
 import type { PermissionSimulator } from '../application/permission-simulator.js';
 import { InboxService } from '../application/inbox-service.js';
 import { registerEvidenceRoutes } from './evidence.js';
+import { registerRunContextRoutes } from './run-context.js';
+import { registerAccessRequestRoutes } from './access-requests.js';
+import { registerAgentMemoryRoutes } from './agent-memory.js';
 import { registerAuthSessionRoutes } from './auth-session.js';
 import type { CanaryRollbackService } from '../application/canary-rollback-service.js';
 import { registerMutationProposalRoutes, type MutationProposalDeps } from './mutation-proposals.js';
@@ -238,6 +241,10 @@ export interface AppDeps {
   vaultRepo: VaultRepo;
   promptScanRepo: import('../repos/prompt-scan.js').PromptScanRepo;
   agentSpecificationRepo: AgentSpecificationRepo;
+  /** Intents' builds and access requests, read by the access-requests inspector. */
+  intentRepo: Pick<import('../repos/intent.js').IntentRepo, 'accessRequestsInOrg'>;
+  /** Agents' memories, read by the memory inspector. */
+  agentMemoryService: Pick<import('../application/agent-memory-service.js').AgentMemoryService, 'inspect'>;
   /** Whether models without a verified price may run (`llm.allowUnpricedModels`). */
   allowUnpricedModels: boolean;
   durableExecutionService: DurableExecutionService;
@@ -441,6 +448,9 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     service: traceService,
   });
   registerEvidenceRoutes(app, { repo: deps.evidenceRepo, requireAdmin });
+  registerRunContextRoutes(app, { executions: deps.executionRepo, versions: deps.versionRepo, traces: deps.traceRepo, evidence: deps.evidenceRepo });
+  registerAccessRequestRoutes(app, deps.intentRepo);
+  registerAgentMemoryRoutes(app, deps.agentMemoryService);
   registerMutationProposalRoutes(app, deps.mutationProposalDeps);
   registerPlaygroundRoutes(app, { gateway: deps.gateway, outboundPolicy: providerUrlPolicy });
   registerOpenAiGatewayRoutes(app, { gateway: deps.gateway });

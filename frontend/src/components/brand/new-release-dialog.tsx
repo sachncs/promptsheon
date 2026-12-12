@@ -45,9 +45,16 @@ const VersionSummarySchema = z.object({ id: z.string(), version: z.number(), man
 export interface NewReleaseDialogProps {
   /** Optional pre-selected capability id (deep link from a capability page). */
   capabilityId?: string;
+  /** Optional pre-selected capability version number, with `capabilityId`. */
+  capabilityVersion?: number;
+  /** Label of the button that opens the dialog; "New release" by default. */
+  triggerLabel?: string;
+  /** Called after a release is created, for callers that show releases from other queries. */
+  onCreated?: () => void;
 }
 
-export function NewReleaseDialog({ capabilityId }: NewReleaseDialogProps) {
+/** A dialog that drafts a release of a capability version for an environment. */
+export function NewReleaseDialog({ capabilityId, capabilityVersion, triggerLabel = 'New release', onCreated }: NewReleaseDialogProps) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
   type FormValues = z.input<typeof CreateReleaseSchema>;
@@ -55,7 +62,7 @@ export function NewReleaseDialog({ capabilityId }: NewReleaseDialogProps) {
     resolver: zodResolver(CreateReleaseSchema),
     defaultValues: {
       capabilityId: capabilityId ?? '',
-      capabilityVersion: 1,
+      capabilityVersion: capabilityVersion ?? 1,
       environment: 'dev',
       canaryPercent: 0,
     },
@@ -100,6 +107,7 @@ export function NewReleaseDialog({ capabilityId }: NewReleaseDialogProps) {
       canaryPercent: data.canaryPercent,
     } as Parameters<typeof releaseApi.create>[0]);
     await qc.invalidateQueries({ queryKey: ['releases'] });
+    onCreated?.();
     setOpen(false);
     form.reset();
   });
@@ -109,7 +117,7 @@ export function NewReleaseDialog({ capabilityId }: NewReleaseDialogProps) {
       <DialogTrigger asChild>
         <Button>
           <GitMerge className="mr-1.5 h-3.5 w-3.5" />
-          New release
+          {triggerLabel}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-xl">

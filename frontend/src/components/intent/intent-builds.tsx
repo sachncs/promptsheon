@@ -120,14 +120,22 @@ function BuildItem({ build, pending, onDecide }: { build: IntentBuildView; pendi
         {build.current ? null : <span className="rounded bg-warning/10 px-2 py-0.5 text-xs text-warning">Out of date: rebuild from the confirmed version</span>}
       </div>
       {build.releases.length > 0 ? (
-        <p className="text-text-muted">Released to {build.releases.map((release) => `${release.environment} (${release.status})`).join(', ')}</p>
+        <p className="flex flex-wrap gap-x-3 text-text-muted">
+          Released to
+          {build.releases.map((release) => (
+            <Link key={release.id} href={`/app/releases/${encodeURIComponent(release.id)}`} className="text-brand hover:underline">{release.environment} ({release.status.replace('_', ' ')})</Link>
+          ))}
+        </p>
       ) : null}
       {build.grants.length > 0 ? (
         <ul className="space-y-1">
           {build.grants.map((grant) => (
             <li key={grant.id} className="flex flex-wrap items-center gap-2">
               <span><span className="font-mono">{grant.access}</span> {grant.resource}</span>
-              <span className="text-text-muted">{grantStatus(grant, now)}</span>
+              <span className="text-text-muted">
+                {grantStatus(grant, now)}
+                {grant.decidedAt ? ` · decided ${new Date(grant.decidedAt).toLocaleDateString()}` : ''}
+              </span>
               {grant.status === 'pending' ? (
                 <>
                   <ThemedSelect

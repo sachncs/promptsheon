@@ -4,14 +4,19 @@ export function Surface({
   children,
   className,
   padded = true,
+  id,
 }: {
   children: React.ReactNode;
   className?: string | undefined;
   padded?: boolean;
+  /** Anchor id, for links to this surface; it scrolls into view with a little room above. */
+  id?: string | undefined;
 }) {
   return (
     <section
+      id={id}
       className={cn(
+        id && 'scroll-mt-6',
         'rounded-xl border border-border-subtle bg-surface-1 shadow-1',
         padded && 'p-5',
         className,

@@ -70,6 +70,11 @@ export default function ExecutionDetailPage() {
         actions={
           <div className="flex items-center gap-2">
             {data?.inputHash ? <HashChip hash={data.inputHash} /> : null}
+            {data ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/app/executions/${encodeURIComponent(id)}/context`}>What it received</Link>
+              </Button>
+            ) : null}
             {canReplay ? (
               <Button
                 variant="secondary"

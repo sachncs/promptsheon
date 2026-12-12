@@ -110,9 +110,10 @@
     },
     {
       "id": "REQ-PERMISSIONS",
-      "statement": "An operator simulates whether a principal may perform an action before granting it.",
+      "statement": "An operator simulates whether a principal may perform an action before granting it, and sees every access request of the organization's builds: what waits for a person and who decided the rest.",
       "surfaces": [
         "api:permissions",
+        "api:access-requests",
         "page:/app/permissions"
       ],
       "evals": []
@@ -263,9 +264,10 @@
     },
     {
       "id": "REQ-AGENT-SPECIFICATIONS",
-      "statement": "Agent specifications are validated, stored by content hash, listed, diffed, traced through their lineage and published per workspace.",
+      "statement": "Agent specifications are validated, stored by content hash, listed, diffed, traced through their lineage and published per workspace; an admin inspects what each agent remembers and who wrote it.",
       "surfaces": [
         "api:agent-specification",
+        "api:agent-memory",
         "page:/app/agents",
         "page:/app/agents/:hash",
         "page:/app/agents/new"
@@ -378,10 +380,12 @@
     },
     {
       "id": "REQ-EXECUTIONS",
-      "statement": "Capabilities run on the executor with a tool loop, guardrails, tool-output screening and spend guards; runs are listed, streamed and replayed.",
+      "statement": "Capabilities run on the executor with a tool loop, guardrails, tool-output screening and spend guards; runs are listed, streamed and replayed, and each run's received context (prompt, its parts, retrieved knowledge and tool results) can be inspected.",
       "surfaces": [
         "api:execution",
+        "api:run-context",
         "page:/app/executions/:id",
+        "page:/app/executions/:id/context",
         "page:/app/capabilities/:capabilityId/executions",
         "module:server/agents/executor"
       ],

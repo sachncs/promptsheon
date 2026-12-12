@@ -329,6 +329,14 @@ export class TraceRepo extends BaseRepo<TraceRun> {
     return row ? rowToRun(row) : null;
   }
 
+  /** The trace run an execution record was attached to, only when it belongs to the requested organization. */
+  findByExecutionInOrg(executionId: string, organizationId: string): TraceRun | null {
+    const row = this.db
+      .prepare('SELECT * FROM trace_runs WHERE execution_id = ? AND organization_id = ? ORDER BY start_time DESC, id DESC LIMIT 1')
+      .get(executionId, organizationId) as TraceRunRow | undefined;
+    return row ? rowToRun(row) : null;
+  }
+
   /**
    * Paginated list of trace runs for an organization, newest first.
    * Supports filtering by environment, status, and a free-text

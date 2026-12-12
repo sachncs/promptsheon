@@ -9,6 +9,7 @@ import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { StatusPill } from '@/components/brand/status-pill';
 import { QueryError } from '@/components/brand/query-error';
 import { ThemedSelect } from '@/components/brand/themed-select';
+import { AccessRequests } from '@/components/permissions/access-requests';
 
 /** Each reach, least to most, with what each level lets an agent touch. */
 const REACH_LEVELS = {
@@ -28,7 +29,8 @@ const POLICY_LABEL: Record<string, string> = {
 };
 
 /**
- * The permissions simulator: pick the tools an agent declares and how far it
+ * Permissions: the organization's access requests (what each intent build
+ * may do, what waits for a decision, who decided), then the simulator: pick the tools an agent declares and how far it
  * may reach, and see what the production tool policy would decide on a call
  * to each registered tool, and which rule decides it.
  */
@@ -52,10 +54,11 @@ export default function PermissionsPage() {
       <PageHeader
         eyebrow="Governance"
         title="Permissions"
-        subtitle="What would these permissions allow? Every tool call an agent makes is decided by the same policy before it runs, and the decision is recorded."
+        subtitle="What agents may do, what waits for a person's decision, and who decided. Every tool call an agent makes is decided by the same policy before it runs, and the decision is recorded."
       />
+      <AccessRequests />
       <Surface>
-        <SurfaceHeader title="The agent's reach" />
+        <SurfaceHeader title="Simulate: the agent's reach" description="What would these permissions allow? Pick the tools an agent declares and how far it may reach." />
         <div className="grid gap-4 sm:grid-cols-3">
           {(Object.keys(REACH_LEVELS) as Array<keyof Reach>).map((dimension) => (
             <div key={dimension} className="space-y-1">

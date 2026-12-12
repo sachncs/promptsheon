@@ -4304,3 +4304,96 @@ export const intentApi = {
   decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied', terms: GrantTerms): Promise<IntentBuildView[]> =>
     parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision, ...terms })).data).items,
 };
+
+const AccessRequestSchema = IntentBuildSchema.shape.grants.element.extend({
+  intentId: z.string(),
+  intentGoal: z.string(),
+  buildId: z.string(),
+  buildSeq: z.number().int(),
+  capabilityId: z.string(),
+  capabilityVersion: z.number().int(),
+  manifestHash: z.string(),
+  requestedBy: z.string(),
+  requestedAt: z.string(),
+  deciderEmail: z.string().nullable(),
+});
+
+/**
+ * Access one of the organization's intent builds asked for, with the intent
+ * and capability version it is for and, once decided, who decided it.
+ */
+export type AccessRequest = z.infer<typeof AccessRequestSchema>;
+
+/** Access requests across the organization: what waits for a person, and who decided the rest. Deciding stays on the intent's builds. */
+export const accessRequestApi = {
+  list: async (status?: AccessRequest['status']): Promise<AccessRequest[]> =>
+    parseResponse(z.object({ items: z.array(AccessRequestSchema) }), (await client.get<unknown>('/access-requests', { params: status ? { status } : {} })).data, 'access requests').items,
+};
+
+const AgentMemorySchema = z.object({
+  id: z.string(),
+  executionId: z.string(),
+  content: z.string(),
+  outputHash: z.string(),
+  status: z.enum(['kept', 'quarantined']),
+  scope: z.enum(['session', 'persistent']),
+  createdAt: z.string(),
+  expiresAt: z.string().nullable(),
+  writerId: z.string().nullable(),
+  writerEmail: z.string().nullable(),
+  intact: z.boolean(),
+  readBack: z.boolean(),
+});
+
+/**
+ * One memory an agent version holds: a run's output, the run and person that
+ * wrote it, and whether runs read it back (kept, unexpired and unchanged).
+ */
+export type AgentMemory = z.infer<typeof AgentMemorySchema>;
+
+/** What an agent version remembers in a workspace. Admins only; the server offers no way to remove a memory. */
+export const agentMemoryApi = {
+  list: async (workspaceId: string, agentHash: string): Promise<AgentMemory[]> =>
+    parseResponse(
+      z.object({ items: z.array(AgentMemorySchema) }),
+      (await client.get<unknown>(`/workspaces/${encodeURIComponent(workspaceId)}/agent-specifications/${encodeURIComponent(agentHash)}/memories`)).data,
+      'agent memories',
+    ).items,
+};
+
+const RunContextSchema = z.object({
+  executionId: z.string(),
+  capabilityVersionId: z.string().nullable(),
+  manifestHash: z.string().nullable(),
+  traceRunId: z.string().nullable(),
+  environment: z.string(),
+  inputs: z.unknown(),
+  nodes: z.array(z.object({
+    nodeId: z.string(),
+    name: z.string().nullable(),
+    status: z.string().nullable(),
+    systemPrompt: z.string().nullable(),
+    segments: z.array(z.object({
+      source: z.string(),
+      trust: z.enum(['authored', 'caller', 'model-output', 'untrusted']),
+      chars: z.number().int(),
+      hash: z.string(),
+      text: z.string().nullable(),
+    })).nullable(),
+    toolCalls: z.array(z.object({ tool: z.string(), args: z.unknown(), result: z.unknown(), resultRecorded: z.boolean() })),
+    tainted: z.boolean(),
+  })),
+});
+
+/**
+ * What one run received, node by node: the system prompt, the recorded
+ * pieces of its prompt with how far each may be trusted (text only where it
+ * matches what the run recorded), and its tool calls with their results.
+ */
+export type RunContext = z.infer<typeof RunContextSchema>;
+
+/** The context inspector's read of one run. */
+export const runContextApi = {
+  get: async (executionId: string): Promise<RunContext> =>
+    parseResponse(RunContextSchema, (await client.get<unknown>(`/executions/${encodeURIComponent(executionId)}/context`)).data, 'run context'),
+};
