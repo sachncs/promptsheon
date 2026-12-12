@@ -15,7 +15,7 @@ and must exist.
 - Endpoints exercised: 261 of 333
 - Pages with a journey: 61 of 82
 - Known gaps: 93
-- Test files: 299; journey files: 21; eval reports cited: 7
+- Test files: 299; journey files: 21; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -43,7 +43,7 @@ and must exist.
 | [REQ-HEALTH-AND-OPERATIONS](#req-health-and-operations) | evidenced | 3/3 | 3 | 3 | 0 | 0 |
 | [REQ-LIVE-EVENTS](#req-live-events) | evidenced | 1/1 | 2 | 0 | 0 | 0 |
 | [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 5/7 | 2 | 2 | 0 | 2 |
-| [REQ-INTENTS](#req-intents) | evidenced | 14/14 | 8 | 4 | 1 | 0 |
+| [REQ-INTENTS](#req-intents) | evidenced | 14/14 | 8 | 4 | 2 | 0 |
 | [REQ-IDEA-PLANNING](#req-idea-planning) | evidenced | 1/1 | 8 | 0 | 1 | 0 |
 | [REQ-COMPILER](#req-compiler) | evidenced | 2/2 | 4 | 2 | 1 | 0 |
 | [REQ-MANIFESTS](#req-manifests) | evidenced | 3/3 | 1 | 8 | 0 | 0 |
@@ -432,7 +432,7 @@ Tests: `packages/server/test/architect.test.ts`, `packages/server/test/intent-be
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
-Evals: `packages/server/evals/results/intent-outcomes.md`
+Evals: `packages/server/evals/results/intent-benchmark.md`, `packages/server/evals/results/intent-outcomes.md`
 
 ## REQ-IDEA-PLANNING
 

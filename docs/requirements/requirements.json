@@ -286,7 +286,8 @@
         "module:server/agents/intent"
       ],
       "evals": [
-        "packages/server/evals/results/intent-outcomes.md"
+        "packages/server/evals/results/intent-outcomes.md",
+        "packages/server/evals/results/intent-benchmark.md"
       ]
     },
     {
