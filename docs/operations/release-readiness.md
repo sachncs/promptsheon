@@ -183,7 +183,9 @@ Evaluation:
   provider settings. Provider URLs keep a base's query (Azure `api-version`)
   and add the API path to its path (`llm-router-provider-url.test.ts`); Azure
   OpenAI endpoints get their key in the `api-key` header everywhere, and agent
-  models pass a base URL's query to the SDK (`llm-provider-endpoint.test.ts`);
+  models pass a base URL's query to the SDK and call a custom endpoint with
+  the gateway's protocol, URL and key header, refusing one with no key of its
+  own (`llm-provider-endpoint.test.ts`);
   a live Azure resource and Entra ID tokens are unverified. The SDK's Vercel AI SDK,
   LlamaIndex and Haystack
   adapters are tested against gateway responses recorded from the route, and

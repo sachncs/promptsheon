@@ -53,19 +53,37 @@ model server works in development.
 
 A base URL may carry a query, such as Azure OpenAI's `?api-version=`: the API
 path is added to the base's path and the query is kept, on gateway and
-playground calls, connection tests and agent models alike. A custom endpoint
-speaks the Anthropic Messages protocol when its host or path (never its
-query) names `anthropic` or `minimax`, and the OpenAI protocol otherwise.
+playground calls, connection tests and agent models alike. A base that is
+not already an API root gets `/v1` added; one that ends in `/v1` (or is an
+Azure deployment) is used as it is, so `https://gw.example.com/v1` never
+becomes `/v1/v1/messages`.
+
+An endpoint is Azure OpenAI when its path is `…/openai/deployments/<name>`
+in any letter case (as behind API Management), or when its host ends in
+`.openai.azure.com`, `.cognitiveservices.azure.com` or
+`.services.ai.azure.com` and its path does not name `anthropic` or `minimax`
+(Claude on AI Foundry is `…services.ai.azure.com/anthropic`). Azure wins
+over a name: `anthropic-prod.openai.azure.com` is Azure OpenAI. Any other
+custom endpoint speaks the Anthropic Messages protocol when its host or path
+(never its query) names `anthropic` or `minimax`, and OpenAI Chat
+Completions otherwise. Gateway calls, connection tests and agent models make
+this decision in one place, so an agent calls a custom endpoint with the
+same protocol, URL and key header as the gateway.
+
 An OpenAI-protocol endpoint gets its API key as `Authorization: Bearer`,
 except an Azure OpenAI endpoint, which gets it in the `api-key` header that
-Azure documents for keys. An endpoint is Azure OpenAI when its host ends in
-`.openai.azure.com`, `.cognitiveservices.azure.com` or
-`.services.ai.azure.com`, or its path contains `/openai/deployments/<name>`
-(as behind API Management), unless its path is Anthropic-style (Claude on
-AI Foundry). Microsoft Entra ID bearer tokens are not supported: they expire
+Azure documents for keys; an Anthropic-protocol custom endpoint gets it as
+`x-api-key`. Microsoft Entra ID bearer tokens are not supported: they expire
 within hours and the provider settings hold a static key. An agent model on
-an Azure endpoint uses Chat Completions, and a custom Azure endpoint gets an
-OpenAI model rather than the Anthropic one other custom endpoints get.
+an Azure endpoint uses Chat Completions. Agent models resolve their base URL
+from `llm.baseUrl`, then `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` for those
+providers, so an Azure base set only in `OPENAI_BASE_URL` is still
+recognised.
+
+The custom provider needs its own key (`llm.credentials.customApiKey`). With
+none, gateway calls and agent models both refuse the call rather than let a
+provider SDK fall back to `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or a
+credential profile and send the server's own key to a third-party host.
 
 ## Stop reasons
 

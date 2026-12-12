@@ -24,7 +24,8 @@ describe('createModel', () => {
   it('builds the real provider model for each configured provider', () => {
     expect(createModel(configFor('anthropic'))).toBeInstanceOf(AnthropicModel);
     expect(createModel(configFor('openai'))).toBeInstanceOf(OpenAIModel);
-    expect(createModel(configFor('custom', 'http://127.0.0.1:9'))).toBeInstanceOf(AnthropicModel);
+    expect(createModel(configFor('custom', 'http://127.0.0.1:9/anthropic'))).toBeInstanceOf(AnthropicModel);
+    expect(createModel(configFor('custom', 'http://127.0.0.1:9'))).toBeInstanceOf(OpenAIModel);
     expect(createModel(configFor('bedrock'))).toBeInstanceOf(BedrockModel);
   });
 
@@ -51,5 +52,11 @@ describe('createModel', () => {
 
   it('requires a base URL for the custom provider', () => {
     expect(() => createModel(configFor('custom'))).toThrow(/requires llm.baseUrl/);
+  });
+
+  it('requires its own key for the custom provider', () => {
+    const config = configFor('custom', 'http://127.0.0.1:9/anthropic');
+    const keyless = { ...config, llm: { ...config.llm, credentials: { anthropicApiKey: 'test-key', openaiApiKey: 'test-key' } } };
+    expect(() => createModel(keyless)).toThrow(/requires llm.credentials.customApiKey/);
   });
 });

@@ -5,7 +5,7 @@ import type { CacheConfig } from '@strands-agents/sdk';
 import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import type { AppConfig } from '@promptsheon/shared';
 import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
-import { isAzureOpenAiEndpoint, sdkEndpoint } from '../llm/provider-endpoint.js';
+import { endpointKind, isAzureOpenAiEndpoint, sdkEndpoint } from '../llm/provider-endpoint.js';
 
 /** Per-node override of the configured default provider and model. */
 export interface ModelPolicyOverride {
@@ -94,10 +94,37 @@ function azureOpenAiModel(modelId: string, maxTokens: number, apiKey: string | u
     maxTokens,
     ...(apiKey ? { apiKey } : {}),
     clientConfig: {
-      ...sdkEndpoint(baseUrl),
+      ...sdkEndpoint(baseUrl, 'openai'),
       defaultHeaders: { ...(apiKey ? { 'api-key': apiKey } : {}), Authorization: null },
     },
   });
+}
+
+/**
+ * The model for a custom endpoint, in the protocol the router speaks to it
+ * (see {@link endpointKind}): Azure OpenAI, Anthropic Messages, or OpenAI
+ * Chat Completions, which is what the router calls on any other endpoint.
+ * The key is always the custom key, given explicitly and in the header the
+ * router sends it in, so neither SDK falls back to `ANTHROPIC_API_KEY`,
+ * `OPENAI_API_KEY` or a credential profile and sends the server's own key to
+ * a third-party host.
+ */
+function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl: string): Model<BaseModelConfig> {
+  switch (endpointKind(baseUrl)) {
+    case 'azure-openai':
+      return azureOpenAiModel(modelId, maxTokens, apiKey, baseUrl);
+    case 'anthropic':
+      // The router and its connection test send the key as x-api-key; the
+      // SDK would send it as a bearer token, which a gateway may not accept.
+      return new CancellableAnthropicModel({
+        modelId,
+        maxTokens,
+        apiKey,
+        clientConfig: { ...sdkEndpoint(baseUrl, 'anthropic'), defaultHeaders: { 'x-api-key': apiKey, Authorization: null } },
+      });
+    case 'openai':
+      return new OpenAIModel({ api: 'chat', modelId, maxTokens, apiKey, clientConfig: sdkEndpoint(baseUrl, 'openai') });
+  }
 }
 
 /**
@@ -106,8 +133,16 @@ function azureOpenAiModel(modelId: string, maxTokens: number, apiKey: string | u
  * Provider SDKs are imported statically so a missing dependency fails at
  * boot rather than silently routing traffic to a different provider. An
  * unknown provider throws {@link UnsupportedProviderError} instead of
- * falling back to Bedrock. A base URL's query is sent on every request, and
- * an Azure OpenAI base URL gets its key in the `api-key` header.
+ * falling back to Bedrock. The base URL is `llm.baseUrl`, or for OpenAI and
+ * Anthropic the SDK's own environment variable (`OPENAI_BASE_URL`,
+ * `ANTHROPIC_BASE_URL`), resolved here so it is classified and normalised the
+ * way the router does: a base URL's query is sent on every request, an Azure
+ * OpenAI base gets its key in the `api-key` header, and an Anthropic base
+ * ending in `/v1` is not given a second one.
+ *
+ * @throws Error when the custom provider has no base URL or no custom key:
+ *   like the router, the agent path never calls a custom endpoint without
+ *   its own key.
  */
 export function createModel(config: AppConfig, override?: ModelPolicyOverride): Model<BaseModelConfig> {
   const provider = override?.provider ?? config.llm.defaultProvider;
@@ -115,11 +150,11 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
   // Always pin the output budget: SDK defaults are large (64k) and change
   // between versions, which would make per-call cost unbounded.
   const maxTokens = override?.maxTokens ?? DEFAULT_MAX_TOKENS;
-  const baseUrl = config.llm.baseUrl;
   const credentials = config.llm.credentials;
 
   switch (provider) {
-    case 'openai':
+    case 'openai': {
+      const baseUrl = config.llm.baseUrl ?? process.env['OPENAI_BASE_URL'];
       if (baseUrl && isAzureOpenAiEndpoint(baseUrl)) {
         return azureOpenAiModel(modelId, maxTokens, credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'], baseUrl);
       }
@@ -127,27 +162,25 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
         modelId,
         maxTokens,
         ...(credentials?.openaiApiKey ? { apiKey: credentials.openaiApiKey } : {}),
-        ...(baseUrl ? { clientConfig: sdkEndpoint(baseUrl) } : {}),
+        ...(baseUrl ? { clientConfig: sdkEndpoint(baseUrl, 'openai') } : {}),
       });
-    case 'anthropic':
+    }
+    case 'anthropic': {
+      const baseUrl = config.llm.baseUrl ?? process.env['ANTHROPIC_BASE_URL'];
       return new CancellableAnthropicModel({
         modelId,
         maxTokens,
         ...(credentials?.anthropicApiKey ? { apiKey: credentials.anthropicApiKey } : {}),
-        ...(baseUrl ? { clientConfig: sdkEndpoint(baseUrl) } : {}),
+        ...(baseUrl ? { clientConfig: sdkEndpoint(baseUrl, 'anthropic') } : {}),
       });
-    case 'custom':
+    }
+    case 'custom': {
+      const baseUrl = config.llm.baseUrl;
       if (!baseUrl) throw new Error("provider 'custom' requires llm.baseUrl");
-      // Azure OpenAI speaks only the OpenAI protocol. Other provider-agnostic
-      // gateways (LiteLLM, MiniMax) expose an Anthropic-compatible surface, so
-      // the rest of the custom endpoints speak that protocol.
-      if (isAzureOpenAiEndpoint(baseUrl)) return azureOpenAiModel(modelId, maxTokens, credentials?.customApiKey, baseUrl);
-      return new CancellableAnthropicModel({
-        modelId,
-        maxTokens,
-        ...(credentials?.customApiKey ? { apiKey: credentials.customApiKey } : {}),
-        clientConfig: sdkEndpoint(baseUrl),
-      });
+      const apiKey = credentials?.customApiKey;
+      if (!apiKey) throw new Error("provider 'custom' requires llm.credentials.customApiKey");
+      return customModel(modelId, maxTokens, apiKey, baseUrl);
+    }
     case 'bedrock':
       return new BedrockModel({
         modelId,

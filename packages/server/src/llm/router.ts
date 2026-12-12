@@ -27,7 +27,7 @@ import {
 import type { Dispatcher } from 'undici';
 import { pinnedDispatcher, validateOutboundUrl, type OutboundUrlPolicy } from '../security/outbound-url.js';
 import { parseAnthropicStream, parseOpenAiStream } from './streams.js';
-import { isAnthropicStyleEndpoint, openAiKeyHeader } from './provider-endpoint.js';
+import { endpointProtocol, openAiKeyHeader, providerResourceUrl, type ProviderResource } from './provider-endpoint.js';
 
 export type { ChatTurn, LlmStopReason, LlmStreamChunk } from './completion-types.js';
 
@@ -208,40 +208,16 @@ function conversationOf(req: LlmCompleteRequest): readonly ChatTurn[] {
   return req.turns ?? [{ role: 'user', content: req.prompt }];
 }
 
-/** Provider API resources the router calls, relative to a versioned API root. */
-type ProviderResource = 'chat/completions' | 'messages' | 'models';
-
 /**
- * An Azure OpenAI deployment path, `…/openai/deployments/<name>`: its API is
- * not versioned by path (the `api-version` query does that), and its model
- * list lives under the `/openai` root rather than under the deployment.
- */
-const AZURE_DEPLOYMENT_PATH = /^(.*\/openai)\/deployments\/[^/]+$/;
-
-/**
- * The URL of `resource` under a provider base URL. The base may be a host,
- * an API root that already ends in `/v1`, or an Azure OpenAI deployment; `/v1`
- * is inserted only for the first. The resource is appended to the base's
- * path, so a query on the base (Azure's `api-version`) is kept where it
- * belongs instead of swallowing the path; a fragment is never sent.
+ * The URL of `resource` under a provider base URL; see
+ * {@link providerResourceUrl}. An unparseable base is a configuration error.
  */
 function providerUrl(provider: string, baseUrl: string, resource: ProviderResource): string {
-  let url: URL;
   try {
-    url = new URL(baseUrl);
+    return providerResourceUrl(baseUrl, resource);
   } catch {
     throw configurationError(provider, 'baseUrl is not a valid URL');
   }
-  let path = url.pathname.replace(/\/+$/, '');
-  const azureRoot = AZURE_DEPLOYMENT_PATH.exec(path)?.[1];
-  if (azureRoot !== undefined) {
-    if (resource === 'models') path = azureRoot;
-  } else if (!path.endsWith('/v1')) {
-    path = `${path}/v1`;
-  }
-  url.pathname = `${path}/${resource}`;
-  url.hash = '';
-  return url.href;
 }
 
 function configurationError(provider: string, message: string): ProviderError {
@@ -556,7 +532,7 @@ export class LlmRouter {
         const base = req.baseUrl ?? this.liveBaseUrl ?? '';
         const apiKey = req.apiKey ?? this.liveCredentials?.customApiKey ?? '';
         if (!base || !apiKey) throw configurationError('custom', 'Custom provider requires baseUrl + apiKey');
-        return isAnthropicStyleEndpoint(base)
+        return endpointProtocol(base) === 'anthropic'
           ? { provider: 'custom', format: 'anthropic', label: 'Custom', url: providerUrl('custom', base, 'messages'), headers: anthropicHeaders(apiKey) }
           : { provider: 'custom', format: 'openai', label: 'Custom', url: providerUrl('custom', base, 'chat/completions'), headers: openAiHeaders(apiKey, base) };
       }
@@ -703,7 +679,7 @@ export class LlmRouter {
     // Custom providers use the Anthropic probe format (POST /v1/messages
     // with x-api-key) or the OpenAI-compatible model-list probe; see
     // providerUrl for the base URLs accepted.
-    if (isAnthropicStyleEndpoint(base)) {
+    if (endpointProtocol(base) === 'anthropic') {
       await this.probeHttp(this.anthropicProbe('custom', 'Custom endpoint', providerUrl('custom', base, 'messages'), req), req.baseUrl);
     } else {
       await this.probeHttp({

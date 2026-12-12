@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Agent models on the openai provider add `/v1` to a base URL that lacks it,
+  as the gateway does.
 - `migration-rollback.md` describes how migrations are applied: in batches,
   one exclusive transaction each, with a table rebuild alone in its own.
 - `NodeReviewer` and `ExecuteOptions.reviewNode` take an `AbortSignal` as a
@@ -221,6 +223,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Agent models on the custom provider refuse to run without a custom key, as
+  the gateway does, so the Anthropic SDK can no longer send the server's
+  `ANTHROPIC_API_KEY` or a credential profile to the custom host.
+- Agent models call a custom endpoint with the same protocol, URL and key
+  header as the gateway: an endpoint neither Azure nor Anthropic-style gets
+  OpenAI Chat Completions, and an Anthropic-style one gets its key as
+  `x-api-key`.
+- An Anthropic base URL ending in `/v1` no longer becomes `/v1/v1/messages`
+  on the agent path.
+- Azure detection wins over a host name mentioning Anthropic or MiniMax, the
+  deployment path matches in any letter case, and an Azure base set only in
+  `OPENAI_BASE_URL` is recognised by agent models.
 - The evidence page's export alert includes the server's message, so a
   database still busy after the client's retries, or a signature naming no
   key, is no longer hidden behind "could not be generated".

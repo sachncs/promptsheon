@@ -8,7 +8,7 @@ import type { AppConfig } from '@promptsheon/shared';
 import { createModel } from '../src/agents/model.js';
 import { SpendGate } from '../src/hardening/cost-caps.js';
 import { FallbackChain, Gateway, RateLimiter, ResponseCache } from '../src/llm/gateway.js';
-import { isAnthropicStyleEndpoint, isAzureOpenAiEndpoint, openAiKeyHeader, sdkEndpoint } from '../src/llm/provider-endpoint.js';
+import { endpointKind, endpointProtocol, isAnthropicStyleEndpoint, isAzureOpenAiEndpoint, openAiKeyHeader, sdkEndpoint } from '../src/llm/provider-endpoint.js';
 import { LlmRouter, type LlmCompleteRequest } from '../src/llm/router.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestConfig } from './helpers/config.js';
@@ -119,6 +119,10 @@ describe('endpoint classification', () => {
     ['an AI Foundry resource host', 'https://contoso.services.ai.azure.com/models', true],
     ['an Azure deployment path behind a gateway', 'https://apim.example.com/openai/deployments/d1?api-version=1', true],
     ['an Azure deployment path with a trailing slash', 'https://apim.example.com/openai/deployments/d1/', true],
+    ['an Azure deployment path in another case', 'https://apim.example.com/OpenAI/Deployments/d1', true],
+    ['an Azure resource whose name mentions Anthropic', 'https://anthropic-prod.openai.azure.com', true],
+    ['an Azure resource whose name mentions MiniMax', 'https://minimax.cognitiveservices.azure.com/openai/deployments/d1', true],
+    ['an Azure deployment behind a gateway whose name mentions Anthropic', 'https://anthropic-gw.example.com/openai/deployments/d1', true],
     ['Claude on AI Foundry, which speaks the Anthropic protocol', 'https://contoso.services.ai.azure.com/anthropic', false],
     ['OpenAI itself', 'https://api.openai.com/v1', false],
     ['a host that only contains an Azure name', 'https://contoso.openai.azure.com.evil.example', false],
@@ -136,8 +140,19 @@ describe('endpoint classification', () => {
     ['Anthropic named only in the query', 'https://proxy.example.com/v1?team=anthropic', false],
     ['MiniMax named only in the fragment', 'https://proxy.example.com/v1#minimax', false],
     ['a string that is not a URL', 'anthropic', false],
+    ['an Azure resource whose name mentions Anthropic', 'https://anthropic-prod.openai.azure.com', false],
   ])('recognises %s as Anthropic-style: %s', (_name, baseUrl, expected) => {
     expect(isAnthropicStyleEndpoint(baseUrl)).toBe(expected);
+  });
+
+  it.each([
+    ['https://contoso.openai.azure.com/openai/deployments/d1', 'azure-openai', 'openai'],
+    ['https://contoso.services.ai.azure.com/anthropic', 'anthropic', 'anthropic'],
+    ['https://litellm.example.com/anthropic', 'anthropic', 'anthropic'],
+    ['https://gw.example.com/v1', 'openai', 'openai'],
+  ] as const)('classifies %s as %s, speaking the %s protocol', (baseUrl, kind, protocol) => {
+    expect(endpointKind(baseUrl)).toBe(kind);
+    expect(endpointProtocol(baseUrl)).toBe(protocol);
   });
 
   it('sends a key as api-key to Azure OpenAI and as a bearer token elsewhere', () => {
@@ -148,17 +163,21 @@ describe('endpoint classification', () => {
 
 describe('base URLs split for an SDK client', () => {
   it.each([
-    ['a base without a query, as given', 'https://h.example.com/v1', { baseURL: 'https://h.example.com/v1' }],
-    ['an Azure deployment, its api-version moved to defaultQuery', `https://h.example.com/openai/deployments/d1?${AZURE_QUERY}`, { baseURL: 'https://h.example.com/openai/deployments/d1', defaultQuery: { 'api-version': '2024-10-21' } }],
-    ['several parameters', 'https://h.example.com/p?a=1&b=2', { baseURL: 'https://h.example.com/p', defaultQuery: { a: '1', b: '2' } }],
-    ['a fragment, which is dropped', 'https://h.example.com/p?a=1#secret', { baseURL: 'https://h.example.com/p', defaultQuery: { a: '1' } }],
-    ['an empty query', 'https://h.example.com/p?', { baseURL: 'https://h.example.com/p' }],
-  ])('splits %s', (_name, baseUrl, expected) => {
-    expect(sdkEndpoint(baseUrl)).toEqual(expected);
+    ['an OpenAI API root, as given', 'https://h.example.com/v1', 'openai', { baseURL: 'https://h.example.com/v1' }],
+    ['an OpenAI host, given /v1 as the router does', 'https://h.example.com/', 'openai', { baseURL: 'https://h.example.com/v1' }],
+    ['an Azure deployment, its api-version moved to defaultQuery', `https://h.example.com/openai/deployments/d1?${AZURE_QUERY}`, 'openai', { baseURL: 'https://h.example.com/openai/deployments/d1', defaultQuery: { 'api-version': '2024-10-21' } }],
+    ['an Azure deployment in another case, with no /v1', 'https://h.example.com/OpenAI/Deployments/d1/', 'openai', { baseURL: 'https://h.example.com/OpenAI/Deployments/d1' }],
+    ['several parameters', 'https://h.example.com/p?a=1&b=2', 'openai', { baseURL: 'https://h.example.com/p/v1', defaultQuery: { a: '1', b: '2' } }],
+    ['a fragment, which is dropped', 'https://h.example.com/p/v1?a=1#secret', 'openai', { baseURL: 'https://h.example.com/p/v1', defaultQuery: { a: '1' } }],
+    ['an empty query', 'https://h.example.com/p/v1?', 'openai', { baseURL: 'https://h.example.com/p/v1' }],
+    ['an Anthropic host, as given', 'https://h.example.com', 'anthropic', { baseURL: 'https://h.example.com' }],
+    ['an Anthropic API root ending in /v1, which the SDK adds', 'https://h.example.com/anthropic/v1/?a=1', 'anthropic', { baseURL: 'https://h.example.com/anthropic', defaultQuery: { a: '1' } }],
+  ] as const)('splits %s', (_name, baseUrl, protocol, expected) => {
+    expect(sdkEndpoint(baseUrl, protocol)).toEqual(expected);
   });
 
   it('refuses a base that is not a URL', () => {
-    expect(() => sdkEndpoint('not a url')).toThrow(/not a valid URL/);
+    expect(() => sdkEndpoint('not a url', 'openai')).toThrow(/not a valid URL/);
   });
 });
 
@@ -196,6 +215,15 @@ describe('the key header the router sends', () => {
 
     expect(recorded.map(({ url }) => url)).toEqual(['/proxy/v1/chat/completions?team=anthropic', '/proxy/v1/models?team=anthropic']);
     expect(recorded.map(({ headers }) => headers['x-api-key'])).toEqual([undefined, undefined]);
+  });
+
+  it('treats an Azure deployment path in any case as Azure: no /v1, models under its /openai root', async () => {
+    const base = `${origin}/OpenAI/Deployments/d1?${AZURE_QUERY}`;
+    await router().complete(request('custom', base));
+    await router().probe({ provider: 'custom', model: MODEL, apiKey: KEY, baseUrl: base });
+
+    expect(recorded.map(({ url }) => url)).toEqual([`/OpenAI/Deployments/d1/chat/completions?${AZURE_QUERY}`, `/OpenAI/models?${AZURE_QUERY}`]);
+    expect(keyHeaders()).toEqual([{ apiKey: KEY, authorization: undefined }, { apiKey: KEY, authorization: undefined }]);
   });
 });
 
@@ -266,6 +294,8 @@ describe('agent models on a base URL with a query', () => {
   it.each([
     ['anthropic', '/an?team=a', '/an/v1/messages?team=a'],
     ['custom', '/anthropic?team=a#frag', '/anthropic/v1/messages?team=a'],
+    ['anthropic', '/an/v1?team=a', '/an/v1/messages?team=a'],
+    ['custom', '/anthropic/v1/', '/anthropic/v1/messages'],
   ] as const)('sends a %s model to its messages path with the query kept', async (provider, base, expected) => {
     const model = createModel(configFor(provider, `${origin}${base}`));
     expect(model).toBeInstanceOf(AnthropicModel);
@@ -276,19 +306,83 @@ describe('agent models on a base URL with a query', () => {
   });
 });
 
-describe('a custom Azure model with no custom key', () => {
-  it('never sends the OpenAI key from the environment to the custom endpoint', async () => {
-    vi.stubEnv('OPENAI_API_KEY', 'sk-openai-env-key');
-    try {
-      const config = configFor('custom', azureBase());
-      const model = createModel({ ...config, llm: { ...config.llm, credentials: { anthropicApiKey: KEY, openaiApiKey: KEY } } });
+/** What the fake provider was sent: the path and query, and every header that can carry a key. */
+const sent = (): Array<{ url: string; apiKey: unknown; authorization: unknown; xApiKey: unknown }> =>
+  recorded.map(({ url, headers }) => ({ url, apiKey: headers['api-key'], authorization: headers.authorization, xApiKey: headers['x-api-key'] }));
 
-      await streamText(model).catch(() => undefined);
+/** Environment keys of the server's own accounts, which must never reach a custom endpoint. */
+const ENV_KEYS = { ANTHROPIC_API_KEY: 'sk-ant-env-key', OPENAI_API_KEY: 'sk-openai-env-key' } as const;
 
-      expect(recorded.map(({ headers }) => headers.authorization)).not.toContain('Bearer sk-openai-env-key');
-      expect(recorded.map(({ headers }) => headers['api-key'])).not.toContain('sk-openai-env-key');
-    } finally {
-      vi.unstubAllEnvs();
-    }
+describe('a custom model with no custom key', () => {
+  beforeEach(() => { for (const [name, value] of Object.entries(ENV_KEYS)) vi.stubEnv(name, value); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    ['an Anthropic-style endpoint', () => `${origin}/anthropic`],
+    ['an OpenAI-compatible endpoint', () => `${origin}/proxy`],
+    ['an Azure deployment', () => azureBase()],
+  ])('is refused on %s, as the router refuses it, so no environment key is sent', async (_name, base) => {
+    const config = configFor('custom', base());
+    const keyless = { ...config, llm: { ...config.llm, credentials: { anthropicApiKey: KEY, openaiApiKey: KEY } } };
+
+    expect(() => createModel(keyless)).toThrow(/requires llm.credentials.customApiKey/);
+    await expect(router().complete({ prompt: 'ping', model: MODEL, temperature: 0, provider: 'custom', baseUrl: base() })).rejects.toMatchObject({ kind: 'configuration' });
+    expect(recorded).toEqual([]);
+  });
+
+  it('sends only the custom key to an Anthropic-style endpoint, with the environment keys set', async () => {
+    await streamText(createModel(configFor('custom', `${origin}/anthropic`)));
+
+    expect(sent()).toEqual([{ url: '/anthropic/v1/messages', apiKey: undefined, authorization: undefined, xApiKey: KEY }]);
+  });
+});
+
+describe('agent models and the router on the same custom endpoint', () => {
+  it.each([
+    ['an OpenAI-compatible proxy with a query', () => `${origin}/proxy?team=a`],
+    ['an OpenAI-compatible API root ending in /v1', () => `${origin}/gw/v1`],
+    ['an Anthropic-style endpoint ending in /v1', () => `${origin}/anthropic/v1`],
+    ['an Azure deployment', () => azureBase()],
+  ])('call %s at the same URL with the same key header', async (_name, base) => {
+    await router().complete(request('custom', base()));
+    const routed = sent();
+    recorded.length = 0;
+
+    await streamText(createModel(configFor('custom', base())));
+
+    expect(sent()).toEqual(routed);
+  });
+
+  it('builds an OpenAI chat model, not an Anthropic one, for an endpoint that is neither Azure nor Anthropic-style', () => {
+    const model = createModel(configFor('custom', `${origin}/proxy`));
+    expect(model).toBeInstanceOf(OpenAIModel);
+    expect(model).not.toBeInstanceOf(AnthropicModel);
+  });
+});
+
+describe('agent models on a base URL from the provider environment variable', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  /** Config on `provider` with no `llm.baseUrl`, so the provider's own variable is the base. */
+  function withoutBase(provider: AppConfig['llm']['defaultProvider']): AppConfig {
+    const { baseUrl: _replay, ...llm } = configFor(provider, origin).llm;
+    return { ...configFor(provider, origin), llm };
+  }
+
+  it('detects an Azure deployment set only through OPENAI_BASE_URL', async () => {
+    vi.stubEnv('OPENAI_BASE_URL', azureBase());
+    const model = createModel(withoutBase('openai'));
+
+    await streamText(model);
+
+    expect(sent()).toEqual([{ url: `/openai/deployments/d1/chat/completions?${AZURE_QUERY}`, apiKey: KEY, authorization: undefined, xApiKey: undefined }]);
+  });
+
+  it('calls an ANTHROPIC_BASE_URL ending in /v1 without a second /v1', async () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', `${origin}/an/v1`);
+
+    await streamText(createModel(withoutBase('anthropic')));
+
+    expect(recorded.map(({ url }) => url)).toEqual(['/an/v1/messages']);
   });
 });
