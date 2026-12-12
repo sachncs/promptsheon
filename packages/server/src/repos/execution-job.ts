@@ -47,15 +47,36 @@ const GoalEvolutionRunSchema = z.strictObject({
 });
 
 /**
+ * What an architect job runs: the intent to plan, build and evaluate, and
+ * what its caller chose for a first build (null when they chose nothing).
+ */
+export interface ArchitectJobRun {
+  intentId: string;
+  projectId: string | null;
+  capabilityName: string | null;
+}
+
+const ArchitectJobRunSchema = z.strictObject({
+  intentId: z.string().min(1),
+  projectId: z.string().min(1).nullable(),
+  capabilityName: z.string().min(1).max(200).nullable(),
+});
+
+/** Every kind of durable execution job. */
+export type ExecutionJobKind = ExecutionJob['kind'];
+
+/**
  * A durable execution job: a published agent specification in a workspace
  * (`agent-specification`), a manifest DAG of the organization
- * (`manifest-run`), or an evolution of one of its manifests
- * (`goal-evolution`).
+ * (`manifest-run`), an evolution of one of its manifests
+ * (`goal-evolution`), or an architect run of one of its intents
+ * (`architect`).
  */
 export type ExecutionJob = ExecutionJobRecord & (
-  | { kind: 'agent-specification'; workspaceId: string; agentHash: string; manifestRun: null; goalEvolution: null }
-  | { kind: 'manifest-run'; workspaceId: null; agentHash: null; manifestRun: ManifestRun; goalEvolution: null }
-  | { kind: 'goal-evolution'; workspaceId: null; agentHash: null; manifestRun: null; goalEvolution: GoalEvolutionRun }
+  | { kind: 'agent-specification'; workspaceId: string; agentHash: string; manifestRun: null; goalEvolution: null; architect: null }
+  | { kind: 'manifest-run'; workspaceId: null; agentHash: null; manifestRun: ManifestRun; goalEvolution: null; architect: null }
+  | { kind: 'goal-evolution'; workspaceId: null; agentHash: null; manifestRun: null; goalEvolution: GoalEvolutionRun; architect: null }
+  | { kind: 'architect'; workspaceId: null; agentHash: null; manifestRun: null; goalEvolution: null; architect: ArchitectJobRun }
 );
 
 /** An agent-specification job. */
@@ -66,6 +87,9 @@ export type ManifestRunJob = Extract<ExecutionJob, { kind: 'manifest-run' }>;
 
 /** A goal-evolution job. */
 export type GoalEvolutionJob = Extract<ExecutionJob, { kind: 'goal-evolution' }>;
+
+/** An architect job. */
+export type ArchitectJob = Extract<ExecutionJob, { kind: 'architect' }>;
 
 /**
  * The fields every durable execution job has: its input, lifecycle state,
@@ -183,11 +207,12 @@ interface JobRow {
   id: string;
   organization_id: string;
   actor_id: string | null;
-  kind: 'agent-specification' | 'manifest-run' | 'goal-evolution';
+  kind: ExecutionJobKind;
   workspace_id: string | null;
   agent_hash: string | null;
   manifest_run_json: string | null;
   goal_evolution_json: string | null;
+  architect_json: string | null;
   input_hash: string;
   input_json: string;
   idempotency_key: string;
@@ -217,9 +242,10 @@ export class ExecutionJobRepo {
    * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
    */
   enqueue(input: (
-    | { workspaceId: string; agentHash: string; manifestRun?: undefined; goalEvolution?: undefined }
-    | { manifestRun: ManifestRun; workspaceId?: undefined; agentHash?: undefined; goalEvolution?: undefined }
-    | { goalEvolution: GoalEvolutionRun; workspaceId?: undefined; agentHash?: undefined; manifestRun?: undefined }
+    | { workspaceId: string; agentHash: string; manifestRun?: undefined; goalEvolution?: undefined; architect?: undefined }
+    | { manifestRun: ManifestRun; workspaceId?: undefined; agentHash?: undefined; goalEvolution?: undefined; architect?: undefined }
+    | { goalEvolution: GoalEvolutionRun; workspaceId?: undefined; agentHash?: undefined; manifestRun?: undefined; architect?: undefined }
+    | { architect: ArchitectJobRun; workspaceId?: undefined; agentHash?: undefined; manifestRun?: undefined; goalEvolution?: undefined }
   ) & {
     /**
      * Work that must not run twice at once: while a queued or running job of
@@ -243,10 +269,12 @@ export class ExecutionJobRepo {
       ).get(input.organizationId, input.idempotencyKey) as JobRow | undefined;
       const manifestRunJson = input.manifestRun ? JSON.stringify(ManifestRunSchema.parse(input.manifestRun)) : null;
       const goalEvolutionJson = input.goalEvolution ? JSON.stringify(GoalEvolutionRunSchema.parse(input.goalEvolution)) : null;
+      const architectJson = input.architect ? JSON.stringify(ArchitectJobRunSchema.parse(input.architect)) : null;
       if (existing) {
         const sameTarget = existing.agent_hash === (input.agentHash ?? null)
           && existing.manifest_run_json === manifestRunJson
-          && existing.goal_evolution_json === goalEvolutionJson;
+          && existing.goal_evolution_json === goalEvolutionJson
+          && existing.architect_json === architectJson;
         if (!sameTarget || existing.input_hash !== input.inputHash) {
           throw new IdempotencyConflictError(input.idempotencyKey);
         }
@@ -258,15 +286,15 @@ export class ExecutionJobRepo {
       if (pending.count >= this.maxPendingJobsPerOrganization) throw new ExecutionQueueCapacityError(this.maxPendingJobsPerOrganization);
       const now = new Date().toISOString();
       const id = input.id ?? randomUUID();
-      const kind = manifestRunJson ? 'manifest-run' : goalEvolutionJson ? 'goal-evolution' : 'agent-specification';
+      const kind: ExecutionJobKind = manifestRunJson ? 'manifest-run' : goalEvolutionJson ? 'goal-evolution' : architectJson ? 'architect' : 'agent-specification';
       try {
         this.db.prepare(`
           INSERT INTO execution_jobs
-            (id, organization_id, actor_id, kind, workspace_id, agent_hash, manifest_run_json, goal_evolution_json, exclusive_key,
+            (id, organization_id, actor_id, kind, workspace_id, agent_hash, manifest_run_json, goal_evolution_json, architect_json, exclusive_key,
              input_hash, input_json, idempotency_key, state, attempts, max_attempts, available_at, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?)
         `).run(id, input.organizationId, input.actorId ?? null, kind,
-          input.workspaceId ?? null, input.agentHash ?? null, manifestRunJson, goalEvolutionJson, input.exclusiveKey ?? null,
+          input.workspaceId ?? null, input.agentHash ?? null, manifestRunJson, goalEvolutionJson, architectJson, input.exclusiveKey ?? null,
           input.inputHash, input.inputJson, input.idempotencyKey, input.maxAttempts ?? 3, now, now);
       } catch (error) {
         if (input.exclusiveKey !== undefined && isExclusiveKeyViolation(error)) throw new ExclusiveJobConflictError(input.exclusiveKey);
@@ -289,6 +317,20 @@ export class ExecutionJobRepo {
     ).get(organizationId, id) as JobRow | undefined;
     if (!row) throw new NotFoundError('execution job', id);
     return toJob(row);
+  }
+
+  /**
+   * The organization's newest job that was enqueued holding `exclusiveKey`,
+   * in whatever state it is now, or null when none was.
+   */
+  findLatestByExclusiveKey(organizationId: string, exclusiveKey: string): ExecutionJob | null {
+    const row = this.db.prepare(`
+      SELECT * FROM execution_jobs INDEXED BY idx_execution_jobs_exclusive_latest
+      WHERE organization_id = ? AND exclusive_key = ?
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT 1
+    `).get(organizationId, exclusiveKey) as JobRow | undefined;
+    return row ? toJob(row) : null;
   }
 
   /**
@@ -327,14 +369,26 @@ export class ExecutionJobRepo {
     };
   }
 
-  claimNext(workerId: string, leaseMs: number, excludedOrganizations: readonly string[] = []): ExecutionJob | null {
+  /**
+   * Claim the oldest job that is due, or whose lease expired, for `workerId`.
+   * Jobs of `excludedOrganizations` and of `excludedKinds` are left for later.
+   */
+  claimNext(
+    workerId: string,
+    leaseMs: number,
+    excludedOrganizations: readonly string[] = [],
+    excludedKinds: readonly ExecutionJobKind[] = [],
+  ): ExecutionJob | null {
     const now = new Date();
     const nowIso = now.toISOString();
     const leaseUntil = new Date(now.getTime() + leaseMs).toISOString();
     return this.db.transaction(() => {
-      const exclusion = excludedOrganizations.length > 0
+      const exclusion = (excludedOrganizations.length > 0
         ? ` AND organization_id NOT IN (${excludedOrganizations.map(() => '?').join(', ')})`
-        : '';
+        : '') + (excludedKinds.length > 0
+        ? ` AND kind NOT IN (${excludedKinds.map(() => '?').join(', ')})`
+        : '');
+      const excluded = [...excludedOrganizations, ...excludedKinds];
       // Two index-ordered lookups instead of one OR: SQLite serves an OR by
       // collecting every matching row and sorting, which made each claim cost
       // grow with queue depth. Each branch reads its oldest row from
@@ -345,13 +399,13 @@ export class ExecutionJobRepo {
         WHERE state = 'queued' AND available_at <= ?${exclusion}
         ORDER BY created_at ASC
         LIMIT 1
-      `).get(nowIso, ...excludedOrganizations) as JobRow | undefined;
+      `).get(nowIso, ...excluded) as JobRow | undefined;
       const expired = this.db.prepare(`
         SELECT * FROM execution_jobs
         WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?${exclusion}
         ORDER BY created_at ASC
         LIMIT 1
-      `).get(nowIso, ...excludedOrganizations) as JobRow | undefined;
+      `).get(nowIso, ...excluded) as JobRow | undefined;
       const row = queued && expired ? (expired.created_at < queued.created_at ? expired : queued) : queued ?? expired;
       if (!row) return null;
       const result = this.db.prepare(`
@@ -511,11 +565,15 @@ function toJob(row: JobRow): ExecutionJob {
   // The table's CHECK guarantees each kind's JSON is present; the schemas guard its shape.
   if (row.kind === 'manifest-run') {
     const manifestRun = ManifestRunSchema.parse(JSON.parse(row.manifest_run_json ?? 'null'));
-    return { ...record, kind: 'manifest-run', workspaceId: null, agentHash: null, manifestRun, goalEvolution: null };
+    return { ...record, kind: 'manifest-run', workspaceId: null, agentHash: null, manifestRun, goalEvolution: null, architect: null };
   }
   if (row.kind === 'goal-evolution') {
     const goalEvolution = GoalEvolutionRunSchema.parse(JSON.parse(row.goal_evolution_json ?? 'null'));
-    return { ...record, kind: 'goal-evolution', workspaceId: null, agentHash: null, manifestRun: null, goalEvolution };
+    return { ...record, kind: 'goal-evolution', workspaceId: null, agentHash: null, manifestRun: null, goalEvolution, architect: null };
+  }
+  if (row.kind === 'architect') {
+    const architect = ArchitectJobRunSchema.parse(JSON.parse(row.architect_json ?? 'null'));
+    return { ...record, kind: 'architect', workspaceId: null, agentHash: null, manifestRun: null, goalEvolution: null, architect };
   }
   if (row.workspace_id === null || row.agent_hash === null) {
     throw new Error(`execution job ${row.id} has no agent specification target`);
@@ -527,6 +585,7 @@ function toJob(row: JobRow): ExecutionJob {
     agentHash: row.agent_hash,
     manifestRun: null,
     goalEvolution: null,
+    architect: null,
   };
 }
 

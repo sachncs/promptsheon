@@ -97,7 +97,7 @@ import { IntentBuildService } from './application/intent-build-service.js';
 import { IntentService } from './application/intent-service.js';
 import { durableStewardRunner, IntentOutcomeService } from './application/intent-outcome-service.js';
 import { Steward } from './application/steward.js';
-import { ArchitectService } from './application/architect-service.js';
+import { ArchitectService, architectProgressData } from './application/architect-service.js';
 import { CRITERION_VERIFIER_CAPABILITY, CRITERION_VERIFIER_MAX_TOKENS, CriterionVerifier } from './agents/intent/criterion-verifier.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { evidenceModelCallObserver } from './observability/model-call-observer.js';
@@ -589,10 +589,21 @@ async function main() {
     intents: intentService,
     builds: intentBuildService,
     capabilityProject: (capabilityId, organizationId) => repos.capability.findByIdInOrg(capabilityId, organizationId)?.projectId ?? null,
+    projectWorkspace: (projectId, organizationId) => repos.project.findByIdInOrg(projectId, organizationId)?.workspaceId ?? null,
     datasetCases: (datasetId, organizationId) => repos.dataset.findCasesInOrg(datasetId, organizationId),
     steward,
     decisions: autonomy,
+    // Architect runs are durable jobs; their progress is journaled as run events, so any server can show it.
+    jobs: durableExecution,
+    progress: {
+      publish: (organizationId, jobId, event) => sseHub.broadcast(
+        { type: 'progress', executionId: jobId, data: architectProgressData(jobId, event), timestamp: new Date().toISOString() },
+        organizationId,
+      ),
+      read: (organizationId, jobId) => repos.runEvent.listAfter(organizationId, jobId, 0).map((event) => event.data),
+    },
   });
+  durableExecution.serveArchitectRuns({ run: (job, context) => architectService.runJob(job, context) });
 
   await registerRoutes(app, {
     nodeEnvironment: config.server.nodeEnv,

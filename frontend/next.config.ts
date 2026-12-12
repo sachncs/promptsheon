@@ -9,11 +9,12 @@ const BACKEND_PORT = process.env['PROMPTSHEON_PORT'] ?? '8080';
 
 // The /api rewrite is a proxy that gives up after 30 s by default. It must
 // outlast the longest wait the browser allows any request (src/lib/api.ts):
-// an architect run, which delivers an outcome per dev case, waits up to
-// 30 min (ARCHITECT_TIMEOUT_MS). Otherwise the proxy drops the request and
-// the server, seeing its caller gone, cancels the run. Each request is still
-// bounded by its own, shorter browser timeout.
-const PROXY_TIMEOUT_MS = 1_805_000;
+// an outcome, up to three runs of an agent and their verification, waits up
+// to 10 min (OUTCOME_TIMEOUT_MS). Otherwise the proxy drops the request and
+// the server, seeing its caller gone, cancels the outcome. Architect runs are
+// server-side jobs the page polls, so no request waits on one. Each request is
+// still bounded by its own, shorter browser timeout.
+const PROXY_TIMEOUT_MS = 605_000;
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

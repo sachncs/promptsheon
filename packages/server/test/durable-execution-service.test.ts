@@ -360,4 +360,63 @@ describe('DurableExecutionService', () => {
     expect(await waiting).toBeInstanceOf(ServerStoppingError);
     expect(new ExecutionJobRepo(db).get('org1', job.id).state).toBe('queued');
   });
+  describe('architect jobs', () => {
+    const architectRun = { intentId: 'intent-1', projectId: null, capabilityName: null };
+    const newService = () => new DurableExecutionService(
+      new ExecutionJobRepo(db), { get: async () => { throw new Error('unused'); } }, { execute: async () => ({}) }, new ExecutionCheckpointRepo(db),
+    );
+
+    it('runs an architect beside the manifest runs it waits on, even when every run slot would be taken', async () => {
+      const service = newService();
+      let manifestRunsStarted = 0;
+      // One run slot: were the architect counted in it, the run it waits on could never be claimed.
+      const worker = service.createWorker({
+        workerId: 'coordinator-test', pollMs: 2, leaseMs: 2_000, maxBackoffMs: 1, random: () => 0, maxConcurrency: 1,
+        manifestRuns: { run: async () => { manifestRunsStarted += 1; return { status: 'completed' }; } },
+      });
+      service.serveArchitectRuns({
+        run: async (job) => {
+          const child = service.submitManifestRun({
+            organizationId: job.organizationId, executionId: `child-of-${job.id}`, inputs: {},
+            manifestRun: { manifestHash: 'm'.repeat(64), environment: 'dev', releaseId: null, preview: true, traceId: null },
+          });
+          return { child: (await service.waitForEnd(job.organizationId, child.id, undefined, 2)).state };
+        },
+      });
+      const job = service.submitArchitect({ organizationId: 'org1', actorId: 'user-1', architect: architectRun });
+      worker.start();
+      await waitFor(() => new ExecutionJobRepo(db).get('org1', job.id).state === 'completed');
+      await worker.stop();
+      expect(JSON.parse(new ExecutionJobRepo(db).get('org1', job.id).resultJson ?? 'null')).toEqual({ child: 'completed' });
+      expect(manifestRunsStarted).toBe(1);
+    });
+
+    it('leaves architect jobs queued until the architect serves them, rather than failing them', async () => {
+      const service = newService();
+      const worker = service.createWorker({ workerId: 'unserved-test', pollMs: 2, leaseMs: 2_000, maxBackoffMs: 1, random: () => 0 });
+      const job = service.submitArchitect({ organizationId: 'org1', actorId: 'user-1', architect: architectRun });
+      worker.start();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(new ExecutionJobRepo(db).get('org1', job.id)).toMatchObject({ state: 'queued', attempts: 0 });
+      service.serveArchitectRuns({ run: async () => ({ done: true }) });
+      await waitFor(() => new ExecutionJobRepo(db).get('org1', job.id).state === 'completed');
+      await worker.stop();
+    });
+
+    it('holds one unfinished run per intent, finds the newest run of an intent in any state, and cancels without a workspace', async () => {
+      const service = newService();
+      const first = service.submitArchitect({ organizationId: 'org1', actorId: 'user-1', architect: architectRun });
+      expect(first).toMatchObject({ kind: 'architect', architect: architectRun, actorId: 'user-1', maxAttempts: 1, workspaceId: null });
+      expect(() => service.submitArchitect({ organizationId: 'org1', actorId: 'user-1', architect: architectRun })).toThrow(/already queued or running/);
+      expect(service.cancelJob('org1', first.id).state).toBe('cancelled');
+      const second = service.submitArchitect({ organizationId: 'org1', actorId: 'user-2', architect: { ...architectRun, projectId: 'p' } });
+      expect(service.findLatestByExclusiveKey('org1', 'architect:intent-1')?.id).toBe(second.id);
+      expect(service.findLatestByExclusiveKey('org1', 'architect:intent-2')).toBeNull();
+      // Another organization's job is not found, and cannot be cancelled.
+      db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org2', 'Two', 'two', '2026-01-01', '2026-01-01')").run();
+      expect(service.findLatestByExclusiveKey('org2', 'architect:intent-1')).toBeNull();
+      expect(() => service.cancelJob('org2', second.id)).toThrow(/not found/);
+      expect(new ExecutionJobRepo(db).get('org1', second.id).state).toBe('queued');
+    });
+  });
 });

@@ -7,7 +7,12 @@ import { registerIntentRoutes } from '../src/routes/intent.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { IntentService } from '../src/application/intent-service.js';
 import { IntentBuildService } from '../src/application/intent-build-service.js';
-import { ArchitectService, type ArchitectReport } from '../src/application/architect-service.js';
+import { ArchitectService, architectProgressData, type ArchitectReport, type ArchitectRunView } from '../src/application/architect-service.js';
+import { DurableExecutionService } from '../src/application/durable-execution-service.js';
+import type { DurableExecutionWorker } from '../src/application/durable-execution-worker.js';
+import { ExecutionJobRepo } from '../src/repos/execution-job.js';
+import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
+import { RunEventRepo } from '../src/repos/run-event.js';
 import { IntentOutcomeService } from '../src/application/intent-outcome-service.js';
 import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
 import { Steward, type StewardRunTrace } from '../src/application/steward.js';
@@ -55,6 +60,13 @@ const planOf = (intent: { id: string; seq: number; spec: IntentSpec }): IntentPl
   grantRequests: intent.spec.permissions,
 });
 
+/** Resolves once `released` resolves or `signal` aborts, as a run held mid-way that a cancel or shutdown stops. */
+const holdUntil = (released: Promise<void>, signal: AbortSignal | undefined): Promise<void> => new Promise((resolve) => {
+  void released.then(resolve);
+  if (signal?.aborted) resolve();
+  signal?.addEventListener('abort', () => resolve(), { once: true });
+});
+
 /** What the scripted agent does on each run. */
 interface AgentScript {
   output: string;
@@ -76,6 +88,9 @@ describe('architect', () => {
   let otherOrgProjectId: string;
   let architect: ArchitectService;
   let builds: IntentBuildService;
+  let queue: DurableExecutionService;
+  let worker: DurableExecutionWorker;
+  let jobs: ExecutionJobRepo;
   let plannerCalls: number;
   let plannerFailure: Error | null;
   let runs: ExecuteOptions[];
@@ -93,6 +108,24 @@ describe('architect', () => {
     return id;
   };
   const architectRun = (id: string, payload: unknown = { projectId }) => app.inject({ method: 'POST', url: `/api/intents/${id}/architect`, payload: payload as object });
+  /** Start a run and answer at once with it, as the page does. */
+  const startRun = (id: string, payload: unknown = { projectId }) => app.inject({ method: 'POST', url: `/api/intents/${id}/architect`, payload: payload as object, headers: { prefer: 'respond-async' } });
+  const readRun = (id: string, jobId: string) => app.inject({ method: 'GET', url: `/api/intents/${id}/architect/${jobId}` });
+  const cancelRun = (id: string, jobId: string) => app.inject({ method: 'POST', url: `/api/intents/${id}/architect/${jobId}/cancel` });
+  /** Read the run until `done` holds of it. */
+  const waitForRun = async (id: string, jobId: string, done: (run: ArchitectRunView) => boolean): Promise<ArchitectRunView> => {
+    for (let poll = 0; poll < 400; poll += 1) {
+      const response = await readRun(id, jobId);
+      if (response.statusCode === 200 && done(response.json<ArchitectRunView>())) return response.json<ArchitectRunView>();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error(`architect run ${jobId} did not reach the expected state`);
+  };
+  const startWorker = (workerId: string): DurableExecutionWorker => {
+    const started = queue.createWorker({ workerId, pollMs: 2, leaseMs: 2_000, maxBackoffMs: 1, random: () => 0 });
+    started.start();
+    return started;
+  };
   const decisionsOf = (orgId: string, id: string) => decisions.list(orgId, { subjectKind: 'intent', subjectId: id, limit: 100 }).filter((record) => record.action.startsWith('architect.'));
   const count = (table: string): number => (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 
@@ -148,14 +181,26 @@ describe('architect', () => {
       }),
     });
     const governor = new AutonomyGovernor({ store: decisions, audit: new AuditChain(db, false) });
+    const refuseRun = () => { throw new Error('no agent specification or manifest run is expected'); };
+    jobs = new ExecutionJobRepo(db);
+    queue = new DurableExecutionService(jobs, { get: refuseRun }, { execute: refuseRun }, new ExecutionCheckpointRepo(db));
+    const runEvents = new RunEventRepo(db);
     architect = new ArchitectService({
       intents,
       builds,
       capabilityProject: (capabilityId, organizationId) => capabilities.findByIdInOrg(capabilityId, organizationId)?.projectId ?? null,
+      projectWorkspace: (id, organizationId) => projects.findByIdInOrg(id, organizationId)?.workspaceId ?? null,
       datasetCases: (datasetId, organizationId) => datasets.findCasesInOrg(datasetId, organizationId),
       steward,
       decisions: governor,
+      jobs: queue,
+      progress: {
+        publish: (organizationId, jobId, event) => { runEvents.append(organizationId, jobId, { type: 'progress', executionId: jobId, data: architectProgressData(jobId, event), timestamp: AT }); },
+        read: (organizationId, jobId) => runEvents.listAfter(organizationId, jobId, 0).map((event) => event.data),
+      },
     });
+    queue.serveArchitectRuns({ run: (job, context) => architect.runJob(job, context) });
+    worker = startWorker('architect-test');
     app = Fastify({ logger: false });
     registerErrorHandler(app);
     app.addHook('preHandler', async (request) => {
@@ -167,6 +212,7 @@ describe('architect', () => {
   });
   afterEach(async () => {
     caller = undefined;
+    await worker.stop();
     await app.close();
     db.close();
   });
@@ -342,16 +388,182 @@ describe('architect', () => {
     const held = new Promise<void>((resolve) => { release = resolve; });
     let started: () => void = () => undefined;
     const running = new Promise<void>((resolve) => { started = resolve; });
-    agent.onRun = async () => { started(); await held; };
-    const first = architect.run(a.orgId, id, a.userId, { projectId });
+    agent.onRun = async (options) => { started(); await holdUntil(held, options.signal); };
+    const first = await startRun(id);
+    expect(first.statusCode, first.body).toBe(202);
     await running;
     const second = await architectRun(id);
     expect(second.statusCode).toBe(409);
     expect(second.json()).toMatchObject({ error: { code: 'ARCHITECT_BUSY' } });
     agent.onRun = undefined;
     release();
-    expect((await first).status).toBe('built');
+    expect((await waitForRun(id, first.json<ArchitectRunView>().jobId, (run) => run.state === 'completed')).report?.status).toBe('built');
     expect((await architectRun(id)).statusCode).toBe(200);
+  });
+
+  it('over a real connection, delivers an outcome while its caller waits and cancels it once the caller goes away', async () => {
+    const id = confirmedIntent();
+    expect((await architectRun(id)).json<ArchitectReport>().status).toBe('built');
+    runs = [];
+    // A run takes a while, as a real one does, so it is still going after the request's body has been read.
+    agent.onRun = () => new Promise((resolve) => setTimeout(resolve, 50));
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+    const post = (signal?: AbortSignal) => fetch(`${address}/api/intents/${id}/outcomes`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ inputs: { input: 'review z' } }), ...(signal ? { signal } : {}),
+    });
+    const response = await post();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'delivered' });
+    expect(runs[0]?.signal?.aborted).toBe(false);
+
+    runs = [];
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    const never = new Promise<void>(() => undefined);
+    agent.onRun = async (options) => { started(); await holdUntil(never, options.signal); };
+    const leaving = new AbortController();
+    const abandoned = post(leaving.signal).catch(() => 'gone');
+    await running;
+    leaving.abort();
+    expect(await abandoned).toBe('gone');
+    for (let poll = 0; poll < 100 && !runs[0]?.signal?.aborted; poll += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(runs[0]?.signal?.aborted).toBe(true);
+  });
+
+  describe('as a durable job', () => {
+    it('answers at once with the queued run, which runs without the request and keeps its report readable afterwards', async () => {
+      const id = confirmedIntent();
+      const started = await startRun(id);
+      expect(started.statusCode, started.body).toBe(202);
+      const run = started.json<ArchitectRunView>();
+      expect(run).toMatchObject({ intentId: id, state: 'queued', startedBy: a.userId, report: null, error: null });
+      expect(started.headers['location']).toBe(`/api/intents/${id}/architect/${run.jobId}`);
+
+      const ended = await waitForRun(id, run.jobId, (view) => view.state === 'completed');
+      expect(ended.report).toMatchObject({ intentId: id, status: 'built', evaluation: { evaluated: 3, passed: 3 } });
+      expect(ended.progress).toMatchObject({ current: null, cases: { done: 3, total: 3 } });
+      expect(ended.progress.steps.map((step) => `${step.step}:${step.outcome}`)).toEqual(['plan:done', 'build:done', 'grants:done', 'evaluate:done']);
+      expect(ended.progress.steps).toEqual(ended.report?.steps);
+      expect(ended.progress.results).toEqual(ended.report?.evaluation?.results);
+
+      // A page opened later finds the intent's newest run, ended, with its report.
+      const latest = await app.inject({ method: 'GET', url: `/api/intents/${id}/architect` });
+      expect(latest.json<{ run: ArchitectRunView }>().run).toMatchObject({ jobId: run.jobId, state: 'completed', report: { status: 'built' } });
+    });
+
+    it('shows each step and dev case as it goes', async () => {
+      const id = confirmedIntent();
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      agent.onRun = (options) => (runs.length === 2 ? holdUntil(held, options.signal) : undefined);
+      const { jobId } = (await startRun(id)).json<ArchitectRunView>();
+
+      const midway = await waitForRun(id, jobId, (view) => view.progress.results.length === 1);
+      expect(midway).toMatchObject({ state: 'running', report: null, progress: { current: 'evaluate', cases: { done: 1, total: 3 } } });
+      expect(midway.progress.steps.map((step) => step.step)).toEqual(['plan', 'build', 'grants']);
+      // Reopening the page attaches to the run under way.
+      const latest = await app.inject({ method: 'GET', url: `/api/intents/${id}/architect` });
+      expect(latest.json<{ run: ArchitectRunView }>().run).toMatchObject({ jobId, state: 'running' });
+
+      release();
+      expect((await waitForRun(id, jobId, (view) => view.state === 'completed')).report?.status).toBe('built');
+    });
+
+    it('stops spending when the person who started it cancels: the case under way is cancelled and no further case runs', async () => {
+      const id = confirmedIntent();
+      let started: () => void = () => undefined;
+      const running = new Promise<void>((resolve) => { started = resolve; });
+      const never = new Promise<void>(() => undefined);
+      agent.onRun = async (options) => { started(); await holdUntil(never, options.signal); };
+      const { jobId } = (await startRun(id)).json<ArchitectRunView>();
+      await running;
+
+      const cancelled = await cancelRun(id, jobId);
+      expect(cancelled.statusCode, cancelled.body).toBe(200);
+      expect(cancelled.json<ArchitectRunView>().state).toBe('cancelled');
+      const ended = await waitForRun(id, jobId, (view) => view.progress.steps.some((step) => step.step === 'evaluate'));
+      expect(ended).toMatchObject({ state: 'cancelled', report: null });
+      expect(ended.progress.steps.at(-1)).toMatchObject({ step: 'evaluate', outcome: 'cancelled' });
+      // The run under way saw the cancel, and nothing more was started.
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.signal?.aborted).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(runs).toHaveLength(1);
+      expect(jobs.get(a.orgId, jobId).state).toBe('cancelled');
+      expect(decisionsOf(a.orgId, id).find((record) => record.action === 'architect.evaluate')?.evidence).toMatchObject({ outcome: 'cancelled', evaluated: 0 });
+      // Cancelling again changes nothing; the intent is free for a new run.
+      expect((await cancelRun(id, jobId)).json<ArchitectRunView>().state).toBe('cancelled');
+      agent.onRun = undefined;
+      expect((await architectRun(id)).statusCode).toBe(200);
+    });
+
+    it('lets only the person who started it, or an admin, cancel it', async () => {
+      const id = confirmedIntent();
+      const never = new Promise<void>(() => undefined);
+      agent.onRun = (options) => holdUntil(never, options.signal);
+      const { jobId } = (await startRun(id)).json<ArchitectRunView>();
+
+      caller = testOrgContext(a.orgId, 'editor', 'another-editor');
+      const refused = await cancelRun(id, jobId);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toMatchObject({ error: { code: 'ARCHITECT_CANCEL_FORBIDDEN' } });
+      caller = testOrgContext(a.orgId, 'viewer', a.userId);
+      expect((await cancelRun(id, jobId)).statusCode).toBe(403);
+      expect(jobs.get(a.orgId, jobId).state).not.toBe('cancelled');
+
+      caller = testOrgContext(a.orgId, 'admin', 'an-admin');
+      expect((await cancelRun(id, jobId)).json<ArchitectRunView>().state).toBe('cancelled');
+    });
+
+    it('keeps another organization from reading or cancelling a run', async () => {
+      const id = confirmedIntent();
+      const never = new Promise<void>(() => undefined);
+      agent.onRun = (options) => holdUntil(never, options.signal);
+      const { jobId } = (await startRun(id)).json<ArchitectRunView>();
+
+      caller = testOrgContext(b.orgId, 'admin', b.userId);
+      expect((await readRun(id, jobId)).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: `/api/intents/${id}/architect` })).statusCode).toBe(404);
+      expect((await cancelRun(id, jobId)).statusCode).toBe(404);
+      expect(jobs.get(a.orgId, jobId).state).not.toBe('cancelled');
+      // Nor is a run found under another intent of the same organization.
+      caller = testOrgContext(a.orgId, 'editor', a.userId);
+      expect((await readRun(confirmedIntent(), jobId)).statusCode).toBe(404);
+    });
+
+    it('resumes after a shutdown from the cases it saved, without recording a stop for it', async () => {
+      const id = confirmedIntent();
+      let started: () => void = () => undefined;
+      const secondCase = new Promise<void>((resolve) => { started = resolve; });
+      const never = new Promise<void>(() => undefined);
+      agent.onRun = async (options) => {
+        if (runs.length !== 2) return;
+        started();
+        await holdUntil(never, options.signal);
+      };
+      const { jobId } = (await startRun(id)).json<ArchitectRunView>();
+      await secondCase;
+      await worker.stop();
+      expect(jobs.get(a.orgId, jobId).state).toBe('queued');
+      expect(decisionsOf(a.orgId, id).map((record) => record.action)).not.toContain('architect.evaluate');
+
+      agent.onRun = undefined;
+      worker = startWorker('architect-test-after-restart');
+      const ended = await waitForRun(id, jobId, (view) => view.state === 'completed');
+      expect(ended.report?.evaluation).toMatchObject({ evaluated: 3, passed: 3 });
+      // The first case was not delivered again: one run before the shutdown, the interrupted one, then the two left.
+      expect(runs.map((run) => run.inputs)).toEqual([{ input: 'review a' }, { input: 'review b' }, { input: 'review b' }, { input: 'review d' }]);
+      expect(ended.progress.steps.map((step) => `${step.step}:${step.outcome}`)).toEqual(['plan:reused', 'build:reused', 'grants:done', 'evaluate:done']);
+      expect(decisionsOf(a.orgId, id).filter((record) => record.action === 'architect.evaluate')).toHaveLength(1);
+    });
+
+    it('answers a waiting caller with the report, and refuses what could never run before queueing it', async () => {
+      const id = confirmedIntent();
+      const missing = await architectRun(id, {});
+      expect(missing.json()).toMatchObject({ error: { code: 'PROJECT_REQUIRED' } });
+      expect((await app.inject({ method: 'GET', url: `/api/intents/${id}/architect` })).json()).toEqual({ run: null });
+      expect((await architectRun(id)).json<ArchitectReport>().status).toBe('built');
+    });
   });
 
   it('reports a planning failure as a failed step, without the planner\'s internal error', async () => {

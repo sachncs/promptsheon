@@ -4248,13 +4248,56 @@ export interface ArchitectRequest {
   capabilityName?: string;
 }
 
+const ArchitectRunSchema = z.object({
+  jobId: z.string(),
+  intentId: z.string(),
+  state: z.enum(['queued', 'running', 'paused', 'completed', 'failed', 'cancelled', 'timed-out', 'partially-completed']),
+  startedBy: z.string().nullable(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  progress: z.object({
+    steps: ArchitectReportSchema.shape.steps,
+    current: ArchitectReportSchema.shape.steps.element.shape.step.nullable(),
+    cases: z.object({ done: z.number().int(), total: z.number().int() }).nullable(),
+    results: ArchitectReportSchema.shape.evaluation.unwrap().shape.results,
+  }),
+  report: ArchitectReportSchema.nullable(),
+  error: z.string().nullable(),
+});
+
+/**
+ * One architect run of an intent, as its durable job stands: queued,
+ * running with the steps and dev cases done so far, or ended with its report
+ * (or, for a run that failed or timed out, why it has none). It runs on the
+ * server whether or not anyone is watching.
+ */
+export type ArchitectRun = z.infer<typeof ArchitectRunSchema>;
+
+/**
+ * The architect's runs of an intent. A run is a server-side job: starting
+ * one answers at once, and the run's progress and report are read back by
+ * polling, from any page load, until it ends.
+ */
+export const architectApi = {
+  /** The intent's newest run, running or ended, or null when it never had one. */
+  latest: async (intentId: string): Promise<ArchitectRun | null> =>
+    parseIntent(z.object({ run: ArchitectRunSchema.nullable() }), (await client.get<unknown>(`/intents/${encodeURIComponent(intentId)}/architect`)).data).run,
+  get: async (intentId: string, jobId: string): Promise<ArchitectRun> =>
+    parseIntent(ArchitectRunSchema, (await client.get<unknown>(`/intents/${encodeURIComponent(intentId)}/architect/${encodeURIComponent(jobId)}`)).data),
+  /** Queue a run that plans, builds and evaluates the confirmed version; answers once it is queued. */
+  start: async (intentId: string, request: ArchitectRequest): Promise<ArchitectRun> =>
+    parseIntent(ArchitectRunSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(intentId)}/architect`, request, { headers: { Prefer: 'respond-async' } })).data),
+  /** Cancel a run that has not ended; for the person who started it or an admin. */
+  cancel: async (intentId: string, jobId: string): Promise<ArchitectRun> =>
+    parseIntent(ArchitectRunSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(intentId)}/architect/${encodeURIComponent(jobId)}/cancel`)).data),
+};
+
 /**
  * Longest wait for one outcome: up to three runs of the agent and their
  * verification happen within one request, so it outlasts a single model call.
  */
 const OUTCOME_TIMEOUT_MS = 600_000;
-/** Longest wait for an architect run: planning, building and an outcome per dev case. */
-const ARCHITECT_TIMEOUT_MS = 1_800_000;
 
 function parseIntent<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.infer<S> {
   const parsed = schema.safeParse(raw);
@@ -4294,13 +4337,6 @@ export const intentApi = {
   deliverOutcome: async (id: string, inputs: Record<string, unknown>, signal: AbortSignal): Promise<IntentOutcome> =>
     parseIntent(IntentOutcomeSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/outcomes`, { inputs }, { timeout: OUTCOME_TIMEOUT_MS, signal })).data),
   /** Grants access on `terms`, or denies it. */
-  /**
-   * Plan, build and evaluate the confirmed intent in one run. Evaluation has
-   * the Steward deliver each dev case, so it can take minutes; aborting
-   * `signal` cancels it on the server.
-   */
-  architect: async (id: string, request: ArchitectRequest, signal: AbortSignal): Promise<ArchitectReport> =>
-    parseIntent(ArchitectReportSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/architect`, request, { timeout: ARCHITECT_TIMEOUT_MS, signal })).data),
   decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied', terms: GrantTerms): Promise<IntentBuildView[]> =>
     parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision, ...terms })).data).items,
 };

@@ -1,9 +1,13 @@
-import type { IntentSpec } from '@promptsheon/shared';
+import { z } from 'zod';
+import { isTerminalExecutionState, type ExecutionState, type IntentSpec } from '@promptsheon/shared';
 import { parseEvaluationInputs } from '../agents/evaluation/evaluation.js';
 import { PlanFailedError, PlannerUnavailableError } from '../agents/planner/errors.js';
 import { CostCapExceededError } from '../hardening/cost-caps.js';
-import type { IntentGrantRequest } from '../repos/intent.js';
+import { ExclusiveJobConflictError, type ArchitectJob, type ArchitectJobRun, type ExecutionJob } from '../repos/execution-job.js';
 import type { AutonomyGovernor } from './autonomy-governor.js';
+import { architectExclusiveKey, ServerStoppingError } from './durable-execution-service.js';
+import type { ExecutionWorkContext } from './durable-execution-worker.js';
+import { DATA_CLASSES, type CheckpointPort } from './execution-ports.js';
 import { BuildBlockedError, type BuildTarget, type IntentBuildService, type IntentBuildView } from './intent-build-service.js';
 import { IntentNotConfirmedError, IntentNotFoundError, type IntentService } from './intent-service.js';
 import type { Steward } from './steward.js';
@@ -16,8 +20,10 @@ export const ARCHITECT_MAX_EVAL_CASES = 25;
 /** Longest capability name a build accepts. */
 const MAX_CAPABILITY_NAME_CHARS = 200;
 
+const ARCHITECT_STEPS = ['plan', 'build', 'grants', 'evaluate'] as const;
+
 /** The steps of an architect run, in order. */
-export type ArchitectStepName = 'plan' | 'build' | 'grants' | 'evaluate';
+export type ArchitectStepName = typeof ARCHITECT_STEPS[number];
 
 /**
  * How one step ended: `done` it did its work, `reused` it found its work
@@ -26,26 +32,47 @@ export type ArchitectStepName = 'plan' | 'build' | 'grants' | 'evaluate';
  */
 export type ArchitectStepOutcome = 'done' | 'reused' | 'waiting' | 'failed' | 'cancelled';
 
+const ArchitectStepSchema = z.strictObject({
+  step: z.enum(ARCHITECT_STEPS),
+  outcome: z.enum(['done', 'reused', 'waiting', 'failed', 'cancelled']),
+  detail: z.string(),
+  decisionId: z.string(),
+});
+
 /** One step of an architect run and the decision record it left. */
-export interface ArchitectStep {
-  step: ArchitectStepName;
-  outcome: ArchitectStepOutcome;
-  detail: string;
-  decisionId: string;
-}
+export type ArchitectStep = z.infer<typeof ArchitectStepSchema>;
+
+const ArchitectCaseResultSchema = z.strictObject({
+  caseId: z.string(),
+  status: z.enum(['delivered', 'incomplete', 'failed']),
+  costUsd: z.number(),
+  budgetUsd: z.number(),
+  reason: z.string(),
+  /** Ids of the criteria and non-goals the last attempt did not meet. */
+  missing: z.array(z.string()),
+  /** The runs of the agent the Steward made, to open them. */
+  executionIds: z.array(z.string()),
+});
 
 /** How one dev case fared when the Steward delivered it. */
-export interface ArchitectCaseResult {
-  caseId: string;
-  status: 'delivered' | 'incomplete' | 'failed';
-  costUsd: number;
-  budgetUsd: number;
-  reason: string;
-  /** Ids of the criteria and non-goals the last attempt did not meet. */
-  missing: string[];
-  /** The runs of the agent the Steward made, to open them. */
-  executionIds: string[];
-}
+export type ArchitectCaseResult = z.infer<typeof ArchitectCaseResultSchema>;
+
+const ArchitectEvaluationSchema = z.strictObject({
+  datasetId: z.string(),
+  /** Dev cases the build has. */
+  totalCases: z.number().int(),
+  /** Dev cases selected for this run, at most {@link ARCHITECT_MAX_EVAL_CASES}. */
+  cases: z.number().int(),
+  evaluated: z.number().int(),
+  passed: z.number().int(),
+  passRate: z.number(),
+  costUsd: z.number(),
+  /** The intent's per-run budget times `cases`: the evaluation never starts a case past it. */
+  capUsd: z.number(),
+  /** Why evaluation stopped before every selected case, or null. */
+  stoppedReason: z.string().nullable(),
+  results: z.array(ArchitectCaseResultSchema),
+});
 
 /**
  * The build measured on its dev cases: each case delivered by the Steward
@@ -53,22 +80,34 @@ export interface ArchitectCaseResult {
  * over every selected case, so a case the cost cap or a failure left
  * unevaluated counts against it.
  */
-export interface ArchitectEvaluation {
-  datasetId: string;
-  /** Dev cases the build has. */
-  totalCases: number;
-  /** Dev cases selected for this run, at most {@link ARCHITECT_MAX_EVAL_CASES}. */
-  cases: number;
-  evaluated: number;
-  passed: number;
-  passRate: number;
-  costUsd: number;
-  /** The intent's per-run budget times `cases`: the evaluation never starts a case past it. */
-  capUsd: number;
-  /** Why evaluation stopped before every selected case, or null. */
-  stoppedReason: string | null;
-  results: ArchitectCaseResult[];
-}
+export type ArchitectEvaluation = z.infer<typeof ArchitectEvaluationSchema>;
+
+/** An access request of a build, as the report carries it (see `IntentGrantRequest`). */
+const PendingGrantSchema = z.strictObject({
+  id: z.string(),
+  resource: z.string(),
+  access: z.enum(['read', 'write', 'execute']),
+  reason: z.string(),
+  status: z.enum(['pending', 'granted', 'denied']),
+  decidedBy: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  expiresAt: z.string().nullable(),
+  maxCalls: z.number().int().nullable(),
+  callsUsed: z.number().int(),
+  dataCeiling: z.enum(DATA_CLASSES).nullable(),
+});
+
+const ArchitectReportSchema = z.strictObject({
+  intentId: z.string(),
+  intentSeq: z.number().int(),
+  status: z.enum(['built', 'awaiting-grants', 'failed', 'cancelled']),
+  buildId: z.string().nullable(),
+  manifestHash: z.string().nullable(),
+  /** Access requests of the build still waiting for a person's decision. */
+  pendingGrants: z.array(PendingGrantSchema),
+  evaluation: ArchitectEvaluationSchema.nullable(),
+  steps: z.array(ArchitectStepSchema),
+});
 
 /**
  * What an architect run did. `built`: built and evaluated. `awaiting-grants`:
@@ -76,16 +115,59 @@ export interface ArchitectEvaluation {
  * evaluated. `failed`: a step could not finish. `cancelled`: the caller
  * stopped it.
  */
-export interface ArchitectReport {
-  intentId: string;
-  intentSeq: number;
-  status: 'built' | 'awaiting-grants' | 'failed' | 'cancelled';
-  buildId: string | null;
-  manifestHash: string | null;
-  /** Access requests of the build still waiting for a person's decision. */
-  pendingGrants: IntentGrantRequest[];
-  evaluation: ArchitectEvaluation | null;
+export type ArchitectReport = z.infer<typeof ArchitectReportSchema>;
+
+const ArchitectProgressEventSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('step-started'), step: z.enum(ARCHITECT_STEPS) }),
+  z.strictObject({ kind: z.literal('step-ended'), step: ArchitectStepSchema }),
+  z.strictObject({ kind: z.literal('case-started'), caseId: z.string(), index: z.number().int(), total: z.number().int() }),
+  z.strictObject({ kind: z.literal('case-ended'), result: ArchitectCaseResultSchema, total: z.number().int() }),
+]);
+
+/**
+ * What a running architect reports as it goes: a step starting or ending,
+ * and a dev case starting (1-based `index` of `total`) or ending.
+ */
+export type ArchitectProgressEvent = z.infer<typeof ArchitectProgressEventSchema>;
+
+/** The stored form of a progress event: the job it belongs to and the event. */
+const StoredProgressSchema = z.object({ executionId: z.string(), architect: ArchitectProgressEventSchema });
+
+/** Wraps a progress event for the run-event journal; the journal files it under the job's id. */
+export function architectProgressData(jobId: string, event: ArchitectProgressEvent): { executionId: string; architect: ArchitectProgressEvent } {
+  return { executionId: jobId, architect: event };
+}
+
+/** How far an architect run got, from what it reported as it went. */
+export interface ArchitectProgress {
+  /** The newest outcome of each step that ended, in step order. */
   steps: ArchitectStep[];
+  /** The step under way, or null between steps and once the run ended. */
+  current: ArchitectStepName | null;
+  /** Dev cases evaluated so far and how many are selected, once evaluation started. */
+  cases: { done: number; total: number } | null;
+  /** Each dev case evaluated so far, in the order it ended. */
+  results: ArchitectCaseResult[];
+}
+
+/**
+ * An architect run as its job stands: its state, who started it, how far
+ * it got, and once it ended its report (or why it has none).
+ */
+export interface ArchitectRunView {
+  jobId: string;
+  intentId: string;
+  state: ExecutionState;
+  /** The person who started it, who may cancel it, as may an admin. */
+  startedBy: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  progress: ArchitectProgress;
+  /** The report of a run that ended with one; null while it runs, and for a run cancelled before it started. */
+  report: ArchitectReport | null;
+  /** Why a run that failed or timed out has no report; null otherwise. */
+  error: string | null;
 }
 
 /** What the caller chooses for a first build: where it goes and what the new capability is called. */
@@ -95,6 +177,19 @@ export interface ArchitectRequest {
   /** Name of a new capability; defaults to the intent's goal. */
   capabilityName?: string;
   signal?: AbortSignal;
+  /** Told each step and dev case as it starts and ends. */
+  onProgress?: (event: ArchitectProgressEvent) => void;
+  /**
+   * Where each evaluated dev case is saved under `executionId`, so a run
+   * resumed after an interruption skips the cases it already evaluated.
+   */
+  checkpoint?: { executionId: string; port: CheckpointPort };
+  /**
+   * Whether a stop the signal reports is an interruption (a server shutting
+   * down, a run out of time) rather than a person cancelling: an
+   * interrupted run records nothing more and ends with {@link ArchitectInterruptedError}.
+   */
+  isInterrupted?: () => boolean;
 }
 
 /** An architect run of the intent is already under way. */
@@ -103,6 +198,38 @@ export class ArchitectBusyError extends Error {
     super('the architect is already working on this intent; wait for it to finish');
     this.name = 'ArchitectBusyError';
   }
+}
+
+/** Only the person who started an architect run, or an admin, may cancel it. */
+export class ArchitectCancelForbiddenError extends Error {
+  constructor() {
+    super('only the person who started this architect run, or an admin, may cancel it');
+    this.name = 'ArchitectCancelForbiddenError';
+  }
+}
+
+/** The run was interrupted rather than cancelled; it resumes, so nothing is recorded for the stop. */
+export class ArchitectInterruptedError extends Error {
+  constructor() {
+    super('the architect run was interrupted and resumes later');
+    this.name = 'ArchitectInterruptedError';
+  }
+}
+
+/** Port for the durable queue that runs architect jobs. */
+export interface ArchitectJobQueue {
+  submitArchitect(input: { organizationId: string; actorId: string; architect: ArchitectJobRun }): ArchitectJob;
+  findJob(organizationId: string, id: string): ExecutionJob | null;
+  findLatestByExclusiveKey(organizationId: string, exclusiveKey: string): ExecutionJob | null;
+  cancelJob(organizationId: string, id: string): ExecutionJob;
+  waitForEnd(organizationId: string, id: string): Promise<ExecutionJob>;
+}
+
+/** Where a running architect's progress is published, and read back from any server. */
+export interface ArchitectProgressLog {
+  publish(organizationId: string, jobId: string, event: ArchitectProgressEvent): void;
+  /** The data of the job's stored events, oldest first; another organization's job reads as empty. */
+  read(organizationId: string, jobId: string): unknown[];
 }
 
 /** Nothing was built from the intent yet, so the caller must say which project to build into. */
@@ -119,6 +246,10 @@ export interface ArchitectServiceDeps {
   builds: Pick<IntentBuildService, 'build' | 'builds' | 'currentBuild'>;
   /** The project a capability of the organization belongs to, or null. */
   capabilityProject(capabilityId: string, organizationId: string): string | null;
+  /** The workspace of a project of the organization, or null when it is not the organization's. */
+  projectWorkspace(projectId: string, organizationId: string): string | null;
+  jobs: ArchitectJobQueue;
+  progress: ArchitectProgressLog;
   /** The cases of a dataset of the organization, in order, or null when it is not the organization's. */
   datasetCases(datasetId: string, organizationId: string): Array<{ id: string; inputs: string }> | null;
   steward: Pick<Steward, 'deliver'>;
@@ -152,34 +283,198 @@ class StepFailedError extends Error {
  * the Steward delivers each case and a verifier checks every criterion and
  * non-goal, within the intent's per-run budget for each case. No release is
  * made. Every step is recorded as a decision of the person who started it.
+ *
+ * A run is a durable job: {@link start} queues it and returns at once, the
+ * queue's worker runs it through {@link runJob}, and its
+ * progress and report stay readable from any server, after the request
+ * that started it ended, until the run is cancelled or ends.
  */
 export class ArchitectService {
-  private readonly running = new Set<string>();
-
   constructor(private readonly deps: ArchitectServiceDeps) {}
 
   /**
-   * Plan, build and evaluate the intent's confirmed version.
+   * Queue an architect run of the intent's confirmed version, started by
+   * `userId`. What can be checked before it runs is checked here, so a
+   * request that could never run is refused instead of queued.
+   *
+   * @throws IntentNotFoundError when the organization has no such intent, or the project is not its workspace's.
+   * @throws IntentNotConfirmedError when the intent has no confirmed version.
+   * @throws ArchitectProjectRequiredError when a build is needed and no project was given.
+   * @throws ArchitectBusyError when another architect run of the intent is queued or running.
+   */
+  start(organizationId: string, intentId: string, userId: string, request: Pick<ArchitectRequest, 'projectId' | 'capabilityName'> = {}): ArchitectRunView {
+    const intent = this.deps.intents.get(organizationId, intentId);
+    if (intent.confirmedSeq === null) throw new IntentNotConfirmedError(null);
+    if (request.projectId !== undefined) {
+      if (this.deps.projectWorkspace(request.projectId, organizationId) !== intent.workspaceId) throw new IntentNotFoundError('project');
+    } else if (!this.deps.builds.currentBuild(organizationId, intentId) && this.previousProject(organizationId, intentId) === null) {
+      throw new ArchitectProjectRequiredError();
+    }
+    let job: ArchitectJob;
+    try {
+      job = this.deps.jobs.submitArchitect({
+        organizationId,
+        actorId: userId,
+        architect: { intentId, projectId: request.projectId ?? null, capabilityName: request.capabilityName ?? null },
+      });
+    } catch (error) {
+      if (error instanceof ExclusiveJobConflictError) throw new ArchitectBusyError();
+      throw error;
+    }
+    return this.viewOf(job);
+  }
+
+  /** The intent's newest architect run, finished or not, or null when it never had one. */
+  latest(organizationId: string, intentId: string): ArchitectRunView | null {
+    this.deps.intents.get(organizationId, intentId);
+    const job = this.deps.jobs.findLatestByExclusiveKey(organizationId, architectExclusiveKey(intentId));
+    return job?.kind === 'architect' && job.architect.intentId === intentId ? this.viewOf(job) : null;
+  }
+
+  /**
+   * One architect run of the intent.
+   *
+   * @throws IntentNotFoundError when the organization has no such intent, or no such run of it.
+   */
+  find(organizationId: string, intentId: string, jobId: string): ArchitectRunView {
+    return this.viewOf(this.jobOf(organizationId, intentId, jobId));
+  }
+
+  /**
+   * Wait until the run ends (or pauses), and return it as it then stands. The
+   * run is not cancelled when the caller stops waiting.
+   *
+   * @throws ServerStoppingError when this server starts shutting down first.
+   */
+  async waitForEnd(organizationId: string, intentId: string, jobId: string): Promise<ArchitectRunView> {
+    this.jobOf(organizationId, intentId, jobId);
+    await this.deps.jobs.waitForEnd(organizationId, jobId);
+    return this.find(organizationId, intentId, jobId);
+  }
+
+  /**
+   * Cancel a run that has not ended: it stops before its next step or dev
+   * case, and the case under way is cancelled with it, so it spends nothing
+   * more. A run already ended is returned as it is.
+   *
+   * @throws IntentNotFoundError when the organization has no such intent, or no such run of it.
+   * @throws ArchitectCancelForbiddenError when the caller neither started the run nor is an admin.
+   */
+  cancel(organizationId: string, intentId: string, jobId: string, caller: { userId: string; admin: boolean }): ArchitectRunView {
+    const job = this.jobOf(organizationId, intentId, jobId);
+    if (isTerminalExecutionState(job.state)) return this.viewOf(job);
+    if (!caller.admin && job.actorId !== caller.userId) throw new ArchitectCancelForbiddenError();
+    return this.viewOf(this.deps.jobs.cancelJob(organizationId, jobId));
+  }
+
+  /**
+   * Run one architect job: the queue's worker calls this. A run interrupted
+   * by a shutdown is handed back to the queue and resumes from the dev cases
+   * it saved; one a person cancels records how far it got and stops.
+   */
+  async runJob(job: ArchitectJob, context: ExecutionWorkContext): Promise<ArchitectReport> {
+    if (job.actorId === null) throw new Error(`architect job ${job.id} has no person who started it`);
+    const { intentId, projectId, capabilityName } = job.architect;
+    return this.run(job.organizationId, intentId, job.actorId, {
+      ...(projectId === null ? {} : { projectId }),
+      ...(capabilityName === null ? {} : { capabilityName }),
+      signal: context.signal,
+      checkpoint: { executionId: job.id, port: context.checkpoint },
+      onProgress: (event) => this.deps.progress.publish(job.organizationId, job.id, event),
+      // A cancelled job reads as cancelled at once; anything else that stops it (a shutdown, its time limit) is an interruption.
+      isInterrupted: () => this.deps.jobs.findJob(job.organizationId, job.id)?.state !== 'cancelled',
+    });
+  }
+
+  /**
+   * Plan, build and evaluate the intent's confirmed version, here and now.
+   * {@link runJob} runs a queued run through this.
    *
    * @throws IntentNotFoundError when the organization has no such intent, or the project is not its workspace's.
    * @throws IntentNotConfirmedError when the intent has no confirmed version, or it changes during the run.
    * @throws ArchitectProjectRequiredError when a build is needed and no project was given.
-   * @throws ArchitectBusyError when another architect run of the intent is under way.
+   * @throws ArchitectInterruptedError when the signal stopped the run and `isInterrupted` says it was not cancelled.
    */
   async run(organizationId: string, intentId: string, userId: string, request: ArchitectRequest = {}): Promise<ArchitectReport> {
     const intent = this.deps.intents.get(organizationId, intentId);
     const seq = intent.confirmedSeq;
     if (seq === null) throw new IntentNotConfirmedError(null);
-    const key = `${organizationId}:${intentId}`;
-    if (this.running.has(key)) throw new ArchitectBusyError();
-    this.running.add(key);
-    try {
-      return await new ArchitectRun(this.deps, organizationId, intentId, userId, seq, request).run();
-    } finally {
-      this.running.delete(key);
-    }
+    return new ArchitectRun(this.deps, organizationId, intentId, userId, seq, request).run();
+  }
+
+  private previousProject(organizationId: string, intentId: string): string | null {
+    const previous = this.deps.builds.builds(organizationId, intentId)[0];
+    return previous ? this.deps.capabilityProject(previous.capabilityId, organizationId) : null;
+  }
+
+  private jobOf(organizationId: string, intentId: string, jobId: string): ArchitectJob {
+    this.deps.intents.get(organizationId, intentId);
+    const job = this.deps.jobs.findJob(organizationId, jobId);
+    // Another organization's job, another kind of job, or another intent's run all read as missing.
+    if (!job || job.kind !== 'architect' || job.architect.intentId !== intentId) throw new IntentNotFoundError('architect run');
+    return job;
+  }
+
+  private viewOf(job: ExecutionJob): ArchitectRunView {
+    if (job.kind !== 'architect') throw new Error(`execution job ${job.id} is not an architect run`);
+    const report = job.state === 'completed' && job.resultJson !== null ? ArchitectReportSchema.parse(JSON.parse(job.resultJson)) : null;
+    return {
+      jobId: job.id,
+      intentId: job.architect.intentId,
+      state: job.state,
+      startedBy: job.actorId,
+      createdAt: job.createdAt,
+      startedAt: job.startedAt,
+      completedAt: job.completedAt,
+      progress: progressOf(this.deps.progress.read(job.organizationId, job.id), !isTerminalExecutionState(job.state)),
+      report,
+      error: job.state === 'failed' || job.state === 'timed-out' ? job.error : null,
+    };
   }
 }
+
+/**
+ * How far a run got, from its stored events. A run resumed after an
+ * interruption reports its steps again, so each step's newest outcome is
+ * kept, and each case's newest result.
+ */
+function progressOf(stored: readonly unknown[], running: boolean): ArchitectProgress {
+  const steps = new Map<ArchitectStepName, ArchitectStep>();
+  const results = new Map<string, ArchitectCaseResult>();
+  let current: ArchitectStepName | null = null;
+  let total: number | null = null;
+  for (const data of stored) {
+    const parsed = StoredProgressSchema.safeParse(data);
+    if (!parsed.success) continue;
+    const event = parsed.data.architect;
+    switch (event.kind) {
+      case 'step-started':
+        current = event.step;
+        break;
+      case 'step-ended':
+        steps.set(event.step.step, event.step);
+        if (current === event.step.step) current = null;
+        break;
+      case 'case-started':
+        total = event.total;
+        break;
+      case 'case-ended':
+        total = event.total;
+        results.delete(event.result.caseId);
+        results.set(event.result.caseId, event.result);
+        break;
+    }
+  }
+  return {
+    steps: ARCHITECT_STEPS.flatMap((step) => steps.get(step) ?? []),
+    current: running ? current : null,
+    cases: total === null ? null : { done: results.size, total },
+    results: [...results.values()],
+  };
+}
+
+/** Id of the checkpoint a dev case's result is saved under. */
+const caseStepId = (caseId: string): string => `architect.case:${caseId}`;
 
 /** One run of the architect over one confirmed version; it records each step as it goes. */
 class ArchitectRun {
@@ -209,7 +504,7 @@ class ArchitectRun {
     if ((await this.attempt('plan', () => this.plan())) === null) return report('failed', null);
 
     if (this.cancelled('build')) return report('cancelled', null);
-    const build = await this.attempt('build', () => Promise.resolve(this.build()));
+    const build = await this.attempt('build', async () => this.build());
     if (!build) return report('failed', null);
 
     const pending = build.grants.filter((grant) => grant.status === 'pending');
@@ -297,12 +592,21 @@ class ArchitectRun {
     const perCase = spec.budget.maxCostUsdPerRun;
     const capUsd = perCase * selected.length;
     const results: ArchitectCaseResult[] = [];
+    const saved = await this.savedCases(build.id);
     let spent = 0;
     let stoppedReason: string | null = null;
     let cancelled = false;
 
-    for (const testCase of selected) {
-      if (this.signal?.aborted) {
+    for (const [index, testCase] of selected.entries()) {
+      const done = saved.get(testCase.id);
+      if (done) {
+        // Evaluated before an interruption: its result and what it spent stand.
+        results.push(done);
+        spent += done.costUsd;
+        this.spentUsd = spent;
+        continue;
+      }
+      if (this.stopped()) {
         cancelled = true;
         break;
       }
@@ -318,6 +622,7 @@ class ArchitectRun {
         throw new StepFailedError(`dev case ${testCase.id} has unreadable inputs`, { cause: error });
       }
       const budgetUsd = Math.min(perCase, remaining);
+      this.report({ kind: 'case-started', caseId: testCase.id, index: index + 1, total: selected.length });
       const outcome = await this.deps.steward.deliver({
         organizationId: this.organizationId,
         manifestHash: build.manifestHash,
@@ -328,14 +633,17 @@ class ArchitectRun {
       });
       spent += outcome.costUsd;
       this.spentUsd = spent;
-      if (this.signal?.aborted) {
+      if (this.stopped()) {
         cancelled = true;
         break;
       }
-      results.push({
+      const result: ArchitectCaseResult = {
         caseId: testCase.id, status: outcome.status, costUsd: outcome.costUsd, budgetUsd, reason: outcome.reason,
         missing: outcome.missing.map((verdict) => verdict.id), executionIds: outcome.attempts.map((attempt) => attempt.executionId),
-      });
+      };
+      results.push(result);
+      await this.saveCase(build.id, result);
+      this.report({ kind: 'case-ended', result, total: selected.length });
       // A case that spent past what it was given leaves no room it can be trusted with; stop so the cap holds.
       if (outcome.costUsd > budgetUsd) {
         stoppedReason = `dev case ${testCase.id} spent $${outcome.costUsd.toFixed(4)} of a $${budgetUsd.toFixed(4)} budget; evaluation stopped to keep within the cap`;
@@ -363,10 +671,13 @@ class ArchitectRun {
    * propagates.
    */
   private async attempt<T>(step: ArchitectStepName, work: () => Promise<StepResult<T>>): Promise<T | null> {
+    this.report({ kind: 'step-started', step });
     let result: StepResult<T>;
     try {
       result = await work();
     } catch (error) {
+      // An interrupted run resumes; it records no failure for a step it did not finish.
+      if (error instanceof ArchitectInterruptedError || error instanceof ServerStoppingError) throw new ArchitectInterruptedError();
       const reason = safeFailure(error);
       if (reason === null) {
         if (isCallerError(error)) throw error;
@@ -382,9 +693,54 @@ class ArchitectRun {
 
   /** Record that the caller cancelled before `step`, if they did. */
   private cancelled(step: ArchitectStepName): boolean {
-    if (!this.signal?.aborted) return false;
+    if (!this.stopped()) return false;
     this.record(step, 'cancelled', 'cancelled before the step started', {});
     return true;
+  }
+
+  /**
+   * Whether a person cancelled the run.
+   *
+   * @throws ArchitectInterruptedError when the run was stopped some other way; it resumes later.
+   */
+  private stopped(): boolean {
+    if (!this.signal?.aborted) return false;
+    if (this.request.isInterrupted?.()) throw new ArchitectInterruptedError();
+    return true;
+  }
+
+  /** Tell the caller how far the run got; a listener that fails never stops the run. */
+  private report(event: ArchitectProgressEvent): void {
+    try {
+      this.request.onProgress?.(event);
+    } catch {
+      // Progress is a view of the run; the decision records stay authoritative.
+    }
+  }
+
+  /** Dev cases of `buildId` an earlier attempt of this run evaluated, by case id. */
+  private async savedCases(buildId: string): Promise<Map<string, ArchitectCaseResult>> {
+    const saved = new Map<string, ArchitectCaseResult>();
+    const checkpoint = this.request.checkpoint;
+    if (!checkpoint) return saved;
+    for (const entry of await checkpoint.port.list(checkpoint.executionId)) {
+      if (entry.state !== 'completed' || entry.metadata?.['buildId'] !== buildId) continue;
+      const parsed = ArchitectCaseResultSchema.safeParse(safeJson(entry.output));
+      if (parsed.success && entry.stepId === caseStepId(parsed.data.caseId)) saved.set(parsed.data.caseId, parsed.data);
+    }
+    return saved;
+  }
+
+  private async saveCase(buildId: string, result: ArchitectCaseResult): Promise<void> {
+    const checkpoint = this.request.checkpoint;
+    if (!checkpoint) return;
+    await checkpoint.port.save({
+      executionId: checkpoint.executionId,
+      stepId: caseStepId(result.caseId),
+      state: 'completed',
+      output: JSON.stringify(result),
+      metadata: { buildId, costUsd: result.costUsd },
+    });
   }
 
   private record(step: ArchitectStepName, outcome: ArchitectStepOutcome, detail: string, evidence: Record<string, unknown>, costUsd?: number): void {
@@ -396,7 +752,17 @@ class ArchitectRun {
       evidence: { ...evidence, outcome, intentSeq: this.seq },
       ...(costUsd === undefined ? {} : { costUsd }),
     });
-    this.steps.push({ step, outcome, detail, decisionId: decision.id });
+    const recorded: ArchitectStep = { step, outcome, detail, decisionId: decision.id };
+    this.steps.push(recorded);
+    this.report({ kind: 'step-ended', step: recorded });
+  }
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
 

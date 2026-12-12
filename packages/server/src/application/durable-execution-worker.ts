@@ -1,4 +1,4 @@
-import { ExecutionLeaseLostError, type ExecutionJob, type ExecutionJobRepo, type ExecutionLease } from '../repos/execution-job.js';
+import { ExecutionLeaseLostError, type ExecutionJob, type ExecutionJobKind, type ExecutionJobRepo, type ExecutionLease } from '../repos/execution-job.js';
 import { safeErrorMessage } from '../observability/error-message.js';
 import { ProviderError } from '../llm/provider-error.js';
 import type { CheckpointEntry, CheckpointPort, CheckpointSaveInput } from './execution-ports.js';
@@ -20,6 +20,11 @@ export interface ExecutionWorkerOptions {
   maxBackoffMs: number;
   maxConcurrencyPerOrganization?: number;
   /**
+   * Most coordinator jobs (see {@link COORDINATOR_KINDS}) run at once, in
+   * their own pool beside `maxConcurrency`. Defaults to `maxConcurrency`.
+   */
+  maxCoordinatorConcurrency?: number;
+  /**
    * How often a running attempt checks, with one read, that it still holds
    * its job. A cancellation or takeover made by another process is noticed
    * within this interval instead of at the next lease renewal. Defaults to
@@ -34,6 +39,45 @@ export interface ExecutionWorkerOptions {
 /** Default interval of the ownership check of a running attempt. */
 const DEFAULT_OWNERSHIP_CHECK_MS = 1_000;
 
+/**
+ * Kinds of job that spend their time waiting on jobs they queue themselves:
+ * an architect run waits on the manifest run of each case it evaluates. They
+ * run in a pool of their own, so coordinators can never hold every slot the
+ * runs they wait on need, which would leave each waiting on the others.
+ */
+const COORDINATOR_KINDS: readonly ExecutionJobKind[] = ['architect'];
+
+/** Every kind of job that is not a coordinator: the ones that do the work. */
+const WORKER_KINDS: readonly ExecutionJobKind[] = ['agent-specification', 'manifest-run', 'goal-evolution'];
+
+/** Jobs running in one pool, in all and per organization. */
+class JobPool {
+  active = 0;
+  private readonly byOrganization = new Map<string, number>();
+
+  constructor(readonly limit: number, readonly organizationLimit: number) {}
+
+  get full(): boolean {
+    return this.active >= this.limit;
+  }
+
+  fullFor(organizationId: string): boolean {
+    return (this.byOrganization.get(organizationId) ?? 0) >= this.organizationLimit;
+  }
+
+  add(organizationId: string): void {
+    this.active++;
+    this.byOrganization.set(organizationId, (this.byOrganization.get(organizationId) ?? 0) + 1);
+  }
+
+  remove(organizationId: string): void {
+    this.active--;
+    const remaining = (this.byOrganization.get(organizationId) ?? 1) - 1;
+    if (remaining === 0) this.byOrganization.delete(organizationId);
+    else this.byOrganization.set(organizationId, remaining);
+  }
+}
+
 /** Longest wait between polls while the queue keeps failing to be read. */
 const MAX_POLL_FAILURE_BACKOFF_MS = 10_000;
 
@@ -43,6 +87,11 @@ const MAX_POLL_FAILURE_BACKOFF_MS = 10_000;
  */
 export interface ExecutionWorkHandler {
   run(job: ExecutionJob, context: ExecutionWorkContext): Promise<unknown>;
+  /**
+   * Kinds this handler cannot run yet; the worker leaves their jobs queued
+   * rather than claiming and failing them. Read before every claim.
+   */
+  unavailableKinds?(): readonly ExecutionJobKind[];
 }
 
 /** What a handler gets for one attempt: its cancellation signal and the job's checkpoint store. */
@@ -111,7 +160,8 @@ export class DurableExecutionWorker {
   private failedPolls = 0;
   private stopping = false;
   private active = 0;
-  private readonly activeByOrganization = new Map<string, number>();
+  private readonly workers: JobPool;
+  private readonly coordinators: JobPool;
 
   constructor(
     private readonly jobs: ExecutionJobRepo,
@@ -138,6 +188,13 @@ export class DurableExecutionWorker {
       (!Number.isInteger(options.maxConcurrencyPerOrganization) || options.maxConcurrencyPerOrganization < 1)) {
       throw new Error('maxConcurrencyPerOrganization must be positive');
     }
+    if (options.maxCoordinatorConcurrency !== undefined &&
+      (!Number.isInteger(options.maxCoordinatorConcurrency) || options.maxCoordinatorConcurrency < 1)) {
+      throw new Error('maxCoordinatorConcurrency must be positive');
+    }
+    const organizationLimit = options.maxConcurrencyPerOrganization ?? options.maxConcurrency;
+    this.workers = new JobPool(options.maxConcurrency, organizationLimit);
+    this.coordinators = new JobPool(options.maxCoordinatorConcurrency ?? options.maxConcurrency, organizationLimit);
   }
 
   start(): void {
@@ -197,26 +254,32 @@ export class DurableExecutionWorker {
   private claimAvailableJobs(): void {
     this.jobs.requeueExpired();
     const saturatedOrganizations = new Set<string>();
-    while (!this.stopping && this.active < this.options.maxConcurrency) {
-      const job = this.jobs.claimNext(this.options.workerId, this.options.leaseMs, [...saturatedOrganizations]);
+    while (!this.stopping) {
+      const excludedKinds = new Set(this.handler.unavailableKinds?.() ?? []);
+      if (this.workers.full) for (const kind of WORKER_KINDS) excludedKinds.add(kind);
+      if (this.coordinators.full) for (const kind of COORDINATOR_KINDS) excludedKinds.add(kind);
+      if (this.workers.full && this.coordinators.full) break;
+      const job = this.jobs.claimNext(this.options.workerId, this.options.leaseMs, [...saturatedOrganizations], [...excludedKinds]);
       if (!job) break;
-      const activeForOrganization = this.activeByOrganization.get(job.organizationId) ?? 0;
-      const organizationLimit = this.options.maxConcurrencyPerOrganization ?? this.options.maxConcurrency;
-      if (activeForOrganization >= organizationLimit) {
+      const pool = this.poolOf(job);
+      if (pool.fullFor(job.organizationId)) {
+        // Conservative: the organization is skipped for both pools until the next poll.
         saturatedOrganizations.add(job.organizationId);
         this.jobs.releaseClaim(job.organizationId, job.id, this.leaseOf(job), new Date(Date.now() + this.options.pollMs).toISOString());
         continue;
       }
       this.active++;
-      this.activeByOrganization.set(job.organizationId, activeForOrganization + 1);
+      pool.add(job.organizationId);
       void this.run(job).finally(() => {
         this.active--;
-        const remaining = (this.activeByOrganization.get(job.organizationId) ?? 1) - 1;
-        if (remaining === 0) this.activeByOrganization.delete(job.organizationId);
-        else this.activeByOrganization.set(job.organizationId, remaining);
+        pool.remove(job.organizationId);
         this.pump();
       });
     }
+  }
+
+  private poolOf(job: ExecutionJob): JobPool {
+    return COORDINATOR_KINDS.includes(job.kind) ? this.coordinators : this.workers;
   }
 
   private async run(job: ExecutionJob): Promise<void> {

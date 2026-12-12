@@ -5,13 +5,13 @@
     "evidenced": 41,
     "partial": 25,
     "surfaces": 177,
-    "endpoints": 336,
-    "endpointsEvidenced": 264,
+    "endpoints": 339,
+    "endpointsEvidenced": 267,
     "pages": 83,
     "pagesEvidenced": 62,
     "gaps": 93,
     "testFiles": 300,
-    "journeyFiles": 22,
+    "journeyFiles": 23,
     "evalReports": 8
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 2,
-        "journeys": 22,
+        "journeys": 23,
         "evals": 0,
         "gaps": 0
       },
@@ -75,6 +75,7 @@
             "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
             "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+            "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -124,6 +125,7 @@
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
         "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+        "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
         "frontend/tests/e2e/tier-2-marketing.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -145,7 +147,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 1,
         "tests": 0,
-        "journeys": 20,
+        "journeys": 21,
         "evals": 0,
         "gaps": 1
       },
@@ -185,6 +187,7 @@
             "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
             "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+            "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -210,6 +213,7 @@
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
         "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+        "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -499,7 +503,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 4,
         "tests": 2,
-        "journeys": 12,
+        "journeys": 13,
         "evals": 0,
         "gaps": 1
       },
@@ -546,6 +550,7 @@
             "frontend/tests/e2e/tier-14-intents.spec.ts",
             "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
             "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+            "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -590,6 +595,7 @@
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
         "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+        "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -607,7 +613,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 1,
         "tests": 0,
-        "journeys": 9,
+        "journeys": 10,
         "evals": 0,
         "gaps": 4
       },
@@ -656,6 +662,7 @@
             "frontend/tests/e2e/tier-14-intents.spec.ts",
             "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
             "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+            "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts"
@@ -693,6 +700,7 @@
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
         "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+        "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
@@ -1945,10 +1953,10 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 4,
-        "endpoints": 14,
-        "endpointsEvidenced": 14,
+        "endpoints": 17,
+        "endpointsEvidenced": 17,
         "tests": 8,
-        "journeys": 5,
+        "journeys": 6,
         "evals": 2,
         "gaps": 0
       },
@@ -1961,6 +1969,18 @@
           "endpoints": [
             {
               "endpoint": "POST /api/intents/:id/architect",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/intents/:id/architect",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/intents/:id/architect/:jobId",
+              "evidenced": true
+            },
+            {
+              "endpoint": "POST /api/intents/:id/architect/:jobId/cancel",
               "evidenced": true
             },
             {
@@ -2023,6 +2043,7 @@
             "packages/server/test/intent-routes.test.ts"
           ],
           "journeys": [
+            "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
@@ -2049,6 +2070,7 @@
           "journeys": [
             "frontend/tests/e2e/tier-14-intents.spec.ts",
             "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+            "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
@@ -2085,6 +2107,7 @@
         "frontend/tests/e2e/tier-14-intents.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+        "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
         "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": [
@@ -5757,7 +5780,7 @@
         "endpoints": 0,
         "endpointsEvidenced": 0,
         "tests": 0,
-        "journeys": 17,
+        "journeys": 18,
         "evals": 0,
         "gaps": 10
       },
@@ -5792,6 +5815,7 @@
             "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
             "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+            "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/e2e/tier-2-marketing.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -5937,6 +5961,7 @@
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
         "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
+        "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
         "frontend/tests/e2e/tier-2-marketing.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",

@@ -24,8 +24,12 @@ import {
 } from '../application/intent-build-service.js';
 import { requireOrgMember, requireRole } from '../middleware/org-context.js';
 import { IntentNotBuiltError, type IntentOutcomeService } from '../application/intent-outcome-service.js';
-import { ArchitectBusyError, ArchitectProjectRequiredError, type ArchitectService } from '../application/architect-service.js';
+import { ArchitectBusyError, ArchitectCancelForbiddenError, ArchitectProjectRequiredError, type ArchitectService } from '../application/architect-service.js';
+import { ServerStoppingError } from '../application/durable-execution-service.js';
+import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
 import { registerRouteDoc } from '../openapi.js';
+import { sendServerStopping } from './error-handler.js';
+import { abortOnClientDisconnect } from './client-disconnect.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 
 /** Most intents one list returns. */
@@ -44,6 +48,9 @@ const ArchitectSchema = z.strictObject({
   /** Name of a new capability to build into; defaults to the intent's goal. */
   capabilityName: z.string().trim().min(1).max(200).optional(),
 });
+const ArchitectRunParamsSchema = IdParamsSchema.extend({ jobId: z.string().uuid() });
+/** `Prefer` value asking to be answered once the run is queued, not when it ends (RFC 7240). */
+const RESPOND_ASYNC = /(?:^|,)\s*respond-async\s*(?:,|;|$)/i;
 const ExampleParamsSchema = IdParamsSchema.extend({ exampleId: z.string().trim().min(1).max(64) });
 const ListQuerySchema = z.object({
   workspaceId: z.string().uuid(),
@@ -124,6 +131,13 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof ArchitectProjectRequiredError) {
     return reply.code(422).send({ error: { code: 'PROJECT_REQUIRED', message: error.message } });
   }
+  if (error instanceof ArchitectCancelForbiddenError) {
+    return reply.code(403).send({ error: { code: 'ARCHITECT_CANCEL_FORBIDDEN', message: error.message } });
+  }
+  if (error instanceof ExecutionQueueCapacityError) {
+    return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } });
+  }
+  if (error instanceof ServerStoppingError) return sendServerStopping(reply, error);
   if (error instanceof GrantSelfDecisionError) {
     return reply.code(403).send({ error: { code: 'SELF_DECISION', message: error.message } });
   }
@@ -155,22 +169,76 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
       if (!params.ok) return;
       const parsed = parseBody(reply, ArchitectSchema, request.body ?? {});
       if (!parsed.ok) return;
-      // A caller that goes away cancels the run, so no evaluation spends for nobody.
-      const cancel = new AbortController();
-      request.raw.once('close', () => { if (!reply.sent) cancel.abort(); });
       try {
-        return reply.send(await architect.run(member.orgId, params.data.id, member.userId, {
+        const started = architect.start(member.orgId, params.data.id, member.userId, {
           ...(parsed.data.projectId === undefined ? {} : { projectId: parsed.data.projectId }),
           ...(parsed.data.capabilityName === undefined ? {} : { capabilityName: parsed.data.capabilityName }),
-          signal: cancel.signal,
-        }));
+        });
+        const prefer = request.headers['prefer'];
+        if (typeof prefer === 'string' && RESPOND_ASYNC.test(prefer)) {
+          return reply.code(202).header('location', `/api/intents/${params.data.id}/architect/${started.jobId}`).send(started);
+        }
+        // The run is a job: a caller that stops waiting leaves it running, and reads it later.
+        const ended = await architect.waitForEnd(member.orgId, params.data.id, started.jobId);
+        if (ended.report) return reply.send(ended.report);
+        if (ended.state === 'cancelled') return reply.code(409).send({ error: { code: 'ARCHITECT_CANCELLED', message: 'the architect run was cancelled', jobId: ended.jobId } });
+        request.log.error({ jobId: ended.jobId, state: ended.state, error: ended.error }, 'architect run failed');
+        return reply.code(500).send({ error: { code: 'ARCHITECT_FAILED', message: ended.error ?? `the architect run ended ${ended.state}`, jobId: ended.jobId } });
       } catch (error) {
         return sendIntentError(reply, error);
       }
     });
     registerRouteDoc({
       method: 'post', path: '/api/intents/{id}/architect', tags: ['intents'], params: IdParamsSchema, body: ArchitectSchema,
-      summary: 'Plan, build and evaluate the confirmed intent on its dev cases with no release; stops when the build\'s access requests wait for a person to decide',
+      summary: 'Plan, build and evaluate the confirmed intent on its dev cases with no release, as a durable job; stops when the build\'s access requests wait for a person to decide. Answers with the report when the run ends, or at once with the run (202) under Prefer: respond-async',
+    });
+
+    app.get('/api/intents/:id/architect', async (request, reply) => {
+      const member = requireOrgMember(request, reply);
+      if (!member) return;
+      const params = parseParams(reply, IdParamsSchema, request.params);
+      if (!params.ok) return;
+      try {
+        return reply.send({ run: architect.latest(member.orgId, params.data.id) });
+      } catch (error) {
+        return sendIntentError(reply, error);
+      }
+    });
+    registerRouteDoc({
+      method: 'get', path: '/api/intents/{id}/architect', tags: ['intents'], params: IdParamsSchema,
+      summary: 'The intent\'s newest architect run, running or ended, with its progress and report; null when it never had one',
+    });
+
+    app.get('/api/intents/:id/architect/:jobId', async (request, reply) => {
+      const member = requireOrgMember(request, reply);
+      if (!member) return;
+      const params = parseParams(reply, ArchitectRunParamsSchema, request.params);
+      if (!params.ok) return;
+      try {
+        return reply.send(architect.find(member.orgId, params.data.id, params.data.jobId));
+      } catch (error) {
+        return sendIntentError(reply, error);
+      }
+    });
+    registerRouteDoc({
+      method: 'get', path: '/api/intents/{id}/architect/{jobId}', tags: ['intents'], params: ArchitectRunParamsSchema,
+      summary: 'One architect run of the intent: its state, progress and, once it ended, its report',
+    });
+
+    app.post('/api/intents/:id/architect/:jobId/cancel', { preHandler: WRITERS }, async (request, reply) => {
+      const member = requireOrgMember(request, reply);
+      if (!member) return;
+      const params = parseParams(reply, ArchitectRunParamsSchema, request.params);
+      if (!params.ok) return;
+      try {
+        return reply.send(architect.cancel(member.orgId, params.data.id, params.data.jobId, { userId: member.userId, admin: member.role === 'admin' }));
+      } catch (error) {
+        return sendIntentError(reply, error);
+      }
+    });
+    registerRouteDoc({
+      method: 'post', path: '/api/intents/{id}/architect/{jobId}/cancel', tags: ['intents'], params: ArchitectRunParamsSchema,
+      summary: 'Cancel an architect run that has not ended, stopping its spending; for the person who started it or an admin',
     });
   }
 
@@ -183,10 +251,9 @@ export function registerIntentRoutes(app: FastifyInstance, intents: IntentServic
       const parsed = parseBody(reply, OutcomeSchema, request.body);
       if (!parsed.ok) return;
       // A caller that goes away cancels the outcome, so no attempt runs for nobody.
-      const cancel = new AbortController();
-      request.raw.once('close', () => { if (!reply.sent) cancel.abort(); });
+      const signal = abortOnClientDisconnect(reply);
       try {
-        return reply.send(await outcomes.deliver(member.orgId, params.data.id, member.userId, { inputs: parsed.data.inputs, signal: cancel.signal }));
+        return reply.send(await outcomes.deliver(member.orgId, params.data.id, member.userId, { inputs: parsed.data.inputs, signal }));
       } catch (error) {
         return sendIntentError(reply, error);
       }

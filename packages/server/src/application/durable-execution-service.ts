@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isTerminalExecutionState, NotFoundError, type Manifest } from '@promptsheon/shared';
 import { guardrailPhases } from './specification-guardrails.js';
 import type { AgentSpecificationRecord } from '../repos/agent-specification.js';
-import type { AgentSpecificationJob, ExecutionAttempt, ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics, GoalEvolutionJob, GoalEvolutionRun, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
+import type { AgentSpecificationJob, ArchitectJob, ArchitectJobRun, ExecutionAttempt, ExecutionJob, ExecutionJobRepo, ExecutionQueueMetrics, GoalEvolutionJob, GoalEvolutionRun, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
 import { DurableExecutionWorker, type ExecutionWorkerOptions } from './durable-execution-worker.js';
 import { z } from 'zod';
 import type { ExecutionCheckpointRepo } from '../repos/execution-checkpoint.js';
@@ -99,6 +99,16 @@ export interface GoalEvolutionHandler {
   run(job: GoalEvolutionJob, context: ExecutionWorkContext): Promise<unknown>;
 }
 
+/** Runs an architect job; returns the architect's report or throws an {@link ExecutionWorkError}. */
+export interface ArchitectJobHandler {
+  run(job: ArchitectJob, context: ExecutionWorkContext): Promise<unknown>;
+}
+
+/** The exclusive key of an intent's architect runs: one may be unfinished at a time. */
+export function architectExclusiveKey(intentId: string): string {
+  return `architect:${intentId}`;
+}
+
 interface ExecutionAutoEvaluator {
   run(traceRunId: string): Promise<number>;
 }
@@ -106,6 +116,8 @@ interface ExecutionAutoEvaluator {
 /** Application boundary for durable execution submission and worker lifecycle. */
 export class DurableExecutionService {
   private worker: DurableExecutionWorker | undefined;
+  /** Set by {@link serveArchitectRuns}; until then the worker leaves architect jobs queued. */
+  private architectRuns: ArchitectJobHandler | undefined;
   constructor(
     private readonly jobs: ExecutionJobRepo,
     private readonly manifests: ManifestStore,
@@ -216,6 +228,59 @@ export class DurableExecutionService {
     return job;
   }
 
+  /**
+   * Queue an architect run of the organization's intent, started by
+   * `actorId`. Only one run of an intent may be unfinished at a time, across
+   * every server process. It runs once: a run a crash interrupts fails rather
+   * than spending again; a run a shutdown interrupts goes back to the queue
+   * and resumes from the cases it saved.
+   *
+   * @throws ExclusiveJobConflictError when an architect run of the intent is queued or running.
+   * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   */
+  submitArchitect(input: { organizationId: string; actorId: string; architect: ArchitectJobRun }): ArchitectJob {
+    const id = randomUUID();
+    const job = this.jobs.enqueue({
+      id,
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      architect: input.architect,
+      exclusiveKey: architectExclusiveKey(input.architect.intentId),
+      inputHash: createHash('sha256').update(stableJson(input.architect), 'utf8').digest('hex'),
+      inputJson: '{}',
+      idempotencyKey: `architect:${id}`,
+      maxAttempts: 1,
+    });
+    if (job.kind !== 'architect') throw new Error(`execution job ${job.id} is not an architect run`);
+    return job;
+  }
+
+  /** The organization's newest job that held `exclusiveKey`, in any state, or null. */
+  findLatestByExclusiveKey(organizationId: string, exclusiveKey: string): ExecutionJob | null {
+    return this.jobs.findLatestByExclusiveKey(organizationId, exclusiveKey);
+  }
+
+  /**
+   * Cancel the organization's job of any kind: a queued or paused job never
+   * runs, and a running one is stopped here or, when another process runs
+   * it, within its next ownership check. A job already ended is returned as
+   * it is.
+   *
+   * @throws NotFoundError when the organization has no such job.
+   */
+  cancelJob(organizationId: string, id: string): ExecutionJob {
+    return this.worker ? this.worker.cancel(organizationId, id) : this.jobs.cancel(organizationId, id);
+  }
+
+  /**
+   * Run architect jobs through `handler`. Until it is given, the worker
+   * leaves them queued, so one queued before a restart waits for the
+   * architect instead of failing.
+   */
+  serveArchitectRuns(handler: ArchitectJobHandler): void {
+    this.architectRuns = handler;
+  }
+
   /** The organization's job, or null when it has none with this id. */
   findJob(organizationId: string, id: string): ExecutionJob | null {
     try {
@@ -309,21 +374,21 @@ export class DurableExecutionService {
         throw error;
       }
     }
-    return this.worker ? this.worker.cancel(organizationId, id) : this.jobs.cancel(organizationId, id);
+    return this.cancelJob(organizationId, id);
   }
 
   cancel(organizationId: string, workspaceId: string, id: string): ExecutionJob {
     const job = this.jobs.get(organizationId, id);
     if (job.workspaceId !== workspaceId) throw new ExecutionWorkspaceScopeError(id, workspaceId);
-    if (this.worker) return this.worker.cancel(organizationId, id);
-    return this.jobs.cancel(organizationId, id);
+    return this.cancelJob(organizationId, id);
   }
 
   /**
    * Build the worker that runs this service's queue. Agent-specification jobs
    * run here; manifest-run jobs run through `options.manifestRuns` and
    * goal-evolution jobs through `options.goalEvolutions`, and a job whose
-   * handler is missing fails.
+   * handler is missing fails. Architect jobs run through the handler given
+   * to {@link serveArchitectRuns}, and wait in the queue until it is.
    */
   createWorker(options: Partial<ExecutionWorkerOptions> & {
     manifestRuns?: ManifestRunHandler;
@@ -341,8 +406,12 @@ export class DurableExecutionService {
           case 'goal-evolution':
             if (!goalEvolutions) throw new ExecutionWorkError('this worker does not run goal evolutions');
             return goalEvolutions.run(job, context);
+          case 'architect':
+            if (!this.architectRuns) throw new ExecutionWorkError('this worker does not run the architect');
+            return this.architectRuns.run(job, context);
         }
       },
+      unavailableKinds: () => (this.architectRuns ? [] : ['architect']),
     }, {
       workerId: options.workerId ?? `worker-${randomUUID()}`,
       maxConcurrency: options.maxConcurrency ?? 4,

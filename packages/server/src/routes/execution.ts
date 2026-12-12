@@ -4,7 +4,8 @@ import type { RunEventReader } from '../sse/streamer.js';
 import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
 import { ServerStoppingError } from '../application/durable-execution-service.js';
 import { sendServerStopping } from './error-handler.js';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import { abortOnClientDisconnect } from './client-disconnect.js';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { ExecutionRepo } from '../repos/execution.js';
 import {
@@ -38,23 +39,6 @@ const ExecuteManifestSchema = z.object({
 const ExecutionParamsSchema = z.object({
   id: z.string().min(1).max(200),
 });
-
-/**
- * Returns a signal that aborts when the client goes away before the response
- * has been fully written. The request stream's `close` event cannot be used:
- * Node emits it as soon as the request body has been consumed, long before the
- * client disconnects, so it would either cancel every run or (once already
- * emitted) never cancel at all.
- */
-function abortOnClientDisconnect(reply: FastifyReply): AbortSignal {
-  const controller = new AbortController();
-  const abortIfUnfinished = (): void => {
-    if (!reply.raw.writableFinished && !controller.signal.aborted) controller.abort();
-  };
-  reply.raw.once('close', abortIfUnfinished);
-  if (reply.raw.destroyed) abortIfUnfinished();
-  return controller.signal;
-}
 
 /**
  * Registers the execution HTTP routes on the Fastify app. Serves `GET /api/executions`, `GET
