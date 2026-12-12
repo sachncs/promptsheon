@@ -270,6 +270,16 @@
       "path": "/api/capabilities/:id"
     },
     {
+      "file": "packages/server/src/routes/case-proposals.ts",
+      "method": "GET",
+      "path": "/api/datasets/:datasetId/proposals"
+    },
+    {
+      "file": "packages/server/src/routes/case-proposals.ts",
+      "method": "POST",
+      "path": "/api/datasets/:datasetId/proposals/:proposalId/decision"
+    },
+    {
       "file": "packages/server/src/routes/chaos.ts",
       "method": "POST",
       "path": "/api/admin/chaos/inject"
@@ -1670,6 +1680,7 @@
     "packages/server/src/application/canary-rotation-service.ts",
     "packages/server/src/application/canary-routing.ts",
     "packages/server/src/application/capability-service.ts",
+    "packages/server/src/application/case-proposal-service.ts",
     "packages/server/src/application/cost-reconciliation-service.ts",
     "packages/server/src/application/durable-execution-service.ts",
     "packages/server/src/application/durable-execution-worker.ts",

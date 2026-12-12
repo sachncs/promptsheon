@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
-import { BUILTIN_TOOL_SPECS, KnowledgeConceptInputSchema } from '@promptsheon/shared';
+import { BUILTIN_TOOL_SPECS, KnowledgeConceptInputSchema, PLATFORM_TOOL_SPECS } from '@promptsheon/shared';
+import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
+import { AuditChain } from '../src/audit/chain.js';
+import { buildRepos } from '../src/repos/factory.js';
+import { createPlatformToolAdapters } from '../src/tools/platform.js';
 import { ToolRegistry } from '../src/application/execution-ports.js';
 import { KnowledgeService } from '../src/application/knowledge-service.js';
 import { KnowledgeRepo } from '../src/repos/knowledge.js';
@@ -34,8 +38,15 @@ describe('knowledge tools', () => {
   });
   afterEach(() => db.close());
 
-  it('covers every tool in the shared catalog', () => {
+  it('covers every tool in the shared catalog, platform tools included', () => {
+    const repos = buildRepos(db);
+    const platform = createPlatformToolAdapters({
+      capabilities: repos.capability, releases: repos.release, executions: repos.execution, evals: repos.eval, datasets: repos.dataset,
+      proposals: repos.decisions, governor: new AutonomyGovernor({ store: repos.decisions, audit: new AuditChain(db, false) }),
+    });
+    for (const tool of platform) registry.register(tool);
     for (const name of Object.keys(BUILTIN_TOOL_SPECS)) expect(registry.get(name)).not.toBeNull();
+    expect(Object.keys(BUILTIN_TOOL_SPECS)).toEqual(expect.arrayContaining(Object.keys(PLATFORM_TOOL_SPECS)));
   });
 
   it('searches by alias and never surfaces drafts', async () => {

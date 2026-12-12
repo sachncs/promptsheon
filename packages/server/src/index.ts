@@ -79,6 +79,8 @@ import { RouterModelAdapter } from './application/provider-adapters.js';
 import { ToolRegistry } from './application/execution-ports.js';
 import { createBuiltinToolAdapters } from './tools/builtin.js';
 import { createKnowledgeToolAdapters } from './tools/knowledge.js';
+import { createPlatformToolAdapters } from './tools/platform.js';
+import { CaseProposalService } from './application/case-proposal-service.js';
 import { KnowledgeService } from './application/knowledge-service.js';
 import { KnowledgeCuratorAgent } from './agents/knowledge/curator.js';
 import { IntentElicitationAgent } from './agents/intent/elicitation.js';
@@ -276,7 +278,16 @@ async function main() {
   // One tool policy decides every agent's tool calls, and the simulator asks the same one.
   const toolPolicy = new CedarToolPolicy(policy);
   const knowledgeService = new KnowledgeService({ repo: repos.knowledge });
-  for (const tool of [...createBuiltinToolAdapters(), ...createKnowledgeToolAdapters(knowledgeService)]) toolRegistry.register(tool);
+  const platformTools = createPlatformToolAdapters({
+    capabilities: repos.capability,
+    releases: repos.release,
+    executions: repos.execution,
+    evals: repos.eval,
+    datasets: repos.dataset,
+    proposals: repos.decisions,
+    governor: autonomy,
+  });
+  for (const tool of [...createBuiltinToolAdapters(), ...createKnowledgeToolAdapters(knowledgeService), ...platformTools]) toolRegistry.register(tool);
   const chaosConfig = buildChaosConfig(config);
   const secretMarkers = serverSecretMarkers(config);
   const executor = new ManifestGraphExecutor({ config, hub: sseHub, manifestRepo: repos.manifest, traceRepo: repos.trace, modelAdapter: new RouterModelAdapter(llmRouter), toolRegistry, toolPolicy, evidence: evidenceSink, canaryStrings: secretMarkers, spendGate, ...(chaosConfig ? { chaos: chaosConfig } : {}), logger: app.log });
@@ -605,6 +616,7 @@ async function main() {
     intentService,
     intentBuildService,
     intentOutcomeService,
+    caseProposalService: new CaseProposalService({ decisions: repos.decisions, datasets: repos.dataset, governor: autonomy, atomically: (work) => db.transaction(work)() }),
     knowledgeDeps: {
       knowledge: knowledgeService,
       curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink, toolPolicy, secretMarkers }),

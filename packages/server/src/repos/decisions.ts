@@ -109,6 +109,23 @@ export class DecisionStore {
     return true;
   }
 
+  /** One decision of the organization; null for an unknown id or another organization's. */
+  find(organizationId: string, id: string): DecisionRecord | null {
+    const row = this.db.prepare(`SELECT ${DECISION_COLUMNS} FROM decision_records WHERE id = ? AND organization_id = ?`).get(id, organizationId);
+    return row === undefined ? null : DecisionRowSchema.parse(row);
+  }
+
+  /**
+   * Adds the outcome to a decision that has none yet, in one statement, so
+   * of two people settling the same decision at once exactly one succeeds.
+   * Returns false when the decision is unknown or already settled.
+   */
+  settleOnce(organizationId: string, id: string, outcome: Record<string, unknown>): boolean {
+    const result = this.db.prepare(`UPDATE decision_records SET evidence = json_set(evidence, '$.outcome', json(?))
+      WHERE id = ? AND organization_id = ? AND json_type(evidence, '$.outcome') IS NULL`).run(JSON.stringify(outcome), id, organizationId);
+    return result.changes === 1;
+  }
+
   /** The organization's decisions, newest first, optionally about one subject. */
   list(organizationId: string, options: { subjectKind?: string; subjectId?: string; limit: number }): DecisionRecord[] {
     const filters = ['organization_id = ?'];

@@ -7,6 +7,8 @@ import { registerVersionRoutes } from './version.js';
 import { registerReleaseRoutes, type ReleaseEvaluationStarter } from './release.js';
 import { registerExecutionRoutes } from './execution.js';
 import { registerDatasetRoutes } from './dataset.js';
+import { registerCaseProposalRoutes } from './case-proposals.js';
+import type { CaseProposalService } from '../application/case-proposal-service.js';
 import { registerEvalRoutes, type EvalRouteConfig } from './eval.js';
 import type { SpendGate } from '../hardening/cost-caps.js';
 import { registerPreconditionRoutes } from './precondition.js';
@@ -152,6 +154,8 @@ export interface AppDeps {
   releaseService: ReleaseService;
   executionRepo: ExecutionRepo;
   datasetRepo: DatasetRepo;
+  /** Reviewing the cases agent runs proposed for datasets. */
+  caseProposalService: CaseProposalService;
   evalRepo: EvalRepo;
   preconditionRepo: PreconditionRepo;
   alertRepo: AlertRepo;
@@ -310,6 +314,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
       },
     });
   registerDatasetRoutes(app, deps.datasetRepo);
+  registerCaseProposalRoutes(app, deps.caseProposalService);
   registerEvalRoutes(app, deps.evalRepo, deps.evalAgent, deps.evalRouteConfig, deps.datasetRepo, deps.spendGate);
   registerPreconditionRoutes(app, deps.preconditionRepo);
   registerAlertRoutes(app, deps.alertRepo);
