@@ -46,6 +46,8 @@ jobs:
         run: pnpm check:claims
       - name: repository inventory check
         run: pnpm inventory:generate && git diff --exit-code -- docs/baseline/inventory.json
+      - name: requirements ledger check
+        run: pnpm ledger:check
       - name: generate and validate SBOM
         run: |
           bash scripts/build-sbom.sh

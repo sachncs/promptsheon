@@ -1,0 +1,805 @@
+{
+  "$comment": "Source of the requirements ledger. Each surface the code exposes belongs to exactly one requirement. unevidenced lists known gaps: endpoints (METHOD path), pages or modules with no test, journey or eval yet. Run pnpm ledger:generate after editing.",
+  "requirements": [
+    {
+      "id": "REQ-BOOTSTRAP",
+      "statement": "A fresh install is set up through first-run onboarding: create the first administrator and validate and store the model-provider credentials.",
+      "surfaces": [
+        "api:bootstrap",
+        "page:/onboarding"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-AUTH-SESSION",
+      "statement": "A user signs in to an HTTP-only session and signs out, and the session is the only way the console authenticates.",
+      "surfaces": [
+        "api:auth-session"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "DELETE /api/auth/logout"
+      ]
+    },
+    {
+      "id": "REQ-USERS",
+      "statement": "Administrators list, create and change the role of users, and a signed-in user can read their own profile.",
+      "surfaces": [
+        "api:users",
+        "page:/app/users"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/users/me",
+        "GET /api/users/:id"
+      ]
+    },
+    {
+      "id": "REQ-TEAMS-AND-SSO",
+      "statement": "Teams and their members are managed, OIDC single sign-on is configured, and users are provisioned through SCIM 2.0.",
+      "surfaces": [
+        "api:team",
+        "page:/app/admin/teams"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "DELETE /api/scim/v2/Users/:id",
+        "page:/app/admin/teams"
+      ]
+    },
+    {
+      "id": "REQ-ORGANIZATIONS",
+      "statement": "Organizations, their members, teams and settings are managed, and every request is scoped to the caller's organization.",
+      "surfaces": [
+        "api:org-team",
+        "api:org-settings"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/orgs",
+        "GET /api/orgs/:id/settings",
+        "PATCH /api/orgs/:id/settings"
+      ]
+    },
+    {
+      "id": "REQ-WORKSPACES",
+      "statement": "Workspaces are created, listed, renamed and deleted within an organization and contain projects.",
+      "surfaces": [
+        "api:workspace",
+        "page:/app/workspaces",
+        "page:/app/workspaces/:workspaceId/projects"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "PUT /api/workspaces/:id"
+      ]
+    },
+    {
+      "id": "REQ-PROJECTS",
+      "statement": "Projects are created, read, updated and deleted inside a workspace and group capabilities.",
+      "surfaces": [
+        "api:project",
+        "page:/app/projects",
+        "page:/app/projects/:projectId/capabilities"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/projects",
+        "GET /api/projects/:id",
+        "PUT /api/projects/:id",
+        "DELETE /api/projects/:id"
+      ]
+    },
+    {
+      "id": "REQ-API-KEYS",
+      "statement": "API keys are issued with a role, listed by prefix only and revoked; the secret is shown once.",
+      "surfaces": [
+        "api:api-keys",
+        "page:/app/api-keys"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-SETTINGS",
+      "statement": "Platform settings are read and changed by administrators only.",
+      "surfaces": [
+        "api:settings",
+        "page:/app/settings"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-PERMISSIONS",
+      "statement": "An operator simulates whether a principal may perform an action before granting it.",
+      "surfaces": [
+        "api:permissions",
+        "page:/app/permissions"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-WORKLOAD-IDENTITY",
+      "statement": "Workloads register keys, receive short-lived SVIDs and have them revoked.",
+      "surfaces": [
+        "api:identity"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-USER-QUOTAS",
+      "statement": "Administrators set, change and remove per-user usage quotas that are enforced on model spend.",
+      "surfaces": [
+        "api:user-quotas",
+        "page:/app/admin/quotas"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-BUDGETS-AND-COST",
+      "statement": "Administrators set spend budgets, see the cost forecast and see cost by organization.",
+      "surfaces": [
+        "api:budget",
+        "page:/app/admin/budgets",
+        "page:/app/admin/cost"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-ANALYTICS",
+      "statement": "Usage analytics report per-user activity, the leaderboard, organization totals and prompt-cache savings.",
+      "surfaces": [
+        "api:analytics",
+        "page:/app/admin/analytics"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/analytics/leaderboard",
+        "GET /api/analytics/org-totals",
+        "page:/app/admin/analytics"
+      ]
+    },
+    {
+      "id": "REQ-VAULT-AND-DATA-CONTROL",
+      "statement": "Secrets are stored in the vault with key rotation, organization data is exported or purged, cost rollups are computed, and global search spans the organization's data.",
+      "surfaces": [
+        "api:vault",
+        "page:/app/vault",
+        "page:/app/search"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/vault/secrets",
+        "GET /api/vault/keys",
+        "POST /api/vault/keys/rotate",
+        "POST /api/orgs/:id/export",
+        "POST /api/orgs/:id/purge",
+        "POST /api/analytics/rollups",
+        "GET /api/analytics/cost",
+        "GET /api/search"
+      ]
+    },
+    {
+      "id": "REQ-RETENTION",
+      "statement": "Each organization sets data-retention periods, and a sweeper deletes data past them.",
+      "surfaces": [
+        "api:retention",
+        "page:/app/settings/retention",
+        "module:server/scheduler/retention-sweeper"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/orgs/:id/retention",
+        "PUT /api/orgs/:id/retention",
+        "POST /api/orgs/:id/retention/sweep"
+      ]
+    },
+    {
+      "id": "REQ-SIGNING",
+      "statement": "Organizations manage signing keys, and commits are signed and verified against them.",
+      "surfaces": [
+        "api:signing",
+        "page:/app/settings/signing-keys"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "POST /api/commits/:oid/sign",
+        "GET /api/commits/:oid/verify",
+        "POST /api/commits/_sign-helper"
+      ]
+    },
+    {
+      "id": "REQ-AUDIT",
+      "statement": "Every state change is written to a tamper-evident audit chain that can be listed, verified, ingested, replicated and exported as a report.",
+      "surfaces": [
+        "api:audit",
+        "api:audit-report",
+        "page:/app/audit",
+        "page:/app/audit/reports"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-EVIDENCE",
+      "statement": "Run evidence is recorded per trace, listed and exported.",
+      "surfaces": [
+        "api:evidence",
+        "page:/app/evidence"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-SECURITY-SCANS",
+      "statement": "Manifests are scanned for security findings, scans are saved and summarized for administrators.",
+      "surfaces": [
+        "api:security",
+        "page:/app/admin/security"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-CHAOS",
+      "statement": "Administrators inject, list and clear faults to rehearse failure handling.",
+      "surfaces": [
+        "api:chaos"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-HEALTH-AND-OPERATIONS",
+      "statement": "Liveness, readiness and schema status are reported, and operators see health, queue metrics, alerts, evaluations and releases on one page.",
+      "surfaces": [
+        "api:health",
+        "page:/app/operations"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-LIVE-EVENTS",
+      "statement": "Clients subscribe to server-sent events on a channel for live progress.",
+      "surfaces": [
+        "api:sse"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-AGENT-SPECIFICATIONS",
+      "statement": "Agent specifications are validated, stored by content hash, listed, diffed, traced through their lineage and published per workspace.",
+      "surfaces": [
+        "api:agent-specification",
+        "page:/app/agents",
+        "page:/app/agents/:hash",
+        "page:/app/agents/new"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/workspaces/:workspaceId/agent-specifications/:hash",
+        "GET /api/workspaces/:workspaceId/agent-specifications/:hash/lineage"
+      ]
+    },
+    {
+      "id": "REQ-INTENTS",
+      "statement": "A described intent is elicited through questions and examples, confirmed, planned, built and verified by the Architect, with outcomes delivered and permission grants decided.",
+      "surfaces": [
+        "api:intent",
+        "page:/app/intents",
+        "page:/app/intents/:intentId",
+        "module:server/agents/intent"
+      ],
+      "evals": [
+        "packages/server/evals/results/intent-outcomes.md"
+      ]
+    },
+    {
+      "id": "REQ-IDEA-PLANNING",
+      "statement": "An idea is planned into a validated multi-node DAG; a malformed plan degrades to a flagged single-node plan.",
+      "surfaces": [
+        "api:idea",
+        "module:server/agents/planner"
+      ],
+      "evals": [
+        "packages/server/evals/results/2026-12-10.md"
+      ]
+    },
+    {
+      "id": "REQ-COMPILER",
+      "statement": "Prompts are compiled into manifests and manifests decompiled back to prompts.",
+      "surfaces": [
+        "api:compiler",
+        "page:/app/compiler",
+        "module:server/agents/compiler"
+      ],
+      "evals": [
+        "packages/server/evals/results/2026-12-10.md"
+      ]
+    },
+    {
+      "id": "REQ-MANIFESTS",
+      "statement": "Manifests are validated, stored by content hash, viewed, edited and diffed.",
+      "surfaces": [
+        "api:manifest-hash",
+        "page:/app/manifests/:versionId",
+        "page:/app/editor/:[...hash]",
+        "page:/app/diff"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-MANIFEST-AND-RELEASE-APPROVALS",
+      "statement": "Manifests and releases are approved or rejected by reviewers, with pending approvals listed for action.",
+      "surfaces": [
+        "api:manifest-approval",
+        "api:approval",
+        "page:/app/approvals",
+        "page:/app/approvals/:releaseId"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-CAPABILITIES",
+      "statement": "Capabilities are created, read, updated and deleted, with an overview page per capability.",
+      "surfaces": [
+        "api:capability",
+        "page:/app/capabilities",
+        "page:/app/capabilities/:capabilityId"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "page:/app/capabilities/:capabilityId"
+      ]
+    },
+    {
+      "id": "REQ-CAPABILITY-VERSIONS",
+      "statement": "Capability versions are created, listed, deleted and resolved to their manifest.",
+      "surfaces": [
+        "api:version"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/capability-versions",
+        "GET /api/capability-versions/:id",
+        "DELETE /api/capability-versions/:id"
+      ]
+    },
+    {
+      "id": "REQ-PRECONDITIONS",
+      "statement": "Preconditions that gate a capability are created, listed, updated and deleted.",
+      "surfaces": [
+        "api:precondition",
+        "page:/app/capabilities/:capabilityId/preconditions"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/preconditions",
+        "GET /api/preconditions/:id",
+        "POST /api/preconditions",
+        "DELETE /api/preconditions/:id"
+      ]
+    },
+    {
+      "id": "REQ-EXECUTIONS",
+      "statement": "Capabilities run on the executor with a tool loop, guardrails, tool-output screening and spend guards; runs are listed, streamed and replayed.",
+      "surfaces": [
+        "api:execution",
+        "page:/app/executions/:id",
+        "page:/app/capabilities/:capabilityId/executions",
+        "module:server/agents/executor"
+      ],
+      "evals": [
+        "packages/server/evals/results/2026-12-10.md"
+      ],
+      "unevidenced": [
+        "page:/app/capabilities/:capabilityId/executions"
+      ]
+    },
+    {
+      "id": "REQ-DURABLE-EXECUTION",
+      "statement": "Execution jobs are queued durably per workspace, retried with recorded attempts, resumed, cancelled and measured.",
+      "surfaces": [
+        "api:execution-jobs"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "POST /api/workspaces/:workspaceId/execution-jobs/:id/cancel"
+      ]
+    },
+    {
+      "id": "REQ-SESSIONS",
+      "statement": "Conversational sessions are created, messaged, read and deleted.",
+      "surfaces": [
+        "api:sessions"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-PLAYGROUND",
+      "statement": "A prompt is tried in the playground, singly or as a parameter sweep.",
+      "surfaces": [
+        "api:playground",
+        "page:/app/playground"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-OPENAI-GATEWAY",
+      "statement": "An OpenAI-compatible chat-completions endpoint routes calls through the cost-capped model gateway.",
+      "surfaces": [
+        "api:openai-gateway",
+        "module:server/llm"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-MODEL-RUNTIME",
+      "statement": "Every model call goes through the shared model factory, spend gate and call recorder.",
+      "surfaces": [
+        "module:server/agents"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-DATASETS",
+      "statement": "Datasets and their cases are managed, and proposed cases are accepted or rejected.",
+      "surfaces": [
+        "api:dataset",
+        "api:case-proposals",
+        "page:/app/capabilities/:capabilityId/datasets"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/datasets/:id"
+      ]
+    },
+    {
+      "id": "REQ-EVAL-SUITES",
+      "statement": "Eval suites with graders are defined, run, calibrated against human labels and used as a repository eval gate, with a human-review queue.",
+      "surfaces": [
+        "api:eval-suite",
+        "page:/app/eval/suites",
+        "page:/app/eval/suites/:id",
+        "module:server/agents/evaluation"
+      ],
+      "evals": [
+        "packages/server/evals/results/judge-detection.md"
+      ],
+      "unevidenced": [
+        "GET /api/eval-suites",
+        "GET /api/eval-suites/:id/runs",
+        "GET /api/eval-suites/:id/runs/:runId",
+        "GET /api/eval-suites/:id",
+        "GET /api/human-review",
+        "page:/app/eval/suites/:id"
+      ]
+    },
+    {
+      "id": "REQ-EVAL-RUNS",
+      "statement": "Evaluation runs are started, listed and inspected with their results, and outputs are scored by registered evaluators.",
+      "surfaces": [
+        "api:eval",
+        "page:/app/eval",
+        "page:/app/eval/:runId",
+        "page:/app/capabilities/:capabilityId/eval"
+      ],
+      "evals": [
+        "packages/server/evals/results/2026-12-10.md"
+      ],
+      "unevidenced": [
+        "GET /api/eval-runs",
+        "GET /api/eval-runs/:id",
+        "POST /api/eval-runs",
+        "GET /api/eval-runs/:id/results",
+        "POST /api/eval/run",
+        "page:/app/eval/:runId",
+        "page:/app/capabilities/:capabilityId/eval"
+      ]
+    },
+    {
+      "id": "REQ-TRACES",
+      "statement": "Traces are listed, summarized, rolled up and inspected, with prompt-risk analysis, scores and automatic evaluation.",
+      "surfaces": [
+        "api:trace",
+        "api:trace-score",
+        "page:/app/traces",
+        "page:/app/traces/:id"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/traces/rollup",
+        "GET /api/traces/summary",
+        "GET /api/traces/:id",
+        "GET /api/traces/:id/scores",
+        "GET /api/scores/summary",
+        "page:/app/traces/:id"
+      ]
+    },
+    {
+      "id": "REQ-EXPERIMENTS",
+      "statement": "Releases run experiments whose variants are assigned and summarized with significance testing.",
+      "surfaces": [
+        "api:experiment"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-RELEASES",
+      "statement": "Releases move through a signed, evaluated lifecycle with overlays, canaries, automatic rollback and release schedules.",
+      "surfaces": [
+        "api:release",
+        "page:/app/releases",
+        "page:/app/releases/:id",
+        "page:/app/capabilities/:capabilityId/releases",
+        "module:server/scheduler/canary-rollback-monitor",
+        "module:server/scheduler/release-schedules"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/releases/:id",
+        "GET /api/releases/:id/transitions",
+        "GET /api/releases/:id/notes",
+        "POST /api/releases/:id/sign",
+        "PUT /api/releases/:id/canary-rule",
+        "POST /api/releases/:id/auto-rollback",
+        "page:/app/capabilities/:capabilityId/releases"
+      ]
+    },
+    {
+      "id": "REQ-AUTONOMY",
+      "statement": "Autonomy levels are set, halted and resumed, auto-canary and auto-promote act within them, and every autonomous decision is recorded.",
+      "surfaces": [
+        "api:autonomy",
+        "page:/app/autonomy",
+        "module:server/scheduler/auto-release-monitor"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "POST /api/autonomy/resume"
+      ]
+    },
+    {
+      "id": "REQ-GOAL-EVOLUTION",
+      "statement": "Goals are listed and a manifest is evolved against its goal with a held-out check and cost metering.",
+      "surfaces": [
+        "api:goal-evolve",
+        "api:goals",
+        "page:/app/goals",
+        "page:/app/goals/:hash",
+        "module:server/agents/evolution"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-SELF-EVOLVE",
+      "statement": "Governed self-evolve cycles run on demand or on schedule and file mutation proposals; nothing activates automatically.",
+      "surfaces": [
+        "api:self-evolve",
+        "page:/app/capabilities/:capabilityId/self-evolve",
+        "module:server/scheduler/self-evolve-monitor",
+        "module:server/scheduler/self-evolve-schedule"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-MUTATION-PROPOSALS",
+      "statement": "Mutation proposals are filed, validated, evaluated, decided and promoted.",
+      "surfaces": [
+        "api:mutation-proposals",
+        "page:/app/mutation-proposals"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/mutation-proposals",
+        "GET /api/mutation-proposals/:id",
+        "page:/app/mutation-proposals"
+      ]
+    },
+    {
+      "id": "REQ-OBSERVER",
+      "statement": "An observer mines failures from production runs and augments datasets with them on a schedule.",
+      "surfaces": [
+        "module:server/agents/observer",
+        "module:server/scheduler/observer-monitor"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-KNOWLEDGE",
+      "statement": "A curated knowledge base is searched, browsed, verified, bundled, retrieved from and used for cited answers, with retrieval evaluations and benchmarks.",
+      "surfaces": [
+        "api:knowledge",
+        "page:/app/knowledge",
+        "module:server/agents/knowledge"
+      ],
+      "evals": [
+        "packages/server/evals/results/citations.md",
+        "packages/server/evals/results/retrieval-golden.md"
+      ]
+    },
+    {
+      "id": "REQ-RED-TEAM-CAMPAIGNS",
+      "statement": "Attack libraries are imported and red-team campaigns run against an agent, with an attacker agent that adapts attacks to the target.",
+      "surfaces": [
+        "api:red-team",
+        "page:/app/red-team",
+        "module:server/agents/redteam"
+      ],
+      "evals": [
+        "packages/server/evals/results/red-team.md",
+        "packages/server/evals/results/red-team-adaptive.md"
+      ]
+    },
+    {
+      "id": "REQ-RED-TEAM-PACKS",
+      "statement": "Built-in red-team packs and seeds are listed, installed and run.",
+      "surfaces": [
+        "api:redteam"
+      ],
+      "evals": [],
+      "unevidenced": []
+    },
+    {
+      "id": "REQ-REPOSITORIES",
+      "statement": "Prompt repositories hold branches, tags, commits and file contents.",
+      "surfaces": [
+        "api:repo",
+        "api:commits",
+        "api:contents",
+        "page:/app/repos",
+        "page:/app/repos/:id"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "POST /api/repos/:id/branches",
+        "GET /api/repos/:id/tags",
+        "POST /api/repos/:id/tags",
+        "DELETE /api/repos/:id/tags/:name",
+        "GET /api/commits/:oid",
+        "DELETE /api/repos/:id/contents/*"
+      ]
+    },
+    {
+      "id": "REQ-MERGE-REQUESTS",
+      "statement": "Merge requests are opened, commented on, decided by a checker other than the maker, merged and closed.",
+      "surfaces": [
+        "api:mr",
+        "page:/app/merge-requests",
+        "page:/app/merge-requests/:id"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "GET /api/repos/:id/merge-requests",
+        "GET /api/merge-requests/:id",
+        "POST /api/merge-requests/:id/comments",
+        "POST /api/merge-requests/:id/close",
+        "page:/app/merge-requests/:id"
+      ]
+    },
+    {
+      "id": "REQ-SNAPSHOTS",
+      "statement": "Database snapshots are taken, listed and restored.",
+      "surfaces": [
+        "api:snapshots"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-SCHEDULES",
+      "statement": "Schedules are created, listed, updated and deleted, and the scheduler fires due schedules on their cron expression.",
+      "surfaces": [
+        "api:schedule",
+        "page:/app/schedules",
+        "module:server/scheduler/scheduler",
+        "module:server/scheduler/cron"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-ALERTS",
+      "statement": "Alert rules are managed, a monitor evaluates them, and fired alerts are listed and acknowledged.",
+      "surfaces": [
+        "api:alert",
+        "page:/app/alerts/active",
+        "page:/app/alerts/rules",
+        "module:server/scheduler/alert-rule-monitor"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-INCIDENTS",
+      "statement": "Incidents are proposed from signals and decided by an operator.",
+      "surfaces": [
+        "api:incident"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-INBOX",
+      "statement": "An operator inbox collects runs awaiting a decision and findings to acknowledge.",
+      "surfaces": [
+        "api:inbox",
+        "page:/app/inbox"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-FEATURE-FLAGS",
+      "statement": "Feature flags are listed, set and removed.",
+      "surfaces": [
+        "api:feature-flag",
+        "page:/app/feature-flags"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-WEBHOOKS",
+      "statement": "Outgoing webhooks are created, listed, updated and deleted.",
+      "surfaces": [
+        "api:webhooks-crud",
+        "page:/app/webhooks"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-INCOMING-WEBHOOKS",
+      "statement": "Signed incoming webhooks are managed, their secrets rotated, deliveries verified against replay and listed.",
+      "surfaces": [
+        "api:webhooks-incoming"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-CONSOLE-HOME",
+      "statement": "The signed-in console home summarizes the workspace and links to every area.",
+      "surfaces": [
+        "page:/app"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-PUBLIC-SITE-AND-DOCS",
+      "statement": "The public landing page and the in-product documentation explain agents, the API, CLI, SDK, evals, releases, repositories, retention, signing and the vault.",
+      "surfaces": [
+        "page:/",
+        "page:/docs",
+        "page:/docs/quickstart",
+        "page:/docs/agents",
+        "page:/docs/api",
+        "page:/docs/cli",
+        "page:/docs/evals",
+        "page:/docs/releases",
+        "page:/docs/repos",
+        "page:/docs/retention",
+        "page:/docs/sdk",
+        "page:/docs/signing",
+        "page:/docs/vault"
+      ],
+      "evals": [],
+      "unevidenced": [
+        "page:/docs/agents",
+        "page:/docs/api",
+        "page:/docs/cli",
+        "page:/docs/evals",
+        "page:/docs/releases",
+        "page:/docs/repos",
+        "page:/docs/retention",
+        "page:/docs/sdk",
+        "page:/docs/signing",
+        "page:/docs/vault"
+      ]
+    },
+    {
+      "id": "REQ-CLI",
+      "statement": "The operator CLI drives repositories, eval gates, releases, manifests, specifications, executions, evidence and knowledge with stable exit codes.",
+      "surfaces": [
+        "module:cli"
+      ],
+      "evals": []
+    },
+    {
+      "id": "REQ-SDK",
+      "statement": "The TypeScript SDK exposes the API to integrations with typed calls.",
+      "surfaces": [
+        "module:sdk"
+      ],
+      "evals": []
+    }
+  ]
+}

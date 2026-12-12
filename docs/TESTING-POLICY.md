@@ -83,3 +83,15 @@ Rules:
   Anthropic only: no OpenAI key is configured to record one.
 
 Details and commands: [`docs/evaluation/README.md`](evaluation/README.md).
+
+## Requirements ledger
+
+Every route file, endpoint, page, agent, scheduler, the CLI and the SDK
+belongs to a requirement in
+[`docs/requirements/requirements.json`](requirements/requirements.json).
+`pnpm ledger:generate` reads the tests, Playwright journeys and committed
+eval reports for each one and writes
+[`docs/requirements/ledger.md`](requirements/ledger.md). CI runs
+`pnpm ledger:check`, which fails when a new surface has no requirement, a
+requirement has no evidence, the ledger is stale, or a listed known gap
+has since gained a test (so the list of gaps only shrinks).

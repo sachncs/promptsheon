@@ -16,6 +16,8 @@
     "check:claims": "node scripts/check-supported-claims.mjs",
     "check:api": "node scripts/check-api-routes.mjs",
     "inventory:generate": "node scripts/generate-inventory.mjs",
+    "ledger:generate": "node scripts/requirements-ledger.mjs generate",
+    "ledger:check": "node scripts/requirements-ledger.mjs check",
     "benchmark:baseline": "node scripts/benchmark-baseline.mjs",
     "benchmark:execution": "pnpm --dir packages/server exec tsx ../../scripts/benchmark-execution-queue.mjs",
     "stop": "lsof -ti:3000,8080 2>/dev/null | xargs -r kill -9 2>/dev/null; true",
