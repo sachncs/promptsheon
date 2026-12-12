@@ -1098,7 +1098,7 @@ const ReleaseSchema = z.object({
 });
 
 const CanaryAssessmentSchema = z.object({
-  action: z.enum(['no_action', 'rolled_back']),
+  action: z.enum(['no_action', 'rolled_back', 'rollback_failed']),
   reason: z.string(),
   releaseId: z.string(),
   targetReleaseId: z.string().optional(),
@@ -1806,7 +1806,7 @@ export const releaseApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid rollback data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
-  autoRollback: async (id: string): Promise<{ action: 'no_action' | 'rolled_back'; reason: string; releaseId: string; targetReleaseId?: string | undefined; evaluationId?: string | undefined }> => {
+  autoRollback: async (id: string): Promise<{ action: 'no_action' | 'rolled_back' | 'rollback_failed'; reason: string; releaseId: string; targetReleaseId?: string | undefined; evaluationId?: string | undefined }> => {
     const r = await client.post<unknown>(`/releases/${id}/auto-rollback`, {});
     const parsed = CanaryAssessmentSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid canary assessment data.', { code: 'INVALID_RESPONSE' });

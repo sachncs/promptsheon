@@ -13,9 +13,13 @@ import type { ReleaseRepo } from '../repos/release.js';
 import type { AuditChain } from '../audit/chain.js';
 import { assessEvaluationHistory, MINIMUM_RELEASE_EVALUATION_SCORE } from './release-evaluation.js';
 
-/** Result of assessing one release for automatic rollback. */
+/**
+ * Result of assessing one release for automatic rollback. `rollback_failed`
+ * means a regression was found and the rollback was attempted but did not
+ * commit, so the regressed release is still serving.
+ */
 export interface CanaryAssessment {
-  action: 'no_action' | 'rolled_back';
+  action: 'no_action' | 'rolled_back' | 'rollback_failed';
   reason: string;
   releaseId: string;
   targetReleaseId?: string;
@@ -202,20 +206,20 @@ export class CanaryRollbackService {
       if (target) {
         targetReleaseId = target.id;
         if (!this.releases.rollbackAtomicallyInOrg(release.id, target.id, organizationId, transition)) {
-          return { action: 'no_action', reason: 'rollback transaction failed', releaseId, targetReleaseId, evaluationId, ...comparison };
+          return { action: 'rollback_failed', reason: 'rollback transaction failed', releaseId, targetReleaseId, evaluationId, ...comparison };
         }
         reason = why.reason;
       } else if (release.status === 'canary') {
         // With nothing to fall back to, leaving the canary live keeps serving the regression.
         if (!this.releases.cutCanaryInOrg(release.id, organizationId, transition)) {
-          return { action: 'no_action', reason: 'rollback transaction failed', releaseId, evaluationId };
+          return { action: 'rollback_failed', reason: 'rollback transaction failed', releaseId, evaluationId };
         }
         reason = 'evaluation quality regression; canary cut with no active release to restore';
       } else {
         return { action: 'no_action', reason: 'regression detected but the only active release cannot be rolled back', releaseId, evaluationId };
       }
     } catch (error) {
-      return { action: 'no_action', reason: `rollback failed: ${error instanceof Error ? error.message : String(error)}`, releaseId, evaluationId };
+      return { action: 'rollback_failed', reason: `rollback failed: ${error instanceof Error ? error.message : String(error)}`, releaseId, evaluationId };
     }
 
     // The rollback is already committed; an audit failure must not hide it.

@@ -51,6 +51,26 @@ describe('CanaryRollbackMonitor', () => {
     })]);
   });
 
+  it('logs an error and records a failed decision when a regressed canary cannot be rolled back', async () => {
+    seedRelease(releases, CAP, 1, 'active');
+    const canary = seedRelease(releases, CAP, 2, 'canary');
+    seedEvalRun(db, { id: 'eval-1', releaseId: canary.id, datasetId, status: 'failed', score: 0.2, startedAt: '2026-02-01T00:00:00Z' });
+    const refusing = new CanaryRollbackService(
+      Object.assign(Object.create(releases) as ReleaseRepo, { rollbackAtomicallyInOrg: () => false }),
+      new EvalRepo(db),
+      new AuditChain(db, false),
+    );
+
+    await monitor(refusing).poll();
+
+    expect(releases.findById(canary.id)?.status).toBe('canary');
+    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ releaseId: canary.id, action: 'rollback_failed' }), 'canary release regressed but its rollback failed');
+    expect(store.list(ORG, { subjectKind: 'release', subjectId: canary.id, limit: 5 })).toEqual([expect.objectContaining({
+      action: CANARY_ROLLED_BACK_ACTION,
+      evidence: { evaluationId: 'eval-1', outcome: { status: 'failed', error: 'rollback transaction failed' } },
+    })]);
+  });
+
   it('records nothing for a canary it leaves alone', async () => {
     seedRelease(releases, CAP, 1, 'active');
     const canary = seedRelease(releases, CAP, 2, 'canary');

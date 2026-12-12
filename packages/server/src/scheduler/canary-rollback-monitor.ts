@@ -54,6 +54,10 @@ export class CanaryRollbackMonitor {
           if (result.action === 'rolled_back') {
             this.logger.info({ ...result }, 'canary release automatically rolled back');
             this.recordRollback(candidate.organizationId, result);
+          } else if (result.action === 'rollback_failed') {
+            // The regressed release is still serving: say so loudly and keep a record; the next poll tries again.
+            this.logger.error({ ...result }, 'canary release regressed but its rollback failed');
+            this.recordRollback(candidate.organizationId, result);
           }
         } catch (error) {
           this.logger.error({ error, releaseId: candidate.releaseId }, 'canary assessment failed');
@@ -66,7 +70,7 @@ export class CanaryRollbackMonitor {
     }
   }
 
-  /** The rollback is already committed when it is recorded, so its decision carries its outcome from the start. */
+  /** The rollback has committed or failed when it is recorded, so its decision carries its outcome from the start. */
   private recordRollback(organizationId: string, result: CanaryAssessment): void {
     try {
       this.decisions.recordPlatform(organizationId, {
@@ -78,7 +82,9 @@ export class CanaryRollbackMonitor {
         evidence: {
           ...(result.evaluationId ? { evaluationId: result.evaluationId } : {}),
           ...(result.comparison ? { comparison: result.comparison } : {}),
-          outcome: { status: 'rolled-back', ...(result.targetReleaseId ? { restoredReleaseId: result.targetReleaseId } : {}) },
+          outcome: result.action === 'rolled_back'
+            ? { status: 'rolled-back', ...(result.targetReleaseId ? { restoredReleaseId: result.targetReleaseId } : {}) }
+            : { status: 'failed', error: result.reason },
         },
       });
     } catch (error) {

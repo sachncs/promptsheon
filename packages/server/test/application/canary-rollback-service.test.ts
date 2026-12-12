@@ -170,7 +170,7 @@ describe('CanaryRollbackService against a real database', () => {
     expect(releases.findById(foreign.id)?.status).toBe('canary');
   });
 
-  it('reports a failing rollback as no_action instead of throwing', () => {
+  it('reports a rollback that throws as rollback_failed instead of throwing', () => {
     seedRelease(releases, 'cap-1', 1, 'active');
     const canary = seedRelease(releases, 'cap-1', 2, 'canary');
     run(canary.id, 'eval-1', 'failed', 0.2, '2026-02-01T00:00:00Z');
@@ -184,8 +184,22 @@ describe('CanaryRollbackService against a real database', () => {
 
     const result = failing.assess(canary.id, 'org-1', 'system');
 
-    expect(result.action).toBe('no_action');
+    expect(result.action).toBe('rollback_failed');
     expect(result.reason).toContain('release changed before rollback');
+    expect(releases.findById(canary.id)?.status).toBe('canary');
+  });
+
+  it('reports a rollback whose transaction does not commit as rollback_failed, not as a healthy canary', () => {
+    seedRelease(releases, 'cap-1', 1, 'active');
+    const canary = seedRelease(releases, 'cap-1', 2, 'canary');
+    run(canary.id, 'eval-1', 'failed', 0.2, '2026-02-01T00:00:00Z');
+    const refusing = new CanaryRollbackService(
+      Object.assign(Object.create(releases) as ReleaseRepo, { rollbackAtomicallyInOrg: () => false }),
+      new EvalRepo(db),
+      new AuditChain(db),
+    );
+
+    expect(refusing.assess(canary.id, 'org-1', 'system')).toMatchObject({ action: 'rollback_failed', reason: 'rollback transaction failed', evaluationId: 'eval-1' });
     expect(releases.findById(canary.id)?.status).toBe('canary');
   });
 });

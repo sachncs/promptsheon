@@ -131,11 +131,13 @@ export default function ReleaseDetailPage() {
     try {
       const assessment = await releaseApi.autoRollback(id);
       refreshRelease();
-      toast({
-        title: assessment.action === 'rolled_back' ? 'Regression detected — rolled back' : 'Canary is healthy',
-        variant: assessment.action === 'rolled_back' ? 'warning' : 'success',
-        description: assessment.reason,
-      });
+      // "No rollback" is not a health verdict: the reason may be that no evaluation has finished yet.
+      const outcome = {
+        rolled_back: { title: 'Regression detected — rolled back', variant: 'warning' },
+        rollback_failed: { title: 'Regression detected — rollback failed', variant: 'destructive' },
+        no_action: { title: 'No rollback', variant: 'default' },
+      } as const satisfies Record<typeof assessment.action, { title: string; variant: 'warning' | 'destructive' | 'default' }>;
+      toast({ ...outcome[assessment.action], description: assessment.reason });
     } catch (err) {
       toast({ title: 'Canary assessment failed', variant: 'destructive', description: getErrorMessage(err) });
     }
