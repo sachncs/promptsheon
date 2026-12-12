@@ -208,10 +208,10 @@ export interface CheckpointSaveInput {
 /**
  * What one attempt of a run has spent so far: `spentUsd` it settled (not
  * counting spend journaled by earlier attempts), and `inFlightUsd` the
- * cost-cap reservations its model calls still in flight hold, together with
- * those of calls a cancel or time limit cut off, whose bill no usage reports.
- * A reservation is a call's worst-case estimate, so the sum never
- * under-states what the attempt can have been billed.
+ * cost-cap reservations its model calls still in flight hold. A call a cancel
+ * or time limit cut off reports no usage, so it settles at its reservation
+ * and counts in `spentUsd`. A reservation is a call's worst-case estimate, so
+ * the sum never under-states what the attempt can have been billed.
  */
 export interface AttemptSpend {
   spentUsd: number;

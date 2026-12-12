@@ -164,6 +164,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A model call a cancel or time limit cuts off is now booked at its reservation
+  in the cost-cap ledger too, so an organization's cap is not under-counted, and
+  the tool-loop path counts it like the direct path. A run that fails while
+  sibling nodes are still running waits for them to stop before it reports its
+  spend, so the report covers every node.
 - Rotating the vault key (`POST /api/vault/keys/rotate`) always failed: the
   new key was made active before the old one was retired. Values sealed under
   the retired key still read back.

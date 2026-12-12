@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
+import { Model, type BaseModelConfig, type Message, type ModelStreamEvent } from '@strands-agents/sdk';
 import type { ExecuteOptions, ExecutionTrace } from '../src/agents/executor/index.js';
 import { selectByCanary } from '../src/application/canary-routing.js';
 import { DurableExecutionWorker } from '../src/application/durable-execution-worker.js';
@@ -12,9 +13,13 @@ import { ExecutionJobRepo, type RunSpend } from '../src/repos/execution-job.js';
 import { ExecutionRepo } from '../src/repos/execution.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
+import { ProviderError } from '../src/llm/provider-error.js';
+import { computeCostUsd } from '../src/llm/pricing.js';
+import { modelToolName } from '../src/tools/model-tool-name.js';
 import { TraceRepo } from '../src/repos/trace.js';
 import { buildTestDb } from './helpers/db.js';
-import { buildExecutorHarness, HARNESS_ORG } from './helpers/executor-harness.js';
+import { buildExecutorHarness, buildTool, buildToolRegistry, HARNESS_ORG, withTool } from './helpers/executor-harness.js';
+import { HangingModel } from './helpers/hanging-model.js';
 import { buildLeafManifest, buildManifest, buildSubCapability, storeManifest } from './helpers/manifest.js';
 import { startManifestRunQueue, type ManifestRunQueueHarness } from './helpers/manifest-run-queue.js';
 
@@ -74,7 +79,51 @@ describe('what an attempt reports spending', () => {
       db.close();
     }
   });
-  it('keeps the reservation of a call a cancel cut off in what the attempt reports, since the provider may still bill it', async () => {
+});
+
+/** Cost caps wide enough for every test call, booked in `db`'s ledger. */
+const wideCaps = (db: Database.Database) => ({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger: new SqliteCostLedger(db) });
+
+/**
+ * A Strands model whose first call asks for the `lookup` tool, reporting
+ * `usage` for it, and whose later calls answer `done`.
+ */
+class LookupOnceModel extends Model<BaseModelConfig> {
+  private config: BaseModelConfig = { modelId: 'claude-haiku-5-5' };
+  calls = 0;
+
+  constructor(private readonly usage: { inputTokens: number; outputTokens: number }) {
+    super();
+  }
+
+  updateConfig(modelConfig: BaseModelConfig): void {
+    this.config = { ...this.config, ...modelConfig };
+  }
+
+  getConfig(): BaseModelConfig {
+    return this.config;
+  }
+
+  async *stream(_messages: Message[]): AsyncIterable<ModelStreamEvent> {
+    this.calls += 1;
+    yield { type: 'modelMessageStartEvent', role: 'assistant' };
+    if (this.calls === 1) {
+      yield { type: 'modelContentBlockStartEvent', start: { type: 'toolUseStart', name: modelToolName('lookup'), toolUseId: 'call-1' } };
+      yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'toolUseInputDelta', input: '{}' } };
+      yield { type: 'modelContentBlockStopEvent' };
+      yield { type: 'modelMessageStopEvent', stopReason: 'toolUse' };
+    } else {
+      yield { type: 'modelContentBlockStartEvent' };
+      yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'textDelta', text: 'done' } };
+      yield { type: 'modelContentBlockStopEvent' };
+      yield { type: 'modelMessageStopEvent', stopReason: 'endTurn' };
+    }
+    yield { type: 'modelMetadataEvent', usage: { ...this.usage, totalTokens: this.usage.inputTokens + this.usage.outputTokens } };
+  }
+}
+
+describe('a model call a cancel cut off', () => {
+  it('is charged its reservation on the direct-adapter path: in the attempt\'s spend, the trace and the cost-cap ledger', async () => {
     const db = buildTestDb();
     try {
       const reports: AttemptSpend[] = [];
@@ -87,17 +136,194 @@ describe('what an attempt reports spending', () => {
           throw new Error('aborted');
         },
       };
-      const { executor } = buildExecutorHarness({
-        modelAdapter: adapter,
-        costCap: { perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger: new SqliteCostLedger(db) },
-      });
+      const { executor } = buildExecutorHarness({ modelAdapter: adapter, costCap: wideCaps(db) });
       const manifest = buildManifest([buildSubCapability('n1')]);
-      await executor.execute('hash', manifest, { executionId: 'run-cut', inputs: { input: 'x' }, organizationId: HARNESS_ORG, signal: controller.signal, onSpend: (spend) => reports.push(spend) });
+      const trace = await executor.execute('hash', manifest, { executionId: 'run-cut', inputs: { input: 'x' }, organizationId: HARNESS_ORG, signal: controller.signal, onSpend: (spend) => reports.push(spend) });
 
       const reserved = reports[0]?.inFlightUsd ?? 0;
       expect(reserved).toBeGreaterThan(0);
-      expect(reports.at(-1)?.spentUsd).toBe(0);
-      expect(reports.at(-1)?.inFlightUsd).toBeCloseTo(reserved, 12);
+      expect(trace.status).toBe('cancelled');
+      expect(reports.at(-1)).toEqual({ spentUsd: expect.closeTo(reserved, 12), inFlightUsd: 0 });
+      expect(trace.totalCost).toBeCloseTo(reserved, 12);
+      expect(trace.nodeResults['n1']?.costUsd).toBeCloseTo(reserved, 12);
+      expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(reserved, 12);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('is not charged when it was still queued for a provider slot and never sent', async () => {
+    const db = buildTestDb();
+    try {
+      const reports: AttemptSpend[] = [];
+      const controller = new AbortController();
+      let sent = 0;
+      const adapter: ModelAdapter = {
+        provider: '*',
+        invoke: async (request) => {
+          sent += 1;
+          controller.abort();
+          await untilAborted(request.signal);
+          throw new Error('aborted');
+        },
+      };
+      // One provider slot: the second node's call waits behind the first, and the cancel lands while it waits.
+      const { executor } = buildExecutorHarness({ modelAdapter: adapter, costCap: wideCaps(db), providerConcurrencyLimit: 1 });
+      const manifest = buildManifest([buildSubCapability('n1'), buildSubCapability('n2')], [], { runtime: { ...buildManifest([]).runtime, concurrencyLimit: 2 } });
+      const trace = await executor.execute('hash', manifest, { executionId: 'run-queued', inputs: { input: 'x' }, organizationId: HARNESS_ORG, signal: controller.signal, onSpend: (spend) => reports.push(spend) });
+
+      expect(sent).toBe(1);
+      expect(trace.status).toBe('cancelled');
+      const oneReservation = reports[0]?.inFlightUsd ?? 0;
+      expect(reports[1]?.inFlightUsd).toBeCloseTo(2 * oneReservation, 12);
+      expect(reports.at(-1)).toEqual({ spentUsd: expect.closeTo(oneReservation, 12), inFlightUsd: 0 });
+      expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(oneReservation, 12);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('is charged what the provider billed for it, not its reservation as well, when the provider reports its cost', async () => {
+    const db = buildTestDb();
+    try {
+      const reports: AttemptSpend[] = [];
+      const controller = new AbortController();
+      const billedUsd = 0.00001;
+      const adapter: ModelAdapter = {
+        provider: '*',
+        invoke: async () => {
+          controller.abort();
+          throw new ProviderError({ provider: 'anthropic', kind: 'refusal', message: 'declined', billed: { costUsd: billedUsd, promptTokens: 7, completionTokens: 3 } });
+        },
+      };
+      const { executor } = buildExecutorHarness({ modelAdapter: adapter, costCap: wideCaps(db) });
+      const manifest = buildManifest([buildSubCapability('n1')]);
+      const trace = await executor.execute('hash', manifest, { executionId: 'run-billed', inputs: { input: 'x' }, organizationId: HARNESS_ORG, signal: controller.signal, onSpend: (spend) => reports.push(spend) });
+
+      expect(reports[0]?.inFlightUsd).toBeGreaterThan(billedUsd);
+      expect(reports.at(-1)).toEqual({ spentUsd: billedUsd, inFlightUsd: 0 });
+      expect(trace.totalCost).toBe(billedUsd);
+      expect(trace.totalTokens).toBe(10);
+      expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(billedUsd, 12);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('is charged its reservation on the Strands tool-loop path, where the SDK ends the cancelled loop as a normal result', async () => {
+    const db = buildTestDb();
+    try {
+      const reports: AttemptSpend[] = [];
+      const controller = new AbortController();
+      const hanging = new HangingModel();
+      // No model adapter: the node runs on the Strands tool loop, whose call hangs until the cancel.
+      const { executor } = buildExecutorHarness({ modelFactory: () => hanging, costCap: wideCaps(db) });
+      const manifest = buildManifest([buildSubCapability('n1')]);
+      const run = executor.execute('hash', manifest, { executionId: 'run-loop-cut', inputs: { input: 'x' }, organizationId: HARNESS_ORG, signal: controller.signal, onSpend: (spend) => reports.push(spend) });
+      for (let poll = 0; poll < 400 && hanging.calls === 0; poll += 1) await sleep(5);
+      expect(hanging.calls).toBe(1);
+      controller.abort();
+      const trace = await run;
+
+      expect(trace.status).toBe('cancelled');
+      expect(hanging.signals[0]?.aborted).toBe(true);
+      const reserved = reports[0]?.inFlightUsd ?? 0;
+      expect(reserved).toBeGreaterThan(0);
+      expect(reports.at(-1)).toEqual({ spentUsd: expect.closeTo(reserved, 12), inFlightUsd: 0 });
+      expect(trace.totalCost).toBeCloseTo(reserved, 12);
+      expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(reserved, 12);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('is not charged on the tool-loop path when the cancel lands while a tool runs, with no model call in flight', async () => {
+    const db = buildTestDb();
+    try {
+      const reports: AttemptSpend[] = [];
+      const controller = new AbortController();
+      const usage = { inputTokens: 200, outputTokens: 20 };
+      const model = new LookupOnceModel(usage);
+      const lookup = buildTool('lookup', () => {
+        controller.abort();
+        return 'ok';
+      });
+      const { registry, authorizer } = buildToolRegistry([lookup]);
+      const { executor } = buildExecutorHarness({ modelFactory: () => model, costCap: wideCaps(db) });
+      const manifest = buildManifest([withTool(buildSubCapability('n1'), 'lookup')]);
+      const trace = await executor.execute('hash', manifest, {
+        executionId: 'run-tool-cut', inputs: { input: 'x' }, organizationId: HARNESS_ORG, signal: controller.signal,
+        toolRegistry: registry, toolAuthorizer: authorizer, onSpend: (spend) => reports.push(spend),
+      });
+
+      const metered = computeCostUsd('claude-haiku-5-5', usage) ?? 0;
+      expect(metered).toBeGreaterThan(0);
+      expect(lookup.calls).toHaveLength(1);
+      expect(model.calls).toBe(1);
+      expect(trace.status).toBe('cancelled');
+      expect(reports[0]?.inFlightUsd).toBeGreaterThan(metered);
+      expect(reports.at(-1)).toEqual({ spentUsd: expect.closeTo(metered, 12), inFlightUsd: 0 });
+      expect(trace.totalCost).toBeCloseTo(metered, 12);
+      expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(metered, 12);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('a run that fails while other nodes are still running', () => {
+  it('stops them and rejects only once each has settled its spend, so its last report covers every node', async () => {
+    const db = buildTestDb();
+    try {
+      const reports: AttemptSpend[] = [];
+      let slowStopped = false;
+      const adapter: ModelAdapter = {
+        provider: '*',
+        invoke: async (request) => {
+          if (request.input.includes('fast')) throw new Error('provider rejected the request');
+          // In flight until the run stops it, or long after the run has failed.
+          await Promise.race([untilAborted(request.signal), sleep(300)]);
+          slowStopped = request.signal?.aborted ?? false;
+          // Letting go of a request takes the provider client a moment.
+          await sleep(20);
+          throw new Error('aborted');
+        },
+      };
+      const { executor, hub } = buildExecutorHarness({ modelAdapter: adapter, costCap: wideCaps(db) });
+      // A listener that breaks on a node's failure makes the executor itself throw.
+      hub.subscribe(HARNESS_ORG, {
+        id: 'broken',
+        send: (event) => {
+          if ((event.data as { kind?: string }).kind === 'node_failed') throw new Error('listener broke');
+        },
+        close: () => undefined,
+      });
+      // Each node's instructions name it, so the adapter can tell their calls apart.
+      const named = (id: string) => {
+        const base = buildSubCapability(id);
+        return { ...base, manifest: { ...base.manifest, prompt: { ...base.manifest.prompt, systemPrompt: id } } };
+      };
+      const slow = named('slow');
+      const fast = named('fast');
+      const manifest = buildManifest([slow, fast], [], { runtime: { ...buildManifest([]).runtime, concurrencyLimit: 2 } });
+      let reportsAtReject = -1;
+      const run = executor.execute('hash', manifest, { executionId: 'run-halt', inputs: { input: 'x' }, organizationId: HARNESS_ORG, onSpend: (spend) => reports.push(spend) })
+        .catch((error: unknown) => {
+          reportsAtReject = reports.length;
+          throw error;
+        });
+
+      await expect(run).rejects.toThrow('listener broke');
+      expect(slowStopped).toBe(true);
+      const slowReserved = reports[0]?.inFlightUsd ?? 0;
+      expect(slowReserved).toBeGreaterThan(0);
+      // The slow node's cut-off call is in the last report made before the run rejected: nothing is left in flight.
+      expect(reports).toHaveLength(reportsAtReject);
+      expect(reports.at(-1)?.inFlightUsd).toBe(0);
+      expect(reports.at(-1)?.spentUsd).toBeCloseTo(slowReserved, 12);
+      await sleep(350);
+      expect(reports).toHaveLength(reportsAtReject);
+      expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(slowReserved, 12);
     } finally {
       db.close();
     }

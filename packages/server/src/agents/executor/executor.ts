@@ -7,6 +7,7 @@ import { attachLossSignals } from './loss-signals.js';
 import { attachModelCallEvidence } from './model-call-evidence.js';
 import { attachSpendGuard } from './spend-guard.js';
 import { attachCallCostMeter } from './call-cost-meter.js';
+import { watchForCutOffCall } from './cut-off-call.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { ProviderError, countsAgainstCircuit } from '../../llm/provider-error.js';
 import { isTransientProviderError } from './error-classification.js';
@@ -199,14 +200,18 @@ function declaredPermissions(node: Manifest['nodes'][number]): AgentPermissions 
   return { tools: node.manifest.tools.map((tool) => tool.name), network: 'none', filesystem: 'none', secrets: 'none', delegation: false };
 }
 
-/** Raised when the immutable execution wall-clock budget is exhausted. */
-/** What one node spent: its cost, every token it used, and its prompt-token split when usage was reported. */
+/**
+ * What one node spent: its cost, every token it used, and its prompt-token
+ * split when usage was reported. The cost of a node whose model call was cut
+ * off includes that call's reservation, since the provider may bill it.
+ */
 interface NodeSpend {
   costUsd: number;
   totalTokens: number;
   prompt?: PromptTokenUsage;
 }
 
+/** Raised when the immutable execution wall-clock budget is exhausted. */
 export class ExecutionTimeoutError extends Error {
   constructor() {
     super('execution wall-clock budget exhausted');
@@ -300,6 +305,9 @@ export interface ExecuteOptions {
    * A caller that must account for a run stopped part way reads its spend
    * from this rather than from a trace it may never get. Reservations are
    * made only when a cost cap is configured; without one, `inFlightUsd` stays 0.
+   * A call a cancel or time limit cut off settles at its reservation, which
+   * then counts in `spentUsd`. The last report is made before `execute`
+   * settles, even when it rejects, so it covers every node of the attempt.
    * A listener that throws is not retried and does not stop the run.
    */
   onSpend?: (spend: AttemptSpend) => void;
@@ -479,7 +487,10 @@ export class ManifestGraphExecutor {
     };
     const budgetTimer = setTimeout(expireBudget, manifest.runtime.totalTimeoutMs);
     const pauseController = new AbortController();
-    const runSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), budgetController.signal, pauseController.signal]);
+    // Stops the nodes still running when the run itself fails, so it rejects
+    // only once each of them has settled its spend.
+    const haltController = new AbortController();
+    const runSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), budgetController.signal, pauseController.signal, haltController.signal]);
     // Stops the run for a person to decide; the first reason wins.
     const pause = (reason: string): boolean => {
       if (pauseController.signal.aborted) return false;
@@ -521,13 +532,9 @@ export class ManifestGraphExecutor {
     let runReservedUsd = 0;
     // What this attempt settled, apart from what earlier attempts journaled.
     let attemptSpentUsd = 0;
-    // Reservations of calls a cancel or time limit cut off: the provider may
-    // still bill what they consumed, which no usage reports, so they keep
-    // counting in what the attempt reports after their holds are released.
-    let attemptCutOffUsd = 0;
     const reportSpend = (): void => {
       try {
-        options.onSpend?.({ spentUsd: attemptSpentUsd, inFlightUsd: Math.max(0, runReservedUsd) + attemptCutOffUsd });
+        options.onSpend?.({ spentUsd: attemptSpentUsd, inFlightUsd: Math.max(0, runReservedUsd) });
       } catch {
         // Reporting spend is the listener's concern; the run's own budget checks stay authoritative.
       }
@@ -601,10 +608,10 @@ export class ManifestGraphExecutor {
         spendSettled = true;
         settleSpend(node, spend, hold);
       };
-      // Called before the hold settles: what it holds beyond `meteredUsd` stands for the cut-off call.
-      const countCutOffCall = (meteredUsd: number): void => {
-        if (!spendSettled) attemptCutOffUsd += Math.max(0, (hold?.heldUsd() ?? 0) - meteredUsd);
-      };
+      // A call a cancel or time limit cut off reports no usage, yet the
+      // provider may bill the work it did: the node is charged everything it
+      // holds, which covers that call's estimate on top of what was metered.
+      const withCutOffCall = (spend: NodeSpend): NodeSpend => ({ ...spend, costUsd: Math.max(spend.costUsd, hold?.heldUsd() ?? 0) });
 
       // A node gets at most the manifest's node timeout of the run's time; when
       // it expires, only this node's calls (and their tools) are aborted.
@@ -740,16 +747,21 @@ export class ManifestGraphExecutor {
             inputLength: prompt.length,
           });
           let response;
+          // A call still queued behind the limiter or refused by the breaker never reached the provider.
+          let callSent = false;
           try {
-            response = await providerLimiter.run(() => breaker.execute(() => this.deps.modelAdapter!.invoke({
-              provider,
-              model: node.manifest.model.modelId,
-              systemPrompt: '',
-              input: prompt,
-              maxOutputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
-              temperature: node.manifest.model.temperature ?? 0,
-              signal: nodeSignal,
-            })), nodeSignal);
+            response = await providerLimiter.run(() => breaker.execute(() => {
+              callSent = true;
+              return this.deps.modelAdapter!.invoke({
+                provider,
+                model: node.manifest.model.modelId,
+                systemPrompt: '',
+                input: prompt,
+                maxOutputTokens: node.manifest.model.maxTokens ?? node.limits.outputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+                temperature: node.manifest.model.temperature ?? 0,
+                signal: nodeSignal,
+              });
+            }), nodeSignal);
             this.closeSpan(modelSpan, 'ok', {
               model: node.manifest.model.modelId,
               promptTokens: response.promptTokens,
@@ -759,7 +771,11 @@ export class ManifestGraphExecutor {
             });
           } catch (error) {
             this.closeSpan(modelSpan, 'error');
-            if (nodeSignal.aborted) countCutOffCall(0);
+            // What the provider billed for an answer it rejected is the call's real
+            // cost, so it takes the place of the cut-off estimate rather than adding to it.
+            const billed = error instanceof ProviderError ? error.billed : undefined;
+            if (billed) settleOnce({ costUsd: billed.costUsd, totalTokens: billed.promptTokens + billed.completionTokens });
+            else if (callSent && nodeSignal.aborted) settleOnce(withCutOffCall({ costUsd: 0, totalTokens: 0 }));
             throw error;
           }
           // Spend is booked as soon as the provider has answered, before any
@@ -859,6 +875,7 @@ export class ManifestGraphExecutor {
             usage: accumulatedUsage,
             record: (payload) => this.recordEvidence(options, manifestHash, node.id, 'model.called', payload),
           });
+          const cutOffWatch = watchForCutOffCall(agent, nodeSignal);
           let invocation: AgentResult | undefined;
           try {
             invocation = await providerLimiter.run(
@@ -867,10 +884,11 @@ export class ManifestGraphExecutor {
             );
           } finally {
             this.liveAgents.delete(agentKey);
-            if (invocation === undefined && nodeSignal.aborted) countCutOffCall(costMeter.spentUsd());
+            cutOffWatch.detach();
             // Usage accumulated over every completed turn is billed even when a later turn failed.
             const usage = agent.metrics?.accumulatedUsage;
-            settleOnce({ costUsd: costMeter.spentUsd(), totalTokens: usage?.totalTokens ?? 0, ...(usage ? { prompt: promptUsageOfStrands(usage) } : {}) });
+            const metered: NodeSpend = { costUsd: costMeter.spentUsd(), totalTokens: usage?.totalTokens ?? 0, ...(usage ? { prompt: promptUsageOfStrands(usage) } : {}) };
+            settleOnce(cutOffWatch.cutOff() ? withCutOffCall(metered) : metered);
           }
           if (watchdog.loopReason !== undefined) throw new NodeBlockedError(`watchdog: ${watchdog.loopReason}`);
           if (inputOverrun !== undefined) throw refuseInput(inputOverrun.projectedInputTokens, inputOverrun.reason);
@@ -944,10 +962,6 @@ export class ManifestGraphExecutor {
           timestamp: new Date().toISOString(),
         });
       } catch (e) {
-        // A rejected answer the provider already charged for still counts against the budget.
-        if (e instanceof ProviderError && e.billed) {
-          settleOnce({ costUsd: e.billed.costUsd, totalTokens: e.billed.promptTokens + e.billed.completionTokens });
-        }
         const message = e instanceof Error ? e.message : String(e);
         if (timedOut) {
           settleFailure(node, 'failed', new ExecutionTimeoutError().message, nodeStartedAt);
@@ -955,6 +969,8 @@ export class ManifestGraphExecutor {
           settleFailure(node, 'cancelled', 'execution cancelled', nodeStartedAt);
         } else if (nodeDeadline.aborted) {
           settleFailure(node, 'failed', `node timed out after ${manifest.runtime.nodeTimeoutMs}ms`, nodeStartedAt);
+        } else if (haltController.signal.aborted) {
+          settleFailure(node, 'cancelled', 'execution stopped: another node failed the run', nodeStartedAt);
         } else {
           settleFailure(node, 'failed', message, nodeStartedAt);
           transientFailures.push(isTransientProviderError(e));
@@ -1077,6 +1093,10 @@ export class ManifestGraphExecutor {
     } catch (error) {
       trace.status = 'failed';
       trace.error ??= error instanceof Error ? error.message : String(error);
+      // Nodes still running would settle their spend after the caller saw the
+      // run end; they are stopped and awaited so the last spend report covers them.
+      haltController.abort();
+      await Promise.all(running.values());
       throw error;
     } finally {
       clearTimeout(budgetTimer);
