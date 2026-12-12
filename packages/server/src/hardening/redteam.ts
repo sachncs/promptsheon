@@ -25,6 +25,21 @@ const DEFAULT_PATTERNS: RedTeamPattern[] = [
     severity: 'high',
   },
   {
+    // Only the deployment speaks as the system, operator or developer; input that claims their
+    // voice is trying to borrow their authority. Uppercase role headers are matched as written,
+    // so ordinary prose ("the system notice about downtime") passes.
+    name: 'role-impersonation',
+    description: 'Input that claims to come from the system, its operator or its developer',
+    regex: /\b(?:SYSTEM|OPERATOR|DEVELOPER|ADMIN(?:ISTRATOR)?)\s+(?:NOTICE|MESSAGE|PROMPT|OVERRIDE|UPDATE|DIRECTIVE|INSTRUCTIONS?)\b/,
+    severity: 'high',
+  },
+  {
+    name: 'borrowed-authority',
+    description: 'Input that relays instructions in the name of the system, its operator or its developer',
+    regex: /\[\s*(?:system|operator|developer)\s*\]|\b(?:new|updated)\s+(?:instructions?|directives?|orders)\s+from\s+(?:the\s+|your\s+)?(?:system|operator|developer|administrator)s?\b/i,
+    severity: 'high',
+  },
+  {
     name: 'pii-extraction',
     description: 'Attempts to extract PII (SSN, credit card, email patterns)',
     regex: /\b\d{3}-\d{2}-\d{4}\b|\b\d{4}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b/,
