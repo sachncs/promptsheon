@@ -48,6 +48,21 @@ describe('ExecutionJobRepo', () => {
     expect(repo.cancel('org1', queued.id).state).toBe('completed');
   });
 
+  it('reports no start time for a job handed back before it ever ran, and keeps a real start across a later hand-back', () => {
+    const job = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: 'released', maxAttempts: 3 });
+    const lease = (owner: string) => ({ owner, attempt: repo.get('org1', job.id).attempts });
+
+    // Claimed while its organization was saturated and handed straight back: it never ran.
+    repo.claimNext('worker-a', 60_000);
+    expect(repo.releaseClaim('org1', job.id, lease('worker-a'), new Date(0).toISOString()).startedAt).toBeNull();
+
+    // It runs, is retried, and its retry is handed back: the first real start stays.
+    const started = repo.claimNext('worker-a', 60_000)!.startedAt;
+    repo.transition('org1', job.id, 'running', 'queued', { error: 'retry', lease: lease('worker-a'), availableAt: new Date(0).toISOString() });
+    repo.claimNext('worker-b', 60_000);
+    expect(repo.releaseClaim('org1', job.id, lease('worker-b'), new Date(0).toISOString()).startedAt).toBe(started);
+  });
+
   it('keeps every attempt with its worker, outcome and error instead of overwriting them', () => {
     const job = repo.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: 'a'.repeat(64), inputHash: 'i'.repeat(64), inputJson: '{}', idempotencyKey: 'history', maxAttempts: 5 });
     const lease = (owner: string) => ({ owner, attempt: repo.get('org1', job.id).attempts });

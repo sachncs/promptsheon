@@ -410,11 +410,17 @@ export class ExecutionJobRepo {
     })();
   }
 
-  /** Hands a claimed job back to the queue without counting the attempt. */
+  /**
+   * Hands a claimed job back to the queue without counting the attempt. A
+   * job handed back from its first claim never ran, so it loses the start
+   * time that claim gave it; otherwise its start time would report a run
+   * that did not happen and queue wait would read as zero.
+   */
   releaseClaim(organizationId: string, id: string, lease: ExecutionLease, availableAt: string): ExecutionJob {
     const result = this.db.prepare(`
       UPDATE execution_jobs
-      SET state = 'queued', attempts = MAX(0, attempts - 1), available_at = ?, lease_owner = NULL, lease_expires_at = NULL
+      SET state = 'queued', attempts = MAX(0, attempts - 1), available_at = ?, lease_owner = NULL, lease_expires_at = NULL,
+          started_at = CASE WHEN attempts <= 1 THEN NULL ELSE started_at END
       WHERE organization_id = ? AND id = ? AND state = 'running' AND lease_owner = ? AND attempts = ?
     `).run(availableAt, organizationId, id, lease.owner, lease.attempt);
     if (result.changes === 0) throw new ExecutionLeaseLostError(id);
