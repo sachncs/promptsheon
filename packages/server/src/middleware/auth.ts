@@ -222,9 +222,28 @@ async function findApiKeyCaller(apiKeyRepo: ApiKeyRepo, token: string | undefine
   return typeof caller === 'string' ? undefined : caller;
 }
 
+/**
+ * How stale a key's last-used time may get before a request refreshes it.
+ * Refreshing it on every request made every authenticated read a database
+ * write, which cost a commit per request and failed reads whenever another
+ * process held the write lock.
+ */
+export const LAST_USED_REFRESH_MS = 60_000;
+
 function stampUser(request: FastifyRequest, apiKey: ApiKeyCaller, apiKeyRepo: ApiKeyRepo): void {
   request.userId = apiKey.userId;
   request.userRole = apiKey.role;
   request.principal = { type: 'User', id: apiKey.userId, orgId: apiKey.organizationId, role: apiKey.role };
-  apiKeyRepo.updateLastUsed(apiKey.id);
+  recordKeyUse(request, apiKey, apiKeyRepo);
+}
+
+/** Refreshes the key's last-used time when it is stale; bookkeeping that fails never fails the request. */
+function recordKeyUse(request: FastifyRequest, apiKey: ApiKeyCaller, apiKeyRepo: ApiKeyRepo): void {
+  const lastUsedMs = apiKey.lastUsed === null ? Number.NaN : Date.parse(apiKey.lastUsed);
+  if (Date.now() - lastUsedMs < LAST_USED_REFRESH_MS) return;
+  try {
+    apiKeyRepo.updateLastUsed(apiKey.id);
+  } catch (error) {
+    request.log?.warn({ err: error, apiKeyId: apiKey.id }, 'API key last-used time could not be recorded');
+  }
 }

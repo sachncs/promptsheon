@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { authMiddleware } from '../src/middleware/auth.js';
+import { authMiddleware, LAST_USED_REFRESH_MS } from '../src/middleware/auth.js';
 import type { ApiKey, AppConfig } from '@promptsheon/shared';
 import type { ApiKeyRepo } from '../src/repos/api-key.js';
 
@@ -276,5 +276,38 @@ describe('authMiddleware (issue #45 — X-User-Id bypass fix)', () => {
       expect(mock.code).toBe(200);
       expect(req.userId).toBe('public');
     }
+  });
+  describe('recording when a key was last used', () => {
+    const keyUsedAt = (lastUsed: string | null): ApiKeyLookup => ({ id: 'k1', userId: 'u1', organizationId: 'org-1', role: 'admin', revoked: false, lastUsed });
+    const authenticate = async (repo: ApiKeyRepo): Promise<{ req: FastifyRequest; code: number }> => {
+      const req = makeReq({ authorization: 'Bearer pk_token' });
+      const mock = makeReply();
+      await authMiddleware(baseConfig, repo)(req, mock.reply);
+      return { req, code: mock.code };
+    };
+
+    it('does not write on every request: a key used within the refresh window is left as it is', async () => {
+      const updates: string[] = [];
+      const recent = new Date(Date.now() - LAST_USED_REFRESH_MS / 2).toISOString();
+      await authenticate(makeApiKeyRepo({ find: () => keyUsedAt(recent), updateLastUsed: (id) => updates.push(id) }));
+      expect(updates).toEqual([]);
+    });
+
+    it('refreshes a key never used or last used before the refresh window', async () => {
+      const updates: string[] = [];
+      const stale = new Date(Date.now() - LAST_USED_REFRESH_MS * 2).toISOString();
+      await authenticate(makeApiKeyRepo({ find: () => keyUsedAt(stale), updateLastUsed: (id) => updates.push(id) }));
+      await authenticate(makeApiKeyRepo({ find: () => keyUsedAt(null), updateLastUsed: (id) => updates.push(id) }));
+      expect(updates).toEqual(['k1', 'k1']);
+    });
+
+    it('still authenticates the request when the last-used time cannot be written', async () => {
+      const { req, code } = await authenticate(makeApiKeyRepo({
+        find: () => keyUsedAt(null),
+        updateLastUsed: () => { throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' }); },
+      }));
+      expect(code).toBe(200);
+      expect(req.userId).toBe('u1');
+    });
   });
 });
