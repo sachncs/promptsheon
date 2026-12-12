@@ -33,3 +33,21 @@ export function requireAdmin() {
     }
   };
 }
+
+/**
+ * Builds the check for platform-operator routes: those whose effect spans
+ * every organization, such as rotating the platform-wide vault key. An
+ * organization's admin is an operator only when that organization is the one
+ * named by `operatorOrganizationId` (`PROMPTSHEON_OPERATOR_ORG_ID`); with it
+ * unset no member is. The development system principal, which exists only
+ * while authentication is disabled, acts for the whole platform and is
+ * always an operator.
+ */
+export function platformOperatorCheck(operatorOrganizationId: string | undefined): (request: FastifyRequest) => boolean {
+  return (request) => {
+    if (request.principal?.type === 'System') return true;
+    const ctx = request.orgContext;
+    // An organization id is never undefined, so with no operator organization configured no admin matches.
+    return ctx?.role === 'admin' && ctx.orgId === operatorOrganizationId;
+  };
+}

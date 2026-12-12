@@ -6,6 +6,7 @@ import { buildTestDb } from './helpers/db.js';
 import { auditActions, lockStatementOnce } from './helpers/db-lock.js';
 import { seedTenant, type SeededTenant } from './tenancy-fixtures.js';
 import { AuditChain } from '../src/audit/chain.js';
+import { platformOperatorCheck } from '../src/middleware/admin.js';
 import { rowChangeCounter } from '../src/db/busy.js';
 import { SpendAdmissionScopes } from '../src/hardening/spend-admissions.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
@@ -99,6 +100,8 @@ describe('vault routes', () => {
       kms: vault.kms,
       auditChain: audit,
       adminOnly: () => true,
+      // The tenant's organization operates the platform here, as PROMPTSHEON_OPERATOR_ORG_ID would name it.
+      platformOperator: platformOperatorCheck(tenant.orgId),
     }));
   });
 
@@ -152,7 +155,15 @@ describe('vault routes', () => {
     expect(rotated.statusCode).toBe(200);
     const next = rotated.json<{ key: { fingerprint: string }; reencrypted: number }>();
     expect(next.reencrypted).toBe(1);
-    expect(detailsOf(db, 'vault.key_rotate')).toEqual({ label: 'quarterly', retiredFingerprint: retired, fingerprint: next.key.fingerprint, reencrypted: 1 });
+    expect(detailsOf(db, 'vault.key_rotate')).toEqual({
+      scope: 'platform',
+      operatorOrganizationId: tenant.orgId,
+      label: 'quarterly',
+      retiredFingerprint: retired,
+      fingerprint: next.key.fingerprint,
+      reencrypted: 1,
+      organizations: 1,
+    });
     expect(fingerprints()).toEqual([next.key.fingerprint]);
     expect(vault.resolve(tenant.orgId, 'provider/key')).toBe('kept');
   });

@@ -178,6 +178,11 @@ export interface AppConfig {
     scimBearerToken?: string;
     /** Organization that owns the configured SCIM provisioning token. */
     scimOrganizationId?: string;
+    /**
+     * Organization whose admins operate the platform: only they may read the
+     * platform-wide vault keyring and rotate its key. Unset, no member may.
+     */
+    operatorOrganizationId?: string;
     /** Optional SVID verification key, loaded only at the composition root. */
     svidPublicKeyPem?: string;
   };

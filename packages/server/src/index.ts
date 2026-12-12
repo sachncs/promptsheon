@@ -12,6 +12,7 @@ import { registerErrorHandler, sendFrameworkError } from './routes/error-handler
 import { rowChangeCounter } from './db/busy.js';
 import { authMiddleware } from './middleware/index.js';
 import { orgContextMiddleware, viewerReadOnly } from './middleware/org-context.js';
+import { platformOperatorCheck } from './middleware/admin.js';
 import { SseHub } from './sse/hub.js';
 import { handleShutdownSignals, type ShutdownSignal } from './infrastructure/shutdown-signals.js';
 import { SettingsResolver } from './settings/resolver.js';
@@ -854,6 +855,7 @@ async function main() {
       kms: repos.vault.kms,
       auditChain,
       adminOnly,
+      platformOperator: platformOperatorCheck(config.auth.operatorOrganizationId),
     },
     retentionDeps: { sweeper: retention, auditChain, adminOnly },
     redteamDeps: { redteamRepo: repos.redteam, adminOnly },

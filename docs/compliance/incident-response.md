@@ -31,8 +31,14 @@ private IR-Playbook repo (out of scope for this public artefact).
    If `valid=false`, snapshot the broken row id and stop:
    *do not write* until the forensic review is complete.
 3. **Rotate signing keys + vault keys** for any org whose data
-   is suspected. The Vault KMS abstraction (`/api/vault/rotate`)
-   generates a fresh key and re-encrypts every secret under it.
+   is suspected. Signing keys are per organization; the vault key is
+   one platform-wide key, so its rotation (`POST /api/vault/keys/rotate`)
+   generates a fresh key and re-encrypts every organization's secrets
+   under it. Only a platform operator, an admin of the organization
+   named by `PROMPTSHEON_OPERATOR_ORG_ID`, may rotate it; any other
+   admin gets `403 OPERATOR_ONLY`. The audit entry
+   (`vault.key_rotate`) records `scope: "platform"`, the operator's
+   organization and how many organizations' secrets moved.
 4. **Snapshot the database** for forensic capture — sqlite hot
    backup + WAL snapshot.
 5. **Open the post-mortem doc** (template in `/templates/`),

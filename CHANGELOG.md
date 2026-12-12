@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The `vault.key_rotate` audit entry records `scope: "platform"`, the
+  operator's organization and how many organizations' secrets moved, and the
+  rotate response adds `organizations`. The console's Vault page tells
+  non-operators that the platform operator manages the keyring.
 - `FAULT_ONLY` subset fault runs write their result to
   `<tmpdir>/promptsheon-unpublished/fault.json`, replacing the previous subset
   result, and remove the temp directories earlier subset runs left.
@@ -137,6 +141,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- `PROMPTSHEON_OPERATOR_ORG_ID` names the organization whose admins operate
+  the platform. Unset, no one can list or rotate the vault key while
+  authentication is on.
 - A release evaluation that started afresh keeps its `freshStartReason` on
   its runs (migration 123); the eval run, eval list and capability eval pages
   show it.
@@ -226,6 +233,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Only a platform operator can list or rotate the vault key (`GET
+  /api/vault/keys`, `POST /api/vault/keys/rotate`). The key encrypts every
+  organization's secrets, yet any organization's admin could read the keyring
+  and rotate it, re-encrypting other tenants' secrets; other admins now get
+  `403 OPERATOR_ONLY`.
+- Vault secret, cost and export routes refuse a request with no organization
+  context instead of serving any organization's data. No current request path
+  reached this.
 - A node's tool calls, kept in its checkpoint for a resumed review, are sealed
   with the vault key instead of kept in plain text, and erased once the
   verdict is marked and once the run ends for good (completed, failed,

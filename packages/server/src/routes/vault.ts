@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { OPERATOR_ONLY_ERROR_CODE } from '@promptsheon/shared';
 import type { AuditChain } from '../audit/chain.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import type { VaultKeyringEntry, VaultRepo, Kms } from '../repos/vault.js';
 import type { OrgExportService } from '../repos/vault-extras.js';
 import type { CostRollupRepo } from '../repos/vault-extras.js';
 import type { SearchRepo } from '../repos/search.js';
-import { organizationIdOf } from '../middleware/org-context.js';
+import { assertOrgScope, organizationIdOf } from '../middleware/org-context.js';
 
 const VaultSetSchema = z.object({
   organizationId: z.string(),
@@ -56,19 +57,24 @@ export interface VaultRouteDeps {
   /** Records every vault write, key rotation and purge request in the same transaction as the change. */
   auditChain: AuditChain;
   adminOnly: (request: FastifyRequest) => boolean;
+  /**
+   * Whether the caller operates the platform. The vault keyring is shared by
+   * every organization, so reading it and rotating its key are for platform
+   * operators, never for one organization's admin.
+   */
+  platformOperator: (request: FastifyRequest) => boolean;
 }
 
-function assertOrgScope(
-  request: FastifyRequest,
-  requestedOrgId: string,
-  reply: FastifyReply,
-): boolean {
-  const current = organizationIdOf(request);
-  if (current && current !== requestedOrgId) {
-    void reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
-    return false;
-  }
-  return true;
+/** Refuses a caller who does not operate the platform with 403 `OPERATOR_ONLY`; returns whether it did not. */
+function assertPlatformOperator(deps: VaultRouteDeps, request: FastifyRequest, reply: FastifyReply): boolean {
+  if (deps.platformOperator(request)) return true;
+  void reply.code(403).send({
+    error: {
+      code: OPERATOR_ONLY_ERROR_CODE,
+      message: 'the vault keyring is shared by every organization; only a platform operator (an admin of PROMPTSHEON_OPERATOR_ORG_ID) may read it or rotate its key',
+    },
+  });
+  return false;
 }
 
 function actorOf(request: FastifyRequest): string {
@@ -123,21 +129,18 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
 
   // Keyring
   app.get('/api/vault/keys', async (request, reply) => {
-    if (!deps.adminOnly(request)) {
-      return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'admin only' } });
-    }
+    if (!assertPlatformOperator(deps, request, reply)) return;
     return reply.send(deps.vaultRepo.listKeyring().map(publicKeyringEntry));
   });
 
   app.post('/api/vault/keys/rotate', async (request, reply) => {
-    if (!deps.adminOnly(request)) {
-      return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'admin only' } });
-    }
+    if (!assertPlatformOperator(deps, request, reply)) return;
     const parsed = parseBody(reply, RotateKeySchema, request.body);
     if (!parsed.ok) return;
     const { label } = parsed.data;
     // The new key, the re-encrypted secrets and the audit entry commit together, so a refused
-    // rotation leaves every secret on the key in force and its retry moves them all.
+    // rotation leaves every secret on the key in force and its retry moves them all. The entry
+    // says the rotation spans the platform and which organization's operator ran it.
     const rotation = deps.auditChain.recordChange(
       () => deps.vaultRepo.rotateActiveKey(label, parsed.data.reencrypt !== false),
       (rotated) => rotated
@@ -145,7 +148,15 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
           userId: actorOf(request),
           action: 'vault.key_rotate',
           resource: 'vault_key',
-          details: JSON.stringify({ label, retiredFingerprint: rotated.retiredFingerprint, fingerprint: rotated.key.fingerprint, reencrypted: rotated.reencrypted }),
+          details: JSON.stringify({
+            scope: 'platform',
+            operatorOrganizationId: organizationIdOf(request),
+            label,
+            retiredFingerprint: rotated.retiredFingerprint,
+            fingerprint: rotated.key.fingerprint,
+            reencrypted: rotated.reencrypted,
+            organizations: rotated.organizations,
+          }),
           resourceKind: 'vault_key',
           resourceId: rotated.key.fingerprint,
         }
@@ -154,7 +165,7 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
     if (!rotation) {
       return reply.code(500).send({ error: { code: 'NO_ACTIVE_KEY', message: 'no active encryption key' } });
     }
-    return reply.send({ key: publicKeyringEntry(rotation.key), reencrypted: rotation.reencrypted });
+    return reply.send({ key: publicKeyringEntry(rotation.key), reencrypted: rotation.reencrypted, organizations: rotation.organizations });
   });
 
   // Export + purge

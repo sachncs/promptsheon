@@ -167,9 +167,12 @@ export interface VaultSecretMetadata {
   rotatedAt: string | null;
 }
 
+/** Outcome of rotating the platform-wide vault key; only a platform operator may rotate it. */
 export interface VaultKeyRotation {
   key: VaultKeyringEntry;
   reencrypted: number;
+  /** Organizations whose secrets moved onto the new key. */
+  organizations: number;
 }
 
 export interface SigningKey {
@@ -218,6 +221,8 @@ const VaultSecretMetadataSchema = z.object({
 const VaultKeyRotationSchema = z.object({
   key: VaultKeyringEntrySchema,
   reencrypted: z.number().int().nonnegative(),
+  /** Organizations whose secrets moved: the keyring is platform-wide. */
+  organizations: z.number().int().nonnegative(),
 });
 
 export interface CostRollup {

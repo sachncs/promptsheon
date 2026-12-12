@@ -177,6 +177,7 @@ export function loadConfig(): AppConfig {
       jwtSecret: envString('PROMPTSHEON_JWT_SECRET', ''),
       scimBearerToken: envString('PROMPTSHEON_SCIM_TOKEN', ''),
       scimOrganizationId: process.env['PROMPTSHEON_SCIM_ORG_ID'] || undefined,
+      operatorOrganizationId: process.env['PROMPTSHEON_OPERATOR_ORG_ID'] || undefined,
       svidPublicKeyPem: process.env['PROMPTSHEON_SVID_PUBLIC_KEY_PEM'] || undefined,
     },
     selfEvolve: {

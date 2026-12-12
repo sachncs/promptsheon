@@ -50,6 +50,11 @@
       "import": "./dist/src/http-retry.js",
       "default": "./dist/src/http-retry.js"
     },
+    "./errors": {
+      "types": "./dist/src/errors.d.ts",
+      "import": "./dist/src/errors.js",
+      "default": "./dist/src/errors.js"
+    },
     "./knowledge": {
       "types": "./dist/src/knowledge/index.d.ts",
       "import": "./dist/src/knowledge/index.js",

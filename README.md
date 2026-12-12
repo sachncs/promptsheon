@@ -233,6 +233,7 @@ docker run --rm -p 8080:8080 \
   -e PROMPTSHEON_CORS_ORIGIN="http://localhost:3000" \
   -e PROMPTSHEON_SCIM_TOKEN="$PROMPTSHEON_SCIM_TOKEN" \
   -e PROMPTSHEON_SCIM_ORG_ID="$PROMPTSHEON_SCIM_ORG_ID" \
+  -e PROMPTSHEON_OPERATOR_ORG_ID="$PROMPTSHEON_OPERATOR_ORG_ID" \
   -v "$PWD/.promptsheon:/data" \
   promptsheon:latest
 ```

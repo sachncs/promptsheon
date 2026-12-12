@@ -28,11 +28,16 @@ export interface VaultKeyringEntry {
   rotatedAt: string | null;
 }
 
-/** Outcome of {@link VaultRepo.rotateActiveKey}: the key retired, the key now active and how many secrets moved. */
+/**
+ * Outcome of {@link VaultRepo.rotateActiveKey}: the key retired, the key now
+ * active, how many secrets moved and how many organizations they belong to.
+ * The keyring is platform-wide, so one rotation spans every organization.
+ */
 export interface VaultKeyRotation {
   retiredFingerprint: string;
   key: VaultKeyringEntry;
   reencrypted: number;
+  organizations: number;
 }
 
 interface VaultRow {
@@ -273,7 +278,9 @@ export class VaultRepo {
    * and move nothing, leaving the secrets on the retired key for good. Inside a
    * caller's transaction the whole rotation commits or rolls back with it.
    *
-   * Returns null when no key is active.
+   * The keyring is shared by every organization, so the rotation moves the
+   * secrets of all of them; the outcome counts the organizations whose
+   * secrets moved. Returns null when no key is active.
    *
    * @throws Error when the KMS does not produce a usable key or cannot resolve the retired one.
    */
@@ -283,7 +290,11 @@ export class VaultRepo {
       if (!retired) return null;
       const key = this.rotate(retired.fingerprint, label);
       const reencrypted = reencrypt ? this.reencryptAllFromKey(retired.fingerprint, key.fingerprint) : 0;
-      return { retiredFingerprint: retired.fingerprint, key, reencrypted };
+      // Within this transaction only the re-encrypt can have put a secret on the fresh key.
+      const { organizations } = this.db
+        .prepare('SELECT COUNT(DISTINCT organization_id) AS organizations FROM vault_secrets WHERE fingerprint = ?')
+        .get(key.fingerprint) as { organizations: number };
+      return { retiredFingerprint: retired.fingerprint, key, reencrypted, organizations };
     }).immediate();
   }
 
