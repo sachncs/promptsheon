@@ -187,7 +187,11 @@ Outside this repository:
   or OpenSSL (`export-signing.test.ts`, [evidence.md](evidence.md)); issuing,
   keeping and rotating that key is the operator's; the current and retired
   public keys are served by key id. Console downloads keep the
-  exact bytes and a signature sidecar, so they verify like CLI saves.
+  exact bytes and a signature sidecar, so they verify like CLI saves, and
+  save every page of an evidence export or audit report, one click a page
+  (tier 25). Audit reports are paged by cursor, each page signed with its
+  cursors (`audit-report.test.ts`), and a CLI export that fails partway
+  leaves the previous complete set untouched (`evidence-signing.test.ts`).
   The [migration rollback procedure](migration-rollback.md) has not been
   rehearsed on the target hosting platform.
 

@@ -3749,6 +3749,8 @@ const EvidenceExportSchema = z.object({
   schemaVersion: z.string(),
   organizationId: z.string(),
   exportedAt: z.string(),
+  /** Cursor this page was requested with; absent from servers older than cursor paging. */
+  cursor: z.string().nullable().optional(),
   /** Cursor of the next page; absent from servers older than cursor paging. */
   nextCursor: z.string().nullable().optional(),
   items: z.array(EvidenceRecordSchema),
@@ -3761,8 +3763,8 @@ export const evidenceApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid evidence data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
-  /** One page of the evidence export: the parsed document, and the bytes and signature to save. */
-  export: async (options: { limit?: number; before?: string; eventType?: string; workspaceId?: string } = {}): Promise<{
+  /** One page of the evidence export (the page after `cursor` when given): the parsed document, and the bytes and signature to save. */
+  export: async (options: { limit?: number; before?: string; cursor?: string; eventType?: string; workspaceId?: string } = {}): Promise<{
     document: z.infer<typeof EvidenceExportSchema>;
     download: ExportDownload;
   }> => {
@@ -3857,6 +3859,11 @@ export interface AuditReport {
   organizationId: string;
   range: { from: string | null; to: string | null };
   filters: Record<string, string | number | undefined>;
+  /** Cursor this page was requested with; null for the first page and absent from servers older than paging. */
+  cursor?: string | null | undefined;
+  /** Cursor of the next page; null on the last page and absent from servers older than paging. */
+  nextCursor?: string | null | undefined;
+  /** Entries in this page. */
   entryCount: number;
   chainValid: boolean;
   chainHead: string;
@@ -3872,6 +3879,8 @@ const AuditReportSchema = z.object({
   organizationId: z.string(),
   range: z.object({ from: z.string().nullable(), to: z.string().nullable() }),
   filters: z.record(z.string(), z.union([z.string(), z.number()])),
+  cursor: z.string().nullable().optional(),
+  nextCursor: z.string().nullable().optional(),
   entryCount: z.number().int().nonnegative(),
   chainValid: z.boolean(),
   chainHead: z.string(),
@@ -3892,6 +3901,8 @@ export const auditApi = {
     resource?: string;
     action?: string;
     limit?: number;
+    /** A previous page's `nextCursor`; omit for the first page. */
+    cursor?: string;
   } = {}): Promise<{ report: AuditReport; download: ExportDownload }> => {
     const params: Record<string, string | number> = {};
     if (opts.fromTime) params['fromTime'] = opts.fromTime;
@@ -3900,6 +3911,7 @@ export const auditApi = {
     if (opts.resource) params['resource'] = opts.resource;
     if (opts.action) params['action'] = opts.action;
     if (opts.limit) params['limit'] = opts.limit;
+    if (opts.cursor) params['cursor'] = opts.cursor;
     const response = await client
       .get<ArrayBuffer>('/audit/report', {
         params,

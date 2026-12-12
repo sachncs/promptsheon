@@ -119,4 +119,71 @@ test.describe('tier 25: signed compliance exports saved byte for byte', () => {
     expect(await bytesOf(saved.get('audit-report-org-e2e-2026-12-12.json'))).toBe(served);
     expect(JSON.parse(await bytesOf(saved.get('audit-report-org-e2e-2026-12-12.json.sig')))).toEqual({ algorithm: 'ed25519', keyId: KEY_ID, signature: SIGNATURE });
   });
+
+  test('a multi-page evidence export saves each page with its own signature, and a failed page is retried', async ({ page, baseURL }) => {
+    await signedIn(page, baseURL, 'Tier 25 pages');
+    await page.route('**/api/evidence?*', (route) => route.fulfill({ status: 200, json: { items: [record('e-1', '2026-12-12T10:00:00.000Z')], total: 1, nextCursor: null } }));
+    const pageBody = (n: number, cursor: string | null, nextCursor: string | null) =>
+      `{"schemaVersion":"1.0", "organizationId":"org-e2e","exportedAt":"2026-12-12T10:00:00.000Z","page":${n},"cursor":${JSON.stringify(cursor)},"nextCursor":${JSON.stringify(nextCursor)},"items":[${JSON.stringify(record(`e-${n}`, '2026-12-12T10:00:00.000Z'))}]}`;
+    const requested: Array<string | null> = [];
+    let failPageTwo = true;
+    await page.route('**/api/evidence/export?*', async (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get('cursor');
+      requested.push(cursor);
+      if (cursor === null) return route.fulfill({ status: 200, headers: signedHeaders, body: pageBody(1, null, 'cursor-2') });
+      if (failPageTwo) {
+        failPageTwo = false;
+        return route.fulfill({ status: 500, json: { error: { code: 'INTERNAL', message: 'boom' } } });
+      }
+      return route.fulfill({ status: 200, headers: signedHeaders, body: pageBody(2, 'cursor-2', null) });
+    });
+
+    await page.goto('/app/evidence');
+    const first = await downloads(page, 2, () => page.getByRole('button', { name: 'Export JSON' }).click());
+    expect(await bytesOf(first.get('promptsheon-evidence.json'))).toBe(pageBody(1, null, 'cursor-2'));
+    await expect(page.getByRole('main').getByRole('status')).toContainText('Saved page 1 as promptsheon-evidence.json');
+
+    await page.getByRole('button', { name: 'Download page 2' }).click();
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('Page 2 of the evidence export could not be downloaded; the 1 page(s) already saved are intact.');
+    await expectNoWcagViolations(page, 'the evidence page after a failed export page');
+
+    const second = await downloads(page, 2, () => page.getByRole('button', { name: 'Retry page 2' }).click());
+    expect(await bytesOf(second.get('promptsheon-evidence.page-2.json'))).toBe(pageBody(2, 'cursor-2', null));
+    expect(JSON.parse(await bytesOf(second.get('promptsheon-evidence.page-2.json.sig')))).toEqual({ algorithm: 'ed25519', keyId: KEY_ID, signature: SIGNATURE });
+    await expect(page.getByRole('main').getByRole('status')).toContainText('Evidence export complete: 2 records in 2 pages, the last saved as promptsheon-evidence.page-2.json.');
+    expect(requested).toEqual([null, 'cursor-2', 'cursor-2']);
+  });
+
+  test('a paged audit report steps through its pages and names each download as the CLI does', async ({ page, baseURL }) => {
+    await signedIn(page, baseURL, 'Tier 25 audit pages');
+    const reportPage = (cursor: string | null, nextCursor: string | null, entryId: string) => ({
+      id: `rpt-${entryId}`, generatedAt: '2026-12-12T10:00:00.000Z', generatedBy: 'u-admin', organizationId: 'org-e2e', range: { from: null, to: null },
+      filters: { limit: 1000 }, cursor, nextCursor, entryCount: 1, chainValid: true, chainHead: 'head', chainVerifiedAt: '2026-12-12T10:00:00.000Z',
+      signature: { algorithm: 'sha256', value: 'abc' },
+      entries: [{ id: entryId, timestamp: '2026-12-12T09:00:00.000Z', actor: 'u-admin', action: 'manifest.save', resource: `resource-${entryId}`, details: '{}' }],
+    });
+    const cursors: Array<string | null> = [];
+    await page.route('**/api/audit/report*', (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get('cursor');
+      cursors.push(cursor);
+      const body = cursor === null ? reportPage(null, 'audit-cursor-2', 'a-1') : reportPage('audit-cursor-2', null, 'a-2');
+      return route.fulfill({ status: 200, headers: signedHeaders, body: JSON.stringify(body, null, 1) });
+    });
+
+    await page.goto('/app/audit/reports');
+    await page.getByRole('button', { name: 'Generate report' }).click();
+    await expect(page.getByText('resource-a-1')).toBeVisible();
+    await expect(page.getByText('Page 1 · more pages follow')).toBeVisible();
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByText('resource-a-2')).toBeVisible();
+    await expect(page.getByText('Page 2 · last page')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Next page' })).toHaveCount(0);
+    expect(cursors).toEqual([null, 'audit-cursor-2']);
+
+    const saved = await downloads(page, 2, () => page.getByRole('button', { name: 'Download page 2' }).click());
+    expect([...saved.keys()].sort()).toEqual(['audit-report-org-e2e-2026-12-12.page-2.json', 'audit-report-org-e2e-2026-12-12.page-2.json.sig']);
+    expect(await bytesOf(saved.get('audit-report-org-e2e-2026-12-12.page-2.json'))).toBe(JSON.stringify(reportPage('audit-cursor-2', null, 'a-2'), null, 1));
+    await page.getByRole('button', { name: 'First page' }).click();
+    await expect(page.getByText('resource-a-1')).toBeVisible();
+  });
 });

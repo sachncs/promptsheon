@@ -1,6 +1,6 @@
 import type { ApiClient, RawApiClient, RawResponse } from './output.js';
 import { ApiError, BadArgsError, NotFoundError } from './errors.js';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import { EXPORT_SIGNATURE_HEADER, EXPORT_SIGNATURE_KEY_ID_HEADER, formatSignatureSidecar, parsePublicKeyring, parseSignatureSidecar, verifyDetachedSignature } from './signature.js';
 
@@ -337,12 +337,52 @@ function pagingOf(body: Buffer): { nextCursor: string | null; items: number } {
  * `<page>.sig`, and each verifies independently; joining the pages into one
  * file would leave no signature that covers it. Each signed page names its own
  * cursor and the next page's, so the pages form a chain an auditor can check
- * for a missing page. An unsigned page removes any `.sig` an earlier export
- * left beside it, and pages beyond the last are removed.
+ * for a missing page.
+ *
+ * Pages are first written into a temporary directory beside `file` and moved
+ * into place only after every page has been fetched, so an export that fails
+ * partway leaves the previous complete export untouched rather than mixing new
+ * pages with an older export's later pages. Once the pages are moved, an
+ * unsigned page removes any `.sig` an earlier export left beside it, and pages
+ * beyond the last are removed.
  */
 export async function evidenceExportCommand(client: RawApiClient, file: string): Promise<EvidenceExportResult> {
   if (!file) throw new BadArgsError('evidence export <file> — file is required');
-  const pages: EvidenceExportPage[] = [];
+  // A sibling directory keeps the staging area on the same filesystem, so moving a page into place is a rename.
+  const staging = await mkdtemp(join(dirname(file), `.${basename(file)}.export-`));
+  try {
+    const staged = await fetchExportPages(client, file, staging);
+    const pages: EvidenceExportPage[] = [];
+    for (const page of staged) pages.push(await publishPage(page));
+    await removeStalePages(file, pages.length);
+    const [first] = pages;
+    return {
+      file,
+      signatureFile: first?.signatureFile ?? null,
+      keyId: first?.keyId ?? null,
+      pages,
+      items: pages.reduce((sum, page) => sum + page.items, 0),
+    };
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
+/** A page written to the staging directory, and where it belongs once every page has been fetched. */
+interface StagedPage {
+  /** Final page file beside the export file. */
+  file: string;
+  /** The page's bytes in the staging directory. */
+  stagedFile: string;
+  /** The page's signature sidecar in the staging directory, or null when unsigned. */
+  stagedSignatureFile: string | null;
+  keyId: string | null;
+  items: number;
+}
+
+/** Fetches every page of the export, following the cursor, and writes each into `staging`. */
+async function fetchExportPages(client: RawApiClient, file: string, staging: string): Promise<StagedPage[]> {
+  const pages: StagedPage[] = [];
   const seenCursors = new Set<string>();
   let cursor: string | null = null;
   do {
@@ -351,7 +391,7 @@ export async function evidenceExportCommand(client: RawApiClient, file: string):
     const response = await client.getRaw(`/evidence/export?${query.toString()}`);
     const paging = pagingOf(response.body);
     const pageFile = evidenceExportPageFile(file, pages.length + 1);
-    pages.push(await savePage(pageFile, response, paging.items));
+    pages.push(await stagePage(pageFile, join(staging, basename(pageFile)), response, paging.items));
     cursor = paging.nextCursor;
     if (cursor !== null) {
       // A server that repeats a cursor would page forever.
@@ -359,29 +399,30 @@ export async function evidenceExportCommand(client: RawApiClient, file: string):
       seenCursors.add(cursor);
     }
   } while (cursor !== null);
-  await removeStalePages(file, pages.length);
-  const [first] = pages;
-  return {
-    file,
-    signatureFile: first?.signatureFile ?? null,
-    keyId: first?.keyId ?? null,
-    pages,
-    items: pages.reduce((sum, page) => sum + page.items, 0),
-  };
+  return pages;
 }
 
-async function savePage(file: string, response: RawResponse, items: number): Promise<EvidenceExportPage> {
+async function stagePage(file: string, stagedFile: string, response: RawResponse, items: number): Promise<StagedPage> {
+  await writeFile(stagedFile, response.body);
   const signature = response.headers.get(EXPORT_SIGNATURE_HEADER);
-  const signatureFile = `${file}.sig`;
-  await writeFile(file, response.body);
-  if (signature === null) {
+  if (signature === null) return { file, stagedFile, stagedSignatureFile: null, keyId: null, items };
+  const keyId = response.headers.get(EXPORT_SIGNATURE_KEY_ID_HEADER);
+  const stagedSignatureFile = `${stagedFile}.sig`;
+  await writeFile(stagedSignatureFile, formatSignatureSidecar(signature, keyId), 'utf8');
+  return { file, stagedFile, stagedSignatureFile, keyId, items };
+}
+
+/** Moves a staged page (and its signature) into place beside the export file. */
+async function publishPage(page: StagedPage): Promise<EvidenceExportPage> {
+  const signatureFile = `${page.file}.sig`;
+  await rename(page.stagedFile, page.file);
+  if (page.stagedSignatureFile === null) {
     // A signature left by an earlier signed export would sit beside an unsigned file it does not cover.
     await rm(signatureFile, { force: true });
-    return { file, signatureFile: null, keyId: null, items };
+    return { file: page.file, signatureFile: null, keyId: null, items: page.items };
   }
-  const keyId = response.headers.get(EXPORT_SIGNATURE_KEY_ID_HEADER);
-  await writeFile(signatureFile, formatSignatureSidecar(signature, keyId), 'utf8');
-  return { file, signatureFile, keyId, items };
+  await rename(page.stagedSignatureFile, signatureFile);
+  return { file: page.file, signatureFile, keyId: page.keyId, items: page.items };
 }
 
 /** Fetches the public key that verifies this deployment's newly signed exports. */

@@ -69,6 +69,48 @@ export class AuditIngestError extends Error {
   }
 }
 
+/** Largest page of audit entries {@link AuditChain.pageForOrganization} returns. */
+export const AUDIT_REPORT_PAGE_MAX = 1000;
+
+/** Selection and position of one page of an organization's audit entries. */
+export interface AuditPageFilter {
+  /** Page size; clamped to 1..{@link AUDIT_REPORT_PAGE_MAX}. */
+  limit: number;
+  /** Position after which the page starts, from {@link decodeAuditCursor}; omit for the first page. */
+  cursor?: number;
+  actor?: string;
+  resource?: string;
+  action?: string;
+  /** Inclusive lower bound on the entry timestamp, compared as text. */
+  fromTime?: string;
+  /** Inclusive upper bound on the entry timestamp, compared as text. */
+  toTime?: string;
+}
+
+/** One page of audit entries and the opaque cursor of the next page, or null when this is the last. */
+export interface AuditPage {
+  entries: AuditEntry[];
+  nextCursor: string | null;
+}
+
+/** Encodes the position just after the entry at chain position `position` as an opaque, URL-safe cursor. */
+export function encodeAuditCursor(position: number): string {
+  return Buffer.from(JSON.stringify(['audit', position]), 'utf8').toString('base64url');
+}
+
+/** Decodes a cursor from {@link encodeAuditCursor} into its chain position, or returns null when it is not one. */
+export function decodeAuditCursor(cursor: string): number | null {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(decoded) || decoded.length !== 2 || decoded[0] !== 'audit') return null;
+  const position: unknown = decoded[1];
+  return typeof position === 'number' && Number.isSafeInteger(position) && position > 0 ? position : null;
+}
+
 /**
  * Append-only audit log in which every entry commits to the hash of its predecessor, so any edit or
  * deletion breaks verification. Supports append, verification, per-organization reads and ingestion
@@ -201,6 +243,65 @@ export class AuditChain {
          ORDER BY ae.rowid ASC`,
       )
       .all(organizationId) as AuditEntry[];
+  }
+
+  /**
+   * One page of an organization's audit entries in chain (append) order, selected by
+   * `filter`, starting after `filter.cursor`. The page holds at most
+   * {@link AUDIT_REPORT_PAGE_MAX} entries; `nextCursor` is null on the last page.
+   */
+  pageForOrganization(organizationId: string, filter: AuditPageFilter): AuditPage {
+    const limit = Math.min(Math.max(1, Math.trunc(filter.limit)), AUDIT_REPORT_PAGE_MAX);
+    const clauses = ['u.org_id = ?', 'ae.rowid > ?'];
+    const params: Array<string | number> = [organizationId, filter.cursor ?? 0];
+    if (filter.actor !== undefined) { clauses.push('ae.user_id = ?'); params.push(filter.actor); }
+    if (filter.resource !== undefined) { clauses.push('ae.resource = ?'); params.push(filter.resource); }
+    if (filter.action !== undefined) { clauses.push('ae.action = ?'); params.push(filter.action); }
+    if (filter.fromTime !== undefined) { clauses.push('ae.timestamp >= ?'); params.push(filter.fromTime); }
+    if (filter.toTime !== undefined) { clauses.push('ae.timestamp <= ?'); params.push(filter.toTime); }
+    // One row past the page tells whether another page follows without a count query.
+    const rows = this.db
+      .prepare(
+        `SELECT ae.rowid AS position,
+                ae.id,
+                ae.user_id AS userId,
+                ae.action,
+                ae.resource,
+                ae.details,
+                ae.timestamp,
+                ae.previous_hash AS previousHash,
+                ae.entry_hash AS entryHash,
+                ae.timestamp_str AS timestampStr,
+                ae.resource_kind AS resourceKind,
+                ae.resource_id AS resourceId
+         FROM audit_entries ae
+         JOIN users u ON u.id = ae.user_id
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY ae.rowid ASC
+         LIMIT ?`,
+      )
+      .all(...params, limit + 1) as Array<AuditEntry & { position: number }>;
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return {
+      entries: page.map(({ position: _position, ...entry }) => entry),
+      nextCursor: rows.length > limit && last ? encodeAuditCursor(last.position) : null,
+    };
+  }
+
+  /** Hash of the newest audit entry authored in `organizationId`, or '' when it has none. */
+  headForOrganization(organizationId: string): string {
+    const row = this.db
+      .prepare(
+        `SELECT ae.entry_hash AS entryHash
+         FROM audit_entries ae
+         JOIN users u ON u.id = ae.user_id
+         WHERE u.org_id = ?
+         ORDER BY ae.rowid DESC
+         LIMIT 1`,
+      )
+      .get(organizationId) as { entryHash: string } | undefined;
+    return row?.entryHash ?? '';
   }
 
   getChainState(): { lastHash: string; lastRowid: number } {

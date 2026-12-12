@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, Download, FileText, ShieldCheck, XCircle } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
 import { auditApi } from '@/lib/api';
-import { saveExportDownload } from '@/lib/export-download';
+import { exportPageFileName, saveExportDownload } from '@/lib/export-download';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { Field, FieldGroup } from '@/components/brand/field';
@@ -26,9 +26,12 @@ export default function AuditReportsPage() {
   const [fromTime, setFromTime] = useState('');
   const [toTime, setToTime] = useState('');
   const [submitted, setSubmitted] = useState<null | { actor: string; resource: string; action: string; fromTime: string; toTime: string }>(null);
+  // The page on screen: its number, and the cursor it was requested with (null for the first page).
+  // Each page is a separately signed report, downloaded on its own; pages chain by cursor.
+  const [page, setPage] = useState<{ number: number; cursor: string | null }>({ number: 1, cursor: null });
 
   const report = useQuery({
-    queryKey: ['audit-report', submitted],
+    queryKey: ['audit-report', submitted, page.cursor],
     queryFn: () => {
       if (!submitted) throw new Error('no submission');
       const opts: Parameters<typeof auditApi.report>[0] = {};
@@ -37,18 +40,21 @@ export default function AuditReportsPage() {
       if (submitted.action) opts.action = submitted.action;
       if (submitted.fromTime) opts.fromTime = submitted.fromTime;
       if (submitted.toTime) opts.toTime = submitted.toTime;
+      if (page.cursor) opts.cursor = page.cursor;
       return auditApi.report(opts);
     },
     enabled: Boolean(session && submitted !== null),
   });
 
   const reportData = report.data?.report;
+  const nextCursor = reportData?.nextCursor ?? null;
+  const pageCaption = page.number > 1 || nextCursor ? `Page ${page.number}${nextCursor ? ' · more pages follow' : ' · last page'}` : null;
 
   const downloadJson = () => {
     if (!report.data) return;
     const { report: generated, download } = report.data;
     // Save the bytes as served so the detached signature in the .sig file still verifies.
-    saveExportDownload(download, `audit-report-${generated.organizationId}-${generated.generatedAt.slice(0, 10)}.json`);
+    saveExportDownload(download, exportPageFileName(`audit-report-${generated.organizationId}-${generated.generatedAt.slice(0, 10)}.json`, page.number));
   };
 
   const printToPdf = () => {
@@ -81,7 +87,7 @@ export default function AuditReportsPage() {
               </Button>
               <Button size="sm" onClick={downloadJson}>
                 <Download className="mr-1.5 h-3.5 w-3.5" />
-                Download signed JSON
+                {pageCaption ? `Download page ${page.number}` : 'Download signed JSON'}
               </Button>
             </div>
           ) : undefined
@@ -120,7 +126,10 @@ export default function AuditReportsPage() {
             </div>
           </FieldGroup>
           <div className="mt-3">
-            <Button onClick={() => setSubmitted({ actor, resource, action, fromTime, toTime })}>
+            <Button onClick={() => {
+              setPage({ number: 1, cursor: null });
+              setSubmitted({ actor, resource, action, fromTime, toTime });
+            }}>
               Generate report
             </Button>
           </div>
@@ -133,7 +142,7 @@ export default function AuditReportsPage() {
         <Surface padded={false}>
           <SurfaceHeader
             className="px-5 pt-5"
-            title={`${reportData.entryCount} entries · ${reportData.organizationId}`}
+            title={`${reportData.entryCount} entries${pageCaption ? ` · ${pageCaption}` : ''} · ${reportData.organizationId}`}
             description={`Generated ${new Date(reportData.generatedAt).toLocaleString()}${reportData.generatedBy ? ` by ${reportData.generatedBy}` : ''}`}
             actions={
               <div className="flex items-center gap-2">
@@ -171,6 +180,25 @@ export default function AuditReportsPage() {
                 )}
               </div>
             </div>
+            {pageCaption ? (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-border-subtle p-3 text-xs text-text-default">
+                <span>
+                  {nextCursor
+                    ? 'This range holds more entries than one page. Each page is a separately signed report naming its own cursor and the next one; download each page to keep the full range.'
+                    : `This is the last page of the range (${page.number} pages).`}
+                </span>
+                {page.number > 1 ? (
+                  <Button size="sm" variant="ghost" onClick={() => setPage({ number: 1, cursor: null })}>
+                    First page
+                  </Button>
+                ) : null}
+                {nextCursor ? (
+                  <Button size="sm" variant="outline" onClick={() => setPage({ number: page.number + 1, cursor: nextCursor })}>
+                    Next page
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             {reportData.chainValid ? (
               <div className="flex items-start gap-2 rounded-md bg-success/5 p-3 text-xs text-text-default">
                 <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-success" aria-hidden="true" />

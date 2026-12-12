@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { AuditChain } from '../audit/chain.js';
+import { AUDIT_REPORT_PAGE_MAX, decodeAuditCursor, encodeAuditCursor, type AuditChain, type AuditPageFilter } from '../audit/chain.js';
 import { parseQuery } from './validate.js';
 import { organizationIdOf } from '../middleware/org-context.js';
 import { sendSignedJson, type ExportSigner } from '../audit/export-signer.js';
@@ -12,8 +12,34 @@ const ReportQuerySchema = z.object({
   actor: z.string().min(1).max(120).optional(),
   resource: z.string().min(1).max(120).optional(),
   action: z.string().min(1).max(80).optional(),
-  limit: z.coerce.number().int().min(1).max(10000).default(1000),
+  /**
+   * Page size. Values up to 10000 are accepted, as before paging, but a page
+   * holds at most {@link AUDIT_REPORT_PAGE_MAX} entries; the rest follow by cursor.
+   */
+  limit: z.coerce.number().int().min(1).max(10000).default(AUDIT_REPORT_PAGE_MAX),
+  /** Opaque position from a previous page's `nextCursor`; omit for the first page. */
+  cursor: z.string().min(1).max(1024).transform((value, context) => {
+    const position = decodeAuditCursor(value);
+    if (position === null) {
+      context.addIssue({ code: 'custom', message: 'cursor is not a cursor this server returned' });
+      return z.NEVER;
+    }
+    return position;
+  }).optional(),
 });
+type ReportQuery = z.infer<typeof ReportQuerySchema>;
+
+function pageFilterOf(query: ReportQuery): AuditPageFilter {
+  return {
+    limit: Math.min(query.limit, AUDIT_REPORT_PAGE_MAX),
+    ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+    ...(query.actor !== undefined ? { actor: query.actor } : {}),
+    ...(query.resource !== undefined ? { resource: query.resource } : {}),
+    ...(query.action !== undefined ? { action: query.action } : {}),
+    ...(query.fromTime !== undefined ? { fromTime: query.fromTime } : {}),
+    ...(query.toTime !== undefined ? { toTime: query.toTime } : {}),
+  };
+}
 
 interface AuditReportEntry {
   id: string;
@@ -31,6 +57,11 @@ interface AuditReport {
   organizationId: string;
   range: { from: string | null; to: string | null };
   filters: Record<string, string | number | undefined>;
+  /** The cursor this page was requested with, or null for the first page. */
+  cursor: string | null;
+  /** The cursor of the next page, or null when this is the last. */
+  nextCursor: string | null;
+  /** Entries in this page. */
   entryCount: number;
   chainValid: boolean;
   chainHead: string;
@@ -57,6 +88,12 @@ interface AuditReport {
  * over the exact body bytes (see `audit/export-signer.ts`), which only
  * the key holder can produce.
  *
+ * A large range is paged: each page holds at most `AUDIT_REPORT_PAGE_MAX`
+ * entries in chain order and is signed on its own. Each page names the cursor
+ * it was requested with and the next page's cursor inside its signed body, so
+ * the pages form a chain in which a dropped or reordered page is detectable.
+ * A caller that sends no cursor gets the first page, as before paging.
+ *
  * PDF export is intentionally not done server-side. Auditors
  * prefer signed JSON over PDF — easier to diff, easier to ingest
  * into their own tooling. The frontend offers a "print to PDF"
@@ -79,20 +116,12 @@ export function registerAuditReportRoutes(
     const data = parsed.data;
     const from = data.fromTime ?? null;
     const to = data.toTime ?? null;
-    const limit = data.limit;
+    const filter = pageFilterOf(data);
 
     const verification = deps.auditChain.verify();
-    const chainRows = deps.auditChain.entriesForOrganization(orgId);
-    const chainHead = chainRows.length > 0 ? chainRows[chainRows.length - 1]?.entryHash ?? '' : '';
-
-    // Apply filters
-    const filtered = chainRows
-      .filter((row) => !data.actor || row.userId === data.actor)
-      .filter((row) => !data.resource || row.resource === data.resource)
-      .filter((row) => !data.action || row.action === data.action)
-      .filter((row) => !from || row.timestamp >= from)
-      .filter((row) => !to || row.timestamp <= to)
-      .slice(0, limit);
+    const chainHead = deps.auditChain.headForOrganization(orgId);
+    const page = deps.auditChain.pageForOrganization(orgId, filter);
+    const filtered = page.entries;
 
     const report: Omit<AuditReport, 'signature'> = {
       id: `report-${Date.now()}-${randomShort()}`,
@@ -104,8 +133,10 @@ export function registerAuditReportRoutes(
         actor: data.actor,
         resource: data.resource,
         action: data.action,
-        limit,
+        limit: filter.limit,
       },
+      cursor: data.cursor === undefined ? null : encodeAuditCursor(data.cursor),
+      nextCursor: page.nextCursor,
       entryCount: filtered.length,
       chainValid: verification.valid,
       chainHead,

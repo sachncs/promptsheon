@@ -21,3 +21,14 @@ export function saveExportDownload(download: ExportDownload, filename: string): 
     saveBlob(new Blob([`${JSON.stringify(download.signature)}\n`], { type: 'application/json' }), `${filename}.sig`);
   }
 }
+
+/**
+ * File name of page `page` (from 1) of a paged export saved as `filename`,
+ * named as the CLI names them: the first page is `filename` itself and later
+ * pages are `<name>.page-<n>.json`, so console and CLI saves line up.
+ */
+export function exportPageFileName(filename: string, page: number): string {
+  if (page <= 1) return filename;
+  const dot = filename.lastIndexOf('.');
+  return dot > 0 ? `${filename.slice(0, dot)}.page-${page}${filename.slice(dot)}` : `${filename}.page-${page}`;
+}

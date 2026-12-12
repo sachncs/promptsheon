@@ -74,8 +74,17 @@ verifies the signature.
 The console's **Export JSON** (Evidence) and **Download signed JSON** (Audit
 reports) buttons save the response bytes unchanged and, when the export is
 signed, the `.sig` file beside them. The browser may ask once to allow the
-second download. The console saves one page of evidence (the newest 500
-records) and says so when older records remain; use the CLI for every page.
+second download. Both save one page per click, named as the CLI names pages
+(`<name>.json`, then `<name>.page-2.json`, ...), each with its own `.sig`.
+When older evidence remains, the Evidence page says how many records and
+pages are saved so far and offers **Download page N**, which continues the
+same export (same filters) from the last page's `nextCursor`; a failed page
+can be retried without losing the pages already saved. The Audit reports page
+shows the page number, says when more pages follow, and offers **Next page**;
+download each page to keep the whole range. One click per page keeps every
+download a user action (browsers block a burst of automatic downloads) and
+does not force thousands of files on a large organization: to save every page
+at once, use `promptsheon evidence export <file>`.
 
 ### Paged evidence exports
 
@@ -95,6 +104,35 @@ check that the chain is complete: page 1 has `cursor: null`, each page's
 `cursor` equals the previous page's `nextCursor`, and the last page has
 `nextCursor: null`. A new export removes `.page-N` files and `.sig` files
 left beside the file by an earlier, longer or signed export.
+
+The CLI writes the pages into a temporary directory beside the file
+(`.<name>.export-XXXXXX`) and moves them into place only after every page
+has arrived. An export that fails partway (a dropped connection, a server
+error, a repeated cursor) removes the temporary directory and leaves the
+previous complete export, every page and `.sig`, exactly as it was.
+
+### Paged audit reports
+
+`GET /api/audit/report` is paged the same way. A page holds at most 1000
+entries, in chain (append) order; `limit` sets a smaller page, and a larger
+`limit` (up to 10000, accepted as before paging) is capped at 1000, with the
+rest on later pages. Each page carries `cursor` (null on the first page) and
+`nextCursor` (null on the last); pass `nextCursor` back as `?cursor=` with the
+same filters for the next page. A request without a cursor gets the first page,
+so existing callers keep working, but must follow `nextCursor` to see a range
+larger than one page. A cursor the server did not issue is refused with 422
+`VALIDATION_ERROR`.
+
+Each page is a complete report on its own: `filters` (actor, resource, action
+and the effective `limit`), `range` (`fromTime`, `toTime`), `cursor`,
+`nextCursor`, `entryCount` (entries in this page), `chainValid` and
+`chainHead` (the organization's newest audit entry hash when the page was
+generated, so a range paged while entries are still being written may show a
+later head on a later page). The `sha256-content-v1` `signature` field and the
+detached Ed25519 signature both cover the whole page, cursors included, so the
+same chain check applies: page 1 has `cursor: null`, each page's `cursor`
+equals the previous page's `nextCursor`, and the last page has
+`nextCursor: null`.
 
 With the CLI:
 

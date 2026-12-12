@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The console's evidence Export JSON saves every page in turn, one click a
+  page, each with its own `.sig`, continuing with the export's original
+  filters; a failed page can be retried without losing those already saved.
+  It used to save only the newest 500 records.
 - The console's evidence and audit report downloads save the exact bytes the
   server sent, with a `<file>.sig` sidecar, so `promptsheon evidence verify`
   checks them. Each export page names its filters inside the signed body, and a
@@ -113,6 +117,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- The audit report (`GET /api/audit/report`) is paged by cursor: at most 1000
+  entries a page in chain order, each page signed, with `cursor` and
+  `nextCursor` inside the signed body so a missing or reordered page shows.
+  A caller sending no cursor gets the first page; a `limit` above 1000 (up to
+  10000 was accepted before) now returns 1000 and a `nextCursor`.
+- The console's Audit reports page steps through a report's pages and
+  downloads each with its `.sig`, named as the CLI names pages.
 - Cost-ledger entries booked from a cut-off model call's reservation are
   marked `estimated` (migration 122). Daily reconciliation keeps the estimated
   share per day (`ledger_estimated_usd`) and counts a bill below the ledger by
@@ -189,6 +200,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A multi-page `promptsheon evidence export` that fails partway no longer
+  leaves new pages beside an earlier, longer export's later pages: pages are
+  written to a temporary folder beside the file and moved into place only
+  after every page arrives.
 - The retention sweep no longer deletes the results, graded trials or
   supplied trials of a run that is still running, or marks it purged; a
   resumed suite run keeps its original start time, so one resumed near the

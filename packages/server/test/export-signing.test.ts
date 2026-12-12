@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { generateKeyPairSync, sign, verify } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -307,6 +307,58 @@ describe('paged evidence export', () => {
     expect(traceWithCursor.statusCode).toBe(422);
     const bad = await app.inject({ method: 'GET', url: '/api/evidence/export?cursor=not-a-cursor' });
     expect(bad.statusCode).toBe(422);
+    await app.close();
+    db.close();
+  });
+});
+
+describe('paged audit report', () => {
+  it('follows nextCursor through the filtered entries, each page signed, content-hashed and chained to the next', async () => {
+    const signer = ExportSigner.fromPrivateKeyPem(keys.privateKeyPem);
+    const { app, db } = await buildApp(signer);
+    // Audit entries belong to their author's organization, so the author must be a member of org-1.
+    db.prepare(`INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES ('u-auditor','org-1','auditor@e.test','Auditor','admin',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).run();
+    const audit = new AuditChain(db);
+    for (let index = 0; index < 6; index += 1) {
+      audit.append({ userId: 'u-auditor', action: index % 2 === 0 ? 'release.activate' : 'manifest.save', resource: 'release', details: `{"index":${index}}`, resourceKind: 'release', resourceId: `r-${index}` });
+    }
+    const seen: string[] = [];
+    const heads = new Set<string>();
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const url: string = `/api/audit/report?limit=2&action=release.activate${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+      const response = await app.inject({ method: 'GET', url });
+      expect(response.statusCode).toBe(200);
+      expect(verifies(response.rawPayload, String(response.headers[EXPORT_SIGNATURE_HEADERS.signature]), keys.publicKeyPem)).toBe(true);
+      const page = response.json() as {
+        cursor: string | null;
+        nextCursor: string | null;
+        filters: Record<string, string | number>;
+        chainHead: string;
+        entryCount: number;
+        entries: Array<{ id: string; action: string }>;
+        signature: { algorithm: string; value: string };
+      };
+      // The requested cursor sits inside the signed body, so a reordered or dropped page breaks the chain.
+      expect(page.cursor).toBe(cursor);
+      expect(page.filters).toEqual({ action: 'release.activate', limit: 2 });
+      expect(page.entryCount).toBe(page.entries.length);
+      expect(page.entries.every((entry) => entry.action === 'release.activate')).toBe(true);
+      const { signature, ...unsigned } = page;
+      expect(signature.value).toBe(createHash('sha256').update(JSON.stringify(unsigned)).digest('hex'));
+      heads.add(page.chainHead);
+      seen.push(...page.entries.map((entry) => entry.id));
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor !== null && pages < 10);
+    // Three matching entries at two per page: two pages, the last one short, and no empty trailing page.
+    expect(pages).toBe(2);
+    expect(seen).toHaveLength(3);
+    const expected = audit.entriesForOrganization('org-1').filter((entry) => entry.action === 'release.activate').map((entry) => entry.id);
+    expect(seen).toEqual(expected);
+    // Every page names the organization's chain head, not the last entry of its own page.
+    expect([...heads]).toEqual([audit.entriesForOrganization('org-1').at(-1)?.entryHash]);
     await app.close();
     db.close();
   });

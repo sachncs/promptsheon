@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Download, FileSearch, Filter } from 'lucide-react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { evidenceApi, type EvidenceRecord, workspaceApi } from '@/lib/api';
-import { saveExportDownload } from '@/lib/export-download';
+import { exportPageFileName, saveExportDownload } from '@/lib/export-download';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -23,6 +23,34 @@ const eventOptions = [
   { value: 'tool.called', label: 'Tool called' },
   { value: 'error.observed', label: 'Error observed' },
 ];
+
+/** Records per export page: the server's largest page, as the CLI requests. */
+const EXPORT_PAGE_SIZE = 500;
+const EXPORT_FILE_NAME = 'promptsheon-evidence.json';
+
+/** The selection an export was started with; every later page of that export uses it. */
+interface ExportFilters {
+  eventType?: string;
+  workspaceId?: string;
+}
+
+/** Where a paged export stands after the last page the user saved. */
+interface ExportProgress {
+  filters: ExportFilters;
+  pagesSaved: number;
+  recordsSaved: number;
+  lastFile: string;
+  /** Cursor of the next page, or null when every page has been saved. */
+  nextCursor: string | null;
+}
+
+/** One export page request: page 1 starts an export, later pages continue it by cursor with its filters. */
+interface ExportPageRequest {
+  filters: ExportFilters;
+  page: number;
+  cursor: string | null;
+  previous: ExportProgress | null;
+}
 
 export default function EvidencePage() {
   const session = useRequireSession();
@@ -47,10 +75,36 @@ export default function EvidencePage() {
     enabled: Boolean(session),
     refetchInterval: 15_000,
   });
+  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
+  // Pages are saved one per click rather than all at once: each download is then a
+  // user gesture (browsers block or prompt for a burst of automatic downloads), a
+  // large organization's thousands of pages are not forced on the user, and a failed
+  // page leaves a clear point to continue from. Each page keeps its own .sig.
   const exportMutation = useMutation({
-    mutationFn: () => evidenceApi.export({ limit: 500, ...(eventType ? { eventType } : {}), ...(workspaceId ? { workspaceId } : {}) }),
-    onSuccess: ({ download }) => saveExportDownload(download, 'promptsheon-evidence.json'),
+    mutationFn: (request: ExportPageRequest) => evidenceApi.export({
+      limit: EXPORT_PAGE_SIZE,
+      ...request.filters,
+      ...(request.cursor ? { cursor: request.cursor } : {}),
+    }),
+    onSuccess: ({ document, download }, request) => {
+      const lastFile = exportPageFileName(EXPORT_FILE_NAME, request.page);
+      saveExportDownload(download, lastFile);
+      setExportProgress({
+        filters: request.filters,
+        pagesSaved: request.page,
+        recordsSaved: (request.previous?.recordsSaved ?? 0) + document.items.length,
+        lastFile,
+        nextCursor: document.nextCursor ?? null,
+      });
+    },
   });
+  const startExport = () => {
+    setExportProgress(null);
+    exportMutation.mutate({ filters: { ...(eventType ? { eventType } : {}), ...(workspaceId ? { workspaceId } : {}) }, page: 1, cursor: null, previous: null });
+  };
+  const continueExport = (progress: ExportProgress) => {
+    exportMutation.mutate({ filters: progress.filters, page: progress.pagesSaved + 1, cursor: progress.nextCursor, previous: progress });
+  };
 
   if (!session) return null;
   if (workspaces.isError) return <QueryError message={workspaces.error} onRetry={() => void workspaces.refetch()} />;
@@ -66,20 +120,43 @@ export default function EvidencePage() {
         title="Evidence"
         subtitle="Immutable, redacted decision records across your organisation. Trace every execution from admission to outcome."
         actions={
-          <Button variant="outline" size="sm" onClick={() => exportMutation.mutate()} disabled={evidence.isPending || exportMutation.isPending}>
+          <Button variant="outline" size="sm" onClick={startExport} disabled={evidence.isPending || exportMutation.isPending}>
             <Download className="mr-1.5 h-3.5 w-3.5" /> {exportMutation.isPending ? 'Exporting…' : 'Export JSON'}
           </Button>
         }
       />
       {exportMutation.isError ? (
-        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          The evidence export could not be generated. Try again.
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          <span>
+            {exportMutation.variables.page === 1
+              ? 'The evidence export could not be generated. Try again.'
+              : `Page ${exportMutation.variables.page} of the evidence export could not be downloaded; the ${exportMutation.variables.page - 1} page(s) already saved are intact.`}
+          </span>
+          {exportMutation.variables.previous ? (
+            <Button variant="outline" size="sm" onClick={() => exportMutation.variables.previous && continueExport(exportMutation.variables.previous)}>
+              Retry page {exportMutation.variables.page}
+            </Button>
+          ) : null}
         </div>
-      ) : exportMutation.isSuccess ? (
-        <div role="status" className="rounded-lg border border-success/30 bg-success/5 px-4 py-3 text-sm text-success">
-          {exportMutation.data.document.nextCursor
-            ? `Downloaded the newest ${exportMutation.data.document.items.length} records; older records remain. Run "promptsheon evidence export <file>" to save every page.`
-            : 'Evidence export downloaded.'}
+      ) : exportProgress ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-success/5 px-4 py-3 text-sm text-success">
+          {exportProgress.nextCursor ? (
+            <>
+              <span>
+                Saved page {exportProgress.pagesSaved} as {exportProgress.lastFile} ({exportProgress.recordsSaved} records so far). Older records remain:
+                download the next page, or run &quot;promptsheon evidence export &lt;file&gt;&quot; to save every page at once. Each page verifies with its own .sig.
+              </span>
+              <Button variant="outline" size="sm" onClick={() => continueExport(exportProgress)} disabled={exportMutation.isPending}>
+                {exportMutation.isPending ? 'Downloading…' : `Download page ${exportProgress.pagesSaved + 1}`}
+              </Button>
+            </>
+          ) : (
+            <span>
+              {exportProgress.pagesSaved === 1
+                ? `Evidence export downloaded: ${exportProgress.recordsSaved} records.`
+                : `Evidence export complete: ${exportProgress.recordsSaved} records in ${exportProgress.pagesSaved} pages, the last saved as ${exportProgress.lastFile}.`}
+            </span>
+          )}
         </div>
       ) : null}
 

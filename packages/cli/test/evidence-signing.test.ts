@@ -159,11 +159,38 @@ describe('multi-page evidence export', () => {
     expect(describeEvidenceExport(result)).toContain('saved 5 evidence records in 3 pages');
   });
 
+  it('leaves the previous complete export untouched when a later export fails partway', async () => {
+    const file = join(dir, 'evidence.json');
+    await writeFile(join(dir, 'key.pem'), publicKeyPem);
+    await evidenceExportCommand(pagedClient([]), file);
+    const before = new Map<string, Buffer>();
+    for (const name of await readdir(dir)) before.set(name, await readFile(join(dir, name)));
+    // A new export whose first two pages arrive, with different content, and whose third request fails.
+    let calls = 0;
+    const failing: RawApiClient = {
+      getRaw: async () => {
+        calls += 1;
+        if (calls === 3) throw new Error('connection reset');
+        const pageBody = Buffer.from(JSON.stringify({ schemaVersion: '1.0', organizationId: 'org-1', nextCursor: `n${calls}`, items: [{ id: `new-${calls}` }] }), 'utf8');
+        return { body: pageBody, headers: new Headers() };
+      },
+    };
+    await expect(evidenceExportCommand(failing, file)).rejects.toThrow(/connection reset/);
+    expect(calls).toBe(3);
+    // Same files, same bytes, and no staging directory left behind.
+    expect((await readdir(dir)).sort()).toEqual([...before.keys()].sort());
+    for (const [name, bytes] of before) expect((await readFile(join(dir, name))).equals(bytes)).toBe(true);
+    for (const page of [1, 2, 3]) {
+      expect((await evidenceVerifyCommand(evidenceExportPageFile(file, page), join(dir, 'key.pem'))).valid).toBe(true);
+    }
+  });
+
   it('stops with an error when the server repeats a cursor instead of paging forever', async () => {
     const looping: RawApiClient = {
       getRaw: async () => ({ body: Buffer.from('{"nextCursor":"same","items":[]}'), headers: new Headers() }),
     };
     await expect(evidenceExportCommand(looping, join(dir, 'evidence.json'))).rejects.toThrow(/repeated a page cursor/);
+    expect(await readdir(dir)).toEqual([]);
   });
 
   it('rejects a page that is not an export document', async () => {
