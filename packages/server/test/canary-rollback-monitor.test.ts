@@ -1,25 +1,83 @@
-import { describe, expect, it, vi } from 'vitest';
-import { CanaryRollbackMonitor } from '../src/scheduler/canary-rollback-monitor.js';
-import type { CanaryRollbackService } from '../src/application/canary-rollback-service.js';
-import type { ReleaseRepo } from '../src/repos/release.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type Database from 'better-sqlite3';
+import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
+import { CanaryRollbackService } from '../src/application/canary-rollback-service.js';
+import { AuditChain } from '../src/audit/chain.js';
+import { DecisionStore } from '../src/repos/decisions.js';
+import { EvalRepo } from '../src/repos/eval.js';
+import { ReleaseRepo } from '../src/repos/release.js';
+import { CANARY_MONITOR_ACTOR, CANARY_ROLLED_BACK_ACTION, CanaryRollbackMonitor } from '../src/scheduler/canary-rollback-monitor.js';
+import { seedCapability, seedEvalRun, seedRelease } from './application/release-fixtures.js';
+import { buildTestDb } from './helpers/db.js';
+
+const ORG = 'org-1';
+const CAP = 'cap-1';
 
 describe('CanaryRollbackMonitor', () => {
+  let db: Database.Database;
+  let releases: ReleaseRepo;
+  let store: DecisionStore;
+  let governor: AutonomyGovernor;
+  let datasetId: string;
+  const logger = { info: vi.fn(), error: vi.fn() };
+
+  beforeEach(() => {
+    db = buildTestDb();
+    releases = new ReleaseRepo(db);
+    store = new DecisionStore(db);
+    governor = new AutonomyGovernor({ store, audit: new AuditChain(db, false) });
+    datasetId = seedCapability(db, ORG, CAP).datasetId;
+  });
+  afterEach(() => db.close());
+
+  function monitor(rollback: CanaryRollbackService = new CanaryRollbackService(releases, new EvalRepo(db), new AuditChain(db, false))): CanaryRollbackMonitor {
+    return new CanaryRollbackMonitor(releases, rollback, logger, governor);
+  }
+
+  it('records each rollback it makes as a settled platform decision with its evidence', async () => {
+    const stable = seedRelease(releases, CAP, 1, 'active');
+    const canary = seedRelease(releases, CAP, 2, 'canary');
+    seedEvalRun(db, { id: 'eval-1', releaseId: canary.id, datasetId, status: 'failed', score: 0.2, startedAt: '2026-02-01T00:00:00Z' });
+
+    await monitor().poll();
+
+    expect(releases.findById(canary.id)?.status).toBe('rolled_back');
+    expect(store.list(ORG, { subjectKind: 'release', subjectId: canary.id, limit: 5 })).toEqual([expect.objectContaining({
+      actorKind: 'platform',
+      actorId: CANARY_MONITOR_ACTOR,
+      action: CANARY_ROLLED_BACK_ACTION,
+      reason: 'evaluation quality regression exceeded the configured floor',
+      evidence: { evaluationId: 'eval-1', outcome: { status: 'rolled-back', restoredReleaseId: stable.id } },
+    })]);
+  });
+
+  it('records nothing for a canary it leaves alone', async () => {
+    seedRelease(releases, CAP, 1, 'active');
+    const canary = seedRelease(releases, CAP, 2, 'canary');
+    seedEvalRun(db, { id: 'eval-1', releaseId: canary.id, datasetId, status: 'passed', score: 0.95, startedAt: '2026-02-01T00:00:00Z' });
+
+    await monitor().poll();
+
+    expect(releases.findById(canary.id)?.status).toBe('canary');
+    expect(store.list(ORG, { limit: 5 })).toEqual([]);
+  });
+
   it('keeps assessing the remaining releases when one assessment throws', async () => {
-    const releases = { listCanaryReleases: () => [
-      { releaseId: 'bad', organizationId: 'o1' },
-      { releaseId: 'good', organizationId: 'o1' },
+    const listed = { listCanaryReleases: () => [
+      { releaseId: 'bad', organizationId: ORG },
+      { releaseId: 'good', organizationId: ORG },
     ] } as unknown as ReleaseRepo;
     const assess = vi.fn((releaseId: string) => {
       if (releaseId === 'bad') throw new Error('boom');
-      return { action: 'rolled_back', releaseId };
+      return { action: 'rolled_back', releaseId, reason: 'regressed' };
     });
-    const logger = { info: vi.fn(), error: vi.fn() };
-    const monitor = new CanaryRollbackMonitor(releases, { assess } as unknown as CanaryRollbackService, logger);
+    const sweeping = new CanaryRollbackMonitor(listed, { assess } as unknown as CanaryRollbackService, logger, governor);
 
-    await monitor.poll();
+    await sweeping.poll();
 
     expect(assess).toHaveBeenCalledTimes(2);
     expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ releaseId: 'bad' }), 'canary assessment failed');
     expect(logger.info).toHaveBeenCalledWith(expect.objectContaining({ releaseId: 'good' }), 'canary release automatically rolled back');
+    expect(store.list(ORG, { subjectKind: 'release', subjectId: 'good', limit: 5 })).toHaveLength(1);
   });
 });

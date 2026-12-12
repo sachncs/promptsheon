@@ -15,7 +15,8 @@ import { EvaluationAgent } from '../src/agents/evaluation/evaluation.js';
 import { computeManifestHashFromJson } from '../src/repos/manifest.js';
 import { ReleaseEvaluationRunner, ReleaseEvaluationMisconfiguredError, type ReleaseCaseScorer } from '../src/application/release-evaluation-runner.js';
 import type { ActualOutput } from '../src/agents/evaluation/evaluation.js';
-import { CanaryRotationService, CANARY_STEP_PERCENT } from '../src/application/canary-rotation-service.js';
+import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
+import { CANARY_ROTATION_ACTIONS, CanaryRotationService, CANARY_STEP_PERCENT } from '../src/application/canary-rotation-service.js';
 import { ReleaseService } from '../src/application/release-service.js';
 import { createReleaseEvaluationGate } from '../src/application/release-evaluation.js';
 import { releaseEvaluationSource } from '../src/composition.js';
@@ -294,7 +295,16 @@ describe('scheduled release evaluation and rotation', () => {
         {},
         createReleaseEvaluationGate(releaseEvaluationSource(repos)),
       );
-      return new CanaryRotationService(repos.release, repos.eval, releaseService, audit);
+      return new CanaryRotationService(repos.release, repos.eval, releaseService, audit, governor(audit));
+    }
+
+    function governor(audit: AuditChain): AutonomyGovernor {
+      return new AutonomyGovernor({ store: repos.decisions, audit });
+    }
+
+    /** The decisions recorded about a release, oldest first. */
+    function decisionsAbout(releaseId: string, org: string) {
+      return repos.decisions.list(org, { subjectKind: 'release', subjectId: releaseId, limit: 10 }).reverse();
     }
 
     function seedCanary(suffix: string, percent: number) {
@@ -320,7 +330,33 @@ describe('scheduled release evaluation and rotation', () => {
       expect(repos.release.findByIdInOrg(release.id, org)).toMatchObject({ status: 'canary', canaryPercent: CANARY_STEP_PERCENT });
       expect(repos.release.listTransitions(release.id).at(-1)).toMatchObject({ fromStatus: 'canary', toStatus: 'canary', actorId: 'api' });
       const audited = db.prepare("SELECT action, details FROM audit_entries WHERE resource_id = ?").all(release.id) as Array<{ action: string; details: string }>;
-      expect(audited).toEqual([expect.objectContaining({ action: 'release.canary' })]);
+      expect(audited).toEqual([expect.objectContaining({ action: 'release.canary' }), expect.objectContaining({ action: CANARY_ROTATION_ACTIONS.raised })]);
+    });
+
+    it('records each change it makes as a settled platform decision of the schedule', () => {
+      const { release, dataset, org } = seedCanary('a', 75);
+      const run = recordRun(release.id, dataset.id, org, 'passed', 1);
+
+      buildRotation().rotate(release.id, org, 'sched-1');
+
+      expect(decisionsAbout(release.id, org)).toEqual([
+        expect.objectContaining({
+          actorKind: 'platform', actorId: 'schedule:sched-1', action: CANARY_ROTATION_ACTIONS.raised,
+          evidence: { scheduleId: 'sched-1', evaluationRunId: run.id, fromPercent: 75, toPercent: 100, outcome: { status: 'raised', canaryPercent: 100 } },
+        }),
+        expect.objectContaining({
+          actorKind: 'platform', actorId: 'schedule:sched-1', action: CANARY_ROTATION_ACTIONS.promoted,
+          evidence: { scheduleId: 'sched-1', evaluationRunId: run.id, fromPercent: 75, outcome: { status: 'active' } },
+        }),
+      ]);
+    });
+
+    it('records nothing for a canary it leaves alone', () => {
+      const { release, org } = seedCanary('a', 25);
+
+      buildRotation().rotate(release.id, org, 'sched-1');
+
+      expect(decisionsAbout(release.id, org)).toEqual([]);
     });
 
     it('promotes the canary once the step reaches full traffic', () => {
@@ -389,10 +425,14 @@ describe('scheduled release evaluation and rotation', () => {
       recordRun(release.id, dataset.id, org, 'passed', 1);
       const audit = new AuditChain(db, false);
       const releaseService = new ReleaseService(repos.release, { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [] }, audit);
-      const rotation = new CanaryRotationService(repos.release, repos.eval, releaseService, audit);
+      const rotation = new CanaryRotationService(repos.release, repos.eval, releaseService, audit, governor(audit));
 
       expect(() => rotation.rotate(release.id, org, 'sched-1')).toThrow('insufficient approvers');
       expect(repos.release.findByIdInOrg(release.id, org)?.status).toBe('canary');
+      expect(decisionsAbout(release.id, org)).toEqual([expect.objectContaining({
+        action: CANARY_ROTATION_ACTIONS.promoted,
+        evidence: expect.objectContaining({ outcome: { status: 'failed', error: expect.stringContaining('insufficient approvers') } }),
+      })]);
     });
 
     it('is driven by the release-rotation schedule handler', async () => {

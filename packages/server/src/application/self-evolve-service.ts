@@ -1,5 +1,6 @@
 import { ManifestSchema, type AppConfig, type Capability, type Manifest, type Release } from '@promptsheon/shared';
 import { MAX_DATASET_CASES, type EvolutionOptions, type EvolutionResult } from '../agents/evolution/goal-evolver.js';
+import type { DecisionStore } from '../repos/decisions.js';
 import { computeManifestHashFromJson, computeManifestHash } from '../repos/manifest.js';
 import { describeRefusal, type AutonomyGovernor } from './autonomy-governor.js';
 import {
@@ -16,6 +17,10 @@ const CYCLE_MAX_ITERATIONS = 3;
 const DEFAULT_CYCLE_BUDGET_USD = 1;
 /** Environment a capability evolves against when it names none. */
 const DEFAULT_TARGET_ENVIRONMENT = 'prod';
+/** Action of the decision the platform records when it starts a cycle on its own. */
+const CYCLE_STARTED_ACTION = 'self-evolve.started';
+/** A capability's newest decisions searched for the one that started an interrupted cycle. */
+const DECISION_LOOKBACK = 50;
 
 /** Why a cycle was not started. Each maps to one HTTP error in the routes. */
 export type SelfEvolveRefusal =
@@ -104,6 +109,11 @@ export interface SelfEvolveServiceDeps {
    * starts is not the platform's action and is not governed.
    */
   governor?: Pick<AutonomyGovernor, 'permit' | 'recordPlatform' | 'complete'>;
+  /**
+   * Where the decisions of governed cycles are found again, so a cycle whose
+   * server stopped has its decision completed by {@link SelfEvolveService.reconcileInterrupted}.
+   */
+  decisions?: Pick<DecisionStore, 'list'>;
   /**
    * What each cycle's evolver searches beyond prompt revisions: model tiers
    * and unused tools of the weakest node. Prompt revisions only when absent.
@@ -200,7 +210,7 @@ export class SelfEvolveService {
 
     // The cycle's whole budget is reserved against the daily cap until it ends and its real cost is known.
     const decision = governor?.recordPlatform(organizationId, {
-      actorId: 'self-evolve', action: 'self-evolve.started', subjectKind: 'capability', subjectId: capabilityId,
+      actorId: 'self-evolve', action: CYCLE_STARTED_ACTION, subjectKind: 'capability', subjectId: capabilityId,
       reason: startReason(trigger, capability.selfEvolveMinScore),
       evidence: { cycleId: cycle.id, releaseId: release.id, trigger, budgetUsd, ...(chosen && chosen.leftOut.length > 0 ? { datasetsLeftOut: chosen.leftOut } : {}) }, costUsd: budgetUsd,
     });
@@ -242,6 +252,36 @@ export class SelfEvolveService {
   history(capabilityId: string, organizationId: string, limit: number): SelfEvolveCycle[] | null {
     if (!this.deps.capabilities.findByIdInOrg(capabilityId, organizationId)) return null;
     return this.deps.cycles.list(capabilityId, organizationId, limit);
+  }
+
+  /**
+   * Fails every running cycle whose server stopped beating for
+   * `staleAfterMs`, and completes the decision of each one the platform
+   * started as failed. What such a cycle spent before its server stopped is
+   * unknown, so its decision keeps the budget it reserved.
+   *
+   * @returns the cycles reconciled.
+   */
+  reconcileInterrupted(staleAfterMs: number): SelfEvolveCycle[] {
+    const interrupted = this.deps.cycles.failInterrupted(staleAfterMs);
+    const { governor, decisions } = this.deps;
+    if (!governor || !decisions) return interrupted;
+    for (const cycle of interrupted) {
+      const decision = decisions.list(cycle.organizationId, { subjectKind: 'capability', subjectId: cycle.capabilityId, limit: DECISION_LOOKBACK })
+        .find((candidate) => candidate.actorKind === 'platform' && candidate.action === CYCLE_STARTED_ACTION
+          && candidate.evidence['cycleId'] === cycle.id && candidate.evidence['outcome'] === undefined);
+      if (!decision) continue;
+      try {
+        governor.complete(cycle.organizationId, decision.id, {
+          succeeded: false,
+          costUsd: decision.costUsd,
+          outcome: { status: 'failed', error: cycle.error ?? SELF_EVOLVE_STOPPED_ERROR },
+        });
+      } catch (error) {
+        this.deps.logger.error({ err: error, cycleId: cycle.id, decisionId: decision.id }, 'interrupted self-evolve decision could not be completed');
+      }
+    }
+    return interrupted;
   }
 
   /** Resolves once every cycle started so far has finished. Used by tests. */
@@ -288,15 +328,17 @@ export class SelfEvolveService {
     }
     // A cycle the stop cut short says so, whatever its last execution failed with.
     if (outcome.status === 'failed' && this.stopping.signal.aborted) outcome = { ...outcome, error: SELF_EVOLVE_STOPPED_ERROR };
+    let reconciled = false;
     try {
-      this.deps.cycles.finish(cycle.id, outcome);
+      reconciled = this.deps.cycles.finish(cycle.id, outcome) === null;
       const details = { cycleId: cycle.id, capabilityId: cycle.capabilityId, organizationId: cycle.organizationId, trigger: cycle.trigger, ...outcome };
       if (outcome.status === 'failed') this.deps.logger.error(details, 'self-evolve cycle failed');
       else this.deps.logger.info(details, 'self-evolve cycle finished');
     } catch (error) {
       this.deps.logger.error({ err: error, cycleId: cycle.id }, 'self-evolve cycle outcome could not be recorded');
     }
-    if (decisionId === undefined || !this.deps.governor) return;
+    // A cycle no longer running was reconciled as interrupted, and its decision completed with it.
+    if (decisionId === undefined || !this.deps.governor || reconciled) return;
     try {
       this.deps.governor.complete(cycle.organizationId, decisionId, {
         succeeded: outcome.status !== 'failed',

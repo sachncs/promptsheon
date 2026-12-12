@@ -196,12 +196,13 @@ export class SelfEvolveCycleRepo {
    * process stopped beating can never finish; a cycle another live replica is
    * running keeps beating and is left alone.
    *
-   * @returns the number of cycles reconciled.
+   * @returns the cycles reconciled, as they now stand.
    */
-  failInterrupted(staleAfterMs: number): number {
+  failInterrupted(staleAfterMs: number): SelfEvolveCycle[] {
     return this.db.prepare(
       `UPDATE self_evolve_cycles SET status = 'failed', error = 'interrupted: the server running it stopped', finished_at = ?
-       WHERE status = 'running' AND COALESCE(heartbeat_at, started_at) < ?`,
-    ).run(this.now(), this.now() - staleAfterMs).changes;
+       WHERE status = 'running' AND COALESCE(heartbeat_at, started_at) < ?
+       RETURNING *`,
+    ).all(this.now(), this.now() - staleAfterMs).map(toCycle);
   }
 }

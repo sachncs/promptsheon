@@ -1,6 +1,13 @@
 import type { EvalRun, Release } from '@promptsheon/shared';
+import type { AutonomyGovernor } from './autonomy-governor.js';
 import { assessEvaluationHistory } from './release-evaluation.js';
-import { ReleasePromotionConflictError, type TransitionReleaseInput } from './release-service.js';
+import {
+  InvalidReleaseTransitionError,
+  ReleaseApprovalRequiredError,
+  ReleaseNotFoundError,
+  ReleasePromotionConflictError,
+  type TransitionReleaseInput,
+} from './release-service.js';
 
 /** Traffic share, in percentage points, a healthy canary gains per rotation. */
 export const CANARY_STEP_PERCENT = 25;
@@ -12,6 +19,19 @@ const FULL_TRAFFIC_PERCENT = 100;
  * own, so rotations are attributed to the seeded system actor.
  */
 const SYSTEM_ACTOR_ID = 'api';
+
+/** The decisions a rotation records, one per change it makes to a release. */
+export const CANARY_ROTATION_ACTIONS = {
+  /** It raised a healthy canary's share of traffic. */
+  raised: 'canary-rotation.raised',
+  /** It promoted a canary at full traffic, or tried to and was refused. */
+  promoted: 'canary-rotation.promoted',
+} as const;
+
+/** Errors whose messages are the release gates' own refusals, safe to keep in a decision record. */
+const DESCRIBED_ERRORS = [ReleaseApprovalRequiredError, InvalidReleaseTransitionError, ReleaseNotFoundError];
+/** What a decision record says about an unknown failure, so internals never reach an organization's records. */
+const INTERNAL_ERROR = 'internal error; see the server log';
 
 /** What one rotation did, or why it left the release alone. */
 export type CanaryRotationOutcome =
@@ -52,6 +72,11 @@ export interface CanaryRotationAudit {
  *
  * Only a passing newest evaluation advances a canary. A failing one is left to the rollback
  * monitor, which owns rollback; an unevaluated or still-evaluating one waits.
+ *
+ * A rotation fires on a schedule with no person in the loop, so every change it makes (a raise,
+ * a promotion, or a promotion the gates refused) is recorded as a platform decision, settled with
+ * its outcome. The schedule is a person's standing instruction, so rotations are not refused by
+ * the organization's autonomy level.
  */
 export class CanaryRotationService {
   constructor(
@@ -59,6 +84,7 @@ export class CanaryRotationService {
     private readonly evaluations: CanaryRotationEvaluations,
     private readonly promoter: CanaryPromoter,
     private readonly audit: CanaryRotationAudit,
+    private readonly decisions: Pick<AutonomyGovernor, 'recordPlatform'>,
   ) {}
 
   /**
@@ -78,6 +104,7 @@ export class CanaryRotationService {
     if (verdict === 'fail') return { action: 'skipped', reason: 'latest evaluation failed; rollback is left to the canary monitor' };
 
     const reason = `schedule ${scheduleId} rotation after passing evaluation ${run?.id ?? 'unknown'}`;
+    const decided = { organizationId, releaseId, scheduleId, reason, evidence: { scheduleId, ...(run ? { evaluationRunId: run.id } : {}) } };
     const fromPercent = release.canaryPercent;
     if (fromPercent < FULL_TRAFFIC_PERCENT) {
       const toPercent = Math.min(FULL_TRAFFIC_PERCENT, fromPercent + CANARY_STEP_PERCENT);
@@ -94,18 +121,47 @@ export class CanaryRotationService {
         resourceKind: 'release',
         resourceId: releaseId,
       });
+      this.record(decided, CANARY_ROTATION_ACTIONS.raised, { fromPercent, toPercent }, { status: 'raised', canaryPercent: toPercent });
       if (toPercent < FULL_TRAFFIC_PERCENT) return { action: 'raised', fromPercent, toPercent };
     }
-    return this.promote(releaseId, organizationId, reason, fromPercent);
+    return this.promote(decided, fromPercent);
   }
 
-  private promote(releaseId: string, organizationId: string, reason: string, fromPercent: number): CanaryRotationOutcome {
+  private promote(decided: RotationDecision, fromPercent: number): CanaryRotationOutcome {
+    const { releaseId, organizationId, reason } = decided;
     try {
       this.promoter.transition({ releaseId, organizationId, actorId: SYSTEM_ACTOR_ID, to: 'active', reason: `${reason}: canary reached full traffic` });
     } catch (error) {
       if (error instanceof ReleasePromotionConflictError) return { action: 'skipped', reason: 'release changed while it was being promoted' };
+      this.record(decided, CANARY_ROTATION_ACTIONS.promoted, { fromPercent }, { status: 'failed', error: describeError(error) });
       throw error;
     }
+    this.record(decided, CANARY_ROTATION_ACTIONS.promoted, { fromPercent }, { status: 'active' });
     return { action: 'promoted', fromPercent };
   }
+
+  /** The change is already made (or refused) when it is recorded, so its decision carries its outcome from the start. */
+  private record(decided: RotationDecision, action: string, evidence: Record<string, unknown>, outcome: Record<string, unknown>): void {
+    this.decisions.recordPlatform(decided.organizationId, {
+      actorId: `schedule:${decided.scheduleId}`,
+      action,
+      subjectKind: 'release',
+      subjectId: decided.releaseId,
+      reason: decided.reason,
+      evidence: { ...decided.evidence, ...evidence, outcome },
+    });
+  }
+}
+
+/** What every decision of one rotation shares. */
+interface RotationDecision {
+  organizationId: string;
+  releaseId: string;
+  scheduleId: string;
+  reason: string;
+  evidence: Record<string, unknown>;
+}
+
+function describeError(error: unknown): string {
+  return DESCRIBED_ERRORS.some((kind) => error instanceof kind) && error instanceof Error ? error.message : INTERNAL_ERROR;
 }

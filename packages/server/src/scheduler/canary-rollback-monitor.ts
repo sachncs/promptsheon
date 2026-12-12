@@ -1,5 +1,11 @@
-import type { CanaryRollbackService } from '../application/canary-rollback-service.js';
+import type { AutonomyGovernor } from '../application/autonomy-governor.js';
+import type { CanaryAssessment, CanaryRollbackService } from '../application/canary-rollback-service.js';
 import type { ReleaseRepo } from '../repos/release.js';
+
+/** Who the monitor's rollbacks name, in the assessment and in their decision records. */
+export const CANARY_MONITOR_ACTOR = 'canary-monitor';
+/** Action of the decision the monitor records for each release it rolled back. */
+export const CANARY_ROLLED_BACK_ACTION = 'canary.rolled-back';
 
 /** Minimal structured logger the monitor reports through. */
 export interface CanaryRollbackMonitorLogger {
@@ -7,7 +13,14 @@ export interface CanaryRollbackMonitorLogger {
   error(data: Record<string, unknown>, message: string): void;
 }
 
-/** Periodically assesses every canary and stops cleanly during shutdown. */
+/**
+ * Periodically assesses every canary and stops cleanly during shutdown.
+ *
+ * A rollback the monitor makes is the platform acting on its own, so each is
+ * recorded as a platform decision with its evidence and outcome. Rollback is
+ * a brake, not an autonomous change to an agent, so it is never refused by
+ * the organization's autonomy level, kill switch or caps.
+ */
 export class CanaryRollbackMonitor {
   private interval: ReturnType<typeof setInterval> | null = null;
   private running = false;
@@ -16,6 +29,7 @@ export class CanaryRollbackMonitor {
     private readonly releases: ReleaseRepo,
     private readonly rollback: CanaryRollbackService,
     private readonly logger: CanaryRollbackMonitorLogger,
+    private readonly decisions: Pick<AutonomyGovernor, 'recordPlatform'>,
   ) {}
 
   start(periodMs = 60_000): void {
@@ -36,9 +50,10 @@ export class CanaryRollbackMonitor {
       for (const candidate of this.releases.listCanaryReleases()) {
         // One failing release must not starve the assessment of the others.
         try {
-          const result = this.rollback.assess(candidate.releaseId, candidate.organizationId, 'system:canary-monitor');
+          const result = this.rollback.assess(candidate.releaseId, candidate.organizationId, `system:${CANARY_MONITOR_ACTOR}`);
           if (result.action === 'rolled_back') {
             this.logger.info({ ...result }, 'canary release automatically rolled back');
+            this.recordRollback(candidate.organizationId, result);
           }
         } catch (error) {
           this.logger.error({ error, releaseId: candidate.releaseId }, 'canary assessment failed');
@@ -48,6 +63,26 @@ export class CanaryRollbackMonitor {
       this.logger.error({ error }, 'canary rollback monitor poll failed');
     } finally {
       this.running = false;
+    }
+  }
+
+  /** The rollback is already committed when it is recorded, so its decision carries its outcome from the start. */
+  private recordRollback(organizationId: string, result: CanaryAssessment): void {
+    try {
+      this.decisions.recordPlatform(organizationId, {
+        actorId: CANARY_MONITOR_ACTOR,
+        action: CANARY_ROLLED_BACK_ACTION,
+        subjectKind: 'release',
+        subjectId: result.releaseId,
+        reason: result.reason,
+        evidence: {
+          ...(result.evaluationId ? { evaluationId: result.evaluationId } : {}),
+          ...(result.comparison ? { comparison: result.comparison } : {}),
+          outcome: { status: 'rolled-back', ...(result.targetReleaseId ? { restoredReleaseId: result.targetReleaseId } : {}) },
+        },
+      });
+    } catch (error) {
+      this.logger.error({ error, releaseId: result.releaseId }, 'canary rollback decision could not be recorded');
     }
   }
 }

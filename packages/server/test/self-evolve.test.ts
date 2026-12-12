@@ -263,7 +263,7 @@ describe('self-evolve', () => {
       const repo = cycles;
 
       // Another replica starting now must not fail a cycle whose heartbeat is fresh.
-      expect(repo.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toBe(0);
+      expect(repo.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toHaveLength(0);
       expect(service.state(CAP, ORG)).toMatchObject({ status: 'running' });
 
       // A beat keeps it alive past the threshold measured from its start.
@@ -271,11 +271,11 @@ describe('self-evolve', () => {
       const cycleId = service.state(CAP, ORG)?.lastCycle?.id ?? '';
       expect(repo.heartbeat(cycleId)).toBe(true);
       now += SELF_EVOLVE_STALE_AFTER_MS - 1;
-      expect(repo.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toBe(0);
+      expect(repo.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toHaveLength(0);
 
       // Once its server stops beating, the cycle is reconciled as interrupted.
       now += 2;
-      expect(repo.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toBe(1);
+      expect(repo.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toHaveLength(1);
       expect(service.state(CAP, ORG)).toMatchObject({ status: 'failed', lastError: 'interrupted: the server running it stopped' });
       expect(repo.heartbeat(cycleId)).toBe(false);
       evolver.release();

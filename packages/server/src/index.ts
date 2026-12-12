@@ -191,7 +191,7 @@ async function main() {
   const loggerInstance: FastifyBaseLogger = observability.logger;
   const app = Fastify({ loggerInstance, bodyLimit: 2_097_152, frameworkErrors: sendFrameworkError });
   let acceptingTraffic = true;
-  const canaryRollbackMonitor = new CanaryRollbackMonitor(repos.release, canaryRollbackService, app.log);
+  const canaryRollbackMonitor = new CanaryRollbackMonitor(repos.release, canaryRollbackService, app.log, autonomy);
   const alertRuleMonitor = new AlertRuleMonitor(
     new AlertEvaluator(repos.alert, new AlertSignalRepo(db), repos.eval, repos.release, app.log),
     app.log,
@@ -415,21 +415,6 @@ async function main() {
     router: llmRouter,
     spend: spendGate,
   });
-  // Cycles whose server stopped beating are failed now and then every
-  // heartbeat period, so a crashed replica's cycle does not block its
-  // capability; cycles other live replicas run keep beating and are kept.
-  const reconcileInterruptedCycles = (): void => {
-    try {
-      const interruptedCycles = repos.selfEvolveCycle.failInterrupted(SELF_EVOLVE_STALE_AFTER_MS);
-      if (interruptedCycles > 0) app.log.warn({ interruptedCycles }, 'self-evolve cycles whose server stopped were marked failed');
-    } catch (error) {
-      app.log.error({ err: error }, 'interrupted self-evolve cycles could not be reconciled');
-    }
-  };
-  reconcileInterruptedCycles();
-  const cycleReconcileTimer = setInterval(reconcileInterruptedCycles, SELF_EVOLVE_HEARTBEAT_MS);
-  cycleReconcileTimer.unref();
-  app.addHook('onClose', async () => { clearInterval(cycleReconcileTimer); });
   const selfEvolve = new SelfEvolveService({
     config,
     capabilities: repos.capability,
@@ -439,9 +424,26 @@ async function main() {
     evolver: goalEvolver,
     logger: app.log,
     governor: autonomy,
+    decisions: repos.decisions,
     // Cycles also try removing tools a node never calls and moving it to another priced model of its provider.
     search: { mutationKinds: ['prompt', 'tool', 'model'], modelTiers: pricedModelIds().map((modelId) => ({ provider: 'anthropic', modelId })) },
   });
+  // Cycles whose server stopped beating are failed now and then every
+  // heartbeat period, so a crashed replica's cycle does not block its
+  // capability and its decision is completed; cycles other live replicas
+  // run keep beating and are kept.
+  const reconcileInterruptedCycles = (): void => {
+    try {
+      const interruptedCycles = selfEvolve.reconcileInterrupted(SELF_EVOLVE_STALE_AFTER_MS).length;
+      if (interruptedCycles > 0) app.log.warn({ interruptedCycles }, 'self-evolve cycles whose server stopped were marked failed');
+    } catch (error) {
+      app.log.error({ err: error }, 'interrupted self-evolve cycles could not be reconciled');
+    }
+  };
+  reconcileInterruptedCycles();
+  const cycleReconcileTimer = setInterval(reconcileInterruptedCycles, SELF_EVOLVE_HEARTBEAT_MS);
+  cycleReconcileTimer.unref();
+  app.addHook('onClose', async () => { clearInterval(cycleReconcileTimer); });
   // The observer mines an agent's failures, turns them into cases and starts a cycle, each step within the organization's autonomy.
   const observer = new ObserverService({
     capabilities: repos.capability,
@@ -776,7 +778,7 @@ async function main() {
   scheduler.registerHandler('red-team', buildRedTeamScheduleHandler({ workspaces: repos.workspace, releases: repos.release, redTeam, logger: app.log }));
   scheduler.registerHandler('release-rotation', buildReleaseRotationScheduleHandler({
     workspaces: repos.workspace,
-    rotations: new CanaryRotationService(repos.release, repos.eval, releaseService, auditChain),
+    rotations: new CanaryRotationService(repos.release, repos.eval, releaseService, auditChain, autonomy),
     logger: app.log,
   }));
   scheduler.start();

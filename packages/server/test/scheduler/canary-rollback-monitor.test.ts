@@ -8,6 +8,7 @@ describe('CanaryRollbackMonitor', () => {
       { listCanaryReleases: () => [{ releaseId: 'release-a', organizationId: 'org-a' }, { releaseId: 'release-b', organizationId: 'org-b' }] } as never,
       { assess } as never,
       { info: vi.fn(), error: vi.fn() },
+      { recordPlatform: vi.fn() } as never,
     );
 
     await monitor.poll();

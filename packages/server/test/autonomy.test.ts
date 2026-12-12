@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AppConfig, Manifest, OrgRole, Schedule } from '@promptsheon/shared';
 import type { EvolutionOptions, EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
 import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
-import { SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
+import { SELF_EVOLVE_STALE_AFTER_MS, SELF_EVOLVE_STOPPED_ERROR, SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { CapabilityRepo } from '../src/repos/capability.js';
 import { DatasetRepo } from '../src/repos/dataset.js';
@@ -211,7 +211,7 @@ describe('autonomy', () => {
       releases.updateStatus(release.id, 'active');
       evolver = new ScriptedEvolver();
       service = new SelfEvolveService({
-        config, capabilities, releases, datasets: new DatasetRepo(db), cycles: new SelfEvolveCycleRepo(db, () => now), evolver, logger: silentLogger, governor, now: () => now,
+        config, capabilities, releases, datasets: new DatasetRepo(db), cycles: new SelfEvolveCycleRepo(db, () => now), evolver, logger: silentLogger, governor, decisions: store, now: () => now,
       });
     });
 
@@ -249,6 +249,21 @@ describe('autonomy', () => {
       expect(store.list(ORG, { subjectKind: 'capability', limit: 5 })).toHaveLength(1);
     });
 
+    it('completes the decision of a cycle whose server stopped as failed, keeping the budget it reserved', () => {
+      allowEvolving();
+      evolver.hang = true;
+      expect(service.start(CAP, ORG, 'regression').ok).toBe(true);
+
+      // The server running the cycle stopped beating; a live one reconciles it.
+      now += SELF_EVOLVE_STALE_AFTER_MS + 1;
+      expect(service.reconcileInterrupted(SELF_EVOLVE_STALE_AFTER_MS)).toHaveLength(1);
+
+      const [decision] = store.list(ORG, { subjectKind: 'capability', limit: 5 });
+      expect(decision).toMatchObject({ action: 'self-evolve.started', costUsd: 0.5, evidence: { outcome: { status: 'failed', error: SELF_EVOLVE_STOPPED_ERROR } } });
+      expect(governor.settings(ORG).consecutiveFailures).toBe(1);
+      expect(auditActions()).toContain('decision.completed');
+    });
+
     it('lets a schedule skip quietly while the kill switch is on', async () => {
       allowEvolving();
       governor.setHalted(ORG, 'u-admin', true, 'stop');
@@ -265,10 +280,13 @@ describe('autonomy', () => {
 class ScriptedEvolver implements CycleEvolver {
   calls = 0;
   fail = false;
+  /** Never returns, as a cycle whose server stopped mid-run. */
+  hang = false;
   result: EvolutionResult = evolution(0.01);
 
   async evolve(_hash: string, _manifest: Manifest, _options: EvolutionOptions): Promise<EvolutionResult> {
     this.calls += 1;
+    if (this.hang) return new Promise<EvolutionResult>(() => undefined);
     if (this.fail) throw new Error('judge unavailable');
     return this.result;
   }
