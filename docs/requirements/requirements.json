@@ -486,7 +486,6 @@
       ],
       "unevidenced": [
         "GET /api/eval-runs",
-        "GET /api/eval-runs/:id",
         "POST /api/eval-runs",
         "GET /api/eval-runs/:id/results",
         "page:/app/eval/:runId",

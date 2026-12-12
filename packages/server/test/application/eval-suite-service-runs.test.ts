@@ -93,6 +93,7 @@ function runStoreMock(): EvalSuiteRunStore {
     findRunInOrg: vi.fn(() => null),
     resumeRun: vi.fn(() => null),
     plannedCaseIds: vi.fn(() => null),
+    suppliedTrialsInOrg: vi.fn(() => null),
     listTrialResults: vi.fn(() => []),
   };
 }

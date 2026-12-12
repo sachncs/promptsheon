@@ -492,6 +492,11 @@
     {
       "file": "packages/server/src/routes/eval.ts",
       "method": "POST",
+      "path": "/api/eval-runs/:id/resume"
+    },
+    {
+      "file": "packages/server/src/routes/eval.ts",
+      "method": "POST",
       "path": "/api/eval-runs/:id/cancel"
     },
     {
@@ -1817,6 +1822,7 @@
     "packages/server/src/application/cost-reconciliation-service.ts",
     "packages/server/src/application/durable-execution-service.ts",
     "packages/server/src/application/durable-execution-worker.ts",
+    "packages/server/src/application/eval-run-resume.ts",
     "packages/server/src/application/eval-suite-service.ts",
     "packages/server/src/application/execution-ports.ts",
     "packages/server/src/application/execution-replay-service.ts",
@@ -2046,7 +2052,8 @@
     "packages/shared/db/migrations/111_canary_rotation_level.up.sql",
     "packages/shared/db/migrations/112_eval_suite_run_resume.up.sql",
     "packages/shared/db/migrations/114_cancellable_cycles_and_campaigns.up.sql",
-    "packages/shared/db/migrations/115_model_task_jobs.up.sql"
+    "packages/shared/db/migrations/115_model_task_jobs.up.sql",
+    "packages/shared/db/migrations/118_eval_run_resume_completeness.up.sql"
   ],
   "frontendRoutes": [
     {

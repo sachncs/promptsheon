@@ -1,8 +1,10 @@
-import type { FastifyInstance } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   CreateEvalRunSchema,
   PaginationSchema,
+  type DatasetCase,
   type EvalRun,
 } from '@promptsheon/shared';
 import type { EvalRepo } from '../repos/eval.js';
@@ -20,9 +22,11 @@ import {
   EVAL_RUN_STOPPED_ERROR,
   EvalRunAlreadyActiveError,
   EvalRunCancelForbiddenError,
+  EvalRunResumeForbiddenError,
   mayCancel,
   stoppedByShutdown,
 } from '../application/background-eval-runs.js';
+import { continuedTally, remainderOf, type EvalRunRemainder } from '../application/eval-run-resume.js';
 import { releaseEvaluationKey } from '../application/release-evaluation-runner.js';
 import { prefersRespondAsync } from './prefer.js';
 import { sendEvalRunError } from './eval-run-errors.js';
@@ -38,6 +42,11 @@ const RunEvalSchema = z.object({
   evalRunId: z.string().uuid(),
   getActualUrl: z.string().url(),
 });
+
+/** Body of `POST /api/eval-runs/:id/resume`: the agent endpoint, given again since it is never stored. */
+const ResumeEvalSchema = z.object({
+  getActualUrl: z.string().url(),
+}).strict();
 
 const ScoreInputSchema = z.object({
   actual: z.string(),
@@ -95,6 +104,88 @@ export function registerEvalRoutes(
   /** The judges of one run, billed to its organization; with `signal`, they stop when the run does, a call in flight included. */
   const billedAgent = (organizationId: string | undefined, signal?: AbortSignal): EvaluationAgent =>
     evalAgent.billedTo(spend, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, undefined, signal);
+
+  /**
+   * Scores `cases` of the claimed external run in the background against the
+   * agent endpoint, recording each case's result, and answers: at once with
+   * the run (202) when the caller prefers `respond-async`, else with the
+   * scored run once it ends. A continued run (`prior`) is scored over every
+   * case it plans, the ones its interrupted run scored included.
+   */
+  const scoreInBackground = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    work: { run: EvalRun; cases: DatasetCase[]; organizationId: string; getActualUrl: string; prior?: Pick<EvalRunRemainder, 'passed' | 'total'> },
+  ): Promise<FastifyReply> => {
+    const { run: claimed, cases, organizationId, prior } = work;
+    const outboundPolicy = { allowedHosts: config.allowedHosts, allowPrivateNetworks: config.allowPrivateNetworks };
+    const getActual = (signal: AbortSignal) => async (inputs: Record<string, unknown>): Promise<string> => {
+      const res = await fetchOutbound(work.getActualUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(inputs),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(ACTUAL_ENDPOINT_TIMEOUT_MS)]),
+      }, outboundPolicy);
+      if (!res.ok) throw new Error(`actual endpoint returned ${res.status}`);
+      const body = await res.arrayBuffer();
+      if (body.byteLength > MAX_ACTUAL_BYTES) throw new Error('actual endpoint response exceeds 2 MiB');
+      return new TextDecoder().decode(body);
+    };
+
+    const score = async (signal: AbortSignal): Promise<ExternalRunEnd> => {
+      let result: EvalRun;
+      try {
+        result = await billedAgent(organizationId, signal).runEval(
+          claimed,
+          cases,
+          getActual(signal),
+          undefined,
+          undefined,
+          (caseResult) => {
+            repo.addResult({
+              runId: claimed.id,
+              caseId: caseResult.caseId,
+              seq: caseResult.seq,
+              passed: caseResult.passed,
+              actual: caseResult.actual,
+              error: caseResult.error,
+              latencyMs: caseResult.latencyMs,
+            });
+          },
+          signal,
+        );
+      } catch (error) {
+        if (signal.aborted) {
+          if (stoppedByShutdown(signal)) repo.endRuns([claimed.id], 'interrupted', EVAL_RUN_STOPPED_ERROR);
+          return { kind: 'stopped', run: repo.findRunById(claimed.id) };
+        }
+        app.log.error({ err: error, evalRunId: claimed.id }, 'eval run failed');
+        repo.updateRun(claimed.id, { status: 'error' });
+        return { kind: 'failed' };
+      }
+      const ended = repo.updateRun(claimed.id, prior ? continuedTally(prior, result) : result);
+      // Null when the run was cancelled after its last case: the cancel stands.
+      return ended ? { kind: 'completed', run: ended } : { kind: 'stopped', run: repo.findRunById(claimed.id) };
+    };
+    const done = background.launch({
+      key: externalRunKey(claimed.id),
+      organizationId,
+      heartbeat: () => repo.heartbeatRuns([claimed.id]),
+      running: () => repo.anyRunRunning([claimed.id]),
+      work: score,
+    });
+
+    if (prefersRespondAsync(request)) {
+      return reply.code(202).header('location', `/api/eval-runs/${claimed.id}`).send({ run: claimed });
+    }
+    // The run is scored in the background: a caller that stops waiting leaves it running, and reads it later.
+    const ended = await done;
+    if (ended.kind === 'completed') return reply.send(ended.run);
+    if (ended.kind === 'stopped') {
+      return reply.code(409).send({ error: { code: 'EVAL_RUN_STOPPED', message: `the eval run ended ${ended.run?.status ?? 'cancelled'}` } });
+    }
+    return reply.code(502).send({ error: { code: 'EVAL_ENDPOINT_FAILED', message: 'evaluation endpoint failed' } });
+  };
 
   app.get('/api/eval-runs', async (request, reply) => {
     const organizationId = organizationIdOf(request);
@@ -166,7 +257,7 @@ export function registerEvalRoutes(
     const key = externalRunKey(evalRunId);
     let claimed: EvalRun | null;
     try {
-      claimed = background.claim(key, organizationId, () => repo.claimRun(evalRunId, actingMemberId(request), cases.length));
+      claimed = background.claim(key, organizationId, () => repo.claimRun(evalRunId, actingMemberId(request), cases.length, cases.map((testCase) => testCase.id)));
     } catch (error) {
       if (error instanceof EvalRunAlreadyActiveError) return alreadyStarted();
       const sent = sendEvalRunError(reply, error);
@@ -175,68 +266,7 @@ export function registerEvalRoutes(
     }
     if (!claimed) return alreadyStarted();
 
-    const getActual = (signal: AbortSignal) => async (inputs: Record<string, unknown>): Promise<string> => {
-      const res = await fetchOutbound(outbound.url.toString(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(inputs),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(ACTUAL_ENDPOINT_TIMEOUT_MS)]),
-      }, outboundPolicy);
-      if (!res.ok) throw new Error(`actual endpoint returned ${res.status}`);
-      const body = await res.arrayBuffer();
-      if (body.byteLength > MAX_ACTUAL_BYTES) throw new Error('actual endpoint response exceeds 2 MiB');
-      return new TextDecoder().decode(body);
-    };
-
-    const score = async (signal: AbortSignal): Promise<ExternalRunEnd> => {
-      let result: EvalRun;
-      try {
-        result = await billedAgent(organizationId, signal).runEval(
-          claimed,
-          cases,
-          getActual(signal),
-          undefined,
-          undefined,
-          (caseResult) => {
-            repo.addResult({
-              runId: claimed.id,
-              caseId: caseResult.caseId,
-              seq: caseResult.seq,
-              passed: caseResult.passed,
-              actual: caseResult.actual,
-              error: caseResult.error,
-              latencyMs: caseResult.latencyMs,
-            });
-          },
-          signal,
-        );
-      } catch (error) {
-        if (signal.aborted) {
-          if (stoppedByShutdown(signal)) repo.endRuns([claimed.id], 'interrupted', EVAL_RUN_STOPPED_ERROR);
-          return { kind: 'stopped', run: repo.findRunById(claimed.id) };
-        }
-        app.log.error({ err: error, evalRunId: claimed.id }, 'eval run failed');
-        repo.updateRun(claimed.id, { status: 'error' });
-        return { kind: 'failed' };
-      }
-      const ended = repo.updateRun(claimed.id, result);
-      // Null when the run was cancelled after its last case: the cancel stands.
-      return ended ? { kind: 'completed', run: ended } : { kind: 'stopped', run: repo.findRunById(claimed.id) };
-    };
-    const done = background.launch({
-      key, organizationId, heartbeat: () => repo.heartbeatRuns([claimed.id]), running: () => repo.anyRunRunning([claimed.id]), work: score,
-    });
-
-    if (prefersRespondAsync(request)) {
-      return reply.code(202).header('location', `/api/eval-runs/${claimed.id}`).send({ run: claimed });
-    }
-    // The run is scored in the background: a caller that stops waiting leaves it running, and reads it later.
-    const ended = await done;
-    if (ended.kind === 'completed') return reply.send(ended.run);
-    if (ended.kind === 'stopped') {
-      return reply.code(409).send({ error: { code: 'EVAL_RUN_STOPPED', message: `the eval run ended ${ended.run?.status ?? 'cancelled'}` } });
-    }
-    return reply.code(502).send({ error: { code: 'EVAL_ENDPOINT_FAILED', message: 'evaluation endpoint failed' } });
+    return scoreInBackground(request, reply, { run: claimed, cases, organizationId, getActualUrl: outbound.url.toString() });
   });
   registerRouteDoc({
     method: 'post',
@@ -244,6 +274,61 @@ export function registerEvalRoutes(
     summary: 'Score a created eval run against an agent endpoint, in the background; answers with the scored run when it ends, or at once with the run (202) under Prefer: respond-async',
     tags: ['evals'],
     body: RunEvalSchema,
+  });
+
+  app.post('/api/eval-runs/:id/resume', async (request, reply) => {
+    const parsedParams = parseParams(reply, EvalRunParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const parsed = parseBody(reply, ResumeEvalSchema, request.body ?? {});
+    if (!parsed.ok) return;
+    const organizationId = organizationIdOf(request);
+    if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+    const run = repo.findRunByIdInOrg(parsedParams.data.id, organizationId);
+    if (!run) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Eval run not found' } });
+    if (run.source !== 'external') {
+      return reply.code(409).send({ error: { code: 'EVAL_RUN_NOT_EXTERNAL', message: 'a release run continues when its release is evaluated again (POST /api/releases/:id/evaluate)' } });
+    }
+    if (run.status !== 'interrupted' || run.resumedAs !== undefined) {
+      const state = run.resumedAs === undefined ? run.status : `continued by ${run.resumedAs}`;
+      return reply.code(409).send({ error: { code: 'EVAL_RUN_NOT_INTERRUPTED', message: `only an interrupted run can be resumed, once; this one is ${state}` } });
+    }
+    const resumer = { userId: actingMemberId(request), admin: request.orgContext?.role === 'admin' };
+    if (!mayCancel(resumer, run.startedBy)) return sendEvalRunError(reply, new EvalRunResumeForbiddenError(run.id));
+    const outboundPolicy = { allowedHosts: config.allowedHosts, allowPrivateNetworks: config.allowPrivateNetworks };
+    const outbound = await validateResolvedOutboundUrl(parsed.data.getActualUrl, outboundPolicy);
+    if (!outbound.ok) {
+      return reply.code(422).send({ error: { code: 'UNSAFE_OUTBOUND_URL', message: outbound.reason } });
+    }
+    if (!datasetRepo) {
+      return reply.code(500).send({ error: { code: 'EVAL_DATASET_UNAVAILABLE', message: 'evaluation dataset repository is not configured' } });
+    }
+    const next = remainderOf(repo.plannedCaseIds(run.id), repo.findResultsByRunId(run.id), datasetRepo.findCases(run.datasetId));
+    if (next.kind === 'unavailable') return reply.code(422).send({ error: { code: 'EVAL_RUN_NOT_RESUMABLE', message: next.reason } });
+
+    // The continuation is a new run, so a server still working on the interrupted one can neither beat nor end it.
+    const continuationId = randomUUID();
+    let continued: EvalRun | null;
+    try {
+      continued = background.claim(externalRunKey(continuationId), organizationId, () => repo.resumeExternalRun(run.id, continuationId, run.startedBy, organizationId));
+    } catch (error) {
+      const sent = sendEvalRunError(reply, error);
+      if (sent) return sent;
+      throw error;
+    }
+    if (!continued) {
+      return reply.code(409).send({ error: { code: 'EVAL_RUN_NOT_INTERRUPTED', message: 'the run was resumed or ended by another request' } });
+    }
+    return scoreInBackground(request, reply, {
+      run: continued, cases: next.remainder.cases, organizationId, getActualUrl: outbound.url.toString(), prior: next.remainder,
+    });
+  });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/eval-runs/:id/resume',
+    summary: 'Resume an interrupted external eval run against the agent endpoint, given again: a new run, recorded with the results the interrupted one scored, scores only the cases it had left. For the member who started it or an admin; answers like POST /api/eval/run, the new run linked by resumedFrom and resumedAs',
+    tags: ['evals'],
+    params: EvalRunParamsSchema,
+    body: ResumeEvalSchema,
   });
 
   app.post('/api/eval-runs/:id/cancel', async (request, reply) => {

@@ -470,13 +470,22 @@ export function registerEvalSuiteRoutes(
     if (!parsedParams.ok) return;
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
-    if (!deps.subjectRunner) {
+    const { id: suiteId, runId } = parsedParams.data;
+    const existing = deps.suiteRepo.findRunInOrg(runId, organizationId);
+    if (!existing || existing.suiteId !== suiteId || !deps.suiteExecution) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite run not found' } });
+    }
+    // A run that executed a manifest executes its cases left; one whose caller supplied its trials grades the ones it kept.
+    const executed = existing.subjectHash !== null;
+    if (executed && !deps.subjectRunner) {
       return reply.code(503).send({ error: { code: 'EXECUTION_UNAVAILABLE', message: 'executed suite runs are not configured' } });
     }
-    const { id: suiteId, runId } = parsedParams.data;
+    const resumer = { userId: actingMemberId(request), admin: request.orgContext?.role === 'admin' };
     let resumed;
     try {
-      resumed = await deps.subjectRunner.resume(suiteId, runId, { userId: actingMemberId(request), admin: request.orgContext?.role === 'admin' }, organizationId);
+      resumed = executed && deps.subjectRunner
+        ? await deps.subjectRunner.resume(suiteId, runId, resumer, organizationId)
+        : await deps.suiteExecution.resume(organizationId, suiteId, runId, resumer);
     } catch (error) {
       const sent = sendEvalRunError(reply, error);
       if (sent) return sent;
@@ -492,7 +501,7 @@ export function registerEvalSuiteRoutes(
   registerRouteDoc({
     method: 'post',
     path: '/api/eval-suites/:id/runs/:runId/resume',
-    summary: 'Resume an interrupted executed suite run from the trials it graded, executing and grading only the cases left; for the member who started it or an admin. Answers like POST /api/eval-suites/:id/run',
+    summary: 'Resume an interrupted suite run from the trials it graded, grading only the trials left: the ones its caller supplied, kept with the run, or, for an executed run, its cases left, executed again. For the member who started it or an admin. Answers like POST /api/eval-suites/:id/run',
     tags: ['evals'],
     params: RunParamsSchema,
   });

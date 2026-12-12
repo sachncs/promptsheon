@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `POST /api/eval-suites/:id/runs/:runId/resume` now resumes supplied-trial
+  runs instead of answering 422; an unknown run answers 404 before any other
+  check. `POST /api/releases/:id/evaluate` and `eval` schedules continue the
+  release's latest evaluation a server stop cut short: the 202 `runs` lists the
+  continued runs, each with `resumedFrom`, and the reported `costUsd` and the
+  schedule decision's cost cover only the continuation.
 - A playground caller that disconnects while waiting now cancels its run. A
   run cancelled while the caller waits answers 409 `MODEL_TASK_CANCELLED`; a full
   queue 429 `QUEUE_CAPACITY_EXCEEDED`. A caller-supplied endpoint `apiKey` is kept
@@ -83,6 +89,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- `POST /api/eval-runs/:id/resume` (body `{ getActualUrl }`) resumes an
+  interrupted external eval run as a new run that scores only the cases left,
+  answering like `POST /api/eval/run`; the two are linked by `EvalRun.resumedFrom`
+  and `resumedAs`. A suite run whose trials a caller supplied keeps them (up to
+  2 MiB) until it ends for good, so once interrupted it resumes from the trials
+  it graded (migration 118).
 - A playground run's prompt and answer are visible only to the member who
   asked for it or an admin: `GET /api/model-tasks/:jobId` answers 404 to
   anyone else.
@@ -134,6 +146,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Interrupted external runs and release evaluations started again from the
+  first case, re-executing and re-charging cases they had already scored.
 - Raised the floors of proxy-addr (critical GHSA-jqcg-44mw-7w3h), body-parser,
   fast-uri and qs, each within its parents' major version.
 - The air-gap guide described a failed migration and the audit report wrongly.

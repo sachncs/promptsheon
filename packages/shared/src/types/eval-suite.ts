@@ -160,9 +160,11 @@ export interface EvalSuiteRun {
   /** Trials graded so far, out of `n`. */
   completedTrials: number;
   /**
-   * Whether the run's trials can be produced again (it executed a manifest
-   * on a dataset's cases), so once interrupted it can be resumed from the
-   * trials it graded. A run whose trials a caller supplied cannot.
+   * Whether the run's trials can be produced again, so once interrupted it
+   * can be resumed from the trials it graded: it executed a manifest on a
+   * dataset's cases, or it keeps the trials its caller supplied. Supplied
+   * trials are dropped once the run completes, fails or is cancelled, and a
+   * run started before they were kept cannot be resumed.
    */
   resumable: boolean;
 }

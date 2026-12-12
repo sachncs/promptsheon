@@ -39,6 +39,7 @@ describe('eval suite organization scope', () => {
         case_id TEXT NOT NULL, passed INTEGER NOT NULL, weighted_score REAL NOT NULL,
         trial_json TEXT NOT NULL, grader_result_json TEXT NOT NULL
       );
+      CREATE TABLE eval_suite_run_supplied_trials (run_id TEXT PRIMARY KEY, trials_json TEXT NOT NULL);
     `);
     db.prepare('INSERT INTO workspaces VALUES (?, ?)').run('ws-a', 'org-a');
     db.prepare('INSERT INTO workspaces VALUES (?, ?)').run('ws-b', 'org-b');
@@ -81,7 +82,10 @@ describe('eval suite organization scope', () => {
     expect(reviews.decideInOrg('review-b', 'org-a', 'reviewer', 'approve', null)).toBeNull();
     expect(reviews.findById('review-b')?.decision).toBeNull();
 
-    suites.createRun({ id: 'run-a', suiteId: 'suite-a', suiteVersionId: 'version-a', n: 1, k: 1, startedAt: '2026-01-01' });
+    suites.createRun({ id: 'run-a', suiteId: 'suite-a', suiteVersionId: 'version-a', n: 1, k: 1, startedAt: '2026-01-01', suppliedTrials: [{ caseId: 'case-a', output: 'ok' }] });
+    // The trials a caller supplied are read back only within the run's own organization.
+    expect(suites.suppliedTrialsInOrg('run-a', 'org-a')).toEqual([{ caseId: 'case-a', output: 'ok' }]);
+    expect(suites.suppliedTrialsInOrg('run-a', 'org-b')).toBeNull();
     suites.addTrialResult({
       runId: 'run-a', seq: 0, caseId: 'case-a', passed: true, weightedScore: 1,
       trial: { output: 'ok' }, graderResult: { results: [] },

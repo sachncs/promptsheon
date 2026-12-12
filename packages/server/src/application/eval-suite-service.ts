@@ -122,6 +122,8 @@ export interface EvalSuiteRunStore {
     subject?: SuiteRunSubject;
     startedBy?: string | null;
     plannedCaseIds?: readonly string[];
+    /** The trials a caller supplied, kept until the run ends for good so an interrupted run can be resumed. */
+    suppliedTrials?: ReadonlyArray<Record<string, unknown>>;
   }): void;
   /** Records a graded trial; false when the run no longer runs under `attempt`. */
   addTrialResult(input: {
@@ -147,6 +149,8 @@ export interface EvalSuiteRunStore {
   resumeRun(id: string): number | null;
   /** The dataset case of each of the run's trials, in order; null when they cannot be produced again. */
   plannedCaseIds(id: string): string[] | null;
+  /** The trials a caller supplied to the organization's run, in order, while it keeps them; else null. */
+  suppliedTrialsInOrg(id: string, organizationId: string): Array<Record<string, unknown>> | null;
   /** The run's graded trials, in order. */
   listTrialResults(runId: string): EvalSuiteTrialResult[];
 }
@@ -268,21 +272,27 @@ const StoredGraderResultSchema = z.object({
   vetoedBy: z.array(z.string()),
 });
 
+/** A trial as stored (by {@link serializeTrial}), read back. @throws when it lacks what a trial needs. */
+function storedTrial(stored: Record<string, unknown>): EvalTrial {
+  const trial = StoredTrialSchema.parse(stored);
+  return {
+    caseId: trial.caseId,
+    output: trial.output,
+    ...(trial.transcript === undefined ? {} : { transcript: trial.transcript }),
+    ...(trial.finalState === undefined ? {} : { finalState: trial.finalState }),
+    ...(trial.toolCalls === undefined
+      ? {}
+      : { toolCalls: trial.toolCalls.map(({ tool, args, result: callResult }) => (callResult === undefined ? { tool, args } : { tool, args, result: callResult })) }),
+    ...(trial.referenceTranscript === undefined ? {} : { referenceTranscript: trial.referenceTranscript }),
+  };
+}
+
 /** A graded trial as stored, read back so a resumed run scores over every trial of the run. */
 function storedGradedTrial(stored: EvalSuiteTrialResult): { trial: EvalTrial; result: GraderResult } {
-  const trial = StoredTrialSchema.parse(stored.trial);
+  const trial = storedTrial(stored.trial);
   const result = StoredGraderResultSchema.parse(stored.graderResult);
   return {
-    trial: {
-      caseId: trial.caseId,
-      output: trial.output,
-      ...(trial.transcript === undefined ? {} : { transcript: trial.transcript }),
-      ...(trial.finalState === undefined ? {} : { finalState: trial.finalState }),
-      ...(trial.toolCalls === undefined
-        ? {}
-        : { toolCalls: trial.toolCalls.map(({ tool, args, result: callResult }) => (callResult === undefined ? { tool, args } : { tool, args, result: callResult })) }),
-      ...(trial.referenceTranscript === undefined ? {} : { referenceTranscript: trial.referenceTranscript }),
-    },
+    trial,
     result: {
       results: result.results.map(({ evaluated, ...rest }) => (evaluated === undefined ? rest : { ...rest, evaluated })),
       weightedScore: result.weightedScore,
@@ -308,6 +318,33 @@ interface GradingRun {
 
 /** The attempt a new run starts as; each resume makes the next. */
 const FIRST_ATTEMPT = 1;
+
+/**
+ * Most bytes of caller-supplied trials a run keeps for a resume: the server's
+ * request body limit, so a run started over HTTP keeps every trial it was
+ * given. A run given more (only possible in-process) keeps none, and cannot
+ * be resumed.
+ */
+export const MAX_KEPT_SUPPLIED_TRIALS_BYTES = 2 * 1024 * 1024;
+
+/** Why a run whose trials were supplied, but not kept, cannot be resumed. */
+const SUPPLIED_TRIALS_NOT_KEPT = 'the trials supplied by its caller were not kept, so the ones it had not graded are gone; start a new run';
+
+/**
+ * The trials a caller supplied to a run, serialized to be kept for a resume,
+ * or undefined when they are not to be kept: the run plans dataset cases
+ * instead, some trial is produced only when reached, or they are too large.
+ */
+function keptSuppliedTrials(input: EvalSuiteRunInput): Array<Record<string, unknown>> | undefined {
+  if (input.plannedCaseIds) return undefined;
+  const supplied: EvalTrial[] = [];
+  for (const source of input.trials) {
+    if (typeof source === 'function') return undefined;
+    supplied.push(source);
+  }
+  const serialized = supplied.map(serializeTrial);
+  return Buffer.byteLength(JSON.stringify(serialized)) <= MAX_KEPT_SUPPLIED_TRIALS_BYTES ? serialized : undefined;
+}
 
 /** The key a suite run works under in {@link BackgroundEvalRuns}. */
 function suiteRunKey(runId: string): string {
@@ -369,6 +406,7 @@ export class EvalSuiteService {
     // The estimates are over the trials actually graded, never a caller-claimed count.
     const n = input.trials.length;
     const k = input.k ?? 1;
+    const suppliedTrials = keptSuppliedTrials(input);
     this.background.claim(suiteRunKey(runId), organizationId, () => this.runStore?.createRun({
       id: runId,
       suiteId: suite.id,
@@ -379,6 +417,7 @@ export class EvalSuiteService {
       ...(input.subject ? { subject: input.subject } : {}),
       startedBy: input.startedBy ?? null,
       ...(input.plannedCaseIds ? { plannedCaseIds: input.plannedCaseIds } : {}),
+      ...(suppliedTrials ? { suppliedTrials } : {}),
     }));
     const done = this.launch({ runId, suite, version, organizationId, graded: [], trials: input.trials, n, k, attempt: FIRST_ATTEMPT });
     return { kind: 'started', runId, done };
@@ -387,13 +426,15 @@ export class EvalSuiteService {
   /**
    * Resumes the organization's interrupted suite run, for the member who
    * started it or an admin, from the trials it graded: those are kept as
-   * graded, and only the cases left are produced (by `remainingTrials`) and
-   * graded, as the run's next attempt. Only a run that recorded the case of
-   * each trial can be resumed: its trials are produced again from the same
-   * cases, so the resumed run scores exactly the trials the run planned. A
-   * run whose trials a caller supplied kept none of the trials it had not
-   * graded, so it is `not-resumable`; so is one whose cases or manifest are
-   * gone.
+   * graded, and only the trials left are graded, as the run's next attempt,
+   * so the resumed run scores exactly the trials the run planned. The trials
+   * left are the ones its caller supplied, kept with the run, or, for a run
+   * that recorded the dataset case of each trial, produced again from the
+   * same cases by `remainingTrials`. A run that kept neither (it started
+   * before supplied trials were kept, or was given more than
+   * {@link MAX_KEPT_SUPPLIED_TRIALS_BYTES}) is `not-resumable`; so is an
+   * executed run when `remainingTrials` is not given, or whose cases or
+   * manifest are gone.
    *
    * @throws EvalRunResumeForbiddenError when `resumer` may not resume it.
    * @throws EvalRunCapacityError, EvalRunsStoppingError or EvalRunAlreadyActiveError as {@link start}.
@@ -403,7 +444,7 @@ export class EvalSuiteService {
     suiteId: string,
     runId: string,
     resumer: EvalRunCanceller,
-    remainingTrials: (remainder: SuiteRunRemainder) => Promise<RemainingTrials>,
+    remainingTrials?: (remainder: SuiteRunRemainder) => Promise<RemainingTrials>,
   ): Promise<EvalSuiteRunResume> {
     const store = this.runStore;
     const run = store?.findRunInOrg(runId, organizationId) ?? null;
@@ -412,13 +453,24 @@ export class EvalSuiteService {
     if (!mayCancel(resumer, run.startedBy)) throw new EvalRunResumeForbiddenError(runId);
 
     const plannedCaseIds = store.plannedCaseIds(runId);
-    if (!plannedCaseIds || run.subjectHash === null || run.datasetId === null) {
-      return { kind: 'not-resumable', reason: 'the run graded trials supplied by its caller, and the ones it had not graded were not kept; start a new run' };
+    const subject = plannedCaseIds && run.subjectHash !== null && run.datasetId !== null
+      ? { hash: run.subjectHash, datasetId: run.datasetId }
+      : null;
+    let supplied: EvalTrial[] | null = null;
+    if (!subject) {
+      const kept = store.suppliedTrialsInOrg(runId, organizationId);
+      if (!kept) return { kind: 'not-resumable', reason: SUPPLIED_TRIALS_NOT_KEPT };
+      try {
+        supplied = kept.map(storedTrial);
+      } catch {
+        return { kind: 'not-resumable', reason: 'the trials supplied by its caller were kept without everything needed to grade them' };
+      }
     }
+    const planned = supplied ? supplied.map((trial) => trial.caseId) : plannedCaseIds ?? [];
     const graded = store.listTrialResults(runId);
-    // Earlier attempts graded the planned cases in order; anything else is not this run's plan.
-    if (graded.length > plannedCaseIds.length || graded.some((trial, index) => trial.seq !== index || trial.caseId !== plannedCaseIds[index])) {
-      return { kind: 'not-resumable', reason: 'the trials the run graded do not follow its planned cases' };
+    // Earlier attempts graded the planned trials in order; anything else is not this run's plan.
+    if (graded.length > planned.length || graded.some((trial, index) => trial.seq !== index || trial.caseId !== planned[index])) {
+      return { kind: 'not-resumable', reason: supplied ? 'the trials the run graded do not follow the trials it was given' : 'the trials the run graded do not follow its planned cases' };
     }
     const suite = this.store.findByIdInOrg(suiteId, organizationId);
     const version = this.store.findVersionByIdInOrg(run.suiteVersionId, organizationId);
@@ -429,10 +481,14 @@ export class EvalSuiteService {
     } catch {
       return { kind: 'not-resumable', reason: 'the trials the run graded were recorded without everything needed to score them again' };
     }
-    const remaining = await remainingTrials({
-      subject: { hash: run.subjectHash, datasetId: run.datasetId },
-      caseIds: plannedCaseIds.slice(graded.length),
-    });
+    let remaining: RemainingTrials;
+    if (supplied) {
+      remaining = { kind: 'trials', trials: supplied.slice(graded.length) };
+    } else if (!subject || !remainingTrials) {
+      return { kind: 'not-resumable', reason: 'the cases the run executed cannot be executed again here' };
+    } else {
+      remaining = await remainingTrials({ subject, caseIds: planned.slice(graded.length) });
+    }
     if (remaining.kind === 'unavailable') return { kind: 'not-resumable', reason: remaining.reason };
 
     const attempt = this.background.claim(suiteRunKey(runId), organizationId, () => store.resumeRun(runId));

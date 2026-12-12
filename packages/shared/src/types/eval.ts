@@ -30,6 +30,13 @@ export interface EvalRun {
   startedBy: string | null;
   /** Why the run ended without a score, when it did. */
   error: string | null;
+  /**
+   * On a run that continues an interrupted one, the run it continues: it
+   * started with that run's results and scored only the cases left.
+   */
+  resumedFrom?: string;
+  /** On an interrupted run that was continued, the run that continues it. */
+  resumedAs?: string;
 }
 
 /** The outcome of one case within an eval run. */

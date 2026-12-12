@@ -86,11 +86,18 @@ Product gaps:
   then stops ends cancelled, starting no backoff. Still open: an evolution
   queued before its starter was recorded can be cancelled only by an admin,
   without a decision.
-- An interrupted suite run that executed a dataset's cases can be resumed
-  from the trials it graded (`eval-run-lifecycle.test.ts`); one whose trials
-  a caller supplied cannot, since the trials it had not graded were never
-  kept, and interrupted external runs and release evaluations are started
-  again rather than resumed.
+- An interrupted suite run can be resumed from the trials it graded, whether
+  it executed a dataset's cases or its caller supplied the trials, which it
+  keeps (up to the 2 MiB body limit) until it ends for good. An interrupted
+  external run is resumed as a new run that scores only the cases left. An
+  interrupted release evaluation is continued by the next evaluation of the
+  release, executing and charging only the cases its interrupted runs had left
+  (`eval-run-resume.test.ts`, `eval-run-lifecycle.test.ts`). Still open: runs
+  started before migration 118 cannot be resumed; an external run needs its
+  endpoint URL again; a continued release evaluation scores only its original
+  plan, not cases added since; and one that cannot be continued (a dataset
+  added, a remaining case deleted, a run cancelled) starts again without
+  saying why.
 - An outcome a shutdown interrupts continues from the attempts it saved,
   within one run budget across every pass, and an Architect run or outcome
   that hits the worker's time limit is recorded once with what it spent

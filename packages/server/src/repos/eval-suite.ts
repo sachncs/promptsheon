@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { SQL_NOW } from './sql-time.js';
 
 const PlannedCaseIdsSchema = z.array(z.string().min(1));
+const SuppliedTrialsSchema = z.array(z.record(z.string(), z.unknown()));
 
 interface SuiteRow {
   id: string;
@@ -64,6 +65,7 @@ interface SuiteRunRow {
   planned_case_ids: string | null;
   attempt: number;
   completed_trials: number;
+  keeps_supplied_trials: number;
 }
 
 interface SuiteTrialResultRow {
@@ -97,12 +99,16 @@ function toRun(row: SuiteRunRow): EvalSuiteRun {
     datasetId: row.dataset_id,
     startedBy: row.started_by,
     completedTrials: row.completed_trials,
-    resumable: row.planned_case_ids !== null,
+    resumable: row.planned_case_ids !== null || row.keeps_supplied_trials === 1,
   };
 }
 
-/** A run's columns plus how many trials it graded so far, for `FROM eval_suite_runs r`. */
-const RUN_COLUMNS = 'r.*, (SELECT COUNT(*) FROM eval_suite_trial_results t WHERE t.run_id = r.id) AS completed_trials';
+/**
+ * A run's columns plus how many trials it graded so far and whether it keeps
+ * the trials its caller supplied, for `FROM eval_suite_runs r`.
+ */
+const RUN_COLUMNS = `r.*, (SELECT COUNT(*) FROM eval_suite_trial_results t WHERE t.run_id = r.id) AS completed_trials,
+  EXISTS (SELECT 1 FROM eval_suite_run_supplied_trials st WHERE st.run_id = r.id) AS keeps_supplied_trials`;
 
 function toTrialResult(row: SuiteTrialResultRow): EvalSuiteTrialResult {
   return {
@@ -343,8 +349,9 @@ export class EvalSuiteRepo {
   /**
    * Records a run as running, started by `startedBy` (null for the platform's
    * own), its heartbeat fresh, as its first attempt. `plannedCaseIds` names
-   * the dataset case of each trial when the trials can be produced again,
-   * which makes the run resumable.
+   * the dataset case of each trial when the trials can be produced again;
+   * `suppliedTrials` keeps the trials a caller supplied until the run ends.
+   * Either makes the run resumable. The run and its trials are one write.
    */
   createRun(input: {
     id: string;
@@ -356,16 +363,23 @@ export class EvalSuiteRepo {
     subject?: SuiteRunSubject;
     startedBy?: string | null;
     plannedCaseIds?: readonly string[];
+    suppliedTrials?: ReadonlyArray<Record<string, unknown>>;
   }): void {
-    this.db.prepare(`
-      INSERT INTO eval_suite_runs
-        (id, suite_id, suite_version_id, n, k, status, started_at, subject_hash, dataset_id, started_by, heartbeat_at, planned_case_ids)
-      VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)
-    `).run(
-      input.id, input.suiteId, input.suiteVersionId, input.n, input.k, input.startedAt,
-      input.subject?.hash ?? null, input.subject?.datasetId ?? null, input.startedBy ?? null, input.startedAt,
-      input.plannedCaseIds ? JSON.stringify(input.plannedCaseIds) : null,
-    );
+    this.db.transaction(() => {
+      this.db.prepare(`
+        INSERT INTO eval_suite_runs
+          (id, suite_id, suite_version_id, n, k, status, started_at, subject_hash, dataset_id, started_by, heartbeat_at, planned_case_ids)
+        VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)
+      `).run(
+        input.id, input.suiteId, input.suiteVersionId, input.n, input.k, input.startedAt,
+        input.subject?.hash ?? null, input.subject?.datasetId ?? null, input.startedBy ?? null, input.startedAt,
+        input.plannedCaseIds ? JSON.stringify(input.plannedCaseIds) : null,
+      );
+      if (input.suppliedTrials) {
+        this.db.prepare('INSERT INTO eval_suite_run_supplied_trials (run_id, trials_json) VALUES (?, ?)')
+          .run(input.id, JSON.stringify(input.suppliedTrials));
+      }
+    })();
   }
 
   /**
@@ -414,7 +428,7 @@ export class EvalSuiteRepo {
     `).run(
       input.passAtK, input.passHatK, input.rawScore, input.passed ? 1 : 0, input.borderlineCount, input.finishedAt,
       input.id, input.attempt ?? null,
-    ).changes > 0;
+    ).changes > 0 && this.dropSuppliedTrials(input.id);
   }
 
   /** Ends a running run as failed, only under `attempt` when given; false when it had already ended (say, cancelled). */
@@ -474,11 +488,37 @@ export class EvalSuiteRepo {
     `).run(finishedAt, error, staleBefore).changes;
   }
 
+  /**
+   * The trials the caller supplied to the organization's run, in order, while
+   * the run keeps them; null when it never kept them, no longer does, or the
+   * organization has no such run.
+   */
+  suppliedTrialsInOrg(id: string, organizationId: string): Array<Record<string, unknown>> | null {
+    const row = this.db.prepare(`
+      SELECT st.trials_json FROM eval_suite_run_supplied_trials st
+      JOIN eval_suite_runs r ON r.id = st.run_id
+      JOIN eval_suites s ON s.id = r.suite_id
+      JOIN capabilities c ON c.id = s.capability_id
+      JOIN projects p ON p.id = c.project_id
+      JOIN workspaces w ON w.id = p.workspace_id
+      WHERE st.run_id = ? AND w.org_id = ?
+    `).get(id, organizationId) as { trials_json: string } | undefined;
+    return row ? SuppliedTrialsSchema.parse(JSON.parse(row.trials_json)) : null;
+  }
+
   private endRun(id: string, status: 'failed' | 'cancelled' | 'interrupted', error: string, finishedAt: string, attempt?: number): boolean {
-    return this.db.prepare(`
+    const ended = this.db.prepare(`
       UPDATE eval_suite_runs SET status = ?, finished_at = ?, error = ?
       WHERE id = ? AND status = 'running' AND attempt = COALESCE(?, attempt)
     `).run(status, finishedAt, error.slice(0, 2000), id, attempt ?? null).changes > 0;
+    // An interrupted run keeps its supplied trials so it can be resumed; any other end never runs again.
+    return ended && (status === 'interrupted' || this.dropSuppliedTrials(id));
+  }
+
+  /** Forgets the trials a caller supplied to a run that ended for good; always true. */
+  private dropSuppliedTrials(id: string): true {
+    this.db.prepare('DELETE FROM eval_suite_run_supplied_trials WHERE run_id = ?').run(id);
+    return true;
   }
 
   listRunsInOrg(suiteId: string, organizationId: string): EvalSuiteRun[] {

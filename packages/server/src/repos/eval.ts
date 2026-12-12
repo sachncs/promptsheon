@@ -1,6 +1,9 @@
 import type { EvalRun, EvalRunSource, EvalRunStatus, EvalResult } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
+import { z } from 'zod';
 import { camelize } from './base.js';
+
+const PlannedCaseIdsSchema = z.array(z.string().min(1));
 
 interface RunRow {
   id: string;
@@ -17,6 +20,10 @@ interface RunRow {
   finished_at: string | null;
   started_by: string | null;
   error: string | null;
+  planned_case_ids: string | null;
+  evaluation_id: string | null;
+  resumed_from: string | null;
+  resumed_as: string | null;
 }
 
 function toRun(row: RunRow): EvalRun {
@@ -36,8 +43,28 @@ function toRun(row: RunRow): EvalRun {
     finishedAt: row.finished_at,
     startedBy: row.started_by,
     error: row.error,
+    ...(row.resumed_from ? { resumedFrom: row.resumed_from } : {}),
+    ...(row.resumed_as ? { resumedAs: row.resumed_as } : {}),
   };
 }
+
+/** What the repository records with a new run besides what a caller may give. */
+interface RunRecord {
+  releaseId: string;
+  datasetId: string;
+  scorer: string;
+  source: EvalRunSource;
+  startedBy: string | null;
+  /** Whether a server works on it from the start, so its heartbeat starts fresh. */
+  working: boolean;
+  total?: number;
+  plannedCaseIds?: readonly string[] | null;
+  evaluationId?: string | null;
+  resumedFrom?: string | null;
+}
+
+/** Thrown inside a transaction to roll it back when a continuation cannot be claimed. */
+class ContinuationRefused extends Error {}
 
 /** Ends a run that measured nothing: a person stopped it, or its server did. */
 type UnmeasuredEnd = Extract<EvalRunStatus, 'cancelled' | 'interrupted'>;
@@ -124,54 +151,170 @@ export class EvalRepo {
       ).get(data.datasetId, data.releaseId, organizationId, organizationId);
       if (!valid) return null;
     }
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
     const source = data.source ?? 'external';
-    const startedBy = data.startedBy ?? null;
-    this.db.prepare(`INSERT INTO eval_runs (id, release_id, dataset_id, source, scorer, score, passed, failed, total, status, started_at, finished_at, started_by, heartbeat_at)
-      VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, 'running', ?, NULL, ?, ?)`)
-      .run(id, data.releaseId, data.datasetId, source, data.scorer, now, startedBy, source === 'release' ? now : null);
-    return {
-      id, releaseId: data.releaseId, datasetId: data.datasetId, source, scorer: data.scorer,
-      score: 0, passed: 0, failed: 0, total: 0, status: 'running',
-      startedAt: now, finishedAt: null, startedBy, error: null,
-    };
+    return this.insertRun(crypto.randomUUID(), {
+      releaseId: data.releaseId, datasetId: data.datasetId, scorer: data.scorer, source, startedBy: data.startedBy ?? null, working: source === 'release',
+    });
+  }
+
+  private insertRun(id: string, record: RunRecord): EvalRun {
+    const now = new Date().toISOString();
+    this.db.prepare(`INSERT INTO eval_runs (id, release_id, dataset_id, source, scorer, score, passed, failed, total, status, started_at, finished_at,
+        started_by, heartbeat_at, planned_case_ids, evaluation_id, resumed_from)
+      VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, 'running', ?, NULL, ?, ?, ?, ?, ?)`)
+      .run(
+        id, record.releaseId, record.datasetId, record.source, record.scorer, record.total ?? 0, now, record.startedBy, record.working ? now : null,
+        record.plannedCaseIds ? JSON.stringify(record.plannedCaseIds) : null, record.evaluationId ?? null, record.resumedFrom ?? null,
+      );
+    const run = this.findRunById(id);
+    if (!run) throw new Error(`eval run ${id} was not recorded`);
+    return run;
   }
 
   /**
    * Records one release-sourced run per dataset of a release evaluation, all
-   * running, unless the release already has a release run whose server is
-   * still beating (newer than `staleBefore`): then nothing is recorded and
-   * null is returned. The check and the inserts are one immediate
-   * transaction, so two servers cannot both start evaluating a release.
+   * running, as one evaluation, unless the release already has a release
+   * run whose server is still beating (newer than `staleBefore`): then
+   * nothing is recorded and null is returned. `plannedCaseIds` names, per
+   * dataset, the cases its run scores, so an interrupted run can continue.
+   * The check and the inserts are one immediate transaction, so two servers
+   * cannot both start evaluating a release.
    */
   startReleaseRuns(
-    data: { releaseId: string; datasetIds: readonly string[]; scorer: string; startedBy: string | null; staleBefore: string },
+    data: {
+      releaseId: string;
+      datasetIds: readonly string[];
+      scorer: string;
+      startedBy: string | null;
+      staleBefore: string;
+      plannedCaseIds?: Readonly<Record<string, readonly string[]>>;
+    },
     organizationId: string,
   ): EvalRun[] | null {
     return this.db.transaction((): EvalRun[] | null => {
-      const busy = this.db.prepare(`SELECT 1 FROM eval_runs
-        WHERE release_id = ? AND source = 'release' AND status = 'running' AND heartbeat_at IS NOT NULL AND heartbeat_at >= ? LIMIT 1`)
-        .get(data.releaseId, data.staleBefore);
-      if (busy) return null;
+      if (this.releaseBusy(data.releaseId, data.staleBefore)) return null;
+      const evaluationId = crypto.randomUUID();
       const runs: EvalRun[] = [];
       for (const datasetId of data.datasetIds) {
-        const run = this.createRun({ releaseId: data.releaseId, datasetId, scorer: data.scorer, source: 'release', startedBy: data.startedBy }, organizationId);
-        if (!run) throw new Error(`release ${data.releaseId} or dataset ${datasetId} is not in organization ${organizationId}`);
-        runs.push(run);
+        const created = this.createRun({ releaseId: data.releaseId, datasetId, scorer: data.scorer, source: 'release', startedBy: data.startedBy }, organizationId);
+        if (!created) throw new Error(`release ${data.releaseId} or dataset ${datasetId} is not in organization ${organizationId}`);
+        const planned = data.plannedCaseIds?.[datasetId];
+        this.db.prepare('UPDATE eval_runs SET evaluation_id = ?, planned_case_ids = ? WHERE id = ?')
+          .run(evaluationId, planned ? JSON.stringify(planned) : null, created.id);
+        runs.push(created);
       }
       return runs;
     }).immediate();
   }
 
   /**
-   * Starts an external run created by `POST /api/eval-runs`: it becomes
-   * `startedBy`'s, with `total` cases and a fresh heartbeat. Null when the run
-   * was already started or has ended, so no run is scored twice.
+   * The runs of the release's most recent evaluation, without the
+   * interrupted runs a continuation took over (the continuation stands in
+   * for each). Empty when the release's newest release run belongs to no
+   * recorded evaluation (it started before evaluations were recorded), or
+   * the organization has no such release.
    */
-  claimRun(id: string, startedBy: string, total: number): EvalRun | null {
-    const claimed = this.db.prepare(`UPDATE eval_runs SET started_by = ?, heartbeat_at = ?, total = ?
-      WHERE id = ? AND status = 'running' AND heartbeat_at IS NULL`).run(startedBy, new Date().toISOString(), total, id).changes > 0;
+  latestReleaseEvaluationInOrg(releaseId: string, organizationId: string): EvalRun[] {
+    const newest = this.db.prepare(`SELECT er.evaluation_id AS evaluation_id FROM eval_runs er ${ORG_SCOPE}
+       WHERE er.release_id = ? AND w.org_id = ? AND er.source = 'release'
+       ORDER BY er.started_at DESC, er.rowid DESC LIMIT 1`).get(releaseId, organizationId) as { evaluation_id: string | null } | undefined;
+    if (!newest?.evaluation_id) return [];
+    return this.db.prepare(`SELECT * FROM eval_runs WHERE evaluation_id = ? AND release_id = ? AND resumed_as IS NULL ORDER BY started_at, rowid`)
+      .all(newest.evaluation_id, releaseId).map((row) => toRun(row as RunRow));
+  }
+
+  /** The dataset cases the run scores, in order; null when it did not record them (it started before they were). */
+  plannedCaseIds(id: string): string[] | null {
+    const row = this.db.prepare('SELECT planned_case_ids FROM eval_runs WHERE id = ?').get(id) as { planned_case_ids: string | null } | undefined;
+    if (!row?.planned_case_ids) return null;
+    return PlannedCaseIdsSchema.parse(JSON.parse(row.planned_case_ids));
+  }
+
+  /**
+   * Continues the organization's interrupted external run as a new running
+   * run `continuationId`, started by `startedBy`, with the results it
+   * recorded copied and its heartbeat fresh. Null when the organization has
+   * no such external run, or it is not interrupted or was already continued,
+   * so a run is continued at most once.
+   */
+  resumeExternalRun(id: string, continuationId: string, startedBy: string | null, organizationId: string): EvalRun | null {
+    return this.db.transaction((): EvalRun | null => {
+      const run = this.findRunByIdInOrg(id, organizationId);
+      if (!run || run.source !== 'external') return null;
+      return this.continueRun(id, continuationId, startedBy);
+    })();
+  }
+
+  /**
+   * Continues the interrupted release runs `runIds` of the organization's
+   * release as one evaluation (see {@link resumeExternalRun}), unless the
+   * release has a release run whose server is still beating: then, or when
+   * any of them is not an interrupted run of the release or was already
+   * continued, nothing is recorded and null is returned. One immediate
+   * transaction, so two servers cannot both continue it.
+   */
+  resumeReleaseRuns(
+    data: { releaseId: string; runIds: readonly string[]; startedBy: string | null; staleBefore: string },
+    organizationId: string,
+  ): EvalRun[] | null {
+    try {
+      return this.db.transaction((): EvalRun[] | null => {
+        if (this.releaseBusy(data.releaseId, data.staleBefore)) return null;
+        return data.runIds.map((id) => {
+          const run = this.findRunByIdInOrg(id, organizationId);
+          const continued = run && run.source === 'release' && run.releaseId === data.releaseId
+            ? this.continueRun(id, crypto.randomUUID(), data.startedBy)
+            : null;
+          if (!continued) throw new ContinuationRefused();
+          return continued;
+        });
+      }).immediate();
+    } catch (error) {
+      if (error instanceof ContinuationRefused) return null;
+      throw error;
+    }
+  }
+
+  /** Whether the release has a release run a server is still beating for (at or after `staleBefore`). */
+  private releaseBusy(releaseId: string, staleBefore: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM eval_runs
+      WHERE release_id = ? AND source = 'release' AND status = 'running' AND heartbeat_at IS NOT NULL AND heartbeat_at >= ? LIMIT 1`)
+      .get(releaseId, staleBefore) !== undefined;
+  }
+
+  /**
+   * Marks the interrupted run `id` as continued by `continuationId` and
+   * records the continuation: running, worked on from now, with the run's
+   * plan, evaluation and results. Null when `id` is not interrupted or was
+   * already continued. Call inside a transaction.
+   */
+  private continueRun(id: string, continuationId: string, startedBy: string | null): EvalRun | null {
+    const claimed = this.db.prepare(`UPDATE eval_runs SET resumed_as = ? WHERE id = ? AND status = 'interrupted' AND resumed_as IS NULL`)
+      .run(continuationId, id).changes > 0;
+    if (!claimed) return null;
+    const row = this.db.prepare('SELECT * FROM eval_runs WHERE id = ?').get(id) as RunRow;
+    const continuation = this.insertRun(continuationId, {
+      releaseId: row.release_id, datasetId: row.dataset_id, scorer: row.scorer, source: row.source === 'release' ? 'release' : 'external',
+      startedBy, working: true, total: row.total, plannedCaseIds: this.plannedCaseIds(id), evaluationId: row.evaluation_id, resumedFrom: id,
+    });
+    const copy = this.db.prepare(`INSERT INTO eval_results (id, run_id, case_id, seq, passed, actual, error, latency_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    for (const result of this.findResultsByRunId(id)) {
+      copy.run(crypto.randomUUID(), continuationId, result.caseId, result.seq, result.passed ? 1 : 0, result.actual, result.error, result.latencyMs);
+    }
+    return continuation;
+  }
+
+  /**
+   * Starts an external run created by `POST /api/eval-runs`: it becomes
+   * `startedBy`'s, with `total` cases and a fresh heartbeat, and records the
+   * cases it plans to score (`plannedCaseIds`), so it can be continued once
+   * interrupted. Null when the run was already started or has ended, so no
+   * run is scored twice.
+   */
+  claimRun(id: string, startedBy: string, total: number, plannedCaseIds?: readonly string[]): EvalRun | null {
+    const claimed = this.db.prepare(`UPDATE eval_runs SET started_by = ?, heartbeat_at = ?, total = ?, planned_case_ids = ?
+      WHERE id = ? AND status = 'running' AND heartbeat_at IS NULL`)
+      .run(startedBy, new Date().toISOString(), total, plannedCaseIds ? JSON.stringify(plannedCaseIds) : null, id).changes > 0;
     return claimed ? this.findRunById(id) : null;
   }
 
@@ -223,6 +366,7 @@ export class EvalRepo {
       WHERE status = 'running' AND heartbeat_at IS NOT NULL AND heartbeat_at < ?`).run(error, new Date().toISOString(), staleBefore).changes;
   }
 
+  /** Records one case's result of a run. */
   addResult(data: { runId: string; caseId: string | null; seq: number; passed: boolean; actual: string; error: string; latencyMs: number }): EvalResult {
     const id = crypto.randomUUID();
     this.db.prepare(`INSERT INTO eval_results (id, run_id, case_id, seq, passed, actual, error, latency_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)

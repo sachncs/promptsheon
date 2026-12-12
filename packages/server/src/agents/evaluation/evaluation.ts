@@ -55,6 +55,24 @@ export interface CaseResult {
   latencyMs: number;
 }
 
+/** The counts, score and verdict of an eval run that scored `total` cases. */
+export type EvalRunTally = Pick<EvalRun, 'score' | 'passed' | 'failed' | 'total' | 'status'>;
+
+/**
+ * Tallies an eval run that scored `total` cases, `passed` of them passing:
+ * it passes only when it scored a case and none failed or errored.
+ */
+export function tallyEvalRun(passed: number, total: number): EvalRunTally {
+  const failed = total - passed;
+  return {
+    score: total === 0 ? 0 : passed / total,
+    passed,
+    failed,
+    total,
+    status: failed === 0 && total > 0 ? 'passed' : 'failed',
+  };
+}
+
 /** Output of the system under evaluation, optionally with its trajectory. */
 export type ActualOutput = string | { output: string; toolCalls?: ToolCallRecord[]; transcript?: string };
 
@@ -181,16 +199,7 @@ export class EvaluationAgent {
       onProgress?.(i + 1, cases.length);
     }
 
-    const failed = cases.length - passed;
-    return {
-      ...evalRun,
-      score: cases.length === 0 ? 0 : passed / cases.length,
-      passed,
-      failed,
-      total: cases.length,
-      status: failed === 0 && cases.length > 0 ? 'passed' : 'failed',
-      finishedAt: new Date().toISOString(),
-    };
+    return { ...evalRun, ...tallyEvalRun(passed, cases.length), finishedAt: new Date().toISOString() };
   }
 
   private async runCase(

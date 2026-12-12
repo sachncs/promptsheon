@@ -5,12 +5,12 @@
     "evidenced": 41,
     "partial": 25,
     "surfaces": 178,
-    "endpoints": 358,
-    "endpointsEvidenced": 288,
+    "endpoints": 359,
+    "endpointsEvidenced": 290,
     "pages": 83,
     "pagesEvidenced": 63,
-    "gaps": 90,
-    "testFiles": 309,
+    "gaps": 89,
+    "testFiles": 310,
     "journeyFiles": 28,
     "evalReports": 8
   },
@@ -2794,7 +2794,7 @@
         "surfaces": 6,
         "endpoints": 11,
         "endpointsEvidenced": 11,
-        "tests": 52,
+        "tests": 53,
         "journeys": 5,
         "evals": 1,
         "gaps": 1
@@ -2937,6 +2937,7 @@
             "packages/server/test/editor-runs.test.ts",
             "packages/server/test/error-classification.test.ts",
             "packages/server/test/eval-run-lifecycle.test.ts",
+            "packages/server/test/eval-run-resume.test.ts",
             "packages/server/test/eval-trajectory.test.ts",
             "packages/server/test/execution-replay.test.ts",
             "packages/server/test/execution-route.test.ts",
@@ -2991,6 +2992,7 @@
         "packages/server/test/editor-runs.test.ts",
         "packages/server/test/error-classification.test.ts",
         "packages/server/test/eval-run-lifecycle.test.ts",
+        "packages/server/test/eval-run-resume.test.ts",
         "packages/server/test/eval-trajectory.test.ts",
         "packages/server/test/execution-replay.test.ts",
         "packages/server/test/execution-route.test.ts",
@@ -3216,7 +3218,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 89,
+        "tests": 90,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3287,6 +3289,7 @@
             "packages/server/test/eval-evaluators-route.test.ts",
             "packages/server/test/eval-judge.test.ts",
             "packages/server/test/eval-run-lifecycle.test.ts",
+            "packages/server/test/eval-run-resume.test.ts",
             "packages/server/test/evaluation-agent.test.ts",
             "packages/server/test/evaluator-registry.test.ts",
             "packages/server/test/evaluators.test.ts",
@@ -3380,6 +3383,7 @@
         "packages/server/test/eval-evaluators-route.test.ts",
         "packages/server/test/eval-judge.test.ts",
         "packages/server/test/eval-run-lifecycle.test.ts",
+        "packages/server/test/eval-run-resume.test.ts",
         "packages/server/test/evaluation-agent.test.ts",
         "packages/server/test/evaluator-registry.test.ts",
         "packages/server/test/evaluators.test.ts",
@@ -3453,7 +3457,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 68,
+        "tests": 69,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -3486,6 +3490,7 @@
             "packages/server/test/eval-evaluators-route.test.ts",
             "packages/server/test/eval-judge.test.ts",
             "packages/server/test/eval-run-lifecycle.test.ts",
+            "packages/server/test/eval-run-resume.test.ts",
             "packages/server/test/evaluation-agent.test.ts",
             "packages/server/test/evaluator-registry.test.ts",
             "packages/server/test/evaluators.test.ts",
@@ -3559,6 +3564,7 @@
         "packages/server/test/eval-evaluators-route.test.ts",
         "packages/server/test/eval-judge.test.ts",
         "packages/server/test/eval-run-lifecycle.test.ts",
+        "packages/server/test/eval-run-resume.test.ts",
         "packages/server/test/evaluation-agent.test.ts",
         "packages/server/test/evaluator-registry.test.ts",
         "packages/server/test/evaluators.test.ts",
@@ -3726,7 +3732,7 @@
         "surfaces": 4,
         "endpoints": 15,
         "endpointsEvidenced": 11,
-        "tests": 20,
+        "tests": 21,
         "journeys": 3,
         "evals": 1,
         "gaps": 4
@@ -3812,6 +3818,7 @@
           ],
           "tests": [
             "packages/server/test/eval-run-lifecycle.test.ts",
+            "packages/server/test/eval-run-resume.test.ts",
             "packages/server/test/eval-suite-routes.test.ts",
             "packages/server/test/judge-calibration-routes.test.ts",
             "packages/server/test/suite-subject-runner.test.ts",
@@ -3854,6 +3861,7 @@
             "packages/server/test/eval-grader-runner.test.ts",
             "packages/server/test/eval-judge.test.ts",
             "packages/server/test/eval-run-lifecycle.test.ts",
+            "packages/server/test/eval-run-resume.test.ts",
             "packages/server/test/eval-suite-grading.test.ts",
             "packages/server/test/eval-suite-routes.test.ts",
             "packages/server/test/evaluation-agent.test.ts",
@@ -3877,6 +3885,7 @@
         "packages/server/test/eval-grader-runner.test.ts",
         "packages/server/test/eval-judge.test.ts",
         "packages/server/test/eval-run-lifecycle.test.ts",
+        "packages/server/test/eval-run-resume.test.ts",
         "packages/server/test/eval-suite-grading.test.ts",
         "packages/server/test/eval-suite-routes.test.ts",
         "packages/server/test/evaluation-agent.test.ts",
@@ -3907,16 +3916,15 @@
       "status": "partial",
       "counts": {
         "surfaces": 4,
-        "endpoints": 8,
-        "endpointsEvidenced": 4,
-        "tests": 3,
+        "endpoints": 9,
+        "endpointsEvidenced": 6,
+        "tests": 4,
         "journeys": 3,
         "evals": 1,
-        "gaps": 6
+        "gaps": 5
       },
       "gaps": [
         "GET /api/eval-runs",
-        "GET /api/eval-runs/:id",
         "POST /api/eval-runs",
         "GET /api/eval-runs/:id/results",
         "page:/app/eval/:runId",
@@ -3934,7 +3942,7 @@
             },
             {
               "endpoint": "GET /api/eval-runs/:id",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/eval-runs",
@@ -3946,6 +3954,10 @@
             },
             {
               "endpoint": "POST /api/eval/run",
+              "evidenced": true
+            },
+            {
+              "endpoint": "POST /api/eval-runs/:id/resume",
               "evidenced": true
             },
             {
@@ -3963,14 +3975,14 @@
           ],
           "gaps": [
             "GET /api/eval-runs",
-            "GET /api/eval-runs/:id",
             "POST /api/eval-runs",
             "GET /api/eval-runs/:id/results"
           ],
           "tests": [
             "packages/server/test/cost-agents.test.ts",
             "packages/server/test/eval-evaluators-route.test.ts",
-            "packages/server/test/eval-run-lifecycle.test.ts"
+            "packages/server/test/eval-run-lifecycle.test.ts",
+            "packages/server/test/eval-run-resume.test.ts"
           ],
           "journeys": []
         },
@@ -4010,7 +4022,8 @@
       "tests": [
         "packages/server/test/cost-agents.test.ts",
         "packages/server/test/eval-evaluators-route.test.ts",
-        "packages/server/test/eval-run-lifecycle.test.ts"
+        "packages/server/test/eval-run-lifecycle.test.ts",
+        "packages/server/test/eval-run-resume.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
