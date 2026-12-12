@@ -116,7 +116,11 @@ Product gaps:
   any call still in flight or cut off. A run whose attempts don't stop within
   10 s, or whose spend can't be recorded, is charged its whole budget, or
   more if it recorded more; a paused run is charged its whole budget
-  (`run-spend.test.ts`).
+  (`run-spend.test.ts`). A cut-off call's reservation is booked in the cost
+  ledger marked `estimated` (migration 122), an upper bound reconciliation
+  allows for (`cost-reconciliation.test.ts`). A paused run's in-flight nodes
+  are recorded as cancelled and re-run on resume, and a halted run starts no
+  drift review after it fails (`executor-scheduling.test.ts`).
 - A cancel made on another server stops an evaluation run, self-evolve cycle,
   red-team campaign or goal evolution within about 1 s: each reads its
   persisted cancel every second (the evaluation runs' 15 s heartbeat remains

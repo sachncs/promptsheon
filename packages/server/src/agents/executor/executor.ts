@@ -203,12 +203,15 @@ function declaredPermissions(node: Manifest['nodes'][number]): AgentPermissions 
 /**
  * What one node spent: its cost, every token it used, and its prompt-token
  * split when usage was reported. The cost of a node whose model call was cut
- * off includes that call's reservation, since the provider may bill it.
+ * off includes that call's reservation, since the provider may bill it;
+ * `estimatedUsd` is that reservation's share of `costUsd`, booked in the
+ * cost-cap ledger as an estimate.
  */
 interface NodeSpend {
   costUsd: number;
   totalTokens: number;
   prompt?: PromptTokenUsage;
+  estimatedUsd?: number;
 }
 
 /** Raised when the immutable execution wall-clock budget is exhausted. */
@@ -500,7 +503,9 @@ export class ManifestGraphExecutor {
     };
     const reviewCompletedNode = async (node: Manifest['nodes'][number]): Promise<void> => {
       const result = trace.nodeResults[node.id];
-      if (!options.reviewNode || result?.status !== 'completed' || pauseController.signal.aborted) return;
+      // A review cannot be cancelled once started, so none starts for a run
+      // that already failed: the run would wait it out before rejecting.
+      if (!options.reviewNode || result?.status !== 'completed' || pauseController.signal.aborted || haltController.signal.aborted) return;
       let reason: string | undefined;
       try {
         reason = await options.reviewNode({ nodeId: node.id, output: result.output, toolCalls: result.toolCalls ?? [] });
@@ -552,7 +557,7 @@ export class ManifestGraphExecutor {
       trace.totalTokens += spend.totalTokens;
       attemptSpentUsd += spend.costUsd;
       runReservedUsd -= hold?.heldUsd() ?? 0;
-      hold?.settle(spend.costUsd, spend.prompt);
+      hold?.settle(spend.costUsd, spend.prompt, spend.estimatedUsd);
       reportSpend();
     };
 
@@ -611,7 +616,10 @@ export class ManifestGraphExecutor {
       // A call a cancel or time limit cut off reports no usage, yet the
       // provider may bill the work it did: the node is charged everything it
       // holds, which covers that call's estimate on top of what was metered.
-      const withCutOffCall = (spend: NodeSpend): NodeSpend => ({ ...spend, costUsd: Math.max(spend.costUsd, hold?.heldUsd() ?? 0) });
+      const withCutOffCall = (spend: NodeSpend): NodeSpend => {
+        const estimatedUsd = Math.max(0, (hold?.heldUsd() ?? 0) - spend.costUsd);
+        return { ...spend, costUsd: spend.costUsd + estimatedUsd, estimatedUsd };
+      };
 
       // A node gets at most the manifest's node timeout of the run's time; when
       // it expires, only this node's calls (and their tools) are aborted.
@@ -971,6 +979,9 @@ export class ManifestGraphExecutor {
           settleFailure(node, 'failed', `node timed out after ${manifest.runtime.nodeTimeoutMs}ms`, nodeStartedAt);
         } else if (haltController.signal.aborted) {
           settleFailure(node, 'cancelled', 'execution stopped: another node failed the run', nodeStartedAt);
+        } else if (pauseController.signal.aborted) {
+          // Interrupted, not failed: the node re-runs when a person resumes the run.
+          settleFailure(node, 'cancelled', 'execution paused', nodeStartedAt);
         } else {
           settleFailure(node, 'failed', message, nodeStartedAt);
           transientFailures.push(isTransientProviderError(e));

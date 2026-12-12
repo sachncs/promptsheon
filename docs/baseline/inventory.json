@@ -2062,7 +2062,8 @@
     "packages/shared/db/migrations/118_eval_run_resume_completeness.up.sql",
     "packages/shared/db/migrations/119_attempt_spend_and_canceller.up.sql",
     "packages/shared/db/migrations/120_eval_results_retention.up.sql",
-    "packages/shared/db/migrations/121_erase_ended_model_task_secrets.up.sql"
+    "packages/shared/db/migrations/121_erase_ended_model_task_secrets.up.sql",
+    "packages/shared/db/migrations/122_cost_ledger_estimated_spend.up.sql"
   ],
   "frontendRoutes": [
     {

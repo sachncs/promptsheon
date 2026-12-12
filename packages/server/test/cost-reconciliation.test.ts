@@ -3,6 +3,7 @@ import { AnthropicCostReport, CostReportError } from '../src/llm/anthropic-cost-
 import { CostReconciliationService } from '../src/application/cost-reconciliation-service.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { CostReconciliationRepo } from '../src/repos/cost-reconciliation.js';
+import type { SpendBasis } from '../src/hardening/cost-caps.js';
 import { buildTestDb } from './helpers/db.js';
 
 const ADMIN_KEY = 'sk-ant-admin01-not-a-real-key';
@@ -80,7 +81,7 @@ describe('CostReconciliationService', () => {
     const db = buildTestDb();
     let clock = DAY_START + 6 * 3_600_000;
     const ledger = new SqliteCostLedger(db, () => clock);
-    const book = (atMs: number, usd: number) => { clock = atMs; ledger.record('org-a', 'planner', usd); };
+    const book = (atMs: number, usd: number, basis: SpendBasis = 'reported') => { clock = atMs; ledger.record('org-a', 'planner', usd, undefined, basis); };
     const repo = new CostReconciliationRepo(db);
     const log = { info: vi.fn(), warn: vi.fn() };
     const costBetween = vi.fn(async () => ({ costUsd: providerUsd, refreshedAt }));
@@ -98,7 +99,7 @@ describe('CostReconciliationService', () => {
     const entry = await service.reconcileDue();
 
     expect(costBetween).toHaveBeenCalledWith(new Date(DAY_START), new Date(DAY_START + DAY_MS));
-    expect(entry).toMatchObject({ day: '2026-12-09', providerUsd: 3.004, ledgerUsd: 3, status: 'matched' });
+    expect(entry).toMatchObject({ day: '2026-12-09', providerUsd: 3.004, ledgerUsd: 3, ledgerEstimatedUsd: 0, status: 'matched' });
     expect(repo.list(5)).toEqual([entry]);
     expect(log.warn).not.toHaveBeenCalled();
   });
@@ -109,6 +110,27 @@ describe('CostReconciliationService', () => {
 
     await expect(service.reconcileDue()).resolves.toMatchObject({ status: 'mismatch', ledgerUsd: 9.5, providerUsd: 10 });
     expect(log.warn).toHaveBeenCalledWith(expect.objectContaining({ day: '2026-12-09', deltaUsd: -0.5 }), expect.stringContaining('disagrees'));
+  });
+
+  it('matches a bill below the ledger by no more than the estimates of cut-off calls, and keeps their share', async () => {
+    const { book, repo, log, service } = setup(2.2);
+    book(DAY_START + 1000, 2);
+    book(DAY_START + 2000, 1, 'estimated');
+
+    const entry = await service.reconcileDue();
+
+    expect(entry).toMatchObject({ providerUsd: 2.2, ledgerUsd: 3, ledgerEstimatedUsd: 1, status: 'matched' });
+    expect(repo.list(1)).toEqual([entry]);
+    expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ ledgerEstimatedUsd: 1 }), expect.stringContaining('matches'));
+  });
+
+  it('still reports a mismatch when the bill is below what the ledger reported, estimates aside', async () => {
+    const { book, log, service } = setup(1.5);
+    book(DAY_START + 1000, 2);
+    book(DAY_START + 2000, 1, 'estimated');
+
+    await expect(service.reconcileDue()).resolves.toMatchObject({ status: 'mismatch', ledgerUsd: 3, ledgerEstimatedUsd: 1 });
+    expect(log.warn).toHaveBeenCalledWith(expect.objectContaining({ ledgerEstimatedUsd: 1, deltaUsd: 1.5 }), expect.stringContaining('disagrees'));
   });
 
   it('waits while the provider has not refreshed past the end of the day', async () => {

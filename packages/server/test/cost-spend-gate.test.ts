@@ -36,6 +36,28 @@ describe('SpendGate', () => {
     expect(gate.reserve({ ...scope, capabilityId: 'cap-2' }, 0.1).ok).toBe(true);
   });
 
+  it('books the estimated share of a settlement apart, as an estimate the caps still count', () => {
+    const gate = new SpendGate(config);
+    const reservation = gate.reserve(scope, 0.09);
+    if (!reservation.ok) throw new Error(reservation.reason);
+    const prompt = { promptTokens: 100, cacheReadTokens: 40, cacheWriteTokens: 0 };
+    reservation.hold.settle(0.09, prompt, 0.06);
+    const rows = db.prepare('SELECT cost_usd AS costUsd, prompt_tokens AS promptTokens, estimated FROM cost_ledger ORDER BY estimated').all();
+    expect(rows).toEqual([
+      { costUsd: expect.closeTo(0.03, 12), promptTokens: 100, estimated: 0 },
+      { costUsd: expect.closeTo(0.06, 12), promptTokens: null, estimated: 1 },
+    ]);
+    expect(config.ledger.todayUsed('org-1')).toBeCloseTo(0.09, 12);
+  });
+
+  it('books no more as an estimate than was settled', () => {
+    const gate = new SpendGate(config);
+    const reservation = gate.reserve(scope, 0.09);
+    if (!reservation.ok) throw new Error(reservation.reason);
+    reservation.hold.settle(0.05, undefined, 0.08);
+    expect(new SqliteCostLedger(db).spendBetween(0, Number.MAX_SAFE_INTEGER)).toEqual({ totalUsd: expect.closeTo(0.05, 12), estimatedUsd: expect.closeTo(0.05, 12) });
+  });
+
   it('refuses an estimate above the per-invocation cap', () => {
     expect(new SpendGate(config).reserve(scope, 0.11)).toMatchObject({ ok: false, reason: expect.stringContaining('per-invocation') });
   });

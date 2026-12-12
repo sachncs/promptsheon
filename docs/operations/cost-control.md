@@ -75,11 +75,19 @@ figure comes from the Usage and Cost Analytics API
 (`GET /v1/organizations/analytics/cost`), after discounts and before credits,
 restricted to `PROMPTSHEON_ANTHROPIC_API_KEY_ID` when set.
 
-A day matches when the two totals differ by at most $0.01 or 1% of the bill,
-whichever is larger. Each reconciled day is stored in the
-`cost_reconciliations` table; a mismatch is also logged as a warning,
-`cost ledger disagrees with the provider bill`, with both totals and the
-difference. A mismatch means a price in the server's table is wrong, a call
+A model call a cancel or time limit cuts off reports no usage, yet Anthropic
+may bill the work it did, so a run's executor books the call's reservation,
+its worst-case estimate, marked `estimated` in the ledger. The caps count it
+like any other spend. Those amounts are upper bounds, so the bill can be lower
+than the ledger by up to their sum.
+
+A day matches when the bill is at most $0.01 or 1% of the bill (whichever is
+larger) above the ledger total, and at most that tolerance plus the day's
+estimated amounts below it. Each reconciled day is stored in the
+`cost_reconciliations` table with `ledger_estimated_usd`, the estimated part
+of its ledger total; a mismatch is also logged as a warning,
+`cost ledger disagrees with the provider bill`, with both totals, the
+estimated part and the difference. A mismatch means a price in the server's table is wrong, a call
 path spends without booking, or the API key is used outside this server.
 
 The comparison sums every organization's spend, so it is operator data: it is

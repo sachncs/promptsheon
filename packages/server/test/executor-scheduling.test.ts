@@ -224,3 +224,102 @@ describe('ManifestGraphExecutor node review', () => {
     expect(reviewed).toEqual(['a', 'b', 'c']);
   });
 });
+
+describe('ManifestGraphExecutor pause with a node in flight', () => {
+  const runtime = { timeoutMs: 1000, nodeTimeoutMs: 5000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 2 };
+  const manifest = () => buildManifest([claudeNode('fast', 'fast'), claudeNode('slow', 'slow')], [], { runtime });
+
+  it('records a node the pause interrupted as cancelled, not failed, and re-runs it when the run resumes', async () => {
+    const calls: string[] = [];
+    let paused = true;
+    const adapter: ModelAdapter = {
+      provider: 'anthropic',
+      invoke(request: ModelRequest) {
+        const node = request.input.split('\n')[0] ?? '';
+        calls.push(node);
+        // While the run is paused for the first time, slow is in flight until the pause stops it.
+        if (node === 'slow' && paused) {
+          return new Promise((_resolve, reject) => {
+            request.signal?.addEventListener('abort', () => reject(new Error('This operation was aborted')), { once: true });
+          });
+        }
+        return Promise.resolve({ text: `${node} done`, promptTokens: 1, completionTokens: 1, costUsd: 0 });
+      },
+    };
+    const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter });
+    const checkpoints = new MemoryCheckpoints();
+
+    const trace = await executor.execute('hash', manifest(), {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints,
+      reviewNode: async ({ nodeId }) => (nodeId === 'fast' ? 'drifted' : undefined),
+    });
+
+    expect({ status: trace.status, pausedFor: trace.pausedFor, error: trace.error })
+      .toEqual({ status: 'cancelled', pausedFor: 'drifted', error: 'paused: drifted' });
+    expect(trace.nodeResults['slow']).toMatchObject({ status: 'cancelled', error: 'execution paused' });
+    expect(kinds()).toContain('node_cancelled');
+    expect(kinds()).not.toContain('node_failed');
+    expect(trace.retryable).toBeUndefined();
+
+    paused = false;
+    const resumed = await executor.execute('hash', manifest(), {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints, reviewNode: async () => undefined,
+    });
+
+    expect(resumed.status).toBe('completed');
+    expect(resumed.nodeResults['slow']).toMatchObject({ status: 'completed', output: 'slow done' });
+    // fast is replayed from its checkpoint; only slow runs again.
+    expect(calls.sort()).toEqual(['fast', 'slow', 'slow']);
+  });
+});
+
+describe('ManifestGraphExecutor halted by a failed run', () => {
+  it('starts no review of a node that completes after the run failed', async () => {
+    const adapter: ModelAdapter = {
+      provider: 'anthropic',
+      async invoke(request: ModelRequest) {
+        const node = request.input.split('\n')[0] ?? '';
+        if (node === 'broken') {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          throw new Error('provider rejected the request');
+        }
+        return { text: `${node} done`, promptTokens: 1, completionTokens: 1, costUsd: 0 };
+      },
+    };
+    const { executor, hub } = buildExecutorHarness({ modelAdapter: adapter });
+    // done's completion checkpoint is still being written when broken fails the run.
+    let releaseSave!: () => void;
+    const saveHeld = new Promise<void>((resolve) => { releaseSave = resolve; });
+    const memory = new MemoryCheckpoints();
+    const checkpoints = {
+      list: (executionId: string) => memory.list(executionId),
+      save: async (input: Parameters<MemoryCheckpoints['save']>[0]) => {
+        if (input.stepId === 'done' && input.state === 'completed') await saveHeld;
+        memory.save(input);
+      },
+    };
+    // A listener that breaks on a node's failure makes the executor itself throw, and so halt the run;
+    // the write finishes only once the run has handled that.
+    hub.subscribe(HARNESS_ORG, {
+      id: 'broken',
+      send: (event) => {
+        if ((event.data as { kind?: string }).kind !== 'node_failed') return;
+        setTimeout(releaseSave, 0);
+        throw new Error('listener broke');
+      },
+      close: () => undefined,
+    });
+    const reviewed: string[] = [];
+    const manifest = buildManifest([claudeNode('done', 'done'), claudeNode('broken', 'broken')], [], {
+      runtime: { timeoutMs: 1000, nodeTimeoutMs: 5000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 2 },
+    });
+
+    await expect(executor.execute('hash', manifest, {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints,
+      reviewNode: async ({ nodeId }) => { reviewed.push(nodeId); return undefined; },
+    })).rejects.toThrow('listener broke');
+
+    expect(memory.saved.map((entry) => [entry.stepId, entry.state])).toContainEqual(['done', 'completed']);
+    expect(reviewed).toEqual([]);
+  });
+});

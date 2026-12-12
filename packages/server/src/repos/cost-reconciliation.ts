@@ -10,6 +10,12 @@ export interface CostReconciliation {
   provider: string;
   providerUsd: number;
   ledgerUsd: number;
+  /**
+   * The part of `ledgerUsd` booked as the reservations of cut-off calls,
+   * whose real cost the provider never reported: the bill may be lower than
+   * the ledger by up to this much and still match.
+   */
+  ledgerEstimatedUsd: number;
   status: ReconciliationStatus;
   providerRefreshedAt: string | null;
   checkedAt: string;
@@ -20,6 +26,7 @@ interface Row {
   provider: string;
   provider_usd: number;
   ledger_usd: number;
+  ledger_estimated_usd: number;
   status: ReconciliationStatus;
   provider_refreshed_at: string | null;
   checked_at: string;
@@ -34,8 +41,8 @@ export class CostReconciliationRepo {
   }
 
   record(entry: CostReconciliation): void {
-    this.db.prepare(`INSERT INTO cost_reconciliations (day, provider, provider_usd, ledger_usd, status, provider_refreshed_at, checked_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(entry.day, entry.provider, entry.providerUsd, entry.ledgerUsd, entry.status, entry.providerRefreshedAt, entry.checkedAt);
+    this.db.prepare(`INSERT INTO cost_reconciliations (day, provider, provider_usd, ledger_usd, ledger_estimated_usd, status, provider_refreshed_at, checked_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(entry.day, entry.provider, entry.providerUsd, entry.ledgerUsd, entry.ledgerEstimatedUsd, entry.status, entry.providerRefreshedAt, entry.checkedAt);
   }
 
   /** The most recent reconciled days, newest first. */
@@ -46,6 +53,7 @@ export class CostReconciliationRepo {
       provider: row.provider,
       providerUsd: row.provider_usd,
       ledgerUsd: row.ledger_usd,
+      ledgerEstimatedUsd: row.ledger_estimated_usd,
       status: row.status,
       providerRefreshedAt: row.provider_refreshed_at,
       checkedAt: row.checked_at,

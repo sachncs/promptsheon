@@ -113,6 +113,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Cost-ledger entries booked from a cut-off model call's reservation are
+  marked `estimated` (migration 122). Daily reconciliation keeps the estimated
+  share per day (`ledger_estimated_usd`) and counts a bill below the ledger by
+  no more than that share, within tolerance, as a match.
 - Retired export-signing keys (`PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE`)
   are served with their key ids from `GET /api/evidence/signing-keys`, and
   `evidence verify` picks the key by the id in the signature, so exports signed
@@ -185,6 +189,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A run paused for a person (a drift review, or waiting for tool access)
+  records the nodes it interrupted as cancelled ("execution paused") rather
+  than failed, publishes no `node_failed` for them, and re-runs them on
+  resume.
+- A run that fails and halts its other nodes no longer starts a drift review
+  of a node that completes after the failure, so it does not wait on a review
+  it cannot cancel.
 - A playground endpoint URL carrying a query or fragment (such as
   `?api-key=…`) is no longer kept in plain text: the whole URL is sealed with
   the endpoint key while the job may run and erased with it once it ends,

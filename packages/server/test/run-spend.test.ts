@@ -32,6 +32,9 @@ function seedOrg(db: Database.Database, id: string): void {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Everything the cost-cap ledger holds, and the part of it booked as estimates. */
+const ledgerSpend = (db: Database.Database) => new SqliteCostLedger(db).spendBetween(0, Number.MAX_SAFE_INTEGER);
+
 /** Resolves once `signal` aborts. */
 const untilAborted = (signal: AbortSignal | undefined): Promise<void> => new Promise((resolve) => {
   if (!signal || signal.aborted) return resolve();
@@ -147,6 +150,8 @@ describe('a model call a cancel cut off', () => {
       expect(trace.totalCost).toBeCloseTo(reserved, 12);
       expect(trace.nodeResults['n1']?.costUsd).toBeCloseTo(reserved, 12);
       expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(reserved, 12);
+      // The provider reported no usage for it, so the ledger marks the whole amount as an estimate.
+      expect(ledgerSpend(db)).toEqual({ totalUsd: expect.closeTo(reserved, 12), estimatedUsd: expect.closeTo(reserved, 12) });
     } finally {
       db.close();
     }
@@ -205,6 +210,7 @@ describe('a model call a cancel cut off', () => {
       expect(trace.totalCost).toBe(billedUsd);
       expect(trace.totalTokens).toBe(10);
       expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(billedUsd, 12);
+      expect(ledgerSpend(db).estimatedUsd).toBe(0);
     } finally {
       db.close();
     }
@@ -232,6 +238,7 @@ describe('a model call a cancel cut off', () => {
       expect(reports.at(-1)).toEqual({ spentUsd: expect.closeTo(reserved, 12), inFlightUsd: 0 });
       expect(trace.totalCost).toBeCloseTo(reserved, 12);
       expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(reserved, 12);
+      expect(ledgerSpend(db).estimatedUsd).toBeCloseTo(reserved, 12);
     } finally {
       db.close();
     }
@@ -265,6 +272,7 @@ describe('a model call a cancel cut off', () => {
       expect(reports.at(-1)).toEqual({ spentUsd: expect.closeTo(metered, 12), inFlightUsd: 0 });
       expect(trace.totalCost).toBeCloseTo(metered, 12);
       expect(new SqliteCostLedger(db).todayUsed(HARNESS_ORG)).toBeCloseTo(metered, 12);
+      expect(ledgerSpend(db).estimatedUsd).toBe(0);
     } finally {
       db.close();
     }
