@@ -100,10 +100,11 @@ export default function CompilerPage() {
         title="Compiler"
         subtitle="The compiler is the source of reproducible artifacts. Prompts compile into deterministic capability manifests; manifests decompile back into a prompt for review."
         actions={
-          <div className="inline-flex rounded-lg border border-border-subtle bg-surface-1 p-0.5">
+          <div role="group" aria-label="Compiler mode" className="inline-flex rounded-lg border border-border-subtle bg-surface-1 p-0.5">
             <button
               type="button"
               onClick={() => choose('compile')}
+              aria-pressed={mode === 'compile'}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 mode === 'compile' ? 'bg-brand text-brand-foreground' : 'text-text-muted hover:text-text-default'
               }`}
@@ -113,6 +114,7 @@ export default function CompilerPage() {
             <button
               type="button"
               onClick={() => choose('decompile')}
+              aria-pressed={mode === 'decompile'}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 mode === 'decompile' ? 'bg-brand text-brand-foreground' : 'text-text-muted hover:text-text-default'
               }`}

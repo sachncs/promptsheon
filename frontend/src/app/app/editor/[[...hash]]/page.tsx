@@ -265,12 +265,13 @@ export default function ManifestEditorPage() {
   });
   const previewRun = latestPreview.data ?? null;
   const previewActive = isJobActive(previewRun);
-  const previewStartedHere = React.useRef<string | null>(null);
+  /** The run this editor follows to its end: one it started, or one it saw going. */
+  const previewFollowed = React.useRef<string | null>(null);
   const runPreviewMutation = useMutation({
     mutationFn: () =>
       manifestRunApi.start({ manifestHash: hash ?? '', inputs: { input: 'Summarize this customer support request and identify its urgency.', preview: true }, preview: true }),
     onSuccess: (started: ManifestRun) => {
-      previewStartedHere.current = started.executionId;
+      previewFollowed.current = started.executionId;
       queryClient.setQueryData(previewKey, started);
     },
     onError: (error: unknown) => {
@@ -282,10 +283,15 @@ export default function ManifestEditorPage() {
     onSuccess: (cancelled: ManifestRun) => queryClient.setQueryData(previewKey, cancelled),
     onSettled: () => queryClient.invalidateQueries({ queryKey: previewKey }),
   });
-  // A run started in this editor opens its trace when it ends, as the preview always has.
+  // A run started in this editor, or seen going in it (one picked up after a reload), opens its trace when it ends, as the preview always has.
   React.useEffect(() => {
-    if (!previewRun || isJobActive(previewRun) || previewStartedHere.current !== previewRun.executionId) return;
-    previewStartedHere.current = null;
+    if (!previewRun) return;
+    if (isJobActive(previewRun)) {
+      previewFollowed.current = previewRun.executionId;
+      return;
+    }
+    if (previewFollowed.current !== previewRun.executionId) return;
+    previewFollowed.current = null;
     const result = previewRun.result;
     if (previewRun.state !== 'completed' || !result) {
       if (previewRun.state !== 'cancelled') toast({ title: 'Preview failed', description: previewRun.error ?? `The run ended ${previewRun.state}.`, variant: 'destructive' });

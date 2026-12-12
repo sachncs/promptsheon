@@ -107,6 +107,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- An editor preview picked up after a reload now ends as one started there
+  does: it shows the outcome toast and opens its traces, or says it failed,
+  rather than disappearing. The compiler's mode switch says which mode is
+  selected to assistive technology (`aria-pressed`), not by colour alone.
 - Replays book their model spend to the execution's organization (before, to
   `unknown`), and are subject to its grants and drift review like any run.
 - A replay whose outputs match the original is recorded `completed`: the diff
