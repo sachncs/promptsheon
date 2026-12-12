@@ -1,51 +1,120 @@
 import { randomUUID } from 'node:crypto';
-import type { Execution, Manifest, ReplayDiffSummary } from '@promptsheon/shared';
-import { ExecutionRepo } from '../repos/execution.js';
-import { ManifestRepo } from '../repos/manifest.js';
-import { TraceRepo } from '../repos/trace.js';
-import type { ExecutionTrace, ExecuteOptions } from '../agents/executor/index.js';
-import { safeErrorMessage } from '../observability/error-message.js';
+import { z } from 'zod';
+import type { Execution, ExecutionReplay, Manifest, ReplayDiffSummary } from '@promptsheon/shared';
+import type { ExecutionJob, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
+import { ExclusiveJobConflictError } from '../repos/execution-job.js';
+import type { ReplayLineage } from './execution-service.js';
+import type { ManifestRunView } from './manifest-run-service.js';
 
-/** Port that re-executes a manifest with the recorded inputs of an earlier execution. */
-export interface ReplayExecutor {
-  execute(
-    manifestHash: string,
-    manifest: Manifest,
-    options: ExecuteOptions,
-  ): Promise<ExecutionTrace>;
+/** The execution records and replay lineage a replay reads and writes. */
+export interface ReplayExecutionStore {
+  findByIdInOrg(id: string, organizationId: string): Execution | null;
+  findReplayContextInOrg(id: string, organizationId: string): { execution: Execution; manifestHash: string; parsedInputs: Record<string, unknown> } | null;
+  findReplayOfRun(originalId: string, runId: string): ExecutionReplay | null;
+  recordReplay(data: {
+    originalExecutionId: string;
+    replayExecutionId: string | null;
+    outcome: ExecutionReplay['outcome'];
+    inputsMatch: boolean;
+    manifestMatch: boolean;
+    modelMatch: boolean;
+    environmentMatch: boolean;
+    diffSummary: string | null;
+  }): ExecutionReplay;
+  incrementReplayCount(id: string): number | null;
+}
+
+/** Port for the durable queue a replay runs on, as a manifest run. */
+export interface ReplayRunQueue {
+  submitManifestRun(input: {
+    organizationId: string;
+    executionId: string;
+    manifestRun: ManifestRun;
+    inputs: Record<string, unknown>;
+    actorId?: string | null;
+    exclusiveKey?: string;
+  }): ManifestRunJob;
+  findLatestByExclusiveKey(organizationId: string, exclusiveKey: string): ExecutionJob | null;
+  /** Resolves once the job ends or pauses; aborting `signal` first cancels the job. */
+  waitForEnd(organizationId: string, id: string, signal?: AbortSignal): Promise<ExecutionJob>;
+}
+
+const ReplayDiffSummarySchema = z.object({
+  addedNodes: z.array(z.string()),
+  removedNodes: z.array(z.string()),
+  changedNodes: z.array(z.object({ nodeId: z.string(), originalOutput: z.string(), replayOutput: z.string() })),
+  totalCostDeltaUsd: z.number(),
+  totalLatencyDeltaMs: z.number(),
+}) satisfies z.ZodType<ReplayDiffSummary>;
+
+/**
+ * An execution's stored outputs, read as each node's output text by node id:
+ * a run stores each node's result (`{ output, ... }`), older rows the text.
+ */
+const NodeOutputsSchema = z.record(z.string(), z.union([z.string(), z.looseObject({ output: z.string() }).transform((result) => result.output)]));
+
+/** The exclusive key of an execution's replays: one may be unfinished at a time. */
+export function replayExclusiveKey(executionId: string): string {
+  return `replay:${executionId}`;
+}
+
+/** What a replay found once its run recorded it: the two executions, their diff and whether they matched. */
+export interface ReplayResult {
+  original: Execution;
+  replayed: Execution;
+  diff: ReplayDiffSummary;
+  outcome: 'completed' | 'diverged';
 }
 
 /**
- * Replay an existing execution with its original inputs, manifest,
- * model, and environment. The new execution is linked to the
- * original via `replay_of`; the original's `replay_count` is
- * incremented; an `execution_replays` row records the lineage and
- * a per-node output diff.
- *
- * Replay is intentionally **not** deterministic: LLM outputs depend
- * on temperature, provider state, and stochastic sampling. The diff
- * is the value-add — it surfaces what changed.
+ * A replay as its run stands: the run (state, progress, who started it) and,
+ * once it recorded the replay, what it found. A replay whose run ended
+ * without a trace has a run that failed and no result.
  */
-export class ExecutionReplayService {
+export interface ReplayRunView {
+  originalExecutionId: string;
+  run: ManifestRunView;
+  /** The replay's outcome and diff; null until its run records them, and when it failed without a trace. */
+  result: (ReplayResult & { replayExecutionId: string }) | null;
+}
+
+/**
+ * Replays an execution: re-runs its manifest on its recorded inputs and
+ * environment as a durable manifest run of the organization, so a replay
+ * keeps the run's checkpoints, grants, drift review, progress, cancel and
+ * spend accounting, and outlives the request that asked for it. As the run
+ * ends, {@link ended} links the new execution to the original through
+ * `replay_of`, counts the replay on the original and records the lineage
+ * with a per-node output diff.
+ *
+ * Replay is intentionally **not** deterministic: LLM outputs depend on
+ * temperature, provider state, and stochastic sampling. The diff is the
+ * value-add: it surfaces what changed.
+ */
+export class ExecutionReplayService implements ReplayLineage {
   constructor(
-    private executionRepo: ExecutionRepo,
-    private manifestRepo: ManifestRepo,
-    private traceRepo: TraceRepo,
-    private executor: ReplayExecutor,
+    private readonly executions: ReplayExecutionStore,
+    private readonly manifests: { findByHashInOrg(hash: string, organizationId: string): Manifest | null },
+    private readonly queue: ReplayRunQueue,
+    private readonly runs: { viewOf(job: ExecutionJob): ManifestRunView },
   ) {}
 
-  async replay(
-    originalId: string,
-    organizationId: string,
-  ): Promise<ReplayResult> {
-    const context = this.executionRepo.findReplayContextInOrg(originalId, organizationId);
-    if (!context) {
-      throw new ReplayNotFoundError(originalId);
-    }
+  /**
+   * Queue a replay of the organization's execution `originalId`, started by
+   * `actorId`. Only one replay of an execution may be unfinished at a time.
+   *
+   * @throws ReplayNotFoundError when the organization has no such execution, or it has no manifest link.
+   * @throws ReplayInputsUnavailableError when the execution's inputs were not captured.
+   * @throws ReplayManifestMissingError when its manifest is gone; the failed replay is recorded.
+   * @throws ReplayBusyError when a replay of the execution is queued or running.
+   * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   */
+  start(originalId: string, organizationId: string, actorId: string | null): ReplayRunView {
+    const context = this.executions.findReplayContextInOrg(originalId, organizationId);
+    if (!context) throw new ReplayNotFoundError(originalId);
     const { execution: original, manifestHash, parsedInputs } = context;
-    const manifest = this.manifestRepo.findByHashInOrg(manifestHash, organizationId);
-    if (!manifest) {
-      this.executionRepo.recordReplay({
+    if (!this.manifests.findByHashInOrg(manifestHash, organizationId)) {
+      this.executions.recordReplay({
         originalExecutionId: originalId,
         replayExecutionId: null,
         outcome: 'failed',
@@ -53,187 +122,134 @@ export class ExecutionReplayService {
         manifestMatch: false,
         modelMatch: true,
         environmentMatch: true,
-        diffSummary: JSON.stringify({
-          reason: 'manifest_missing',
-          manifestHash,
-        }),
+        diffSummary: JSON.stringify({ reason: 'manifest_missing', manifestHash }),
       });
       throw new ReplayManifestMissingError(originalId, manifestHash);
     }
-
-    // Pre-create the replay execution row before opening the trace so
-    // that trace_runs.execution_id (a FK to executions.id) resolves.
-    // The execution row carries the original's manifest link + replay
-    // lineage; outputs/latency/cost are filled in after the executor
-    // runs.
-    const replayed = this.executionRepo.create({
-      capabilityVersionId: original.capabilityVersionId,
-      inputs: JSON.stringify(parsedInputs),
-      inputHash: original.inputHash,
-      outputs: '{}',
-      model: manifest.model.modelId,
-      provider: manifest.model.provider,
-      latencyMs: 0,
-      costUsd: 0,
-      promptTokens: 0,
-      completionTokens: 0,
-      totalTokens: 0,
-      error: '',
-      traceId: randomUUID(),
-      environment: original.environment,
-      replayOf: original.id,
-    });
-    const replayExecutionId = replayed.id;
-
-    const traceRun = this.traceRepo.startRun({
-      organizationId,
-      executionId: replayExecutionId,
-      environment: original.environment,
-      name: `replay:${manifestHash.slice(0, 12)}`,
-      model: manifest.model?.modelId ?? null,
-      attributes: {
-        manifestHash,
-        route: '/api/executions/:id/replay',
-        replayOf: original.id,
-      },
-    });
-    void traceRun;
-
-    let trace: ExecutionTrace;
+    let job: ManifestRunJob;
     try {
-      trace = await this.executor.execute(manifestHash, manifest, {
-        executionId: replayExecutionId,
+      job = this.queue.submitManifestRun({
+        organizationId,
+        executionId: randomUUID(),
+        actorId,
+        exclusiveKey: replayExclusiveKey(original.id),
+        // The original's manifest, whatever release is active now.
+        manifestRun: { manifestHash, environment: original.environment, releaseId: null, preview: false, traceId: null, replayOf: original.id },
         inputs: parsedInputs,
-        environment: original.environment,
-        traceId: replayExecutionId,
-        traceRunId: traceRun.id,
       });
-    } catch (error: unknown) {
-      const safeMessage = safeErrorMessage(error);
-
-      this.traceRepo.finalize(traceRun.id, 'error');
-      this.executionRepo.updateRunResult(replayExecutionId, {
-        outputs: '{}',
-        latencyMs: 0,
-        costUsd: 0,
-        totalTokens: 0,
-        error: safeMessage,
-      });
-      this.executionRepo.recordReplay({
-        originalExecutionId: original.id,
-        replayExecutionId,
-        outcome: 'failed',
-        inputsMatch: true,
-        manifestMatch: true,
-        modelMatch:
-          manifest.model.modelId === original.model &&
-          manifest.model.provider === original.provider,
-        environmentMatch: original.environment === replayed.environment,
-        diffSummary: JSON.stringify({ reason: 'executor_failed', error: safeMessage }),
-      });
+    } catch (error) {
+      if (error instanceof ExclusiveJobConflictError) throw new ReplayBusyError(originalId);
       throw error;
     }
-    this.traceRepo.finalize(
-      traceRun.id,
-      trace.status === 'completed' ? 'success' : 'error',
-      { tokens: trace.totalTokens, costUsd: trace.totalCost },
-    );
-
-    const updated = this.executionRepo.updateRunResult(replayed.id, {
-      outputs: JSON.stringify(trace.nodeResults),
-      latencyMs: trace.totalLatencyMs,
-      costUsd: trace.totalCost,
-      totalTokens: trace.totalTokens,
-      error: trace.error ?? '',
-    });
-    if (updated) {
-      replayed.outputs = updated.outputs;
-      replayed.latencyMs = updated.latencyMs;
-      replayed.costUsd = updated.costUsd;
-      replayed.totalTokens = updated.totalTokens;
-      replayed.error = updated.error;
-    }
-
-    this.executionRepo.incrementReplayCount(original.id);
-
-    const diff = this.computeDiff(original, replayed, trace);
-
-    const outcome: 'completed' | 'diverged' =
-      diff.changedNodes.length === 0 &&
-      diff.addedNodes.length === 0 &&
-      diff.removedNodes.length === 0
-        ? 'completed'
-        : 'diverged';
-
-    this.executionRepo.recordReplay({
-      originalExecutionId: original.id,
-      replayExecutionId: replayed.id,
-      outcome,
-      inputsMatch: true,
-      manifestMatch: true,
-      modelMatch:
-        manifest.model.modelId === original.model &&
-        manifest.model.provider === original.provider,
-      environmentMatch: original.environment === replayed.environment,
-      diffSummary: JSON.stringify(diff),
-    });
-
-    return {
-      original,
-      replayed,
-      diff,
-      outcome,
-    };
+    return this.viewOf(organizationId, original.id, job);
   }
 
-  private computeDiff(
-    original: Execution,
-    replayed: Execution,
-    trace: ExecutionTrace,
-  ): ReplayDiffSummary {
-    let originalOutputs: Record<string, string> = {};
-    try {
-      originalOutputs = JSON.parse(original.outputs) as Record<string, string>;
-    } catch {
-      originalOutputs = {};
+  /**
+   * The newest replay of the organization's execution, finished or not, or
+   * null when it was never replayed as a run.
+   *
+   * @throws ReplayNotFoundError when the organization has no such execution.
+   */
+  latest(organizationId: string, originalId: string): ReplayRunView | null {
+    if (!this.executions.findByIdInOrg(originalId, organizationId)) throw new ReplayNotFoundError(originalId);
+    const job = this.queue.findLatestByExclusiveKey(organizationId, replayExclusiveKey(originalId));
+    return job?.kind === 'manifest-run' && job.manifestRun.replayOf === originalId ? this.viewOf(organizationId, originalId, job) : null;
+  }
+
+  /**
+   * Wait until the replay's run ends, and return the replay as it then
+   * stands. Aborting `signal` first cancels the run.
+   *
+   * @throws ServerStoppingError when this server starts shutting down first.
+   */
+  async waitForEnd(organizationId: string, originalId: string, jobId: string, signal?: AbortSignal): Promise<ReplayRunView> {
+    return this.viewOf(organizationId, originalId, await this.queue.waitForEnd(organizationId, jobId, signal));
+  }
+
+  /**
+   * Record how a replay run ended against the execution it replays: the
+   * execution service calls this once per execution record the run writes.
+   * With node outputs, the replay is diffed against the original and counted
+   * on it; without, it is recorded as failed with the run's error.
+   */
+  ended(input: Parameters<ReplayLineage['ended']>[0]): void {
+    const original = this.executions.findByIdInOrg(input.originalExecutionId, input.organizationId);
+    const replayed = input.replayExecutionId === null ? null : this.executions.findByIdInOrg(input.replayExecutionId, input.organizationId);
+    if (!original) return;
+    const matches = {
+      inputsMatch: true,
+      manifestMatch: true,
+      modelMatch: replayed !== null && replayed.model === original.model && replayed.provider === original.provider,
+      environmentMatch: replayed !== null && replayed.environment === original.environment,
+    };
+    if (input.nodeOutputs === null || replayed === null) {
+      this.executions.recordReplay({
+        originalExecutionId: original.id,
+        replayExecutionId: input.replayExecutionId,
+        outcome: 'failed',
+        ...matches,
+        diffSummary: JSON.stringify({ reason: 'executor_failed', error: input.error }),
+      });
+      return;
     }
-    const replayOutputs = trace.nodeResults;
+    const diff = diffOf(original, replayed, input.nodeOutputs);
+    this.executions.incrementReplayCount(original.id);
+    this.executions.recordReplay({
+      originalExecutionId: original.id,
+      replayExecutionId: replayed.id,
+      outcome: isUnchanged(diff) ? 'completed' : 'diverged',
+      ...matches,
+      diffSummary: JSON.stringify(diff),
+    });
+  }
 
-    const originalNodeIds = new Set(Object.keys(originalOutputs));
-    const replayNodeIds = new Set(Object.keys(replayOutputs));
-
-    const addedNodes = [...replayNodeIds].filter((id) => !originalNodeIds.has(id));
-    const removedNodes = [...originalNodeIds].filter((id) => !replayNodeIds.has(id));
-
-    const changedNodes: ReplayDiffSummary['changedNodes'] = [];
-    for (const nodeId of originalNodeIds) {
-      if (!replayNodeIds.has(nodeId)) continue;
-      const before = originalOutputs[nodeId] ?? '';
-      const after = replayOutputs[nodeId]?.output ?? '';
-      if (before !== after) {
-        changedNodes.push({ nodeId, originalOutput: before, replayOutput: after });
-      }
-    }
-
+  private viewOf(organizationId: string, originalId: string, job: ExecutionJob): ReplayRunView {
+    const run = this.runs.viewOf(job);
+    const recorded = this.executions.findReplayOfRun(originalId, job.id);
+    const original = this.executions.findByIdInOrg(originalId, organizationId);
+    const replayed = recorded?.replayExecutionId ? this.executions.findByIdInOrg(recorded.replayExecutionId, organizationId) : null;
+    const diff = recorded && (recorded.outcome === 'completed' || recorded.outcome === 'diverged') && recorded.diffSummary !== null
+      ? ReplayDiffSummarySchema.parse(JSON.parse(recorded.diffSummary))
+      : null;
     return {
-      addedNodes,
-      removedNodes,
-      changedNodes,
-      totalCostDeltaUsd: replayed.costUsd - original.costUsd,
-      totalLatencyDeltaMs: replayed.latencyMs - original.latencyMs,
+      originalExecutionId: originalId,
+      run,
+      result: recorded && original && replayed && diff && (recorded.outcome === 'completed' || recorded.outcome === 'diverged')
+        ? { replayExecutionId: replayed.id, original, replayed, diff, outcome: recorded.outcome }
+        : null,
     };
   }
 }
 
-/**
- * Outcome of replaying an execution: the original and replayed executions, their diff and whether
- * the outputs matched.
- */
-export interface ReplayResult {
-  original: Execution;
-  replayed: Execution;
-  diff: ReplayDiffSummary;
-  outcome: 'completed' | 'diverged';
+/** The per-node output diff of a replay against its original, with the cost and latency deltas. */
+function diffOf(original: Execution, replayed: Execution, replayOutputs: Record<string, string>): ReplayDiffSummary {
+  let originalOutputs: Record<string, string> = {};
+  try {
+    // An original whose outputs are not node outputs diffs as having none.
+    originalOutputs = NodeOutputsSchema.catch({}).parse(JSON.parse(original.outputs));
+  } catch {
+    originalOutputs = {};
+  }
+  const originalNodeIds = new Set(Object.keys(originalOutputs));
+  const replayNodeIds = new Set(Object.keys(replayOutputs));
+  const changedNodes: ReplayDiffSummary['changedNodes'] = [];
+  for (const nodeId of originalNodeIds) {
+    if (!replayNodeIds.has(nodeId)) continue;
+    const before = originalOutputs[nodeId] ?? '';
+    const after = replayOutputs[nodeId] ?? '';
+    if (before !== after) changedNodes.push({ nodeId, originalOutput: before, replayOutput: after });
+  }
+  return {
+    addedNodes: [...replayNodeIds].filter((id) => !originalNodeIds.has(id)),
+    removedNodes: [...originalNodeIds].filter((id) => !replayNodeIds.has(id)),
+    changedNodes,
+    totalCostDeltaUsd: replayed.costUsd - original.costUsd,
+    totalLatencyDeltaMs: replayed.latencyMs - original.latencyMs,
+  };
+}
+
+function isUnchanged(diff: ReplayDiffSummary): boolean {
+  return diff.changedNodes.length === 0 && diff.addedNodes.length === 0 && diff.removedNodes.length === 0;
 }
 
 /** Raised when the execution to replay does not exist in the organization. */
@@ -255,5 +271,10 @@ export class ReplayManifestMissingError extends Error {
   }
 }
 
-// Make the executor type structurally compatible with the real one
-// without forcing the service to import Strands types.
+/** Raised when a replay of the execution is already queued or running. */
+export class ReplayBusyError extends Error {
+  constructor(public readonly executionId: string) {
+    super(`a replay of execution ${executionId} is already running; wait for it to finish or cancel it`);
+    this.name = 'ReplayBusyError';
+  }
+}

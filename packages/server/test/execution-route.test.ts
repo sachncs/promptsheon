@@ -9,7 +9,6 @@ import { ManifestRepo } from '../src/repos/manifest.js';
 import { TraceRepo } from '../src/repos/trace.js';
 import { ManifestGraphExecutor } from '../src/agents/executor/executor.js';
 import { SseHub } from '../src/sse/hub.js';
-import { ExecutionReplayService } from '../src/application/execution-replay-service.js';
 import { computeManifestHash } from '../src/repos/manifest.js';
 import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -113,7 +112,8 @@ describe('POST /api/executions', () => {
         executionRepo,
         executionService: runQueue.service,
         sseHub: hub,
-        replayService: new ExecutionReplayService(executionRepo, manifestRepo, traceRepo, executor),
+        replayService: runQueue.replays,
+        manifestRuns: runQueue.manifestRuns,
       });
     });
     await app.ready();
@@ -158,7 +158,8 @@ describe('POST /api/executions', () => {
         executionRepo,
         executionService: capped,
         sseHub: hub,
-        replayService: new ExecutionReplayService(executionRepo, manifestRepo, new TraceRepo(db), executor),
+        replayService: runQueue.replays,
+        manifestRuns: runQueue.manifestRuns,
       });
     });
     const hash = storeManifest(manifestRepo, buildLeafManifest('capacity-m'), 'unscoped');
@@ -193,7 +194,8 @@ describe('POST /api/executions', () => {
         executionRepo,
         executionService: stopping,
         sseHub: hub,
-        replayService: new ExecutionReplayService(executionRepo, manifestRepo, new TraceRepo(db), executor),
+        replayService: runQueue.replays,
+        manifestRuns: runQueue.manifestRuns,
       });
     });
     const hash = storeManifest(manifestRepo, buildLeafManifest('stopping-m'), 'unscoped');

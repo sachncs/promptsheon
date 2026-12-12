@@ -571,8 +571,28 @@
     },
     {
       "file": "packages/server/src/routes/execution.ts",
+      "method": "GET",
+      "path": "/api/executions/latest-run"
+    },
+    {
+      "file": "packages/server/src/routes/execution.ts",
+      "method": "GET",
+      "path": "/api/executions/:id/run"
+    },
+    {
+      "file": "packages/server/src/routes/execution.ts",
+      "method": "POST",
+      "path": "/api/executions/:id/cancel"
+    },
+    {
+      "file": "packages/server/src/routes/execution.ts",
       "method": "POST",
       "path": "/api/executions/:id/replay"
+    },
+    {
+      "file": "packages/server/src/routes/execution.ts",
+      "method": "GET",
+      "path": "/api/executions/:id/replays/latest"
     },
     {
       "file": "packages/server/src/routes/execution.ts",
@@ -918,6 +938,21 @@
       "file": "packages/server/src/routes/manifest-hash.ts",
       "method": "POST",
       "path": "/api/manifests/validate"
+    },
+    {
+      "file": "packages/server/src/routes/model-tasks.ts",
+      "method": "GET",
+      "path": "/api/model-tasks/latest"
+    },
+    {
+      "file": "packages/server/src/routes/model-tasks.ts",
+      "method": "GET",
+      "path": "/api/model-tasks/:jobId"
+    },
+    {
+      "file": "packages/server/src/routes/model-tasks.ts",
+      "method": "POST",
+      "path": "/api/model-tasks/:jobId/cancel"
     },
     {
       "file": "packages/server/src/routes/mr.ts",
@@ -1794,6 +1829,9 @@
     "packages/server/src/application/knowledge-service.ts",
     "packages/server/src/application/llm-settings-service.ts",
     "packages/server/src/application/manifest-approval-service.ts",
+    "packages/server/src/application/manifest-run-service.ts",
+    "packages/server/src/application/model-task-service.ts",
+    "packages/server/src/application/model-tasks.ts",
     "packages/server/src/application/mutation-evaluation-service.ts",
     "packages/server/src/application/mutation-promotion-service.ts",
     "packages/server/src/application/observer-service.ts",
@@ -2001,7 +2039,8 @@
     "packages/shared/db/migrations/110_scheduled_work_cap.up.sql",
     "packages/shared/db/migrations/111_canary_rotation_level.up.sql",
     "packages/shared/db/migrations/112_eval_suite_run_resume.up.sql",
-    "packages/shared/db/migrations/114_cancellable_cycles_and_campaigns.up.sql"
+    "packages/shared/db/migrations/114_cancellable_cycles_and_campaigns.up.sql",
+    "packages/shared/db/migrations/115_model_task_jobs.up.sql"
   ],
   "frontendRoutes": [
     {

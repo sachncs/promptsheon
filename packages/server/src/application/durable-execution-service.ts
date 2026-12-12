@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isTerminalExecutionState, NotFoundError, type Manifest } from '@promptsheon/shared';
 import { guardrailPhases } from './specification-guardrails.js';
 import type { AgentSpecificationRecord } from '../repos/agent-specification.js';
-import type { AgentSpecificationJob, ArchitectJob, ArchitectJobRun, ExecutionAttempt, ExecutionJob, ExecutionJobKind, ExecutionJobRepo, ExecutionQueueMetrics, GoalEvolutionJob, GoalEvolutionRun, IntentOutcomeJob, IntentOutcomeJobRun, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
+import type { AgentSpecificationJob, ArchitectJob, ArchitectJobRun, ExecutionAttempt, ExecutionJob, ExecutionJobKind, ExecutionJobRepo, ExecutionQueueMetrics, GoalEvolutionJob, GoalEvolutionRun, IntentOutcomeJob, IntentOutcomeJobRun, ManifestRun, ManifestRunJob, ModelTaskJob, ModelTaskName } from '../repos/execution-job.js';
 import { DurableExecutionWorker, type ExecutionWorkerOptions } from './durable-execution-worker.js';
 import { z } from 'zod';
 import type { ExecutionCheckpointRepo } from '../repos/execution-checkpoint.js';
@@ -123,6 +123,13 @@ export function intentOutcomeExclusiveKey(intentId: string): string {
   return `intent-outcome:${intentId}`;
 }
 
+/** Runs a model-task job; returns the task's result or throws an {@link ExecutionWorkError}. */
+export interface ModelTaskJobHandler {
+  run(job: ModelTaskJob, context: ExecutionWorkContext): Promise<unknown>;
+  /** Records a task that ended timed out; see {@link ExecutionWorkHandler.timedOut}. */
+  timedOut?(job: ModelTaskJob, cause: unknown): void;
+}
+
 interface ExecutionAutoEvaluator {
   run(traceRunId: string): Promise<number>;
 }
@@ -134,6 +141,8 @@ export class DurableExecutionService {
   private architectRuns: ArchitectJobHandler | undefined;
   /** Set by {@link serveIntentOutcomes}; until then the worker leaves intent-outcome jobs queued. */
   private intentOutcomes: IntentOutcomeJobHandler | undefined;
+  /** Set by {@link serveModelTasks}; until then the worker leaves model-task jobs queued. */
+  private modelTasks: ModelTaskJobHandler | undefined;
   constructor(
     private readonly jobs: ExecutionJobRepo,
     private readonly manifests: ManifestStore,
@@ -204,11 +213,17 @@ export class DurableExecutionService {
     executionId: string;
     manifestRun: ManifestRun;
     inputs: Record<string, unknown>;
+    /** The person who started the run, who may cancel it, as may an admin. */
+    actorId?: string | null;
+    /** Work that must not run twice at once; see {@link ExecutionJobRepo.enqueue}. */
+    exclusiveKey?: string;
   }): ManifestRunJob {
     const inputJson = stableJson(input.inputs);
     const job = this.jobs.enqueue({
       id: input.executionId,
       organizationId: input.organizationId,
+      ...(input.actorId === undefined ? {} : { actorId: input.actorId }),
+      ...(input.exclusiveKey === undefined ? {} : { exclusiveKey: input.exclusiveKey }),
       manifestRun: input.manifestRun,
       inputHash: createHash('sha256').update(inputJson, 'utf8').digest('hex'),
       inputJson,
@@ -298,6 +313,41 @@ export class DurableExecutionService {
     return job;
   }
 
+  /**
+   * Queue one model task asked of the organization by `actorId` on `input`.
+   * It runs once: a task a crash interrupts fails rather than spending
+   * again; one a shutdown interrupts goes back to the queue and runs again,
+   * unless it had already saved its result.
+   *
+   * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   */
+  submitModelTask(input: { organizationId: string; actorId: string | null; task: ModelTaskName; input: unknown }): ModelTaskJob {
+    const id = randomUUID();
+    const inputJson = stableJson(input.input);
+    const job = this.jobs.enqueue({
+      id,
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      modelTask: { task: input.task },
+      inputHash: createHash('sha256').update(inputJson, 'utf8').digest('hex'),
+      inputJson,
+      idempotencyKey: `model-task:${id}`,
+      maxAttempts: 1,
+    });
+    if (job.kind !== 'model-task') throw new Error(`execution job ${job.id} is not a model task`);
+    return job;
+  }
+
+  /** The newest manifest run of `manifestHash` that `actorId` started, not counting replays, or null. */
+  findLatestManifestRunOfActor(organizationId: string, actorId: string, manifestHash: string): ManifestRunJob | null {
+    return this.jobs.findLatestManifestRunOfActor(organizationId, actorId, manifestHash);
+  }
+
+  /** The newest model task among `tasks` that `actorId` asked for, or null. */
+  findLatestModelTaskOfActor(organizationId: string, actorId: string, tasks: readonly ModelTaskName[]): ModelTaskJob | null {
+    return this.jobs.findLatestModelTaskOfActor(organizationId, actorId, tasks);
+  }
+
   /** The organization's newest job that held `exclusiveKey`, in any state, or null. */
   findLatestByExclusiveKey(organizationId: string, exclusiveKey: string): ExecutionJob | null {
     return this.jobs.findLatestByExclusiveKey(organizationId, exclusiveKey);
@@ -331,6 +381,15 @@ export class DurableExecutionService {
    */
   serveIntentOutcomes(handler: IntentOutcomeJobHandler): void {
     this.intentOutcomes = handler;
+  }
+
+  /**
+   * Run model-task jobs through `handler`. Until it is given, the worker
+   * leaves them queued, so one queued before a restart waits for its task
+   * instead of failing.
+   */
+  serveModelTasks(handler: ModelTaskJobHandler): void {
+    this.modelTasks = handler;
   }
 
   /** The organization's job, or null when it has none with this id. */
@@ -441,7 +500,8 @@ export class DurableExecutionService {
    * goal-evolution jobs through `options.goalEvolutions`, and a job whose
    * handler is missing fails. Architect jobs run through the handler given
    * to {@link serveArchitectRuns}, and intent-outcome jobs through the one
-   * given to {@link serveIntentOutcomes}; each waits in the queue until its
+   * given to {@link serveIntentOutcomes}, and model-task jobs through the one
+   * given to {@link serveModelTasks}; each waits in the queue until its
    * handler is given, and its handler records it when it ends timed out.
    */
   createWorker(options: Partial<ExecutionWorkerOptions> & {
@@ -466,17 +526,22 @@ export class DurableExecutionService {
           case 'intent-outcome':
             if (!this.intentOutcomes) throw new ExecutionWorkError('this worker does not deliver intent outcomes');
             return this.intentOutcomes.run(job, context);
+          case 'model-task':
+            if (!this.modelTasks) throw new ExecutionWorkError('this worker does not run model tasks');
+            return this.modelTasks.run(job, context);
         }
       },
       unavailableKinds: () => {
         const kinds: ExecutionJobKind[] = [];
         if (!this.architectRuns) kinds.push('architect');
         if (!this.intentOutcomes) kinds.push('intent-outcome');
+        if (!this.modelTasks) kinds.push('model-task');
         return kinds;
       },
       timedOut: (job, cause) => {
         if (job.kind === 'architect') this.architectRuns?.timedOut?.(job, cause);
         else if (job.kind === 'intent-outcome') this.intentOutcomes?.timedOut?.(job, cause);
+        else if (job.kind === 'model-task') this.modelTasks?.timedOut?.(job, cause);
       },
     }, {
       workerId: options.workerId ?? `worker-${randomUUID()}`,

@@ -100,6 +100,10 @@ import { IntentService } from './application/intent-service.js';
 import { durableStewardRunner, intentOutcomeProgressData, IntentOutcomeService } from './application/intent-outcome-service.js';
 import { Steward } from './application/steward.js';
 import { ArchitectService, architectProgressData } from './application/architect-service.js';
+import { ExecutionReplayService } from './application/execution-replay-service.js';
+import { ManifestRunService } from './application/manifest-run-service.js';
+import { ModelTaskService, modelTaskProgressData } from './application/model-task-service.js';
+import { compileTask, curationTask, decompileTask } from './application/model-tasks.js';
 import { CRITERION_VERIFIER_CAPABILITY, CRITERION_VERIFIER_MAX_TOKENS, CriterionVerifier } from './agents/intent/criterion-verifier.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { evidenceModelCallObserver } from './observability/model-call-observer.js';
@@ -379,6 +383,13 @@ async function main() {
     spend: spendGate,
     runLeases: repos.evolutionLease,
   });
+  // Runs and replays are followed after their request, from their job and its stored events.
+  const manifestRuns = new ManifestRunService({
+    jobs: durableExecution,
+    events: { read: (organizationId, jobId) => repos.runEvent.listAfter(organizationId, jobId, 0).map((event) => event.data) },
+  });
+  // A replay is a durable run of the original's manifest; as it ends, its lineage and diff are recorded here.
+  const replayService = new ExecutionReplayService(repos.execution, repos.manifest, durableExecution, manifestRuns);
   const executionService = new ExecutionService(
     repos.manifest,
     repos.release,
@@ -393,6 +404,7 @@ async function main() {
     (organizationId, manifestHash) => repos.intent.toolAccessOfManifestInOrg(manifestHash, organizationId, new Date().toISOString()),
     // Each granted call spends one of its grant's calls; a grant with none left refuses it.
     (organizationId, grantId) => repos.intent.spendGrantCallInOrg(grantId, organizationId, new Date().toISOString()),
+    replayService,
   );
   // Manifest runs are durable jobs too: a crash or deploy resumes them on another worker.
   const durableWorker = durableExecution.createWorker({
@@ -662,6 +674,28 @@ async function main() {
     run: (job, context) => architectService.runJob(job, context),
     timedOut: (job, cause) => architectService.recordTimedOut(job, cause),
   });
+  // Compiles and curations are durable jobs too; each model call is journaled as a run event, so any server can show it.
+  const modelTasks = new ModelTaskService({
+    jobs: durableExecution,
+    decisions: autonomy,
+    logger: app.log,
+    progress: {
+      publish: (organizationId, jobId, event) => sseHub.broadcast(
+        { type: 'progress', executionId: jobId, data: modelTaskProgressData(jobId, event), timestamp: new Date().toISOString() },
+        organizationId,
+      ),
+      read: (organizationId, jobId) => repos.runEvent.listAfter(organizationId, jobId, 0).map((event) => event.data),
+    },
+    runners: {
+      compile: compileTask(compiler),
+      decompile: decompileTask(compiler),
+      'knowledge-curation': curationTask(new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink, toolPolicy, secretMarkers })),
+    },
+  });
+  durableExecution.serveModelTasks({
+    run: (job, context) => modelTasks.runJob(job, context),
+    timedOut: (job, cause) => modelTasks.recordTimedOut(job, cause),
+  });
 
   await registerRoutes(app, {
     nodeEnvironment: config.server.nodeEnv,
@@ -705,8 +739,10 @@ async function main() {
     goalEvolver,
     selfEvolve,
     compiler,
+    modelTasks,
+    replayService,
+    manifestRuns,
     planner,
-    executor,
     evidence: evidenceSink,
     manifestRepo: repos.manifest,
     releaseService,
@@ -749,7 +785,7 @@ async function main() {
     caseProposalService: new CaseProposalService({ decisions: repos.decisions, datasets: repos.dataset, governor: autonomy, atomically: (work) => db.transaction(work)() }),
     knowledgeDeps: {
       knowledge: knowledgeService,
-      curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink, toolPolicy, secretMarkers }),
+      curations: modelTasks,
       retrieval: new KnowledgeRetrievalService({
         chunks: repos.knowledge.chunks,
         // Retrieval runs on the deployment's Claude model, billed to the organization asking.

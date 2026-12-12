@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Compiles, decompiles and knowledge curations run as durable `model-task`
+  jobs (migration 115), and replays as durable manifest runs, so they survive
+  a closed tab, a proxy timeout and a server restart. `POST /api/compiler/compile`,
+  `/api/compiler/decompile`, `/api/knowledge/curate` and
+  `/api/executions/:id/replay` still wait and answer as before by default;
+  under `Prefer: respond-async` they answer 202 with the job to follow.
+  Behaviour changes, with migration guidance:
+  - A caller that disconnects while waiting now cancels the task or replay
+    (before, it ran on). Callers that want it to finish regardless should send
+    `Prefer: respond-async` and poll the job.
+  - A second replay of the same execution while one is unfinished answers 409
+    `REPLAY_BUSY`; wait for the first (`GET /api/executions/:id/replays/latest`)
+    or cancel it (`POST /api/executions/:runId/cancel`).
+  - A replay that was cancelled answers 409 `REPLAY_CANCELLED`; one that failed
+    answers 500 `REPLAY_FAILED` with the run's error. The 201 body gains
+    `executionJobId`.
+  - A compile or decompile without an organization answers 401
+    `NO_ORG_CONTEXT` (before, 402 from the spend gate).
+  - A cancelled compile or curation answers 409 `MODEL_TASK_CANCELLED`; a full
+    run queue answers 429 `QUEUE_CAPACITY_EXCEEDED`.
+  - The trace page's auto-eval client no longer offers the LLM judge: it runs
+    only the deterministic evaluators (milliseconds). API callers keep
+    `judgeModel`.
 - The member who started a red-team campaign may now cancel it, as may an
   admin, from any server: the cancel is kept on the campaign and the server
   running it stops within about a second, aborting the attacker call in
@@ -52,6 +75,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- `GET /api/model-tasks/latest?tasks=…`, `GET /api/model-tasks/:jobId` and
+  `POST /api/model-tasks/:jobId/cancel`: follow a compile or curation (its
+  model calls and spend so far, then its result or failure) and cancel it, for
+  the member who asked or an admin. A task that runs out of time is recorded as
+  a decision with what it spent.
+- `POST /api/executions` answers 202 with the run under
+  `Prefer: respond-async`; `GET /api/executions/:id/run`,
+  `GET /api/executions/latest-run?manifestHash=…` and
+  `POST /api/executions/:id/cancel` follow, pick up and cancel a run or replay
+  (starter or admin). The editor's preview, the execution page's replay, the
+  compiler page and the curate form use them: they show progress, offer cancel
+  and pick the newest job back up after a reload.
 - Cancel for goal evolutions (`POST /api/manifests/:hash/evolutions/:jobId/cancel`,
   with `GET /api/manifests/:hash/evolutions/latest`) and self-evolve cycles
   (`POST /api/capabilities/:id/self-evolve/cycles/:cycleId/cancel`), for the
@@ -72,6 +107,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Replays book their model spend to the execution's organization (before, to
+  `unknown`), and are subject to its grants and drift review like any run.
+- A replay whose outputs match the original is recorded `completed`: the diff
+  compared stored node results with strings, so every replay read `diverged`.
 - `PUT /api/settings/llm.baseUrl` checks the URL against the outbound URL
   policy, as onboarding does: the provider key is sent there.
 - The Vercel AI SDK adapter's stream no longer fails on its second read.

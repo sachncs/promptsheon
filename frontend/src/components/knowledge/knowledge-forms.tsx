@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Sparkles, Plus } from 'lucide-react';
 import { KnowledgeConceptInputSchema } from '@promptsheon/shared/validation';
 import { knowledgeApi } from '@/lib/api';
+import { curatedDraftsOf, isJobActive, JOB_POLL_MS, modelTaskApi, type ModelTask } from '@/lib/background-runs-api';
+import { BackgroundJobStatus } from '@/components/brand/background-job';
 import { getErrorMessage } from '@/lib/errors';
 import { useToast } from '@/components/brand/toast';
 import { Field } from '@/components/brand/field';
@@ -19,23 +21,67 @@ function listOf(value: string): string[] {
   return value.split(',').map((item) => item.trim()).filter(Boolean);
 }
 
-/** Hand a document to the curator agent, which proposes draft concepts from it. */
+const CURATION_KEY = ['model-tasks', 'knowledge-curation'] as const;
+
+/** What a running curation is doing: the model calls it made so far. */
+function curationActivity(task: ModelTask): string {
+  const { modelCalls, spentUsd } = task.progress;
+  if (modelCalls === 0) return 'Reading the document';
+  return `${modelCalls} model call${modelCalls === 1 ? '' : 's'} made, $${spentUsd.toFixed(4)} spent`;
+}
+
+/**
+ * Hand a document to the curator agent, which proposes draft concepts from
+ * it. The curation is a server-side job: it carries on if the page is left,
+ * and reopening the page shows the person's newest curation with a way to
+ * cancel it while it goes.
+ */
 export function CurateForm({ onCurated }: { onCurated: (firstDraftId: string | null) => void }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [title, setTitle] = useState('');
   const [resource, setResource] = useState('');
   const [text, setText] = useState('');
+  const latest = useQuery({
+    queryKey: CURATION_KEY,
+    queryFn: () => modelTaskApi.latest(['knowledge-curation']),
+    refetchInterval: (query) => (isJobActive(query.state.data) ? JOB_POLL_MS : false),
+  });
+  const task = latest.data ?? null;
+  const active = isJobActive(task);
   const curate = useMutation({
-    mutationFn: () => knowledgeApi.curate({ title: title.trim(), text, ...(resource.trim() ? { resource: resource.trim() } : {}) }),
-    onSuccess: async (result) => {
+    mutationFn: () => modelTaskApi.curate({ title: title.trim(), text, ...(resource.trim() ? { resource: resource.trim() } : {}) }),
+    onSuccess: (started) => {
       setTitle(''); setResource(''); setText('');
-      toast({ title: `${result.drafts.length} draft concept${result.drafts.length === 1 ? '' : 's'} proposed`, description: 'Review and verify them before agents can read them.', variant: 'success' });
-      await queryClient.invalidateQueries({ queryKey: KNOWLEDGE_QUERY_KEY });
-      onCurated(result.drafts[0]?.id ?? null);
+      queryClient.setQueryData(CURATION_KEY, started);
     },
     onError: (error: unknown) => toast({ title: 'Could not curate the document', description: getErrorMessage(error), variant: 'destructive' }),
   });
+  const cancel = useMutation({
+    mutationFn: (jobId: string) => modelTaskApi.cancel(jobId),
+    onSuccess: (cancelled) => queryClient.setQueryData(CURATION_KEY, cancelled),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: CURATION_KEY }),
+  });
+  // Announce each curation once as it completes, whether it was started on this page load or before it.
+  const announced = useRef<string | null>(null);
+  const seenActive = useRef<string | null>(null);
+  useEffect(() => {
+    if (!task) return;
+    if (isJobActive(task)) {
+      seenActive.current = task.jobId;
+      return;
+    }
+    if (task.state !== 'completed' || announced.current === task.jobId || seenActive.current !== task.jobId) return;
+    announced.current = task.jobId;
+    try {
+      const drafts = curatedDraftsOf(task);
+      toast({ title: `${drafts.length} draft concept${drafts.length === 1 ? '' : 's'} proposed`, description: 'Review and verify them before agents can read them.', variant: 'success' });
+      void queryClient.invalidateQueries({ queryKey: KNOWLEDGE_QUERY_KEY });
+      onCurated(drafts[0]?.id ?? null);
+    } catch (error) {
+      toast({ title: 'Could not read the curation', description: getErrorMessage(error), variant: 'destructive' });
+    }
+  }, [task, toast, queryClient, onCurated]);
   return (
     <Surface>
       <SurfaceHeader title="Curate a document" description="The curator agent reads the document, looks up what the knowledge base already holds, and proposes linked draft concepts. Nothing it writes reaches agents until someone verifies it." />
@@ -45,11 +91,25 @@ export function CurateForm({ onCurated }: { onCurated: (firstDraftId: string | n
         <Field label="Document text" htmlFor="curate-text" required className="sm:col-span-2"><Textarea id="curate-text" value={text} onChange={(event) => setText(event.target.value)} rows={8} placeholder="Paste the policy, product sheet or runbook…" /></Field>
       </div>
       <div className="mt-4">
-        <Button onClick={() => curate.mutate()} disabled={curate.isPending || !title.trim() || !text.trim()}>
+        <Button onClick={() => { cancel.reset(); curate.mutate(); }} disabled={curate.isPending || active || !title.trim() || !text.trim()}>
           <Sparkles className="h-4 w-4" aria-hidden="true" />
-          {curate.isPending ? 'Curating…' : 'Propose concepts'}
+          {curate.isPending || active ? 'Curating…' : 'Propose concepts'}
         </Button>
       </div>
+      {latest.isError ? <p role="alert" className="mt-3 text-sm text-destructive">Unable to read your last curation: {getErrorMessage(latest.error)}</p> : null}
+      {task ? (
+        <div className="mt-3">
+          <BackgroundJobStatus
+            job={task}
+            noun="curation"
+            activity={curationActivity(task)}
+            failure={task.failure?.message ?? null}
+            cancelling={cancel.isPending}
+            cancelError={cancel.isError ? getErrorMessage(cancel.error) : null}
+            onCancel={() => cancel.mutate(task.jobId)}
+          />
+        </div>
+      ) : null}
     </Surface>
   );
 }

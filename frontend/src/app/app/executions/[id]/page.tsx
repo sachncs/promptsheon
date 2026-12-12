@@ -1,10 +1,14 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Play, ArrowLeft, Clock, DollarSign, Hash, Activity, RotateCcw } from 'lucide-react';
 import { executionApi } from '@/lib/api';
+import { isJobActive, JOB_POLL_MS, manifestRunApi, replayRunApi, type ReplayRun } from '@/lib/background-runs-api';
+import { BackgroundJobStatus } from '@/components/brand/background-job';
+import { getErrorMessage } from '@/lib/errors';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -30,17 +34,37 @@ export default function ExecutionDetailPage() {
     retry: false,
   });
 
+  // A replay is a server-side run: it goes on if the page is left, and a reopened page picks the newest one up.
+  const replayKey = ['execution', id, 'replay'] as const;
+  const canReplayQuery = detail.data?.replayOf === null;
+  const replay = useQuery({
+    queryKey: replayKey,
+    queryFn: () => replayRunApi.latest(id),
+    enabled: Boolean(id) && canReplayQuery,
+    refetchInterval: (query) => (isJobActive(query.state.data?.run) ? JOB_POLL_MS : false),
+  });
+  const latestReplay = replay.data ?? null;
+  const replaying = isJobActive(latestReplay?.run);
   const replayMutation = useMutation({
-    mutationFn: () => executionApi.replay(id),
-    onSuccess: (response) => {
-      const replayId = response.data?.replayExecutionId;
-      if (replayId) {
-        queryClient.invalidateQueries({ queryKey: ['execution', id] });
-        queryClient.invalidateQueries({ queryKey: ['execution', replayId] });
-        router.push(`/app/executions/${replayId}`);
-      }
+    mutationFn: () => replayRunApi.start(id),
+    onSuccess: (started) => {
+      startedHere.current = started.run.executionId;
+      queryClient.setQueryData(replayKey, started);
     },
   });
+  const cancelReplay = useMutation({
+    mutationFn: (runId: string) => manifestRunApi.cancel(runId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: replayKey }),
+  });
+  // A replay started on this page opens the new execution when it ends, as the replay used to.
+  const startedHere = useRef<string | null>(null);
+  const replayId = latestReplay?.result?.replayExecutionId ?? null;
+  useEffect(() => {
+    if (!replayId || startedHere.current !== latestReplay?.run.executionId) return;
+    startedHere.current = null;
+    void queryClient.invalidateQueries({ queryKey: ['execution', id] });
+    router.push(`/app/executions/${replayId}`);
+  }, [replayId, latestReplay, id, queryClient, router]);
 
   if (!session) return null;
 
@@ -79,16 +103,26 @@ export default function ExecutionDetailPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={replayMutation.isPending || !data?.id}
+                disabled={replayMutation.isPending || replaying || !data?.id}
                 onClick={() => replayMutation.mutate()}
               >
                 <RotateCcw className="size-3.5" />
-                {replayMutation.isPending ? 'Replaying…' : 'Replay'}
+                {replayMutation.isPending || replaying ? 'Replaying…' : 'Replay'}
               </Button>
             ) : null}
           </div>
         }
       />
+
+      {replayMutation.isError ? <p role="alert" className="text-sm text-destructive">Could not start the replay: {getErrorMessage(replayMutation.error)}</p> : null}
+      {latestReplay ? (
+        <ReplayStatus
+          replay={latestReplay}
+          cancelling={cancelReplay.isPending}
+          cancelError={cancelReplay.isError ? getErrorMessage(cancelReplay.error) : null}
+          onCancel={() => cancelReplay.mutate(latestReplay.run.executionId)}
+        />
+      ) : null}
 
       {isError ? (
         <QueryError message={detail.error} onRetry={() => void detail.refetch()} />
@@ -196,4 +230,28 @@ function parseJson(value: string): unknown {
   } catch {
     return value;
   }
+}
+
+/** The execution's newest replay: its progress while it goes, then a link to the new execution and how it compared. */
+function ReplayStatus({ replay, cancelling, cancelError, onCancel }: { replay: ReplayRun; cancelling: boolean; cancelError: string | null; onCancel: () => void }) {
+  const { run, result } = replay;
+  const done = run.progress.nodes.filter((node) => node.status !== 'running').length;
+  return (
+    <section aria-label="Latest replay" className="space-y-2 rounded-md border border-border-subtle bg-surface-1 px-4 py-3">
+      <BackgroundJobStatus
+        job={run}
+        noun="replay"
+        activity={run.progress.nodes.length === 0 ? 'Starting the replay' : `${done} of ${run.progress.nodes.length} nodes reached done`}
+        cancelling={cancelling}
+        cancelError={cancelError}
+        onCancel={onCancel}
+      />
+      {result ? (
+        <p className="text-sm text-text-default">
+          Latest replay {result.outcome === 'diverged' ? `diverged on ${result.diff.changedNodes.length} node${result.diff.changedNodes.length === 1 ? '' : 's'}` : result.outcome}.{' '}
+          <Link className="underline" href={`/app/executions/${encodeURIComponent(result.replayExecutionId)}`}>Open the replay</Link>
+        </p>
+      ) : null}
+    </section>
+  );
 }

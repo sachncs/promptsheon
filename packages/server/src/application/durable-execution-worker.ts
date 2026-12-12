@@ -25,6 +25,11 @@ export interface ExecutionWorkerOptions {
    */
   maxCoordinatorConcurrency?: number;
   /**
+   * Most model tasks (see {@link TASK_KINDS}) run at once, in their own pool
+   * beside `maxConcurrency`. Defaults to `maxConcurrency`.
+   */
+  maxTaskConcurrency?: number;
+  /**
    * How often a running attempt checks, with one read, that it still holds
    * its job. A cancellation or takeover made by another process is noticed
    * within this interval instead of at the next lease renewal. Defaults to
@@ -48,7 +53,14 @@ const DEFAULT_OWNERSHIP_CHECK_MS = 1_000;
  */
 const COORDINATOR_KINDS: readonly ExecutionJobKind[] = ['architect', 'intent-outcome'];
 
-/** Every kind of job that is not a coordinator: the ones that do the work. */
+/**
+ * Kinds of job a person waits on from a page: one model task (a compile, a
+ * curation) of a few model calls. They run in a pool of their own, so they
+ * never queue behind the organization's long runs.
+ */
+const TASK_KINDS: readonly ExecutionJobKind[] = ['model-task'];
+
+/** Every other kind of job: the runs that do the work. */
 const WORKER_KINDS: readonly ExecutionJobKind[] = ['agent-specification', 'manifest-run', 'goal-evolution'];
 
 /** Jobs running in one pool, in all and per organization. */
@@ -172,6 +184,7 @@ export class DurableExecutionWorker {
   private active = 0;
   private readonly workers: JobPool;
   private readonly coordinators: JobPool;
+  private readonly tasks: JobPool;
 
   constructor(
     private readonly jobs: ExecutionJobRepo,
@@ -202,9 +215,14 @@ export class DurableExecutionWorker {
       (!Number.isInteger(options.maxCoordinatorConcurrency) || options.maxCoordinatorConcurrency < 1)) {
       throw new Error('maxCoordinatorConcurrency must be positive');
     }
+    if (options.maxTaskConcurrency !== undefined &&
+      (!Number.isInteger(options.maxTaskConcurrency) || options.maxTaskConcurrency < 1)) {
+      throw new Error('maxTaskConcurrency must be positive');
+    }
     const organizationLimit = options.maxConcurrencyPerOrganization ?? options.maxConcurrency;
     this.workers = new JobPool(options.maxConcurrency, organizationLimit);
     this.coordinators = new JobPool(options.maxCoordinatorConcurrency ?? options.maxConcurrency, organizationLimit);
+    this.tasks = new JobPool(options.maxTaskConcurrency ?? options.maxConcurrency, organizationLimit);
   }
 
   start(): void {
@@ -268,12 +286,13 @@ export class DurableExecutionWorker {
       const excludedKinds = new Set(this.handler.unavailableKinds?.() ?? []);
       if (this.workers.full) for (const kind of WORKER_KINDS) excludedKinds.add(kind);
       if (this.coordinators.full) for (const kind of COORDINATOR_KINDS) excludedKinds.add(kind);
-      if (this.workers.full && this.coordinators.full) break;
+      if (this.tasks.full) for (const kind of TASK_KINDS) excludedKinds.add(kind);
+      if (this.workers.full && this.coordinators.full && this.tasks.full) break;
       const job = this.jobs.claimNext(this.options.workerId, this.options.leaseMs, [...saturatedOrganizations], [...excludedKinds]);
       if (!job) break;
       const pool = this.poolOf(job);
       if (pool.fullFor(job.organizationId)) {
-        // Conservative: the organization is skipped for both pools until the next poll.
+        // Conservative: the organization is skipped for every pool until the next poll.
         saturatedOrganizations.add(job.organizationId);
         this.jobs.releaseClaim(job.organizationId, job.id, this.leaseOf(job), new Date(Date.now() + this.options.pollMs).toISOString());
         continue;
@@ -289,7 +308,8 @@ export class DurableExecutionWorker {
   }
 
   private poolOf(job: ExecutionJob): JobPool {
-    return COORDINATOR_KINDS.includes(job.kind) ? this.coordinators : this.workers;
+    if (COORDINATOR_KINDS.includes(job.kind)) return this.coordinators;
+    return TASK_KINDS.includes(job.kind) ? this.tasks : this.workers;
   }
 
   private async run(job: ExecutionJob): Promise<void> {

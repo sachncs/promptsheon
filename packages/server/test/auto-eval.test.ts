@@ -250,3 +250,34 @@ describe('AutoEval LLM judge', () => {
   });
 });
 
+
+describe('auto-eval without a judge, as the trace page runs it', () => {
+  /** The trace page's request gives up after this long (frontend REQUEST_TIMEOUT_MS). */
+  const BROWSER_REQUEST_TIMEOUT_MS = 15_000;
+  /** Far more spans than any run records: one per node and one per model or tool call. */
+  const SPANS = 10_000;
+
+  it(`scores a trace of ${SPANS} spans well inside the browser's request timeout, so it needs no durable job`, async () => {
+    const db = openDb();
+    const traceRepo = new TraceRepo(db);
+    const scoreRepo = new TraceScoreRepo(db);
+    const run = traceRepo.startRun({ organizationId: 'org', name: 'large' });
+    db.transaction(() => {
+      for (let index = 0; index < SPANS; index += 1) {
+        const span = traceRepo.addSpan({ traceRunId: run.id, name: `node-${index}`, kind: index % 2 === 0 ? 'llm' : 'agent' });
+        traceRepo.finishSpan(span.id, { status: index % 50 === 0 ? 'error' : 'ok', endTime: new Date(Date.now() + 100).toISOString(), outputText: JSON.stringify({ answer: 'x'.repeat(2_000) }) });
+      }
+    })();
+    traceRepo.finalize(run.id, 'success');
+
+    const started = performance.now();
+    const written = await new AutoEval({ traceRepo, scoreRepo }).run(run.id);
+    const elapsedMs = performance.now() - started;
+
+    // Only the deterministic evaluators run: one span read, then one score write each.
+    expect(written).toBe(listBuiltInEvaluators().length);
+    // Measured at about 80 ms (10,000 spans, 2 kB output each); the bound leaves two orders of magnitude for slow CI machines.
+    expect(elapsedMs).toBeLessThan(BROWSER_REQUEST_TIMEOUT_MS / 10);
+    db.close();
+  });
+});

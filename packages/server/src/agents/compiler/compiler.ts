@@ -39,9 +39,15 @@ export interface CompilerDeps {
   spend?: SpendGate;
 }
 
-/** Who a compilation runs for; its model spend is billed to `organizationId`. */
+/**
+ * Who a compilation runs for, its model spend billed to `organizationId`; a
+ * `signal` that aborts cancels the model call in flight, and `onSpent` is told
+ * what each gated call cost.
+ */
 export interface CompileContext {
   organizationId?: string;
+  signal?: AbortSignal;
+  onSpent?: (costUsd: number) => void;
 }
 
 /** Ledger capability compiler spend is booked under. */
@@ -123,18 +129,26 @@ Output just the prompt text, no JSON.`;
     return original;
   }
 
-  /** One isolated model call: a fresh agent per call so no history carries over. */
+  /**
+   * One isolated model call: a fresh agent per call so no history carries over.
+   * A call `context.signal` cancels throws the signal's reason, never a
+   * compiler error, so a cancelled compile is not mistaken for a bad answer.
+   */
   private async ask(prompt: string, context: CompileContext): Promise<string> {
     const model = meteredModelFactory({
       config: this.config,
       injected: this.deps.modelFactory,
       spend: this.deps.spend,
       scope: { orgId: context.organizationId, capabilityId: COMPILER_CAPABILITY },
+      ...(context.onSpent ? { onSpent: context.onSpent } : {}),
     })();
     const agent = new Agent({ model, systemPrompt: COMPILER_SYSTEM_PROMPT, printer: false });
     try {
-      return extractText(await invokeAgent(agent, prompt, { role: 'compiler' }));
+      const result = await invokeAgent(agent, prompt, { role: 'compiler', ...(context.signal ? { cancelSignal: context.signal } : {}) });
+      context.signal?.throwIfAborted();
+      return extractText(result);
     } catch (error) {
+      context.signal?.throwIfAborted();
       const refusal = costCapRefusalOf(error);
       if (refusal) throw refusal;
       // A reply cut off at max_tokens (e.g. adaptive thinking used the budget)

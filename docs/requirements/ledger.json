@@ -4,13 +4,13 @@
     "requirements": 66,
     "evidenced": 41,
     "partial": 25,
-    "surfaces": 177,
-    "endpoints": 350,
-    "endpointsEvidenced": 280,
+    "surfaces": 178,
+    "endpoints": 357,
+    "endpointsEvidenced": 287,
     "pages": 83,
     "pagesEvidenced": 63,
     "gaps": 90,
-    "testFiles": 305,
+    "testFiles": 307,
     "journeyFiles": 27,
     "evalReports": 8
   },
@@ -2228,13 +2228,13 @@
     },
     {
       "id": "REQ-COMPILER",
-      "statement": "Prompts are compiled into manifests and manifests decompiled back to prompts.",
+      "statement": "Prompts are compiled into manifests and manifests decompiled back to prompts, as durable model tasks (shared with knowledge curation) that the person who asked, or an admin, can follow, pick up again and cancel.",
       "status": "evidenced",
       "counts": {
-        "surfaces": 3,
-        "endpoints": 2,
-        "endpointsEvidenced": 2,
-        "tests": 4,
+        "surfaces": 4,
+        "endpoints": 5,
+        "endpointsEvidenced": 5,
+        "tests": 5,
         "journeys": 2,
         "evals": 1,
         "gaps": 0
@@ -2259,7 +2259,32 @@
           "tests": [
             "packages/server/test/compiler-llm.test.ts",
             "packages/server/test/compiler-prompt.test.ts",
-            "packages/server/test/cost-agents.test.ts"
+            "packages/server/test/cost-agents.test.ts",
+            "packages/server/test/model-tasks.test.ts"
+          ],
+          "journeys": []
+        },
+        {
+          "id": "api:model-tasks",
+          "kind": "api",
+          "location": "packages/server/src/routes/model-tasks.ts",
+          "endpoints": [
+            {
+              "endpoint": "GET /api/model-tasks/latest",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/model-tasks/:jobId",
+              "evidenced": true
+            },
+            {
+              "endpoint": "POST /api/model-tasks/:jobId/cancel",
+              "evidenced": true
+            }
+          ],
+          "gaps": [],
+          "tests": [
+            "packages/server/test/model-tasks.test.ts"
           ],
           "journeys": []
         },
@@ -2282,7 +2307,8 @@
           "tests": [
             "packages/server/test/compiler-llm.test.ts",
             "packages/server/test/compiler-runtime.test.ts",
-            "packages/server/test/cost-agents.test.ts"
+            "packages/server/test/cost-agents.test.ts",
+            "packages/server/test/model-tasks.test.ts"
           ],
           "journeys": []
         }
@@ -2291,7 +2317,8 @@
         "packages/server/test/compiler-llm.test.ts",
         "packages/server/test/compiler-prompt.test.ts",
         "packages/server/test/compiler-runtime.test.ts",
-        "packages/server/test/cost-agents.test.ts"
+        "packages/server/test/cost-agents.test.ts",
+        "packages/server/test/model-tasks.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
@@ -2744,9 +2771,9 @@
       "status": "partial",
       "counts": {
         "surfaces": 6,
-        "endpoints": 7,
-        "endpointsEvidenced": 7,
-        "tests": 51,
+        "endpoints": 11,
+        "endpointsEvidenced": 11,
+        "tests": 52,
         "journeys": 4,
         "evals": 1,
         "gaps": 1
@@ -2777,7 +2804,23 @@
               "evidenced": true
             },
             {
+              "endpoint": "GET /api/executions/latest-run",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/executions/:id/run",
+              "evidenced": true
+            },
+            {
+              "endpoint": "POST /api/executions/:id/cancel",
+              "evidenced": true
+            },
+            {
               "endpoint": "POST /api/executions/:id/replay",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/executions/:id/replays/latest",
               "evidenced": true
             },
             {
@@ -2787,6 +2830,7 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/editor-runs.test.ts",
             "packages/server/test/execution-replay.test.ts",
             "packages/server/test/execution-route.test.ts",
             "packages/server/test/run-events.test.ts",
@@ -2867,6 +2911,7 @@
             "packages/server/test/dag-validator.test.ts",
             "packages/server/test/durable-execution-outcome.test.ts",
             "packages/server/test/durable-execution-service.test.ts",
+            "packages/server/test/editor-runs.test.ts",
             "packages/server/test/error-classification.test.ts",
             "packages/server/test/eval-run-lifecycle.test.ts",
             "packages/server/test/eval-trajectory.test.ts",
@@ -2920,6 +2965,7 @@
         "packages/server/test/dag-validator.test.ts",
         "packages/server/test/durable-execution-outcome.test.ts",
         "packages/server/test/durable-execution-service.test.ts",
+        "packages/server/test/editor-runs.test.ts",
         "packages/server/test/error-classification.test.ts",
         "packages/server/test/eval-run-lifecycle.test.ts",
         "packages/server/test/eval-trajectory.test.ts",
@@ -3146,7 +3192,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 88,
+        "tests": 89,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3250,6 +3296,7 @@
             "packages/server/test/metrics.test.ts",
             "packages/server/test/model-call.test.ts",
             "packages/server/test/model-factory.test.ts",
+            "packages/server/test/model-tasks.test.ts",
             "packages/server/test/node-context.test.ts",
             "packages/server/test/observability.test.ts",
             "packages/server/test/openai-gateway-route.test.ts",
@@ -3343,6 +3390,7 @@
         "packages/server/test/metrics.test.ts",
         "packages/server/test/model-call.test.ts",
         "packages/server/test/model-factory.test.ts",
+        "packages/server/test/model-tasks.test.ts",
         "packages/server/test/node-context.test.ts",
         "packages/server/test/observability.test.ts",
         "packages/server/test/openai-gateway-route.test.ts",
@@ -3381,7 +3429,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 67,
+        "tests": 68,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -3439,6 +3487,7 @@
             "packages/server/test/metrics.test.ts",
             "packages/server/test/model-call.test.ts",
             "packages/server/test/model-factory.test.ts",
+            "packages/server/test/model-tasks.test.ts",
             "packages/server/test/node-context.test.ts",
             "packages/server/test/observability.test.ts",
             "packages/server/test/openai-gateway-route.test.ts",
@@ -3511,6 +3560,7 @@
         "packages/server/test/metrics.test.ts",
         "packages/server/test/model-call.test.ts",
         "packages/server/test/model-factory.test.ts",
+        "packages/server/test/model-tasks.test.ts",
         "packages/server/test/node-context.test.ts",
         "packages/server/test/observability.test.ts",
         "packages/server/test/openai-gateway-route.test.ts",

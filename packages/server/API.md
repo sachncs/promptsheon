@@ -99,6 +99,11 @@ Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Be
 | `GET` | `/api/inbox` | The organization's runs a watchdog paused (a step drifted from the intent it was built for), most recently paused first, with the reason | — | `200 { items: PausedRunItem[] }` |
 | `POST` | `/api/inbox/runs/:id/resume` | Queue a paused run to continue from its last completed step; audited. Admin, editor or approver | — | `200 ExecutionJob` / `404` / `409` when no longer paused |
 | `POST` | `/api/inbox/runs/:id/cancel` | Cancel a paused run; audited. Admin, editor or approver | — | `200 ExecutionJob` / `404` / `409` when no longer paused |
+| `GET` | `/api/executions/latest-run?manifestHash=…` | The caller's newest run of a manifest, running or ended, replays aside, so a reopened editor picks it up | — | `200 { run: ManifestRun \| null }` |
+| `GET` | `/api/executions/:id/run` | One manifest run: its state, the nodes it reached and, once ended, its trace | — | `200 ManifestRun` / `404` |
+| `POST` | `/api/executions/:id/cancel` | Cancel a manifest run or replay that has not ended, for the member who started it or an admin | — | `200 ManifestRun` / `403 RUN_CANCEL_FORBIDDEN` / `404` |
+| `POST` | `/api/executions/:id/replay` | Replay an execution as a durable run. Waits and answers with the diff by default (leaving cancels it); `202` with the replay under `Prefer: respond-async` | — | `201 { execution, diff, executionJobId }` / `202` / `404` / `409 REPLAY_BUSY` \| `REPLAY_CANCELLED` / `410` / `500 REPLAY_FAILED` |
+| `GET` | `/api/executions/:id/replays/latest` | The newest replay of an execution with its progress and, once recorded, its diff | — | `200 { replay \| null }` |
 
 ---
 
@@ -263,6 +268,14 @@ The summary reports, per pair, a two-sided Fisher exact `pValue`, `meanDiff` wit
 |--------|------|---------|------|----------|
 | `POST` | `/api/compiler/compile` | Compile a `Manifest` into a `CapabilityPlan` (DAG of capability invocations) via the `ReasoningCompiler`; optional `capabilityContext` and `constraints` steer best-fit selection | `CompileSchema` (`manifest: ManifestSchema`, `capabilityContext?`, `constraints?`) | `200 CapabilityPlan` |
 | `POST` | `/api/compiler/decompile` | Reverse a `CapabilityPlan` back into the originating `Manifest` | `DecompileSchema` (`manifest: ManifestSchema`) | `200 { original: CapabilityPlan }` |
+
+Compile and decompile run as durable `model-task` jobs: the caller waits for the answer by default (leaving cancels it), or gets `202` with the task under `Prefer: respond-async`. A task without an organization answers `401 NO_ORG_CONTEXT`; a cancelled one `409 MODEL_TASK_CANCELLED`; a full queue `429 QUEUE_CAPACITY_EXCEEDED`. `POST /api/knowledge/curate` runs the same way.
+
+| Method | Path | Purpose | Body | Response |
+|--------|------|---------|------|----------|
+| `GET` | `/api/model-tasks/latest?tasks=…` | The caller's newest of the named model tasks (`compile`, `decompile`, `curate`), running or ended | — | `200 { task: ModelTask \| null }` |
+| `GET` | `/api/model-tasks/:jobId` | One model task: state, model calls and spend so far and, once ended, its result or failure | — | `200 ModelTask` / `404` |
+| `POST` | `/api/model-tasks/:jobId/cancel` | Cancel a model task that has not ended, aborting its model call in flight; for the member who asked or an admin | — | `200 ModelTask` / `403 MODEL_TASK_CANCEL_FORBIDDEN` / `404` |
 
 ---
 

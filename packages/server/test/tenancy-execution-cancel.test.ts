@@ -6,7 +6,6 @@ import type { Manifest } from '@promptsheon/shared';
 import { registerExecutionRoutes } from '../src/routes/execution.js';
 import { ExecutionService, type ExecutionRunner } from '../src/application/execution-service.js';
 import { startManifestRunQueue, type ManifestRunQueueHarness } from './helpers/manifest-run-queue.js';
-import { ExecutionReplayService } from '../src/application/execution-replay-service.js';
 import { ExecutionRepo } from '../src/repos/execution.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { TraceRepo } from '../src/repos/trace.js';
@@ -91,7 +90,8 @@ describe('synchronous POST /api/executions over a real socket', () => {
     registerExecutionRoutes(app, {
       executionRepo,
       executionService: runQueue.service,
-      replayService: new ExecutionReplayService(executionRepo, manifestRepo, traceRepo, runner),
+      replayService: runQueue.replays,
+      manifestRuns: runQueue.manifestRuns,
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}/api/executions`;

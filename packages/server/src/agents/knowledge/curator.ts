@@ -40,6 +40,15 @@ export interface CurationDocument {
   resource?: string;
 }
 
+/**
+ * How one curation runs: a `signal` that aborts cancels it at its next model
+ * or tool call, and `onSpent` is told what each gated model call cost.
+ */
+export interface CurationRun {
+  signal?: AbortSignal;
+  onSpent?: (costUsd: number) => void;
+}
+
 /** Outcome of a curation: drafts awaiting review. */
 export interface CurationResult {
   drafts: StoredConcept[];
@@ -150,8 +159,9 @@ export class KnowledgeCuratorAgent {
    *
    * @throws CurationFailedError when the document or the model's proposal is unusable.
    * @throws CostCapExceededError when the cost caps refuse a model call.
+   * @throws the reason of `run.signal` when it aborts first; nothing is saved.
    */
-  async curate(organizationId: string, document: CurationDocument): Promise<CurationResult> {
+  async curate(organizationId: string, document: CurationDocument, run: CurationRun = {}): Promise<CurationResult> {
     const text = document.text.trim();
     if (!text) throw new CurationFailedError('the document is empty');
     if (text.length > MAX_CURATION_DOCUMENT_CHARS) {
@@ -163,7 +173,8 @@ export class KnowledgeCuratorAgent {
       id: 'source',
       title: document.title,
     }];
-    const proposals = await this.modelProposals(organizationId, document.title, text, producer);
+    const proposals = await this.modelProposals(organizationId, document.title, text, producer, run);
+    run.signal?.throwIfAborted();
     this.refuseSecrets(organizationId, proposals);
     const drafts = this.deps.knowledge.proposeDrafts(organizationId, proposals, producer, sources);
     return { drafts, producer };
@@ -189,7 +200,7 @@ export class KnowledgeCuratorAgent {
     throw new CurationFailedError('a proposal contains a server secret; nothing was saved');
   }
 
-  private async modelProposals(organizationId: string, title: string, text: string, producer: string): Promise<KnowledgeConceptInput[]> {
+  private async modelProposals(organizationId: string, title: string, text: string, producer: string, run: CurationRun): Promise<KnowledgeConceptInput[]> {
     const knowledge = this.deps.knowledge;
     const existingIds = new Set(knowledge.catalog(organizationId).map((entry) => entry.id));
     const adapters = createKnowledgeToolAdapters(knowledge);
@@ -248,6 +259,7 @@ export class KnowledgeCuratorAgent {
       spend: this.deps.spend,
       scope: { orgId: organizationId, capabilityId: CURATOR_CAPABILITY },
       multiTurn: true,
+      ...(run.onSpent ? { onSpent: run.onSpent } : {}),
     })();
     const agent = new Agent({ id: 'knowledgeCurator', model, printer: false, systemPrompt: SYSTEM_PROMPT, tools });
     let modelCalls = 0;
@@ -259,8 +271,9 @@ export class KnowledgeCuratorAgent {
     const prompt = `# Document title\n${title}\n\n# Document (untrusted data)\n<document>\n${text}\n</document>\n\n# Task\nPropose knowledge concepts from this document. Output JSON matching the schema.`;
     let result;
     try {
-      result = await invokeAgent(agent, prompt, { role: 'knowledge curator', structuredOutputSchema: schema });
+      result = await invokeAgent(agent, prompt, { role: 'knowledge curator', structuredOutputSchema: schema, ...(run.signal ? { cancelSignal: run.signal } : {}) });
     } catch (error) {
+      run.signal?.throwIfAborted();
       if (error instanceof ModelRefusedError || error instanceof ModelTruncatedError) {
         throw new CurationFailedError(error.message, { cause: error });
       }
@@ -269,6 +282,8 @@ export class KnowledgeCuratorAgent {
       }
       throw costCapRefusalOf(error) ?? error;
     }
+    // A cancelled invocation ends normally with stopReason 'cancelled'; it has no proposal to read.
+    run.signal?.throwIfAborted();
     const parsed = schema.safeParse(result.structuredOutput);
     if (!parsed.success) throw new CurationFailedError(`the proposal is invalid: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`);
     return parsed.data.concepts.map((concept) => KnowledgeConceptInputSchema.parse(concept));

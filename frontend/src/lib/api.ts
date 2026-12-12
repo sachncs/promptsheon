@@ -1195,7 +1195,8 @@ const ExecutionSchema = z.object({
   inputHash: z.string().nullable(),
 });
 
-const ExecutionRunResponseSchema = z.object({
+/** A manifest run's trace, as `POST /api/executions` answers it and a durable run keeps it. */
+export const ExecutionRunResponseSchema = z.object({
   executionId: z.string(),
   manifestHash: z.string(),
   status: z.enum(['completed', 'failed', 'cancelled']),
@@ -1235,7 +1236,8 @@ const ReplayDiffSummarySchema = z.object({
   totalLatencyDeltaMs: z.number(),
 });
 
-const ExecutionReplayResponseSchema = z.object({
+/** A replay that ended: the original and replayed executions and their per-node diff. */
+export const ExecutionReplayResponseSchema = z.object({
   replayExecutionId: z.string(),
   replayOf: z.string(),
   outcome: z.enum(['started', 'completed', 'diverged', 'failed']),
@@ -1498,12 +1500,6 @@ function parseAuditEntries(raw: unknown): AuditEntry[] {
 
 function parseExecution(raw: unknown): Execution {
   const parsed = ExecutionSchema.safeParse(raw);
-  if (!parsed.success) throw new ApiError('The server returned invalid execution data.', { code: 'INVALID_RESPONSE' });
-  return parsed.data;
-}
-
-function parseExecutionRunResponse(raw: unknown): z.infer<typeof ExecutionRunResponseSchema> {
-  const parsed = ExecutionRunResponseSchema.safeParse(raw);
   if (!parsed.success) throw new ApiError('The server returned invalid execution data.', { code: 'INVALID_RESPONSE' });
   return parsed.data;
 }
@@ -1858,16 +1854,6 @@ export const executionApi = {
   get: async (id: string): Promise<{ data: Execution }> => {
     const r = await client.get<unknown>(`/executions/${id}`);
     return { data: parseExecution(r.data) };
-  },
-  execute: async (data: { manifestHash: string; inputs: Record<string, unknown>; environment?: string; traceId?: string; preview?: boolean }): Promise<{ data: z.infer<typeof ExecutionRunResponseSchema> }> => {
-    const r = await client.post<unknown>('/executions', data, modelCall);
-    return { data: parseExecutionRunResponse(r.data) };
-  },
-  replay: async (id: string): Promise<{ data: z.infer<typeof ExecutionReplayResponseSchema> }> => {
-    const r = await client.post<unknown>(`/executions/${id}/replay`);
-    const parsed = ExecutionReplayResponseSchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned invalid replay data.', { code: 'INVALID_RESPONSE' });
-    return { data: parsed.data };
   },
   replays: async (id: string): Promise<{ data: { items: z.infer<typeof ExecutionReplaySchema>[] } }> => {
     const r = await client.get<unknown>(`/executions/${id}/replays`);
@@ -2529,21 +2515,6 @@ export const approvalApi = {
     const parsed = ApprovalVoteResponseSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid approval vote data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
-  },
-};
-
-export const compilerApi = {
-  compile: async (manifest: unknown, options?: { capabilityContext?: string; constraints?: string[] }): Promise<{ data: Manifest }> => {
-    const r = await client.post<unknown>('/compiler/compile', { manifest, ...options });
-    const parsed = ManifestSchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned an invalid compiled manifest.', { code: 'INVALID_RESPONSE' });
-    return { data: parsed.data };
-  },
-  decompile: async (manifest: unknown): Promise<{ data: string }> => {
-    const r = await client.post<unknown>('/compiler/decompile', { manifest });
-    const parsed = z.object({ original: z.string() }).safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned an invalid decompiled prompt.', { code: 'INVALID_RESPONSE' });
-    return { data: parsed.data.original };
   },
 };
 
@@ -4023,8 +3994,10 @@ export const traceScoreApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid trace score data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
   },
-  autoEval: async (traceRunId: string, opts: { judgeModel?: string; judgePrompt?: string } = {}): Promise<{ traceRunId: string; written: number }> => {
-    const r = await client.post<unknown>(`/traces/${traceRunId}/auto-eval`, opts);
+  // Only the deterministic evaluators: they finish in milliseconds. A judge call can outlast this client's
+  // request timeout, so the judge is left to API callers, which wait for it without one.
+  autoEval: async (traceRunId: string): Promise<{ traceRunId: string; written: number }> => {
+    const r = await client.post<unknown>(`/traces/${traceRunId}/auto-eval`, {});
     const parsed = TraceAutoEvalSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid trace evaluation data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
@@ -4088,7 +4061,8 @@ const OkfIssueSchema = z.object({ severity: z.enum(['error', 'warning']), path: 
 /** A problem found in the knowledge base's OKF content or ontology. */
 export type OkfIssue = z.infer<typeof OkfIssueSchema>;
 
-const SavedConceptSchema = z.object({ id: z.string(), revision: z.number().int(), status: KnowledgeStatusSchema });
+/** A knowledge concept as saved: its id, revision and review status. */
+export const SavedConceptSchema = z.object({ id: z.string(), revision: z.number().int(), status: KnowledgeStatusSchema });
 
 function parseKnowledge<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.infer<S> {
   const parsed = schema.safeParse(raw);
@@ -4130,8 +4104,6 @@ export const knowledgeApi = {
     parseKnowledge(SavedConceptSchema, (await client.post<unknown>('/knowledge/concept/verify', { id, expectedRevision })).data),
   deprecate: async (id: string, expectedRevision: number, supersededBy?: string): Promise<z.infer<typeof SavedConceptSchema>> =>
     parseKnowledge(SavedConceptSchema, (await client.post<unknown>('/knowledge/concept/deprecate', { id, expectedRevision, ...(supersededBy ? { supersededBy } : {}) })).data),
-  curate: async (document: { title: string; text: string; resource?: string }): Promise<{ drafts: Array<z.infer<typeof SavedConceptSchema>>; producer: string }> =>
-    parseKnowledge(z.object({ drafts: z.array(SavedConceptSchema), producer: z.string() }), (await client.post<unknown>('/knowledge/curate', document)).data),
   answer: async (query: string): Promise<CitedAnswer> =>
     parseKnowledge(CitedAnswerSchema, (await client.post<unknown>('/knowledge/answer', { query })).data),
   contextualize: async (limit?: number): Promise<z.infer<typeof ContextualizeResultSchema>> =>

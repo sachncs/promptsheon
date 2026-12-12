@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Compass, RotateCcw, Sparkles } from 'lucide-react';
-import { compilerApi } from '@/lib/api';
-import type { Manifest } from '@promptsheon/shared';
+import {
+  compiledManifestOf, decompiledPromptOf, isJobActive, JOB_POLL_MS, modelTaskApi, type CompilerTaskName, type ModelTask,
+} from '@/lib/background-runs-api';
 import { useRequireSession } from '@/hooks/use-session';
+import { BackgroundJobStatus } from '@/components/brand/background-job';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { Button } from '@/components/ui/button';
@@ -13,20 +15,47 @@ import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/brand/empty-state';
 import { getErrorMessage } from '@/lib/errors';
 
-type Mode = 'compile' | 'decompile';
+type Mode = CompilerTaskName;
 
-interface CompileResult {
-  manifest?: Manifest;
-  prompt?: string;
+const COMPILER_TASKS: readonly CompilerTaskName[] = ['compile', 'decompile'];
+const TASK_KEY = ['model-tasks', 'compiler'] as const;
+
+/** What the compile or decompile is doing while it runs: the model calls it made so far. */
+function activityOf(task: ModelTask): string {
+  const { modelCalls, spentUsd } = task.progress;
+  if (modelCalls === 0) return 'Waiting for the model';
+  return `${modelCalls} model call${modelCalls === 1 ? '' : 's'} made, $${spentUsd.toFixed(4)} spent`;
 }
 
+/** The completed task's output as text, or null when it has none to show. */
+function outputOf(task: ModelTask | null): string | null {
+  if (task?.state !== 'completed') return null;
+  return task.task === 'compile' ? JSON.stringify(compiledManifestOf(task), null, 2) : decompiledPromptOf(task);
+}
+
+/**
+ * Compiles and decompiles run as server-side jobs: starting one answers at
+ * once, the page polls it until it ends, and reopening the page shows the
+ * newest one the person started, still going or ended, with a way to cancel it.
+ */
 export default function CompilerPage() {
   const session = useRequireSession();
-  const [mode, setMode] = useState<Mode>('compile');
+  const queryClient = useQueryClient();
+  const [chosenMode, setChosenMode] = useState<Mode | null>(null);
   const [input, setInput] = useState('');
-  const [result, setResult] = useState<CompileResult | null>(null);
 
-  const mutation = useMutation({
+  const latest = useQuery({
+    queryKey: TASK_KEY,
+    queryFn: () => modelTaskApi.latest(COMPILER_TASKS),
+    refetchInterval: (query) => (isJobActive(query.state.data) ? JOB_POLL_MS : false),
+  });
+  const task = latest.data ?? null;
+  const active = isJobActive(task);
+  // A reopened page shows its newest task in the mode it ran in, until the person picks a mode.
+  const mode: Mode = chosenMode ?? (task?.task === 'decompile' ? 'decompile' : 'compile');
+  const shown = task !== null && task.task === mode ? task : null;
+
+  const start = useMutation({
     mutationFn: async () => {
       let manifest: unknown;
       try {
@@ -34,17 +63,30 @@ export default function CompilerPage() {
       } catch {
         throw new Error('Input must be valid JSON.');
       }
-      if (mode === 'compile') {
-        const r = await compilerApi.compile(manifest);
-        return { manifest: r.data } satisfies CompileResult;
-      }
-      const r = await compilerApi.decompile(manifest);
-      return { prompt: r.data } satisfies CompileResult;
+      return mode === 'compile' ? modelTaskApi.compile(manifest) : modelTaskApi.decompile(manifest);
     },
-    onSuccess: (data) => setResult(data),
+    onSuccess: (started) => queryClient.setQueryData(TASK_KEY, started),
   });
+  const cancel = useMutation({
+    mutationFn: (jobId: string) => modelTaskApi.cancel(jobId),
+    onSuccess: (cancelled) => queryClient.setQueryData(TASK_KEY, cancelled),
+    // The task may have moved on (or ended) meanwhile; read it again either way.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: TASK_KEY }),
+  });
+  const choose = (next: Mode) => {
+    setChosenMode(next);
+    start.reset();
+  };
 
   if (!session) return null;
+
+  let output: string | null = null;
+  let outputError: string | null = null;
+  try {
+    output = outputOf(shown);
+  } catch (error) {
+    outputError = getErrorMessage(error);
+  }
 
   const placeholder =
     mode === 'compile'
@@ -61,7 +103,7 @@ export default function CompilerPage() {
           <div className="inline-flex rounded-lg border border-border-subtle bg-surface-1 p-0.5">
             <button
               type="button"
-              onClick={() => { setMode('compile'); setResult(null); }}
+              onClick={() => choose('compile')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 mode === 'compile' ? 'bg-brand text-brand-foreground' : 'text-text-muted hover:text-text-default'
               }`}
@@ -70,7 +112,7 @@ export default function CompilerPage() {
             </button>
             <button
               type="button"
-              onClick={() => { setMode('decompile'); setResult(null); }}
+              onClick={() => choose('decompile')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 mode === 'decompile' ? 'bg-brand text-brand-foreground' : 'text-text-muted hover:text-text-default'
               }`}
@@ -102,10 +144,10 @@ export default function CompilerPage() {
               {input.length.toLocaleString()} characters
             </div>
             <Button
-              onClick={() => mutation.mutate()}
-              disabled={!input.trim() || mutation.isPending}
+              onClick={() => { cancel.reset(); start.mutate(); }}
+              disabled={!input.trim() || start.isPending || active}
             >
-              {mutation.isPending ? 'Running…' : (
+              {start.isPending ? 'Starting…' : active ? 'Running…' : (
                 <>
                   {mode === 'compile' ? 'Compile' : 'Decompile'}
                   <ArrowRight className="ml-1.5 size-4" />
@@ -113,11 +155,27 @@ export default function CompilerPage() {
               )}
             </Button>
           </div>
-          {mutation.isError && (
+          {start.isError && (
             <div role="alert" className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {getErrorMessage(mutation.error, 'The compiler request failed. Try again.')}
+              {getErrorMessage(start.error, 'The compiler request failed. Try again.')}
             </div>
           )}
+          {latest.isError ? (
+            <p role="alert" className="mt-3 text-sm text-destructive">Unable to read your last {mode}: {getErrorMessage(latest.error)}</p>
+          ) : null}
+          {task ? (
+            <div className="mt-3">
+              <BackgroundJobStatus
+                job={task}
+                noun={task.task}
+                activity={activityOf(task)}
+                failure={task.failure?.message ?? null}
+                cancelling={cancel.isPending}
+                cancelError={cancel.isError ? getErrorMessage(cancel.error) : null}
+                onCancel={() => cancel.mutate(task.jobId)}
+              />
+            </div>
+          ) : null}
         </Surface>
 
         <Surface>
@@ -129,7 +187,9 @@ export default function CompilerPage() {
                 : 'A natural-language reconstruction of the manifest.'
             }
           />
-          {!result ? (
+          {outputError ? (
+            <p role="alert" className="text-sm text-destructive">{outputError}</p>
+          ) : output === null ? (
             <EmptyState
               icon={Compass}
               title="No output yet"
@@ -139,7 +199,7 @@ export default function CompilerPage() {
           ) : (
             <div className="space-y-3">
               <pre tabIndex={0} className="max-h-96 overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
-                {mode === 'compile' ? JSON.stringify(result.manifest, null, 2) : (result.prompt ?? '')}
+                {output}
               </pre>
             </div>
           )}

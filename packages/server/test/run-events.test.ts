@@ -10,6 +10,7 @@ import { ExecutionSseStreamer } from '../src/sse/streamer.js';
 import { registerExecutionRoutes } from '../src/routes/execution.js';
 import type { ExecutionService } from '../src/application/execution-service.js';
 import type { ExecutionReplayService } from '../src/application/execution-replay-service.js';
+import type { ManifestRunService } from '../src/application/manifest-run-service.js';
 import { ExecutionRepo } from '../src/repos/execution.js';
 import { buildTestDb } from './helpers/db.js';
 
@@ -155,6 +156,7 @@ describe('GET /api/executions/:id/events', () => {
       executionRepo: new ExecutionRepo(db),
       executionService: {} as ExecutionService,
       replayService: {} as ExecutionReplayService,
+      manifestRuns: {} as ManifestRunService,
       sseHub: hub,
       runs: { events, find: (organizationId, id) => {
         try { return jobs.get(organizationId, id); } catch { return null; }

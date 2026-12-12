@@ -282,6 +282,21 @@ export class ExecutionRepo extends BaseRepo<Execution> {
     };
   }
 
+  /**
+   * The newest replay of `originalId` that the replay run `runId` recorded:
+   * its execution records carry the run's id as their trace id. Null while
+   * the run has recorded none.
+   */
+  findReplayOfRun(originalId: string, runId: string): ExecutionReplay | null {
+    const row = this.db.prepare(
+      `SELECT r.* FROM execution_replays r
+       JOIN executions e ON e.id = r.replay_execution_id
+       WHERE r.original_execution_id = ? AND e.trace_id = ?
+       ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
+    ).get(originalId, runId);
+    return row ? replayRowToObject(row) : null;
+  }
+
   findReplaysByOriginal(originalId: string, limit = 100): ExecutionReplay[] {
     const rows = this.db.prepare(
       `SELECT * FROM execution_replays WHERE original_execution_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,

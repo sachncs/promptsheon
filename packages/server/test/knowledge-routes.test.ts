@@ -12,6 +12,8 @@ import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
 import { productionToolPolicy } from './helpers/executor-harness.js';
+import { startModelTasks, type ModelTaskHarness } from './helpers/model-tasks.js';
+import { curationTask } from '../src/application/model-tasks.js';
 
 const ORG = 'org-k';
 
@@ -19,9 +21,11 @@ describe('knowledge routes', () => {
   let db: Database.Database;
   let app: FastifyInstance;
   let role: OrgRole;
+  let tasks: ModelTaskHarness;
 
   beforeEach(async () => {
     db = buildTestDb();
+    db.prepare("INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'K', 'k', '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z')").run(ORG);
     const repo = new KnowledgeRepo(db);
     const knowledge = new KnowledgeService({ repo, now: () => new Date('2026-12-10T00:00:00Z') });
     // The configured provider's model (Claude, from recorded exchanges), billed through a spend gate.
@@ -52,11 +56,14 @@ describe('knowledge routes', () => {
       }),
       producer: 'claude-test',
     });
-    registerKnowledgeRoutes(app, { knowledge, curator, retrieval, adminOnly: (request) => request.orgContext?.role === 'admin' });
+    // Curations run as durable model tasks, as the server runs them.
+    tasks = startModelTasks(db, { 'knowledge-curation': curationTask(curator) });
+    registerKnowledgeRoutes(app, { knowledge, curations: tasks.service, retrieval, adminOnly: (request) => request.orgContext?.role === 'admin' });
     await app.ready();
   });
   afterEach(async () => {
     await app.close();
+    await tasks.stop();
     db.close();
   });
 

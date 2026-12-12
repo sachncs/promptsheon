@@ -4,18 +4,17 @@ import { ConceptIdSchema, KnowledgeConceptInputSchema } from '@promptsheon/share
 import {
   KnowledgeBundleError,
   KnowledgeNotFoundError,
-  KnowledgeOntologyError,
-  KnowledgePoisoningError,
   MAX_SEARCH_RESULTS,
   type KnowledgeService,
 } from '../application/knowledge-service.js';
-import { CurationFailedError, MAX_CURATION_DOCUMENT_CHARS, type KnowledgeCuratorAgent } from '../agents/knowledge/curator.js';
+import type { ModelTaskService } from '../application/model-task-service.js';
+import { CurationRequestSchema, curationFailureOf } from '../application/model-tasks.js';
 import { KnowledgeRevisionConflictError, MAX_CONCEPTS_PER_ORG } from '../repos/knowledge.js';
 import { MAX_RETRIEVED_CHUNKS, RETRIEVAL_STRATEGIES, type RetrievalStrategy } from '../agents/knowledge/retriever.js';
 import { ClaudeUnavailableError, type KnowledgeRetrievalService } from '../application/knowledge-retrieval-service.js';
 import { BenchmarkFormatError, MAX_BENCHMARK_QUERIES, parseBeir } from '../evaluation/beir.js';
-import { costCapRefusalOf } from '../hardening/cost-caps.js';
 import { registerRouteDoc } from '../openapi.js';
+import { answerModelTask, sendModelTaskFailure } from './model-tasks.js';
 import { parseBody, parseQuery } from './validate.js';
 import { organizationIdOf } from '../middleware/org-context.js';
 
@@ -35,11 +34,6 @@ const SearchQuerySchema = z.object({
 });
 const BrowseQuerySchema = z.object({ path: z.string().trim().max(200).optional() });
 const LogQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(500).optional() });
-const CurateSchema = z.object({
-  title: z.string().trim().min(1).max(300),
-  text: z.string().min(1).max(MAX_CURATION_DOCUMENT_CHARS),
-  resource: z.string().trim().min(1).max(2_000).optional(),
-}).strict();
 const BundleSchema = z.object({
   files: z.array(z.object({ path: z.string().trim().min(1).max(260), content: z.string().max(200_000) }).strict()).min(1).max(MAX_CONCEPTS_PER_ORG * 2),
 }).strict();
@@ -75,7 +69,8 @@ const DEFAULT_RETRIEVAL_K = 5;
 /** Dependencies of the knowledge routes. */
 export interface KnowledgeDeps {
   knowledge: KnowledgeService;
-  curator: KnowledgeCuratorAgent;
+  /** Runs curations as durable model tasks. */
+  curations: ModelTaskService;
   retrieval: KnowledgeRetrievalService;
   adminOnly: (request: FastifyRequest) => boolean;
 }
@@ -103,14 +98,8 @@ function sendKnowledgeError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof KnowledgeRevisionConflictError) {
     return reply.code(409).send({ error: { code: 'REVISION_CONFLICT', message: error.message, currentRevision: error.currentRevision } });
   }
-  if (error instanceof KnowledgeOntologyError) {
-    return reply.code(422).send({ error: { code: 'ONTOLOGY_INVALID', message: error.message, issues: error.issues } });
-  }
   if (error instanceof KnowledgeBundleError) {
     return reply.code(422).send({ error: { code: 'BUNDLE_NOT_CONFORMANT', message: error.message, issues: error.issues } });
-  }
-  if (error instanceof KnowledgePoisoningError) {
-    return reply.code(422).send({ error: { code: 'KNOWLEDGE_POISONED', message: error.message, poisoned: error.poisoned } });
   }
   if (error instanceof KnowledgeNotFoundError) {
     return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
@@ -121,13 +110,9 @@ function sendKnowledgeError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof BenchmarkFormatError) {
     return reply.code(422).send({ error: { code: 'BENCHMARK_INVALID', message: error.message } });
   }
-  const refusal = costCapRefusalOf(error);
-  if (refusal) {
-    return reply.code(refusal.statusCode).send({ error: { code: refusal.code, message: refusal.message } });
-  }
-  if (error instanceof CurationFailedError) {
-    return reply.code(422).send({ error: { code: 'CURATION_FAILED', message: error.message } });
-  }
+  // Ontology and poisoning failures, cost-cap refusals and unusable curations answer as a curation's failure does.
+  const failure = curationFailureOf(error);
+  if (failure) return sendModelTaskFailure(reply, failure);
   throw error;
 }
 
@@ -241,17 +226,14 @@ export function registerKnowledgeRoutes(app: FastifyInstance, deps: KnowledgeDep
   app.post('/api/knowledge/curate', async (request, reply) => {
     const organizationId = requireOrg(request, reply);
     if (!organizationId) return;
-    const parsed = parseBody(reply, CurateSchema, request.body);
+    const parsed = parseBody(reply, CurationRequestSchema, request.body);
     if (!parsed.ok) return;
-    const { title, text, resource } = parsed.data;
-    try {
-      const result = await deps.curator.curate(organizationId, { title, text, ...(resource ? { resource } : {}) });
-      return reply.code(201).send(result);
-    } catch (error) {
-      return sendKnowledgeError(reply, error);
-    }
+    return answerModelTask(request, reply, deps.curations, 'knowledge-curation', parsed.data, 201);
   });
-  registerRouteDoc({ method: 'post', path: '/api/knowledge/curate', summary: 'Have the curator agent propose draft concepts from a document', tags: ['knowledge'], body: CurateSchema });
+  registerRouteDoc({
+    method: 'post', path: '/api/knowledge/curate', tags: ['knowledge'], body: CurationRequestSchema,
+    summary: 'Have the curator agent propose draft concepts from a document, as a durable model task. Answers 201 with the drafts when it ends (leaving cancels it), or at once with the task (202) under Prefer: respond-async',
+  });
 
   app.get('/api/knowledge/bundle', async (request, reply) => {
     const organizationId = requireOrg(request, reply);

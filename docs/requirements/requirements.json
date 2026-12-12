@@ -305,9 +305,10 @@
     },
     {
       "id": "REQ-COMPILER",
-      "statement": "Prompts are compiled into manifests and manifests decompiled back to prompts.",
+      "statement": "Prompts are compiled into manifests and manifests decompiled back to prompts, as durable model tasks (shared with knowledge curation) that the person who asked, or an admin, can follow, pick up again and cancel.",
       "surfaces": [
         "api:compiler",
+        "api:model-tasks",
         "page:/app/compiler",
         "module:server/agents/compiler"
       ],

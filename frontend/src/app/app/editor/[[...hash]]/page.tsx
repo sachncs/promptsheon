@@ -7,7 +7,6 @@ import {
   manifestApi,
   ideaApi,
   validateDagClient,
-  executionApi,
   workspaceApi,
   projectApi,
   capabilityApi,
@@ -22,6 +21,8 @@ import { Breadcrumb } from '@/components/brand/breadcrumb';
 import { ThemedTooltip } from '@/components/brand/themed-tooltip';
 import { Kbd } from '@/components/brand/kbd';
 import { useToast } from '@/components/brand/toast';
+import { BackgroundJobStatus } from '@/components/brand/background-job';
+import { isJobActive, JOB_POLL_MS, manifestRunApi, type ManifestRun } from '@/lib/background-runs-api';
 import {
   AlertCircle, Save, Plus, Play, LayoutTemplate, Layers,
   Maximize2, Minimize2, Bot, Wrench, ShieldAlert, Workflow,
@@ -36,6 +37,14 @@ import { Input } from '@/components/ui/input';
 import type { Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 import type { Edge } from '@xyflow/react';
 import { blankManifest, leafManifest } from '@promptsheon/shared/manifest-draft';
+
+/** What a running preview is doing: the nodes it reached so far. */
+function previewActivity(run: ManifestRun): string {
+  const { nodes } = run.progress;
+  if (nodes.length === 0) return 'Starting the run';
+  const done = nodes.filter((node) => node.status !== 'running').length;
+  return `${done} of ${nodes.length} nodes reached done`;
+}
 
 /** A fresh draft, timestamped when the editor loads. */
 const initialManifest: Manifest = blankManifest(new Date().toISOString());
@@ -246,27 +255,49 @@ export default function ManifestEditorPage() {
     onError: (error: unknown) => toast({ title: 'Could not plan DAG', description: getErrorMessage(error), variant: 'destructive' }),
   });
 
+  // A preview is a server-side run: it goes on if the editor is closed, and a reopened editor picks the newest one up.
+  const previewKey = React.useMemo(() => ['editor', 'preview-run', hash ?? ''] as const, [hash]);
+  const latestPreview = useQuery({
+    queryKey: previewKey,
+    queryFn: () => manifestRunApi.latest(hash ?? ''),
+    enabled: Boolean(hash),
+    refetchInterval: (query) => (isJobActive(query.state.data) ? JOB_POLL_MS : false),
+  });
+  const previewRun = latestPreview.data ?? null;
+  const previewActive = isJobActive(previewRun);
+  const previewStartedHere = React.useRef<string | null>(null);
   const runPreviewMutation = useMutation({
     mutationFn: () =>
-      executionApi
-        .execute({ manifestHash: hash ?? '', inputs: { input: 'Summarize this customer support request and identify its urgency.', preview: true }, preview: true })
-        .then((r: { data: { executionId: string; preview?: boolean; status?: string; nodeResults?: Record<string, unknown> } }) => r.data),
-    onSuccess: (data: { executionId: string; preview?: boolean; status?: string; nodeResults?: Record<string, unknown> }) => {
-      if (data.preview) {
-        toast({
-          title: 'Preview completed',
-          description: `${data.status ?? 'completed'} · ${Object.keys(data.nodeResults ?? {}).length} nodes recorded in traces.`,
-          variant: 'success',
-        });
-        router.push('/app/traces');
-        return;
-      }
-      router.push(`/app/executions/${data.executionId}`);
+      manifestRunApi.start({ manifestHash: hash ?? '', inputs: { input: 'Summarize this customer support request and identify its urgency.', preview: true }, preview: true }),
+    onSuccess: (started: ManifestRun) => {
+      previewStartedHere.current = started.executionId;
+      queryClient.setQueryData(previewKey, started);
     },
     onError: (error: unknown) => {
       toast({ title: 'Preview failed', description: getErrorMessage(error), variant: 'destructive' });
     },
   });
+  const cancelPreview = useMutation({
+    mutationFn: (executionId: string) => manifestRunApi.cancel(executionId),
+    onSuccess: (cancelled: ManifestRun) => queryClient.setQueryData(previewKey, cancelled),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: previewKey }),
+  });
+  // A run started in this editor opens its trace when it ends, as the preview always has.
+  React.useEffect(() => {
+    if (!previewRun || isJobActive(previewRun) || previewStartedHere.current !== previewRun.executionId) return;
+    previewStartedHere.current = null;
+    const result = previewRun.result;
+    if (previewRun.state !== 'completed' || !result) {
+      if (previewRun.state !== 'cancelled') toast({ title: 'Preview failed', description: previewRun.error ?? `The run ended ${previewRun.state}.`, variant: 'destructive' });
+      return;
+    }
+    if (result.preview) {
+      toast({ title: 'Preview completed', description: `${result.status} · ${Object.keys(result.nodeResults).length} nodes recorded in traces.`, variant: 'success' });
+      router.push('/app/traces');
+      return;
+    }
+    router.push(`/app/executions/${previewRun.executionId}`);
+  }, [previewRun, router, toast]);
 
   const runPreview = React.useCallback(() => {
     if (!hash) return;
@@ -428,7 +459,7 @@ export default function ManifestEditorPage() {
             </ThemedTooltip>
             {hash && (
               <ThemedTooltip content="Run this manifest with a sample input. Opens the execution inspector.">
-                <Button variant="outline" size="sm" onClick={runPreview} disabled={runPreviewMutation.isPending}>
+                <Button variant="outline" size="sm" onClick={runPreview} disabled={runPreviewMutation.isPending || previewActive}>
                   <Play className="mr-1.5 h-3.5 w-3.5" />Run preview
                 </Button>
               </ThemedTooltip>
@@ -446,6 +477,18 @@ export default function ManifestEditorPage() {
           </div>
         </div>
 
+        {previewRun && previewRun.state !== 'completed' ? (
+          <section aria-label="Preview run" className="border-b border-border-subtle px-4 py-2.5">
+            <BackgroundJobStatus
+              job={previewRun}
+              noun="preview run"
+              activity={previewActivity(previewRun)}
+              cancelling={cancelPreview.isPending}
+              cancelError={cancelPreview.isError ? getErrorMessage(cancelPreview.error) : null}
+              onCancel={() => cancelPreview.mutate(previewRun.executionId)}
+            />
+          </section>
+        ) : null}
         <div className="flex flex-wrap items-end gap-2 border-b border-border-subtle bg-brand/5 px-4 py-3">
           <div className="min-w-[16rem] flex-1">
             <label htmlFor="editor-planner-idea" className="mb-1 block text-xs font-medium text-text-muted">Plan from an idea</label>

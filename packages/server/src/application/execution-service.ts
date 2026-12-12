@@ -48,6 +48,8 @@ export interface ExecutionRunOptions {
   memory?: string[];
   /** Most this run may spend on models. */
   maxCostUsd?: number;
+  /** The person who started the run, who may cancel it, as may an admin. */
+  actorId?: string | null;
 }
 
 /** Port for loading an organization-owned manifest. */
@@ -107,6 +109,8 @@ export interface ManifestRunQueue {
     executionId: string;
     manifestRun: ManifestRun;
     inputs: Record<string, unknown>;
+    actorId?: string | null;
+    exclusiveKey?: string;
   }): ManifestRunJob;
   waitForEnd(organizationId: string, id: string, signal?: AbortSignal): Promise<ExecutionJob>;
 }
@@ -131,8 +135,29 @@ interface ExecutionRecord {
 
 /** Port for persisting the completed execution record. */
 export interface ExecutionRecordStore {
-  create(record: ExecutionRecord): unknown;
+  create(record: ExecutionRecord & { replayOf?: string | null }): unknown;
 }
+
+/**
+ * Records how a replay ended against the execution it replays: told once per
+ * execution record a replay run writes, with that record's id and the
+ * outputs of each node (null when the run ended without a trace).
+ */
+export interface ReplayLineage {
+  ended(input: {
+    organizationId: string;
+    originalExecutionId: string;
+    replayExecutionId: string | null;
+    nodeOutputs: Record<string, string> | null;
+    error: string;
+  }): void;
+}
+
+/** A run queued by {@link ExecutionService.start}, or why none was. */
+export type ExecutionStartResult =
+  | { kind: 'manifest-not-found' }
+  | { kind: 'no-active-release' }
+  | { kind: 'queued'; job: ManifestRunJob; pickedReleaseId: string | null };
 
 /** Result of the application execution use case. */
 export type ExecutionRunResult =
@@ -181,6 +206,8 @@ export class ExecutionService {
      * Without it, a granted tool's calls are not counted against its grant.
      */
     private readonly spendGrant?: GrantSpender,
+    /** Records each replay run's outcome against the execution it replays; without it replays leave no lineage. */
+    private readonly replays?: ReplayLineage,
   ) {}
 
   /**
@@ -195,6 +222,26 @@ export class ExecutionService {
     options: ExecutionRunOptions,
   ): Promise<ExecutionRunResult> {
     if (!this.queue) throw new Error('execution service has no run queue');
+    const started = this.start(manifestHash, organizationId, options);
+    if (started.kind !== 'queued') return started;
+    const { pickedReleaseId } = started;
+    const ended = await this.queue.waitForEnd(organizationId, started.job.id, options.signal);
+    if (ended.resultJson !== null) {
+      return { kind: 'success', trace: ExecutionTraceSchema.parse(JSON.parse(ended.resultJson)), pickedReleaseId };
+    }
+    if (ended.state === 'cancelled') return { kind: 'cancelled' };
+    if (ended.state === 'paused') return { kind: 'paused', executionJobId: ended.id, reason: ended.error ?? 'paused for review' };
+    throw new ManifestRunFailedError(ended.error ?? `execution ${ended.state}`);
+  }
+
+  /**
+   * Queue a run of the organization's manifest and return at once; the
+   * caller follows the job, whose id is `options.executionId`. A preview runs
+   * a draft without an active release; otherwise a release is picked as
+   * {@link run} picks it.
+   */
+  start(manifestHash: string, organizationId: string, options: Omit<ExecutionRunOptions, 'signal'>): ExecutionStartResult {
+    if (!this.queue) throw new Error('execution service has no run queue');
     // Drafts belong to the organization that saved them, so a preview finds them here too.
     const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
     if (!manifest) return { kind: 'manifest-not-found' };
@@ -206,6 +253,7 @@ export class ExecutionService {
     const job = this.queue.submitManifestRun({
       organizationId,
       executionId: options.executionId,
+      ...(options.actorId === undefined ? {} : { actorId: options.actorId }),
       manifestRun: {
         manifestHash,
         environment: options.environment,
@@ -217,13 +265,7 @@ export class ExecutionService {
       },
       inputs: options.inputs,
     });
-    const ended = await this.queue.waitForEnd(organizationId, job.id, options.signal);
-    if (ended.resultJson !== null) {
-      return { kind: 'success', trace: ExecutionTraceSchema.parse(JSON.parse(ended.resultJson)), pickedReleaseId };
-    }
-    if (ended.state === 'cancelled') return { kind: 'cancelled' };
-    if (ended.state === 'paused') return { kind: 'paused', executionJobId: ended.id, reason: ended.error ?? 'paused for review' };
-    throw new ManifestRunFailedError(ended.error ?? `execution ${ended.state}`);
+    return { kind: 'queued', job, pickedReleaseId };
   }
 
   /**
@@ -236,7 +278,7 @@ export class ExecutionService {
    *   carries the trace, and says whether a later attempt may succeed.
    */
   async runAttempt(job: ManifestRunJob, context: ExecutionWorkContext): Promise<ExecutionTrace> {
-    const { manifestHash, environment, preview, traceId, memory, maxCostUsd } = job.manifestRun;
+    const { manifestHash, environment, preview, traceId, memory, maxCostUsd, replayOf } = job.manifestRun;
     const organizationId = job.organizationId;
     const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
     if (!manifest) throw new ExecutionWorkError('manifest not found');
@@ -261,10 +303,23 @@ export class ExecutionService {
     const traceRun = this.traces.startRun({
       organizationId,
       environment,
-      name: `manifest:${manifestHash.slice(0, 12)}`,
+      name: `${replayOf === undefined ? 'manifest' : 'replay'}:${manifestHash.slice(0, 12)}`,
       model: manifest.model?.modelId ?? null,
-      attributes: { manifestHash, route: '/api/executions', executionJobId: job.id, attempt: job.attempts },
+      attributes: replayOf === undefined
+        ? { manifestHash, route: '/api/executions', executionJobId: job.id, attempt: job.attempts }
+        : { manifestHash, route: '/api/executions/:id/replay', replayOf, executionJobId: job.id, attempt: job.attempts },
     });
+    const save = (trace: ExecutionTrace | null, error: string): void => {
+      const saved = this.saveRecord(traceRun.id, { ...recordOf(trace, error), ...(replayOf === undefined ? {} : { replayOf }) });
+      if (replayOf === undefined) return;
+      this.replays?.ended({
+        organizationId,
+        originalExecutionId: replayOf,
+        replayExecutionId: isExecutionRecord(saved) ? saved.id : null,
+        nodeOutputs: trace ? Object.fromEntries(Object.entries(trace.nodeResults).map(([nodeId, result]) => [nodeId, result.output])) : null,
+        error,
+      });
+    };
 
     let trace: ExecutionTrace;
     try {
@@ -285,7 +340,7 @@ export class ExecutionService {
       }));
     } catch (error) {
       this.traces.finalize(traceRun.id, 'error', { tokens: 0, costUsd: 0 });
-      this.saveRecord(traceRun.id, recordOf(null, safeErrorMessage(error)));
+      save(null, safeErrorMessage(error));
       if (error instanceof ExecutionTimeoutError) throw new ExecutionWorkError(error.message, false, true);
       throw error;
     }
@@ -297,7 +352,7 @@ export class ExecutionService {
     // A paused run has not ended: it leaves no execution record until it resumes and finishes.
     if (trace.pausedFor !== undefined) throw new ExecutionPausedError(trace.pausedFor);
     const retryable = trace.status === 'failed' && trace.retryable === true;
-    if (!retryable || job.attempts >= job.maxAttempts) this.saveRecord(traceRun.id, recordOf(trace, trace.error ?? ''));
+    if (!retryable || job.attempts >= job.maxAttempts) save(trace, trace.error ?? '');
     if (trace.status === 'completed') return trace;
     throw new ExecutionWorkError(
       trace.error ?? `execution ${trace.status}`,
@@ -308,9 +363,10 @@ export class ExecutionService {
     );
   }
 
-  private saveRecord(traceRunId: string, record: ExecutionRecord): void {
+  private saveRecord(traceRunId: string, record: ExecutionRecord & { replayOf?: string }): unknown {
     const saved = this.records.create(record);
     if (this.traces.attachExecution && isExecutionRecord(saved)) this.traces.attachExecution(traceRunId, saved.id);
+    return saved;
   }
 }
 

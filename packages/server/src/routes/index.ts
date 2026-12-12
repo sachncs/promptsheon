@@ -99,7 +99,10 @@ import { createTraceService } from '../application/trace-service.js';
 import { EvalSuiteService } from '../application/eval-suite-service.js';
 import { SuiteSubjectRunner, type SubjectExecutor, type SuiteSubjectStore } from '../application/suite-subject-runner.js';
 import { GraderRunner } from '../agents/evaluation/grader-runner.js';
-import { ExecutionReplayService } from '../application/execution-replay-service.js';
+import type { ExecutionReplayService } from '../application/execution-replay-service.js';
+import type { ManifestRunService } from '../application/manifest-run-service.js';
+import type { ModelTaskService } from '../application/model-task-service.js';
+import { registerModelTaskRoutes } from './model-tasks.js';
 import type { ExecutionService } from '../application/execution-service.js';
 import type { RunEventRepo } from '../repos/run-event.js';
 import type { LlmSettingsService } from '../application/llm-settings-service.js';
@@ -126,7 +129,6 @@ import type { SettingsResolver } from '../settings/resolver.js';
 import type { EvaluationAgent } from '../agents/evaluation/evaluation.js';
 import type { ReasoningCompiler } from '../agents/compiler/compiler.js';
 import type { IdeaPlannerAgent } from '../agents/planner/index.js';
-import type { ManifestGraphExecutor } from '../agents/executor/index.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import type { GoalBasedEvolutionAgent } from '../agents/evolution/goal-evolver.js';
 import type { ChaosConfig } from '../hardening/chaos.js';
@@ -174,8 +176,13 @@ export interface AppDeps {
   /** Evaluation runs working in the background on this server; shared so a cancel stops a run at once. */
   backgroundEvalRuns?: import('../application/background-eval-runs.js').BackgroundEvalRuns;
   compiler: ReasoningCompiler;
+  /** Runs model tasks (compiles, curations) as durable jobs. */
+  modelTasks: ModelTaskService;
+  /** Replays executions as durable runs; the execution service records each replay's lineage through it. */
+  replayService: ExecutionReplayService;
+  /** Follows and cancels manifest runs after the request that started them. */
+  manifestRuns: ManifestRunService;
   planner: IdeaPlannerAgent;
-  executor: ManifestGraphExecutor;
   manifestRepo: ManifestRepo;
   goalEvolver: GoalBasedEvolutionAgent;
   selfEvolve: SelfEvolveService;
@@ -312,12 +319,8 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerExecutionRoutes(app, {
     executionRepo: deps.executionRepo,
     executionService: deps.executionService,
-      replayService: new ExecutionReplayService(
-      deps.executionRepo,
-      deps.manifestRepo,
-      deps.traceRepo,
-      deps.executor,
-      ),
+      replayService: deps.replayService,
+      manifestRuns: deps.manifestRuns,
       sseHub: deps.sseHub,
       evidence: deps.evidence,
       runs: {
@@ -338,7 +341,8 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerSseRoutes(app, deps.sseHub);
   registerSelfEvolveRoutes(app, deps.selfEvolve);
   registerApprovalRoutes(app, { releaseRepo: deps.releaseRepo, manifestRepo: deps.manifestRepo });
-  registerCompilerRoutes(app, deps.compiler);
+  registerCompilerRoutes(app, deps.compiler, deps.modelTasks);
+  registerModelTaskRoutes(app, deps.modelTasks);
   registerMetricsRoutes(app, deps.metricsToken, deps.metricsSources);
   registerHealthRoutes(
     app,

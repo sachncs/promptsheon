@@ -67,9 +67,14 @@ the auto-promote level is each organization's choice too, off by default
 
 Product gaps:
 - The Architect, intent outcomes and evaluation runs are durable, with
-  progress and cancel. Still tied to one HTTP request: knowledge curation,
-  compiler, playground, replay and auto-eval (the browser gives up after
-  15 s), and manifest runs from the editor (130 s). Goal evolutions,
+  progress and cancel. So are knowledge curation and compile/decompile
+  (`model-task` jobs), replays and manifest runs from the editor
+  (`manifest-run` jobs): progress, cancel by the starter or an admin, and
+  pick-up after a reload (`model-tasks.test.ts`, `editor-runs.test.ts`,
+  `execution-replay.test.ts`). Auto-eval from the browser runs only the
+  deterministic evaluators, measured at about 80 ms on 10,000 spans with a
+  1.5 s test ceiling; its LLM judge (worst case about 220 s) is API-only.
+  Still tied to one request: the playground. Goal evolutions,
   self-evolve cycles and red-team campaigns can be cancelled by the member
   who started them or an admin, from any server; the cancel is kept in the
   database and the cycle or evolution records its spend in a decision

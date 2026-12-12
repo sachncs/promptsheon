@@ -5,21 +5,26 @@ import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
 import { ServerStoppingError } from '../application/durable-execution-service.js';
 import { sendServerStopping } from './error-handler.js';
 import { abortOnClientDisconnect } from './client-disconnect.js';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { ExecutionRepo } from '../repos/execution.js';
 import {
-  ExecutionReplayService,
+  ReplayBusyError,
   ReplayManifestMissingError,
   ReplayNotFoundError,
+  type ExecutionReplayService,
+  type ReplayRunView,
 } from '../application/execution-replay-service.js';
+import { ManifestRunCancelForbiddenError, type ManifestRunService } from '../application/manifest-run-service.js';
 import { ReplayInputsUnavailableError } from '../repos/execution.js';
 import type { ExecutionService } from '../application/execution-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
 import type { SseHub } from '../sse/hub.js';
 import { ExecutionSseStreamer } from '../sse/streamer.js';
-import { requireOrganizationId } from '../middleware/org-context.js';
+import { actingMemberId, requireOrganizationId, requireOrgMember } from '../middleware/org-context.js';
+import { registerRouteDoc } from '../openapi.js';
+import { prefersRespondAsync } from './prefer.js';
 import type { EvidenceRecorder } from '../observability/evidence-sink.js';
 
 const ListExecutionsQuerySchema = z.object({
@@ -40,9 +45,42 @@ const ExecutionParamsSchema = z.object({
   id: z.string().min(1).max(200),
 });
 
+const LatestRunQuerySchema = z.object({ manifestHash: z.string().min(1).max(200) });
+
+/** Answers a replay that could not be queued with its status and code; anything else propagates. */
+function sendReplayError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof ReplayInputsUnavailableError) {
+    return reply.code(409).send({ error: { code: 'REPLAY_INPUTS_UNAVAILABLE', message: error.message } });
+  }
+  if (error instanceof ReplayNotFoundError) {
+    return reply.code(404).send({ error: { code: 'EXECUTION_NOT_FOUND', message: error.message } });
+  }
+  if (error instanceof ReplayManifestMissingError) {
+    return reply.code(410).send({ error: { code: 'MANIFEST_GONE', message: error.message, manifestHash: error.manifestHash } });
+  }
+  if (error instanceof ReplayBusyError) {
+    return reply.code(409).send({ error: { code: 'REPLAY_BUSY', message: error.message } });
+  }
+  if (error instanceof ExecutionQueueCapacityError) {
+    return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } });
+  }
+  if (error instanceof ServerStoppingError) return sendServerStopping(reply, error);
+  throw error;
+}
+
+/** The replay as `POST /api/executions/:id/replay` has always answered it, once its run recorded it. */
+function replayBody(view: ReplayRunView & { result: NonNullable<ReplayRunView['result']> }): Record<string, unknown> {
+  const { replayExecutionId, original, replayed, diff, outcome } = view.result;
+  return { replayExecutionId, replayOf: view.originalExecutionId, outcome, original, replayed, diff, executionJobId: view.run.executionId };
+}
+
 /**
- * Registers the execution HTTP routes on the Fastify app. Serves `GET /api/executions`, `GET
- * /api/executions/:id`, `POST /api/executions`, `POST /api/executions/:id/replay` and 1 more.
+ * Registers the execution HTTP routes on the Fastify app: listing and reading
+ * execution records, starting a manifest run (`POST /api/executions`) and
+ * following it after the request (`GET /api/executions/:id/run`,
+ * `GET /api/executions/latest-run`, `POST /api/executions/:id/cancel`, the
+ * event stream), and replaying an execution (`POST /api/executions/:id/replay`,
+ * `GET /api/executions/:id/replays/latest`, the replay history).
  */
 export function registerExecutionRoutes(
   app: FastifyInstance,
@@ -50,6 +88,8 @@ export function registerExecutionRoutes(
     executionRepo: ExecutionRepo;
     executionService: ExecutionService;
     replayService: ExecutionReplayService;
+    /** Follows and cancels runs after the request that started them. */
+    manifestRuns: ManifestRunService;
     sseHub?: SseHub;
     evidence?: EvidenceRecorder;
     /** The runs' stored events and jobs; with them, run streams work from any server and can resume. */
@@ -121,6 +161,19 @@ export function registerExecutionRoutes(
     if (!organizationId) return;
 
     const executionId = crypto.randomUUID();
+    const actorId = actingMemberId(request);
+
+    if (prefersRespondAsync(request)) {
+      try {
+        const started = deps.executionService.start(manifestHash, organizationId, { executionId, inputs, environment, traceId, preview, actorId });
+        if (started.kind === 'manifest-not-found') throw new NotFoundError('manifest', manifestHash);
+        if (started.kind === 'no-active-release') return reply.code(404).send({ error: { code: 'NO_ACTIVE_RELEASE', message: 'No active release for manifest' } });
+        return reply.code(202).header('location', `/api/executions/${executionId}/run`).send(deps.manifestRuns.viewOf(started.job));
+      } catch (err) {
+        if (err instanceof ExecutionQueueCapacityError) return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: err.message } });
+        throw err;
+      }
+    }
 
     // Streaming mode: when the client opts into SSE, set up a
     // streamer before the executor runs so early events aren't
@@ -149,6 +202,7 @@ export function registerExecutionRoutes(
         traceId,
         preview,
         signal,
+        actorId,
       });
       await deps.evidence?.flush();
       if (result.kind === 'manifest-not-found') throw new NotFoundError('manifest', manifestHash);
@@ -205,17 +259,64 @@ export function registerExecutionRoutes(
     return reply.send({ ...trace.trace, pickedReleaseId: trace.pickedReleaseId, preview: preview && trace.pickedReleaseId === null });
   });
 
+  registerRouteDoc({
+    method: 'post', path: '/api/executions', tags: ['executions'], body: ExecuteManifestSchema,
+    summary: 'Run a manifest as a durable job. Answers with the trace when it ends (leaving cancels it), streams its events under Accept: text/event-stream, or answers at once with the run (202) under Prefer: respond-async',
+  });
+
+  /** The newest run of a manifest the caller started, replays aside, so a reopened editor picks it up. */
+  app.get('/api/executions/latest-run', async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const parsed = parseQuery(reply, LatestRunQuerySchema, request.query);
+    if (!parsed.ok) return;
+    return reply.send({ run: deps.manifestRuns.latestOf(member.orgId, member.userId, parsed.data.manifestHash) });
+  });
+  registerRouteDoc({
+    method: 'get', path: '/api/executions/latest-run', tags: ['executions'], query: LatestRunQuerySchema,
+    summary: 'The newest run of a manifest the caller started, running or ended, replays aside; null when they started none',
+  });
+
+  app.get('/api/executions/:id/run', async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const parsed = parseParams(reply, ExecutionParamsSchema, request.params);
+    if (!parsed.ok) return;
+    return reply.send(deps.manifestRuns.find(member.orgId, parsed.data.id));
+  });
+  registerRouteDoc({
+    method: 'get', path: '/api/executions/{id}/run', tags: ['executions'], params: ExecutionParamsSchema,
+    summary: 'One manifest run: its state, the nodes it reached and, once it ended, its trace',
+  });
+
+  app.post('/api/executions/:id/cancel', async (request, reply) => {
+    const member = requireOrgMember(request, reply);
+    if (!member) return;
+    const parsed = parseParams(reply, ExecutionParamsSchema, request.params);
+    if (!parsed.ok) return;
+    try {
+      return reply.send(deps.manifestRuns.cancel(member.orgId, parsed.data.id, { userId: member.userId, admin: member.role === 'admin' }));
+    } catch (error) {
+      if (error instanceof ManifestRunCancelForbiddenError) return reply.code(403).send({ error: { code: 'RUN_CANCEL_FORBIDDEN', message: error.message } });
+      throw error;
+    }
+  });
+  registerRouteDoc({
+    method: 'post', path: '/api/executions/{id}/cancel', tags: ['executions'], params: ExecutionParamsSchema,
+    summary: 'Cancel a manifest run or replay that has not ended, stopping its spending; for the person who started it or an admin',
+  });
+
   /**
-   * Time-travel debugging: re-run a past execution with the same
-   * manifest, model, environment, and inputs. Returns the new
-   * execution linked to the original via `replay_of`, plus a per-node
-   * diff summary so callers can see what changed.
+   * Time-travel debugging: re-run a past execution with the same manifest,
+   * environment and inputs, as a durable manifest run. By default the caller
+   * waits and gets the new execution linked to the original via `replay_of`
+   * with a per-node diff (201); leaving cancels the replay. With
+   * `Prefer: respond-async` it answers 202 at once with the replay to follow.
    *
    * Errors:
    *  - 404: original execution not found, or its manifest link is broken.
-   *  - 409: original is pre-migration 049 and inputs were not captured.
+   *  - 409: original is pre-migration 049 and inputs were not captured, or a replay of it is already running.
    *  - 410: original's manifest is no longer in the CAS.
-   *  - 422: the original is replayed against a manifest that's now invalid.
    */
   app.post('/api/executions/:id/replay', async (request, reply) => {
     const parsed = parseParams(reply, ExecutionParamsSchema, request.params);
@@ -227,40 +328,39 @@ export function registerExecutionRoutes(
       return reply.code(404).send({ error: { code: 'EXECUTION_NOT_FOUND', message: `execution ${id} not found` } });
     }
     try {
-      const result = await deps.replayService.replay(id, organizationId);
-      return reply.code(201).send({
-        replayExecutionId: result.replayed.id,
-        replayOf: result.original.id,
-        outcome: result.outcome,
-        original: result.original,
-        replayed: result.replayed,
-        diff: result.diff,
-      });
+      const started = deps.replayService.start(id, organizationId, actingMemberId(request));
+      if (prefersRespondAsync(request)) return reply.code(202).header('location', `/api/executions/${id}/replays/latest`).send(started);
+      const ended = await deps.replayService.waitForEnd(organizationId, id, started.run.executionId, abortOnClientDisconnect(reply));
+      if (ended.result) return reply.code(201).send(replayBody({ ...ended, result: ended.result }));
+      if (ended.run.state === 'paused') return reply.code(202).send(ended);
+      if (ended.run.state === 'cancelled') {
+        return reply.code(409).send({ error: { code: 'REPLAY_CANCELLED', message: 'the replay was cancelled', executionJobId: ended.run.executionId } });
+      }
+      request.log.error({ executionJobId: ended.run.executionId, state: ended.run.state, error: ended.run.error }, 'replay failed');
+      return reply.code(500).send({ error: { code: 'REPLAY_FAILED', message: ended.run.error ?? `the replay ended ${ended.run.state}`, executionJobId: ended.run.executionId } });
     } catch (err) {
-      if (err instanceof ReplayInputsUnavailableError) {
-        return reply.code(409).send({
-          error: {
-            code: 'REPLAY_INPUTS_UNAVAILABLE',
-            message: err.message,
-          },
-        });
-      }
-      if (err instanceof ReplayNotFoundError) {
-        return reply.code(404).send({
-          error: { code: 'EXECUTION_NOT_FOUND', message: err.message },
-        });
-      }
-      if (err instanceof ReplayManifestMissingError) {
-        return reply.code(410).send({
-          error: {
-            code: 'MANIFEST_GONE',
-            message: err.message,
-            manifestHash: err.manifestHash,
-          },
-        });
-      }
-      throw err;
+      return sendReplayError(reply, err);
     }
+  });
+  registerRouteDoc({
+    method: 'post', path: '/api/executions/{id}/replay', tags: ['executions'], params: ExecutionParamsSchema,
+    summary: 'Replay an execution on its manifest, inputs and environment, as a durable run. Answers 201 with the diff when it ends (leaving cancels it), or at once with the replay (202) under Prefer: respond-async',
+  });
+
+  app.get('/api/executions/:id/replays/latest', async (request, reply) => {
+    const parsed = parseParams(reply, ExecutionParamsSchema, request.params);
+    if (!parsed.ok) return;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    try {
+      return reply.send({ replay: deps.replayService.latest(organizationId, parsed.data.id) });
+    } catch (err) {
+      return sendReplayError(reply, err);
+    }
+  });
+  registerRouteDoc({
+    method: 'get', path: '/api/executions/{id}/replays/latest', tags: ['executions'], params: ExecutionParamsSchema,
+    summary: 'The newest replay of an execution, running or ended, with its run\'s progress and, once recorded, its diff; null when it was never replayed as a run',
   });
 
   /**
