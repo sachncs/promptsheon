@@ -213,6 +213,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A provider base URL with a query (such as Azure OpenAI's `?api-version=`)
+  gets the API path added to its path instead of after the query; the query
+  is kept and a fragment is never sent. This covers completions, streams and
+  connection tests for OpenAI, Anthropic and custom endpoints. An Azure
+  deployment URL (`…/openai/deployments/<name>`) is called without an
+  inserted `/v1`, and a base already ending in `/v1` no longer gets
+  `/v1/v1`.
+- Gateway calls whose provider reported no usage, or reported estimated usage
+  (Bedrock streams), are booked in the cost ledger as estimated spend.
 - Console evidence export and audit report downloads are retried after a 503
   `DATABASE_BUSY` like other GETs, and show the server's error message
   instead of a generic failure.

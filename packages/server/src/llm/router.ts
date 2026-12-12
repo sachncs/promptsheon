@@ -212,8 +212,40 @@ function isAnthropicStyleBase(baseUrl: string): boolean {
   return /anthropic|minimax/i.test(baseUrl);
 }
 
-function withApiVersion(baseUrl: string, resource: 'chat/completions' | 'messages' | 'models'): string {
-  return baseUrl.endsWith('/v1') ? `${baseUrl}/${resource}` : `${baseUrl}/v1/${resource}`;
+/** Provider API resources the router calls, relative to a versioned API root. */
+type ProviderResource = 'chat/completions' | 'messages' | 'models';
+
+/**
+ * An Azure OpenAI deployment path, `…/openai/deployments/<name>`: its API is
+ * not versioned by path (the `api-version` query does that), and its model
+ * list lives under the `/openai` root rather than under the deployment.
+ */
+const AZURE_DEPLOYMENT_PATH = /^(.*\/openai)\/deployments\/[^/]+$/;
+
+/**
+ * The URL of `resource` under a provider base URL. The base may be a host,
+ * an API root that already ends in `/v1`, or an Azure OpenAI deployment; `/v1`
+ * is inserted only for the first. The resource is appended to the base's
+ * path, so a query on the base (Azure's `api-version`) is kept where it
+ * belongs instead of swallowing the path; a fragment is never sent.
+ */
+function providerUrl(provider: string, baseUrl: string, resource: ProviderResource): string {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw configurationError(provider, 'baseUrl is not a valid URL');
+  }
+  let path = url.pathname.replace(/\/+$/, '');
+  const azureRoot = AZURE_DEPLOYMENT_PATH.exec(path)?.[1];
+  if (azureRoot !== undefined) {
+    if (resource === 'models') path = azureRoot;
+  } else if (!path.endsWith('/v1')) {
+    path = `${path}/v1`;
+  }
+  url.pathname = `${path}/${resource}`;
+  url.hash = '';
+  return url.href;
 }
 
 function configurationError(provider: string, message: string): ProviderError {
@@ -341,7 +373,7 @@ export class LlmRouter {
         await this.probeHttp({
           provider: 'openai',
           label: 'OpenAI',
-          url: `${(req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '')}/v1/models`,
+          url: providerUrl('openai', req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? OPENAI_API_BASE, 'models'),
           method: 'GET',
           headers: { Authorization: `Bearer ${req.apiKey}` },
         }, req.baseUrl);
@@ -361,7 +393,7 @@ export class LlmRouter {
           }, undefined);
         } else {
           // Compatible endpoints may not serve the model lookup, so they get a one-message probe.
-          await this.probeHttp(this.anthropicProbe('anthropic', 'Anthropic', `${compatibleBase.replace(/\/$/, '')}/v1/messages`, req), req.baseUrl);
+          await this.probeHttp(this.anthropicProbe('anthropic', 'Anthropic', providerUrl('anthropic', compatibleBase, 'messages'), req), req.baseUrl);
         }
         return { latencyMs: Date.now() - started, model: req.model };
       }
@@ -511,24 +543,24 @@ export class LlmRouter {
   private endpoint(req: LlmCompleteRequest): WireTarget {
     switch (req.provider) {
       case 'openai': {
-        const base = (req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? 'https://api.openai.com').replace(/\/$/, '');
+        const base = req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? OPENAI_API_BASE;
         const apiKey = req.apiKey ?? this.liveCredentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'] ?? '';
         if (!apiKey) throw configurationError('openai', 'OpenAI API key missing');
-        return { provider: 'openai', format: 'openai', label: 'OpenAI', url: `${base}/v1/chat/completions`, headers: openAiHeaders(apiKey) };
+        return { provider: 'openai', format: 'openai', label: 'OpenAI', url: providerUrl('openai', base, 'chat/completions'), headers: openAiHeaders(apiKey) };
       }
       case 'anthropic': {
-        const base = (req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? ANTHROPIC_API_BASE).replace(/\/$/, '');
+        const base = req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? ANTHROPIC_API_BASE;
         const apiKey = req.apiKey ?? this.liveCredentials?.anthropicApiKey ?? process.env['ANTHROPIC_API_KEY'] ?? '';
         if (!apiKey) throw configurationError('anthropic', 'Anthropic API key missing');
-        return { provider: 'anthropic', format: 'anthropic', label: 'Anthropic', url: `${base}/v1/messages`, headers: anthropicHeaders(apiKey) };
+        return { provider: 'anthropic', format: 'anthropic', label: 'Anthropic', url: providerUrl('anthropic', base, 'messages'), headers: anthropicHeaders(apiKey) };
       }
       default: {
-        const base = (req.baseUrl ?? this.liveBaseUrl ?? '').replace(/\/$/, '');
+        const base = req.baseUrl ?? this.liveBaseUrl ?? '';
         const apiKey = req.apiKey ?? this.liveCredentials?.customApiKey ?? '';
         if (!base || !apiKey) throw configurationError('custom', 'Custom provider requires baseUrl + apiKey');
         return isAnthropicStyleBase(base)
-          ? { provider: 'custom', format: 'anthropic', label: 'Custom', url: withApiVersion(base, 'messages'), headers: anthropicHeaders(apiKey) }
-          : { provider: 'custom', format: 'openai', label: 'Custom', url: withApiVersion(base, 'chat/completions'), headers: openAiHeaders(apiKey) };
+          ? { provider: 'custom', format: 'anthropic', label: 'Custom', url: providerUrl('custom', base, 'messages'), headers: anthropicHeaders(apiKey) }
+          : { provider: 'custom', format: 'openai', label: 'Custom', url: providerUrl('custom', base, 'chat/completions'), headers: openAiHeaders(apiKey) };
       }
     }
   }
@@ -669,17 +701,17 @@ export class LlmRouter {
 
   private async probeCustom(req: LlmProbeRequest, started: number): Promise<LlmProbeResult> {
     if (!req.baseUrl) throw configurationError('custom', 'Custom provider requires a baseUrl');
-    const base = req.baseUrl.replace(/\/$/, '');
+    const base = req.baseUrl;
     // Custom providers use the Anthropic probe format (POST /v1/messages
-    // with x-api-key) or the OpenAI-compatible model-list probe. Accept
-    // either a host URL or an OpenAI base URL that already includes /v1.
+    // with x-api-key) or the OpenAI-compatible model-list probe; see
+    // providerUrl for the base URLs accepted.
     if (isAnthropicStyleBase(base)) {
-      await this.probeHttp(this.anthropicProbe('custom', 'Custom endpoint', withApiVersion(base, 'messages'), req), req.baseUrl);
+      await this.probeHttp(this.anthropicProbe('custom', 'Custom endpoint', providerUrl('custom', base, 'messages'), req), req.baseUrl);
     } else {
       await this.probeHttp({
         provider: 'custom',
         label: 'Custom endpoint',
-        url: withApiVersion(base, 'models'),
+        url: providerUrl('custom', base, 'models'),
         method: 'GET',
         headers: { Authorization: `Bearer ${req.apiKey}` },
       }, req.baseUrl);
@@ -690,6 +722,9 @@ export class LlmRouter {
 
 /** Anthropic's own API, used when no compatible endpoint is configured. */
 const ANTHROPIC_API_BASE = 'https://api.anthropic.com';
+
+/** OpenAI's own API, used when no compatible endpoint is configured. */
+const OPENAI_API_BASE = 'https://api.openai.com';
 
 function openAiHeaders(apiKey: string): Record<string, string> {
   return { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' };

@@ -39,7 +39,9 @@ export function promptUsageOfCompletion(completion: { promptTokens: number; cach
  * provider reported, or is a cost it billed. `estimated` is the reservation of
  * a call a cancel or time limit cut off: the provider reports no usage for it
  * yet may bill the work it did, so its worst-case estimate is booked, an upper
- * bound on what it can have cost.
+ * bound on what it can have cost. A gateway call whose provider answered
+ * without usage is also `estimated`, priced from character-count token
+ * estimates, which are approximate rather than an upper bound.
  */
 export type SpendBasis = 'reported' | 'estimated';
 
@@ -289,8 +291,8 @@ export function admitModelCall(gate: SpendGate | undefined, scope: CallScope, ca
   return {
     heldUsd: () => hold.heldUsd(),
     extend: (additionalUsd) => hold.extend(additionalUsd),
-    settle: (actualUsd, prompt) => {
-      hold.settle(actualUsd, prompt);
+    settle: (actualUsd, prompt, estimatedUsd) => {
+      hold.settle(actualUsd, prompt, estimatedUsd);
       if (observed) return;
       observed = true;
       observer.observe({

@@ -476,7 +476,8 @@ export class Gateway {
         const outcome = await this.guarded(provider, () => this.deps.router.completeWithEstimateFlag(this.providerRequest(request, target)));
         if (!outcome.ok) throw outcome.error;
         const result = outcome.value;
-        hold.settle(result.costUsd, result.usageEstimated ? undefined : promptUsageOfCompletion(result));
+        // Without reported usage the router priced estimated tokens, so the cost is booked as estimated.
+        hold.settle(result.costUsd, result.usageEstimated ? undefined : promptUsageOfCompletion(result), result.usageEstimated ? result.costUsd : 0);
         // A truncated or paused answer is returned to the caller but never
         // replayed to later callers as if it were complete; nor is a fallback
         // model's answer, which the caller did not ask for.
@@ -527,6 +528,8 @@ export class Gateway {
       let final: LlmStreamChunk | undefined;
       // Left unset when the provider reported no usage for what it streamed; see the `finally` below.
       let spentUsd: number | undefined;
+      // Set when the final chunk lacked usage, so `spentUsd` is priced from estimated tokens.
+      let usageMissing = false;
       let prompt: PromptTokenUsage | undefined;
       const hold = this.admitAttempt(request, target, attempt + 1, opts, lastError);
       try {
@@ -556,6 +559,8 @@ export class Gateway {
         const cacheRead = final.cacheReadTokens ?? 0;
         const cacheWrite = final.cacheWriteTokens ?? 0;
         if (final.promptTokens !== undefined) prompt = { promptTokens: final.promptTokens, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite };
+        // A final chunk may carry estimated counts (a provider without a streaming protocol), flagged as such.
+        usageMissing = final.usageEstimated === true || final.promptTokens === undefined || final.completionTokens === undefined;
         spentUsd = computeCostUsd(model, {
           inputTokens: Math.max(0, promptTokens - cacheRead - cacheWrite),
           outputTokens: completionTokens,
@@ -572,13 +577,16 @@ export class Gateway {
       } catch (err) {
         const billedUsd = billedCostOf(err);
         spentUsd = billedUsd > 0 || !sawChunk ? billedUsd : undefined;
+        usageMissing = false;
         lastError = err;
         if (sawChunk || request.signal?.aborted || isRequestFault(err)) throw err;
       } finally {
         // Also runs when the consumer stops reading early, so the hold is never leaked. Text
         // already streamed without reported usage (no final chunk, an early stop, a mid-stream
-        // failure) was produced and usually billed, so its estimated cost is booked.
-        hold.settle(spentUsd ?? estimatedCostUsd(model, request.prompt, content), spentUsd === undefined ? undefined : prompt);
+        // failure) was produced and usually billed, so its estimated cost is booked, marked estimated.
+        const bookedUsd = spentUsd ?? estimatedCostUsd(model, request.prompt, content);
+        const estimated = spentUsd === undefined || usageMissing;
+        hold.settle(bookedUsd, estimated ? undefined : prompt, estimated ? bookedUsd : 0);
       }
     }
     throw lastError ?? new Error('all providers in fallback chain failed');
