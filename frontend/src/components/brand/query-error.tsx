@@ -1,5 +1,6 @@
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DATABASE_BUSY_ERROR_CODE } from '@promptsheon/shared/http-retry';
 import { getErrorMessage } from '@/lib/errors';
 import { Surface } from './surface';
 
@@ -14,10 +15,24 @@ function statusOf(error: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined;
 }
 
-/** Consistent recoverable state for failed authenticated data queries. */
+function codeOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+  const code = error.code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * Consistent recoverable state for failed authenticated data queries. An
+ * unanswered request or a server error is reported as the API being
+ * unavailable. Its own message is shown instead for a client error, for a
+ * failure the client named (such as an answer it refused to accept), and for
+ * a database that stayed busy through the client's retries: the API answered,
+ * so what it said is what to act on.
+ */
 export function QueryError({ message, onRetry }: QueryErrorProps) {
   const status = statusOf(message);
-  const backendUnavailable = status === undefined || status >= 500;
+  const code = codeOf(message);
+  const backendUnavailable = status === undefined ? code === undefined : status >= 500 && code !== DATABASE_BUSY_ERROR_CODE;
   return (
     <Surface className="border-destructive/30 bg-destructive/5">
       <div className="flex items-start gap-3">

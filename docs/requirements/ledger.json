@@ -6,12 +6,12 @@
     "partial": 25,
     "surfaces": 178,
     "endpoints": 360,
-    "endpointsEvidenced": 298,
+    "endpointsEvidenced": 299,
     "pages": 83,
-    "pagesEvidenced": 63,
-    "gaps": 82,
+    "pagesEvidenced": 65,
+    "gaps": 79,
     "testFiles": 331,
-    "journeyFiles": 29,
+    "journeyFiles": 30,
     "evalReports": 8
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 3,
-        "journeys": 29,
+        "journeys": 30,
         "evals": 0,
         "gaps": 0
       },
@@ -83,6 +83,7 @@
             "frontend/tests/e2e/tier-23-cancel-cycles.spec.ts",
             "frontend/tests/e2e/tier-24-durable-jobs.spec.ts",
             "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+            "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -141,6 +142,7 @@
         "frontend/tests/e2e/tier-23-cancel-cycles.spec.ts",
         "frontend/tests/e2e/tier-24-durable-jobs.spec.ts",
         "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+        "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -161,7 +163,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 1,
         "tests": 0,
-        "journeys": 27,
+        "journeys": 28,
         "evals": 0,
         "gaps": 1
       },
@@ -208,6 +210,7 @@
             "frontend/tests/e2e/tier-23-cancel-cycles.spec.ts",
             "frontend/tests/e2e/tier-24-durable-jobs.spec.ts",
             "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+            "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -240,6 +243,7 @@
         "frontend/tests/e2e/tier-23-cancel-cycles.spec.ts",
         "frontend/tests/e2e/tier-24-durable-jobs.spec.ts",
         "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+        "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -1493,7 +1497,7 @@
         "endpoints": 6,
         "endpointsEvidenced": 6,
         "tests": 6,
-        "journeys": 5,
+        "journeys": 6,
         "evals": 0,
         "gaps": 0
       },
@@ -1573,7 +1577,8 @@
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
             "frontend/tests/e2e/tier-16-axe.spec.ts",
-            "frontend/tests/e2e/tier-25-signed-exports.spec.ts"
+            "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+            "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts"
           ]
         }
       ],
@@ -1589,6 +1594,7 @@
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+        "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts"
       ],
@@ -1603,7 +1609,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 2,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 0,
         "gaps": 0
       },
@@ -1652,6 +1658,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+            "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts"
           ]
         }
@@ -1663,6 +1670,7 @@
       "journeys": [
         "frontend/tests/e2e/tier-10-claude-execution.spec.ts",
         "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+        "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts"
       ],
       "evals": []
@@ -3963,17 +3971,14 @@
       "counts": {
         "surfaces": 4,
         "endpoints": 9,
-        "endpointsEvidenced": 7,
+        "endpointsEvidenced": 8,
         "tests": 4,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 1,
-        "gaps": 4
+        "gaps": 1
       },
       "gaps": [
-        "POST /api/eval-runs",
-        "GET /api/eval-runs/:id/results",
-        "page:/app/eval/:runId",
-        "page:/app/capabilities/:capabilityId/eval"
+        "POST /api/eval-runs"
       ],
       "surfaces": [
         {
@@ -3995,7 +4000,7 @@
             },
             {
               "endpoint": "GET /api/eval-runs/:id/results",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/eval/run",
@@ -4019,8 +4024,7 @@
             }
           ],
           "gaps": [
-            "POST /api/eval-runs",
-            "GET /api/eval-runs/:id/results"
+            "POST /api/eval-runs"
           ],
           "tests": [
             "packages/server/test/cost-agents.test.ts",
@@ -4028,7 +4032,9 @@
             "packages/server/test/eval-run-lifecycle.test.ts",
             "packages/server/test/eval-run-resume.test.ts"
           ],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts"
+          ]
         },
         {
           "id": "page:/app/eval",
@@ -4039,6 +4045,7 @@
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
             "frontend/tests/e2e/tier-16-axe.spec.ts",
+            "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts"
           ]
         },
@@ -4046,21 +4053,21 @@
           "id": "page:/app/eval/:runId",
           "kind": "page",
           "location": "frontend/src/app/app/eval/[runId]/page.tsx",
-          "gaps": [
-            "page:/app/eval/:runId"
-          ],
+          "gaps": [],
           "tests": [],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts"
+          ]
         },
         {
           "id": "page:/app/capabilities/:capabilityId/eval",
           "kind": "page",
           "location": "frontend/src/app/app/capabilities/[capabilityId]/eval/page.tsx",
-          "gaps": [
-            "page:/app/capabilities/:capabilityId/eval"
-          ],
+          "gaps": [],
           "tests": [],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts"
+          ]
         }
       ],
       "tests": [
@@ -4072,6 +4079,7 @@
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",
+        "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts"
       ],
       "evals": [
@@ -6034,7 +6042,7 @@
         "endpoints": 0,
         "endpointsEvidenced": 0,
         "tests": 0,
-        "journeys": 24,
+        "journeys": 25,
         "evals": 0,
         "gaps": 10
       },
@@ -6077,6 +6085,7 @@
             "frontend/tests/e2e/tier-23-cancel-cycles.spec.ts",
             "frontend/tests/e2e/tier-24-durable-jobs.spec.ts",
             "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+            "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -6229,6 +6238,7 @@
         "frontend/tests/e2e/tier-23-cancel-cycles.spec.ts",
         "frontend/tests/e2e/tier-24-durable-jobs.spec.ts",
         "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
+        "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",

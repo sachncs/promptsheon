@@ -480,10 +480,7 @@
         "packages/server/evals/results/2026-12-10.md"
       ],
       "unevidenced": [
-        "POST /api/eval-runs",
-        "GET /api/eval-runs/:id/results",
-        "page:/app/eval/:runId",
-        "page:/app/capabilities/:capabilityId/eval"
+        "POST /api/eval-runs"
       ]
     },
     {

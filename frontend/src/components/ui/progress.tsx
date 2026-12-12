@@ -9,6 +9,8 @@ function Progress({ className, value, ...props }: React.ComponentProps<typeof Pr
     <ProgressPrimitive.Root
       data-slot="progress"
       className={cn('bg-primary/20 relative h-2 w-full overflow-hidden rounded-full', className)}
+      // Passed on so assistive technology reads the value (aria-valuenow), not an indeterminate bar.
+      value={value}
       {...props}
     >
       <ProgressPrimitive.Indicator

@@ -221,6 +221,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The evidence page's export alert includes the server's message, so a
+  database still busy after the client's retries, or a signature naming no
+  key, is no longer hidden behind "could not be generated".
+- The shared query error view says the API is unavailable only when there is
+  no answer or a 5xx other than `DATABASE_BUSY`; otherwise it shows the
+  message. An answer the client refused is not re-read.
+- Progress bars pass their value to assistive technology
+  (`aria-valuenow`), and the capability eval list's score bars are named.
 - The fault run's read-only database scenario restarts the server for real
   and requires a non-zero exit; before, it passed without the server ever
   running.

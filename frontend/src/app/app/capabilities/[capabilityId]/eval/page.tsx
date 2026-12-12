@@ -209,7 +209,7 @@ export default function EvalRunsPage() {
                   const s = r.score;
                   return (
                     <div className="flex items-center gap-2 w-40">
-                      <Progress value={s * 100} />
+                      <Progress value={s * 100} aria-label={`Score of run ${r.id.slice(0, 12)}`} />
                       <span className="text-xs text-text-muted">{(s * 100).toFixed(0)}%</span>
                     </div>
                   );

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Download, FileSearch, Filter } from 'lucide-react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
-import { evidenceApi, type EvidenceRecord, workspaceApi } from '@/lib/api';
+import { evidenceApi, getErrorMessage, type EvidenceRecord, workspaceApi } from '@/lib/api';
 import { exportPageFileName, saveExportDownload } from '@/lib/export-download';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
@@ -131,6 +131,8 @@ export default function EvidencePage() {
             {exportMutation.variables.page === 1
               ? 'The evidence export could not be generated. Try again.'
               : `Page ${exportMutation.variables.page} of the evidence export could not be downloaded; the ${exportMutation.variables.page - 1} page(s) already saved are intact.`}
+            {/* Why it failed, such as a database still busy after the client's retries or a signature naming no key. */}
+            {' '}{getErrorMessage(exportMutation.error, '')}
           </span>
           {exportMutation.variables.previous ? (
             <Button variant="outline" size="sm" onClick={() => exportMutation.variables.previous && continueExport(exportMutation.variables.previous)}>
