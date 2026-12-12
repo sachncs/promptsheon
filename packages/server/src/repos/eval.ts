@@ -24,6 +24,7 @@ interface RunRow {
   evaluation_id: string | null;
   resumed_from: string | null;
   resumed_as: string | null;
+  results_purged_at: string | null;
 }
 
 function toRun(row: RunRow): EvalRun {
@@ -45,6 +46,7 @@ function toRun(row: RunRow): EvalRun {
     error: row.error,
     ...(row.resumed_from ? { resumedFrom: row.resumed_from } : {}),
     ...(row.resumed_as ? { resumedAs: row.resumed_as } : {}),
+    ...(row.results_purged_at ? { resultsPurgedAt: row.results_purged_at } : {}),
   };
 }
 
@@ -234,8 +236,9 @@ export class EvalRepo {
    * Continues the organization's interrupted external run as a new running
    * run `continuationId`, started by `startedBy`, with the results it
    * recorded copied and its heartbeat fresh. Null when the organization has
-   * no such external run, or it is not interrupted or was already continued,
-   * so a run is continued at most once.
+   * no such external run, or it is not interrupted, was already continued
+   * (so a run is continued at most once) or its results were deleted by
+   * retention.
    */
   resumeExternalRun(id: string, continuationId: string, startedBy: string | null, organizationId: string): EvalRun | null {
     return this.db.transaction((): EvalRun | null => {
@@ -251,10 +254,19 @@ export class EvalRepo {
    * release has a release run whose server is still beating: then, or when
    * any of them is not an interrupted run of the release or was already
    * continued, nothing is recorded and null is returned. One immediate
-   * transaction, so two servers cannot both continue it.
+   * transaction, so two servers cannot both continue it. `plannedCaseIds`
+   * names, per interrupted run, the cases its continuation plans when they
+   * differ from the run's own (the dataset changed since): the continuation
+   * records them, and its total is their count.
    */
   resumeReleaseRuns(
-    data: { releaseId: string; runIds: readonly string[]; startedBy: string | null; staleBefore: string },
+    data: {
+      releaseId: string;
+      runIds: readonly string[];
+      startedBy: string | null;
+      staleBefore: string;
+      plannedCaseIds?: Readonly<Record<string, readonly string[]>>;
+    },
     organizationId: string,
   ): EvalRun[] | null {
     try {
@@ -263,7 +275,7 @@ export class EvalRepo {
         return data.runIds.map((id) => {
           const run = this.findRunByIdInOrg(id, organizationId);
           const continued = run && run.source === 'release' && run.releaseId === data.releaseId
-            ? this.continueRun(id, crypto.randomUUID(), data.startedBy)
+            ? this.continueRun(id, crypto.randomUUID(), data.startedBy, data.plannedCaseIds?.[id])
             : null;
           if (!continued) throw new ContinuationRefused();
           return continued;
@@ -285,17 +297,21 @@ export class EvalRepo {
   /**
    * Marks the interrupted run `id` as continued by `continuationId` and
    * records the continuation: running, worked on from now, with the run's
-   * plan, evaluation and results. Null when `id` is not interrupted or was
-   * already continued. Call inside a transaction.
+   * evaluation and results, and its plan (or `plannedCaseIds`, with as many
+   * cases in total, when given). Null when `id` is not interrupted, was
+   * already continued, or its results were deleted by retention (what it
+   * scored is no longer known). Call inside a transaction.
    */
-  private continueRun(id: string, continuationId: string, startedBy: string | null): EvalRun | null {
-    const claimed = this.db.prepare(`UPDATE eval_runs SET resumed_as = ? WHERE id = ? AND status = 'interrupted' AND resumed_as IS NULL`)
+  private continueRun(id: string, continuationId: string, startedBy: string | null, plannedCaseIds?: readonly string[]): EvalRun | null {
+    const claimed = this.db.prepare(`UPDATE eval_runs SET resumed_as = ?
+      WHERE id = ? AND status = 'interrupted' AND resumed_as IS NULL AND results_purged_at IS NULL`)
       .run(continuationId, id).changes > 0;
     if (!claimed) return null;
     const row = this.db.prepare('SELECT * FROM eval_runs WHERE id = ?').get(id) as RunRow;
     const continuation = this.insertRun(continuationId, {
       releaseId: row.release_id, datasetId: row.dataset_id, scorer: row.scorer, source: row.source === 'release' ? 'release' : 'external',
-      startedBy, working: true, total: row.total, plannedCaseIds: this.plannedCaseIds(id), evaluationId: row.evaluation_id, resumedFrom: id,
+      startedBy, working: true, total: plannedCaseIds ? plannedCaseIds.length : row.total, plannedCaseIds: plannedCaseIds ?? this.plannedCaseIds(id),
+      evaluationId: row.evaluation_id, resumedFrom: id,
     });
     const copy = this.db.prepare(`INSERT INTO eval_results (id, run_id, case_id, seq, passed, actual, error, latency_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
     for (const result of this.findResultsByRunId(id)) {

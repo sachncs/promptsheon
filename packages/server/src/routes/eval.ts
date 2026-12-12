@@ -26,7 +26,7 @@ import {
   mayCancel,
   stoppedByShutdown,
 } from '../application/background-eval-runs.js';
-import { continuedTally, remainderOf, type EvalRunRemainder } from '../application/eval-run-resume.js';
+import { continuedTally, remainderOf, RESULTS_PURGED_REASON, type EvalRunRemainder } from '../application/eval-run-resume.js';
 import { releaseEvaluationKey } from '../application/release-evaluation-runner.js';
 import { prefersRespondAsync } from './prefer.js';
 import { sendEvalRunError } from './eval-run-errors.js';
@@ -294,6 +294,10 @@ export function registerEvalRoutes(
     }
     const resumer = { userId: actingMemberId(request), admin: request.orgContext?.role === 'admin' };
     if (!mayCancel(resumer, run.startedBy)) return sendEvalRunError(reply, new EvalRunResumeForbiddenError(run.id));
+    // With its results gone the run would look as if it had scored nothing, and every case would be scored, and charged, again.
+    if (run.resultsPurgedAt !== undefined) {
+      return reply.code(409).send({ error: { code: 'EVAL_RUN_RESULTS_PURGED', message: RESULTS_PURGED_REASON } });
+    }
     const outboundPolicy = { allowedHosts: config.allowedHosts, allowPrivateNetworks: config.allowPrivateNetworks };
     const outbound = await validateResolvedOutboundUrl(parsed.data.getActualUrl, outboundPolicy);
     if (!outbound.ok) {
@@ -316,6 +320,10 @@ export function registerEvalRoutes(
       throw error;
     }
     if (!continued) {
+      // The retention sweep may have deleted its results since they were read.
+      if (repo.findRunById(run.id)?.resultsPurgedAt !== undefined) {
+        return reply.code(409).send({ error: { code: 'EVAL_RUN_RESULTS_PURGED', message: RESULTS_PURGED_REASON } });
+      }
       return reply.code(409).send({ error: { code: 'EVAL_RUN_NOT_INTERRUPTED', message: 'the run was resumed or ended by another request' } });
     }
     return scoreInBackground(request, reply, {
@@ -325,7 +333,7 @@ export function registerEvalRoutes(
   registerRouteDoc({
     method: 'post',
     path: '/api/eval-runs/:id/resume',
-    summary: 'Resume an interrupted external eval run against the agent endpoint, given again: a new run, recorded with the results the interrupted one scored, scores only the cases it had left. For the member who started it or an admin; answers like POST /api/eval/run, the new run linked by resumedFrom and resumedAs',
+    summary: 'Resume an interrupted external eval run against the agent endpoint, given again: a new run, recorded with the results the interrupted one scored, scores only the cases it had left. For the member who started it or an admin; answers like POST /api/eval/run, the new run linked by resumedFrom and resumedAs. A run whose results retention deleted is refused (409 EVAL_RUN_RESULTS_PURGED) rather than scored, and charged, again',
     tags: ['evals'],
     params: EvalRunParamsSchema,
     body: ResumeEvalSchema,

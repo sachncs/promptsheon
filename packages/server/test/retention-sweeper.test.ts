@@ -101,6 +101,46 @@ describe('RetentionSweeper', () => {
     expect(decisions.list('org-a', { limit: 10 })).toEqual([]);
     db.close();
   });
+  it('deletes old suite run trials, graded and supplied, within the organization, and marks every run whose results it deleted', async () => {
+    const { db, evidence } = await seededDb();
+    db.prepare(`INSERT INTO eval_suites (id, capability_id, name, created_by, created_at, updated_at) VALUES ('suite-b', 'cap-b', 'B', 'user-a', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
+    const suiteRun = (id: string, suiteId: string, startedAt: string, graded: number, supplied: boolean) => {
+      db.prepare(`INSERT OR IGNORE INTO eval_suite_versions (id, suite_id, version, created_by) VALUES (?, ?, 1, 'user-a')`).run(`${suiteId}-v1`, suiteId);
+      db.prepare(`INSERT INTO eval_suite_runs (id, suite_id, suite_version_id, n, k, status, started_at) VALUES (?, ?, ?, 2, 1, 'interrupted', ?)`)
+        .run(id, suiteId, `${suiteId}-v1`, startedAt);
+      for (let seq = 0; seq < graded; seq++) {
+        db.prepare(`INSERT INTO eval_suite_trial_results (id, run_id, seq, case_id, passed, weighted_score, trial_json, grader_result_json) VALUES (?, ?, ?, 'c', 1, 1, '{}', '{}')`)
+          .run(`${id}-t${seq}`, id, seq);
+      }
+      if (supplied) db.prepare(`INSERT INTO eval_suite_run_supplied_trials (run_id, trials_json) VALUES (?, '[]')`).run(id);
+    };
+    suiteRun('suite-run-old', 'suite-a', '2020-01-01T00:00:00.000Z', 2, true);
+    suiteRun('suite-run-new', 'suite-a', '2025-12-30T00:00:00.000Z', 1, true);
+    suiteRun('suite-run-ungraded', 'suite-a', '2020-01-01T00:00:00.000Z', 0, false);
+    // Older than any retention, but another organization's: a sweep of org-a never reaches it.
+    suiteRun('suite-run-other-org', 'suite-b', '2020-01-01T00:00:00.000Z', 1, true);
+    db.prepare(`INSERT INTO eval_runs (id, release_id, dataset_id, scorer, started_at) VALUES ('run-empty', 'release-a', 'dataset-a', 'test', '2020-01-01T00:00:00.000Z')`).run();
+
+    const results = new RetentionSweeper(db, { append: () => undefined }, () => NOW, evidence).sweepOnce('org-a');
+
+    const cutoff = '2025-12-02T00:00:00.000Z';
+    expect(results).toEqual(expect.arrayContaining([
+      { table: 'eval_suite_trial_results', deletedRows: 2, cutoff },
+      { table: 'eval_suite_run_supplied_trials', deletedRows: 1, cutoff },
+    ]));
+    const runsOf = (table: string, column: string) => (db.prepare(`SELECT DISTINCT ${column} AS id FROM ${table} ORDER BY ${column}`).all() as Array<{ id: string }>).map((row) => row.id);
+    expect(runsOf('eval_suite_trial_results', 'run_id')).toEqual(['suite-run-new', 'suite-run-other-org']);
+    expect(runsOf('eval_suite_run_supplied_trials', 'run_id')).toEqual(['suite-run-new', 'suite-run-other-org']);
+    const purged = (table: string) => (db.prepare(`SELECT id FROM ${table} WHERE results_purged_at IS NOT NULL ORDER BY id`).all() as Array<{ id: string }>).map((row) => row.id);
+    // Only the runs that lost results are marked: not a run with none, a newer one or another organization's.
+    expect(purged('eval_suite_runs')).toEqual(['suite-run-old']);
+    expect(purged('eval_runs')).toEqual(['run-old']);
+    expect(db.prepare(`SELECT results_purged_at FROM eval_runs WHERE id = 'run-old'`).get()).toEqual({ results_purged_at: NOW.toISOString() });
+    // The runs themselves are kept.
+    expect(db.prepare('SELECT COUNT(*) AS count FROM eval_suite_runs').get()).toEqual({ count: 4 });
+    db.close();
+  });
+
   it('logs a scheduled sweep that fails instead of throwing it out of the timer', async () => {
     const db = new Database(':memory:');
     await runMigrations(db);

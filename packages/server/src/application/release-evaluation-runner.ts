@@ -3,7 +3,7 @@ import { ManifestSchema, type DatasetCase, type Dataset, type EvalResult, type E
 import { actualFromTrace, type ActualOutput, type CaseResult } from '../agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../agents/executor/executor.js';
 import { computeManifestHashFromJson } from '../repos/manifest.js';
-import { continuedTally, remainderOf, type EvalRunRemainder } from './eval-run-resume.js';
+import { continuedTally, currentRemainderOf, RESULTS_PURGED_REASON, type CurrentEvalRunRemainder, type EvalRunRemainder } from './eval-run-resume.js';
 import {
   BackgroundEvalRuns,
   EVAL_RUN_STALE_AFTER_MS,
@@ -75,12 +75,19 @@ export interface ReleaseEvaluationResumeStore {
   findResultsByRunId(runId: string): Array<Pick<EvalResult, 'caseId' | 'passed'>>;
   /**
    * Continues the interrupted release runs `runIds` as new running runs, each
-   * with its results copied, in the order given; null when a server is still
-   * working on the release, or any of them was already continued or is no
-   * longer interrupted.
+   * with its results copied, in the order given, and planning the cases
+   * `plannedCaseIds` names for it (its own plan when absent); null when a
+   * server is still working on the release, or any of them was already
+   * continued, is no longer interrupted or lost its results to retention.
    */
   resumeReleaseRuns(
-    data: { releaseId: string; runIds: readonly string[]; startedBy: string | null; staleBefore: string },
+    data: {
+      releaseId: string;
+      runIds: readonly string[];
+      startedBy: string | null;
+      staleBefore: string;
+      plannedCaseIds?: Readonly<Record<string, readonly string[]>>;
+    },
     organizationId: string,
   ): EvalRun[] | null;
 }
@@ -128,10 +135,13 @@ export type ReleaseEvaluationOutcome =
 
 /**
  * A started evaluation, with the run it recorded for each dataset, whose
- * cases run in the background; or why it did not start.
+ * cases run in the background; or why it did not start. `freshStartReason`
+ * says why an evaluation started afresh although the release's latest one
+ * was cut short (so its cases are executed, and charged, again); absent when
+ * it continued that one, or there was none to continue.
  */
 export type ReleaseEvaluationStart =
-  | { kind: 'started'; runs: EvalRun[]; done: Promise<ReleaseEvaluationOutcome> }
+  | { kind: 'started'; runs: EvalRun[]; done: Promise<ReleaseEvaluationOutcome>; freshStartReason?: string }
   | { kind: 'already_running' };
 
 /** The key a release's evaluation works under in {@link BackgroundEvalRuns}. */
@@ -155,8 +165,16 @@ interface DatasetStep extends PlannedDataset {
 interface ContinuedDataset {
   dataset: Dataset;
   run: EvalRun;
-  remainder: EvalRunRemainder;
+  remainder: CurrentEvalRunRemainder;
 }
+
+/**
+ * The release's latest evaluation to continue, or why a new one starts: with
+ * no `reason` when there was nothing to continue (it was not cut short).
+ */
+type Continuation =
+  | { kind: 'continue'; datasets: ContinuedDataset[] }
+  | { kind: 'fresh'; reason?: string };
 
 /** Statuses every run of an evaluation that can be continued has: it scored its dataset, or was cut short. */
 const CONTINUABLE_STATUSES: ReadonlySet<EvalRun['status']> = new Set(['passed', 'failed', 'interrupted']);
@@ -224,11 +242,18 @@ export class ReleaseEvaluationRunner {
 
     const key = releaseEvaluationKey(releaseId);
     const staleBefore = new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString();
-    const continued = this.continuation(releaseId, organizationId, plan, scorer);
+    const continuation = this.continuation(releaseId, organizationId, plan, scorer);
+    const continued = continuation.kind === 'continue' ? continuation.datasets : null;
     let runs: EvalRun[] | null;
     try {
       runs = this.background.claim(key, organizationId, () => (continued && this.resumes
-        ? this.resumes.resumeReleaseRuns({ releaseId, runIds: continued.map(({ run }) => run.id), startedBy: startedBy ?? null, staleBefore }, organizationId)
+        ? this.resumes.resumeReleaseRuns({
+          releaseId,
+          runIds: continued.map(({ run }) => run.id),
+          startedBy: startedBy ?? null,
+          staleBefore,
+          plannedCaseIds: Object.fromEntries(continued.map(({ run, remainder }) => [run.id, remainder.plannedCaseIds])),
+        }, organizationId)
         : this.store.startReleaseRuns({
           releaseId,
           datasetIds: plan.map(({ dataset }) => dataset.id),
@@ -255,35 +280,50 @@ export class ReleaseEvaluationRunner {
       // Its judges stop with the evaluation: a cancel aborts a judge call in flight rather than waiting for it.
       work: (signal) => this.evaluate(release, organizationId, manifest, this.scorerFor(organizationId, onSpent, signal), steps, spend, signal),
     });
-    return { kind: 'started', runs: claimed, done };
+    return { kind: 'started', runs: claimed, done, ...(continuation.kind === 'fresh' && continuation.reason ? { freshStartReason: continuation.reason } : {}) };
   }
 
   /**
    * The interrupted runs of the release's latest evaluation to continue, or
-   * null to start a new evaluation. It is continued only when it was cut
+   * why a new evaluation starts instead. It is continued only when it was cut
    * short (a run is interrupted) and nothing else went wrong (every other run
    * scored its dataset), it covers exactly the datasets `plan` evaluates now,
    * with the same scorer, and each interrupted run recorded its cases and
-   * still has every case it had left.
+   * still has the results it scored. Each continuation covers its dataset as
+   * it is now: every case its interrupted run had not scored, cases added
+   * since included. A run that finished is not scored again, so the
+   * evaluation starts afresh when its dataset gained a case it did not score.
    */
-  private continuation(releaseId: string, organizationId: string, plan: readonly PlannedDataset[], scorer: string): ContinuedDataset[] | null {
+  private continuation(releaseId: string, organizationId: string, plan: readonly PlannedDataset[], scorer: string): Continuation {
     const resumes = this.resumes;
-    if (!resumes) return null;
+    if (!resumes) return { kind: 'fresh' };
     const runs = resumes.latestReleaseEvaluationInOrg(releaseId, organizationId);
-    if (!runs.some((run) => run.status === 'interrupted')) return null;
-    if (runs.some((run) => !CONTINUABLE_STATUSES.has(run.status) || run.scorer !== scorer)) return null;
+    if (!runs.some((run) => run.status === 'interrupted')) return { kind: 'fresh' };
+    const ended = runs.find((run) => !CONTINUABLE_STATUSES.has(run.status));
+    if (ended) return { kind: 'fresh', reason: `its run ${ended.id} on dataset ${ended.datasetId} ended ${ended.status}` };
+    const rescored = runs.find((run) => run.scorer !== scorer);
+    if (rescored) return { kind: 'fresh', reason: `the release is now scored by '${scorer}', not '${rescored.scorer}'` };
     const planned = new Map(plan.map((step) => [step.dataset.id, step]));
-    if (runs.length !== planned.size || new Set(runs.map((run) => run.datasetId)).size !== runs.length) return null;
+    if (runs.length !== planned.size || new Set(runs.map((run) => run.datasetId)).size !== runs.length || runs.some((run) => !planned.has(run.datasetId))) {
+      return { kind: 'fresh', reason: 'the capability\'s datasets changed since it started' };
+    }
     const continued: ContinuedDataset[] = [];
     for (const run of runs) {
       const step = planned.get(run.datasetId);
-      if (!step) return null;
-      if (run.status !== 'interrupted') continue;
-      const next = remainderOf(resumes.plannedCaseIds(run.id), resumes.findResultsByRunId(run.id), step.cases);
-      if (next.kind === 'unavailable') return null;
+      if (!step) continue;
+      if (run.status !== 'interrupted') {
+        // A finished run is not scored again, so a case added to its dataset since would never be scored.
+        const covered = new Set(resumes.plannedCaseIds(run.id) ?? resumes.findResultsByRunId(run.id).flatMap((result) => (result.caseId === null ? [] : [result.caseId])));
+        const unscored = step.cases.find((testCase) => !covered.has(testCase.id));
+        if (unscored) return { kind: 'fresh', reason: `dataset ${run.datasetId} has cases its finished run ${run.id} did not score, such as case ${unscored.id}` };
+        continue;
+      }
+      if (run.resultsPurgedAt !== undefined) return { kind: 'fresh', reason: `run ${run.id}: ${RESULTS_PURGED_REASON}` };
+      const next = currentRemainderOf(resumes.plannedCaseIds(run.id), resumes.findResultsByRunId(run.id), step.cases);
+      if (next.kind === 'unavailable') return { kind: 'fresh', reason: `run ${run.id}: ${next.reason}` };
       continued.push({ dataset: step.dataset, run, remainder: next.remainder });
     }
-    return continued;
+    return { kind: 'continue', datasets: continued };
   }
 
   private async evaluate(

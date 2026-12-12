@@ -2055,7 +2055,8 @@
     "packages/shared/db/migrations/114_cancellable_cycles_and_campaigns.up.sql",
     "packages/shared/db/migrations/115_model_task_jobs.up.sql",
     "packages/shared/db/migrations/118_eval_run_resume_completeness.up.sql",
-    "packages/shared/db/migrations/119_attempt_spend_and_canceller.up.sql"
+    "packages/shared/db/migrations/119_attempt_spend_and_canceller.up.sql",
+    "packages/shared/db/migrations/120_eval_results_retention.up.sql"
   ],
   "frontendRoutes": [
     {

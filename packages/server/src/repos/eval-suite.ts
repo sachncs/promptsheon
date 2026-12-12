@@ -66,6 +66,7 @@ interface SuiteRunRow {
   attempt: number;
   completed_trials: number;
   keeps_supplied_trials: number;
+  results_purged_at: string | null;
 }
 
 interface SuiteTrialResultRow {
@@ -99,7 +100,8 @@ function toRun(row: SuiteRunRow): EvalSuiteRun {
     datasetId: row.dataset_id,
     startedBy: row.started_by,
     completedTrials: row.completed_trials,
-    resumable: row.planned_case_ids !== null || row.keeps_supplied_trials === 1,
+    resumable: row.results_purged_at === null && (row.planned_case_ids !== null || row.keeps_supplied_trials === 1),
+    ...(row.results_purged_at ? { resultsPurgedAt: row.results_purged_at } : {}),
   };
 }
 
@@ -461,13 +463,14 @@ export class EvalSuiteRepo {
   /**
    * Takes an interrupted run back to running as its next attempt, its
    * heartbeat fresh and its end cleared. Returns the new attempt, or null
-   * when the run is not interrupted (another request resumed it first).
+   * when the run is not interrupted (another request resumed it first) or
+   * the retention sweep deleted the trials it graded.
    */
   resumeRun(id: string, at = new Date().toISOString()): number | null {
     const row = this.db.prepare(`
       UPDATE eval_suite_runs
       SET status = 'running', attempt = attempt + 1, heartbeat_at = ?, finished_at = NULL, error = NULL
-      WHERE id = ? AND status = 'interrupted'
+      WHERE id = ? AND status = 'interrupted' AND results_purged_at IS NULL
       RETURNING attempt
     `).get(at, id) as { attempt: number } | undefined;
     return row?.attempt ?? null;

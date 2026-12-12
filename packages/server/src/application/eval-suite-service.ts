@@ -12,6 +12,7 @@ import {
   stoppedByShutdown,
   type EvalRunCanceller,
 } from './background-eval-runs.js';
+import { RESULTS_PURGED_REASON } from './eval-run-resume.js';
 
 /** A single externally supplied trial evaluated by a suite. */
 export interface EvalTrial {
@@ -204,11 +205,14 @@ export type RemainingTrials = { kind: 'trials'; trials: readonly TrialSource[] }
 /**
  * A resumed suite run working in the background again, or why it was not
  * resumed: no such run of the suite, a run that is not interrupted (returned
- * as it is), or one that cannot be resumed soundly (`reason` says why).
+ * as it is), one whose graded trials the retention sweep deleted (resumed,
+ * it would grade, and charge, every trial again), or one that cannot be
+ * resumed soundly otherwise (`reason` says why).
  */
 export type EvalSuiteRunResume =
   | { kind: 'run-not-found' }
   | { kind: 'not-interrupted'; run: EvalSuiteRun }
+  | { kind: 'results-purged'; reason: string }
   | { kind: 'not-resumable'; reason: string }
   | { kind: 'started'; runId: string; done: Promise<EvalSuiteRunEnd> };
 
@@ -451,6 +455,7 @@ export class EvalSuiteService {
     if (!store || !run || run.suiteId !== suiteId) return { kind: 'run-not-found' };
     if (run.status !== 'interrupted') return { kind: 'not-interrupted', run };
     if (!mayCancel(resumer, run.startedBy)) throw new EvalRunResumeForbiddenError(runId);
+    if (run.resultsPurgedAt !== undefined) return { kind: 'results-purged', reason: RESULTS_PURGED_REASON };
 
     const plannedCaseIds = store.plannedCaseIds(runId);
     const subject = plannedCaseIds && run.subjectHash !== null && run.datasetId !== null
@@ -493,8 +498,9 @@ export class EvalSuiteService {
 
     const attempt = this.background.claim(suiteRunKey(runId), organizationId, () => store.resumeRun(runId));
     if (attempt === null) {
-      // Another request resumed or ended it first.
+      // Another request resumed or ended it first, or the retention sweep deleted what it graded since it was read.
       const current = store.findRunInOrg(runId, organizationId);
+      if (current?.status === 'interrupted' && current.resultsPurgedAt !== undefined) return { kind: 'results-purged', reason: RESULTS_PURGED_REASON };
       return current ? { kind: 'not-interrupted', run: current } : { kind: 'run-not-found' };
     }
     const done = this.launch({

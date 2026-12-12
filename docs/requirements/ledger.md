@@ -34,7 +34,7 @@ and must exist.
 | [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 2/4 | 2 | 0 | 0 | 3 |
 | [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 1/9 | 0 | 4 | 0 | 8 |
-| [REQ-RETENTION](#req-retention) | partial | 0/3 | 1 | 2 | 0 | 3 |
+| [REQ-RETENTION](#req-retention) | partial | 0/3 | 2 | 2 | 0 | 3 |
 | [REQ-SIGNING](#req-signing) | partial | 3/6 | 1 | 2 | 0 | 3 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 6 | 4 | 0 | 0 |
 | [REQ-EVIDENCE](#req-evidence) | evidenced | 4/4 | 2 | 2 | 0 | 0 |
@@ -305,9 +305,9 @@ Status: **partial**
   - no evidence: `PUT /api/orgs/:id/retention`
   - no evidence: `POST /api/orgs/:id/retention/sweep`
 - `page:/app/settings/retention` in `frontend/src/app/app/settings/retention/page.tsx`: 0 tests, 2 journeys
-- `module:server/scheduler/retention-sweeper` in `packages/server/src/scheduler/retention-sweeper.ts`: 1 tests, 0 journeys
+- `module:server/scheduler/retention-sweeper` in `packages/server/src/scheduler/retention-sweeper.ts`: 2 tests, 0 journeys
 
-Tests: `packages/server/test/retention-sweeper.test.ts`
+Tests: `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/retention-sweeper.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 

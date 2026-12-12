@@ -164,9 +164,16 @@ export interface EvalSuiteRun {
    * can be resumed from the trials it graded: it executed a manifest on a
    * dataset's cases, or it keeps the trials its caller supplied. Supplied
    * trials are dropped once the run completes, fails or is cancelled, and a
-   * run started before they were kept cannot be resumed.
+   * run started before they were kept cannot be resumed, nor can one whose
+   * graded trials the retention sweep deleted.
    */
   resumable: boolean;
+  /**
+   * When the retention sweep deleted the run's graded trials, which it keeps
+   * the run without; an interrupted run whose trials are gone cannot be
+   * resumed, since what it graded is no longer known.
+   */
+  resultsPurgedAt?: string;
 }
 
 /** The manifest a suite run's trials came from, and the dataset whose cases it ran. */

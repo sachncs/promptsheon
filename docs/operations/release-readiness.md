@@ -95,11 +95,11 @@ Product gaps:
   interrupted release evaluation is continued by the next evaluation of the
   release, executing and charging only the cases its interrupted runs had left
   (`eval-run-resume.test.ts`, `eval-run-lifecycle.test.ts`). Still open: runs
-  started before migration 118 cannot be resumed; an external run needs its
-  endpoint URL again; a continued release evaluation scores only its original
-  plan, not cases added since; and one that cannot be continued (a dataset
-  added, a remaining case deleted, a run cancelled) starts again without
-  saying why.
+  started before migration 118 cannot be resumed, and an external run needs
+  its endpoint URL again. A continued release evaluation covers its datasets'
+  current cases; one that cannot be continued starts again and says why
+  (`freshStartReason`). A run whose results retention deleted is refused, not
+  re-charged (`retention-sweeper.test.ts`).
 - An outcome a shutdown interrupts continues from the attempts it saved,
   within one run budget across every pass, and an Architect run or outcome
   that hits the worker's time limit is recorded once with what it spent

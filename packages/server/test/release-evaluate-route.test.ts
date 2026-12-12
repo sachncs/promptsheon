@@ -23,8 +23,9 @@ describe('POST /api/releases/:id/evaluate', () => {
   let app: FastifyInstance;
   let releaseId: string;
 
-  const build = async (role: OrgRole, starter: ReleaseEvaluationStarter | undefined) => {
-    app = Fastify();
+  /** Builds the routes for a member of `role`; the warnings and errors it logs are kept in `logs`, when given. */
+  const build = async (role: OrgRole, starter: ReleaseEvaluationStarter | undefined, logs?: Array<Record<string, unknown>>) => {
+    app = Fastify(logs ? { logger: { level: 'warn', stream: { write: (line: string) => { logs.push(JSON.parse(line) as Record<string, unknown>); } } } } : {});
     app.addHook('preHandler', (request, _reply, done) => {
       request.orgContext = testOrgContext('org-1', role);
       done();
@@ -76,6 +77,16 @@ describe('POST /api/releases/:id/evaluate', () => {
     expect(response.statusCode).toBe(202);
     expect(response.json()).toEqual({ releaseId, status: 'started', runs: [] });
     expect(started).toEqual([releaseId]);
+  });
+
+  it('answers, and logs, why it started afresh when the interrupted evaluation could not be continued', async () => {
+    const logs: Array<Record<string, unknown>> = [];
+    const freshStartReason = 'the capability\'s datasets changed since it started';
+    await build('editor', { start: (): ReleaseEvaluationStart => ({ kind: 'started', runs: [], freshStartReason, done: Promise.resolve({ kind: 'completed', runs: [], costUsd: 0 }) }) }, logs);
+    const response = await evaluate();
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toEqual({ releaseId, status: 'started', runs: [], freshStartReason });
+    expect(logs).toEqual([expect.objectContaining({ releaseId, freshStartReason, msg: expect.stringMatching(/started afresh/) })]);
   });
 
   it('answers 409 while the release is already being evaluated', async () => {

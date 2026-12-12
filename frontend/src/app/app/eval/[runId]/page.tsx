@@ -2,9 +2,10 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
+import * as React from 'react';
 import { AlertTriangle, ArrowLeft, FlaskConical, ListChecks } from 'lucide-react';
-import { evalApi, getErrorMessage, type EvalResult } from '@/lib/api';
+import { evalApi, getErrorMessage, type EvalResult, type EvalRun } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -12,6 +13,8 @@ import { DataTable } from '@/components/brand/data-table';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
 import { EmptyState } from '@/components/brand/empty-state';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { QueryError } from '@/components/brand/query-error';
 
 /** How often a running eval run and its results are read again. */
@@ -90,6 +93,8 @@ export default function EvalRunPage() {
         />
       </div>
 
+      {evalRun.status === 'interrupted' ? <ResumeRun run={evalRun} scored={rows.length} /> : null}
+
       {running || evalRun.error || cancel.isError ? (
         <section aria-label="Run progress" className="rounded-xl border border-border-subtle bg-surface-1 p-4 text-sm">
           {running ? (
@@ -152,5 +157,74 @@ export default function EvalRunPage() {
         />
       </Surface>
     </div>
+  );
+}
+
+/**
+ * What can be done with an interrupted run: an external one is resumed against its agent endpoint,
+ * asked for again since the server never stores it, as a new run that scores only the cases left.
+ * A release run continues when its release is evaluated again; a run continued already, or whose
+ * results retention deleted, is not resumed.
+ */
+function ResumeRun({ run, scored }: { run: EvalRun; scored: number }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [actualUrl, setActualUrl] = React.useState('');
+  const resume = useMutation({
+    mutationFn: () => evalApi.resume(run.id, { getActualUrl: actualUrl.trim() }).then((r) => r.data),
+    onSuccess: (continuation) => {
+      void queryClient.invalidateQueries({ queryKey: ['eval-run', run.id] });
+      router.push(`/app/eval/${continuation.id}`);
+    },
+  });
+
+  let body: React.ReactNode;
+  if (run.resumedAs) {
+    body = (
+      <p className="text-text-muted">
+        Resumed as <Link href={`/app/eval/${run.resumedAs}`} className="text-text-default underline">run {run.resumedAs.slice(0, 8)}</Link>.
+      </p>
+    );
+  } else if (run.resultsPurgedAt) {
+    body = <p className="text-text-muted">This run cannot be resumed: retention deleted the results it had scored. Start a new run instead.</p>;
+  } else if (run.source === 'release') {
+    body = <p className="text-text-muted">Evaluate the release again to continue this run from the cases it had scored.</p>;
+  } else {
+    const urlId = `resume-endpoint-${run.id}`;
+    body = (
+      <form
+        aria-describedby={`${urlId}-hint`}
+        className="flex flex-col gap-3 md:flex-row md:items-end"
+        onSubmit={(event) => {
+          event.preventDefault();
+          resume.mutate();
+        }}
+      >
+        <div className="flex-1 space-y-1.5">
+          <p id={`${urlId}-hint`} className="text-text-default">
+            Its server stopped after {scored} of {run.total} cases were scored. Resuming scores, and charges, only the cases it had left, against the endpoint you give again.
+          </p>
+          <Label htmlFor={urlId}>Agent endpoint URL</Label>
+          <Input
+            id={urlId}
+            type="url"
+            required
+            value={actualUrl}
+            onChange={(event) => setActualUrl(event.target.value)}
+            placeholder="https://your-agent.example/evaluate"
+          />
+        </div>
+        <Button type="submit" disabled={!actualUrl.trim() || resume.isPending}>
+          {resume.isPending ? 'Resuming…' : 'Resume run'}
+        </Button>
+      </form>
+    );
+  }
+
+  return (
+    <section aria-label="Resume interrupted run" className="space-y-3 rounded-xl border border-border-subtle bg-surface-1 p-4 text-sm">
+      {body}
+      {resume.isError ? <p role="alert" className="text-destructive">{getErrorMessage(resume.error, 'The run could not be resumed.')}</p> : null}
+    </section>
   );
 }

@@ -8,7 +8,7 @@ import { applyMigrations, loadMigrationsFromDirectory, type DatasetCase, type Ma
 import { EvaluationAgent } from '../src/agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../src/agents/executor/executor.js';
 import { BackgroundEvalRuns, EVAL_RUN_STALE_AFTER_MS, EVAL_RUN_STOPPED_ERROR } from '../src/application/background-eval-runs.js';
-import { continuedTally, remainderOf } from '../src/application/eval-run-resume.js';
+import { continuedTally, currentRemainderOf, remainderOf } from '../src/application/eval-run-resume.js';
 import { EvalSuiteService, MAX_KEPT_SUPPLIED_TRIALS_BYTES, type EvalTrial, type GraderFactory } from '../src/application/eval-suite-service.js';
 import { ReleaseEvaluationRunner } from '../src/application/release-evaluation-runner.js';
 import { DatasetRepo } from '../src/repos/dataset.js';
@@ -17,6 +17,7 @@ import { EvalSuiteRepo, HumanReviewRepo } from '../src/repos/eval-suite.js';
 import { ReleaseRepo } from '../src/repos/release.js';
 import { registerEvalRoutes } from '../src/routes/eval.js';
 import { registerEvalSuiteRoutes } from '../src/routes/eval-suite.js';
+import { RetentionSweeper } from '../src/scheduler/retention-sweeper.js';
 import { seedCapability } from './application/release-fixtures.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildLeafManifest } from './helpers/manifest.js';
@@ -111,6 +112,15 @@ describe('resuming interrupted evaluation runs', () => {
 
   afterEach(() => db.close());
 
+  /**
+   * Ages the run past the organization's retention and runs the retention
+   * sweep, which deletes the results the run recorded but keeps the run.
+   */
+  function sweepResultsOf(table: 'eval_runs' | 'eval_suite_runs', runId: string): void {
+    db.prepare(`UPDATE ${table} SET started_at = '2020-01-01T00:00:00.000Z' WHERE id = ?`).run(runId);
+    new RetentionSweeper(db, { append: () => undefined }).sweepOnce(ORG);
+  }
+
   /** One server's routes, with no executed-run runner; requests act as the member named by the x-user and x-role headers. */
   async function serverWith(grader: GraderFactory): Promise<{ app: FastifyInstance; background: BackgroundEvalRuns; service: EvalSuiteService }> {
     const background = new BackgroundEvalRuns();
@@ -172,6 +182,24 @@ describe('resuming interrupted evaluation runs', () => {
       expect(await service.resume('org-2', suiteId, runId, { userId: 'u-admin', admin: true })).toEqual({ kind: 'run-not-found' });
       expect(suites.findRunInOrg(runId, ORG)).toMatchObject({ status: 'interrupted' });
       await background.stop();
+    });
+
+    it('is refused once retention deleted the trials it graded, rather than graded and charged again', async () => {
+      const runId = await interruptedRun();
+      sweepResultsOf('eval_suite_runs', runId);
+      expect(suites.listTrialResults(runId)).toEqual([]);
+      expect(suites.findRunInOrg(runId, ORG)).toMatchObject({ status: 'interrupted', resumable: false, resultsPurgedAt: expect.any(String) });
+
+      const grader = new HoldingGrader(Number.POSITIVE_INFINITY);
+      const second = await serverWith(grader);
+      const refused = await second.app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/runs/${runId}/resume`, headers: ASYNC });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({ error: { code: 'EVAL_RUN_RESULTS_PURGED', message: expect.stringMatching(/retention/) } });
+      expect(grader.graded).toEqual([]);
+      expect(suites.findRunInOrg(runId, ORG)).toMatchObject({ status: 'interrupted' });
+      // Nor can a request that read the run before its trials went take it back to running.
+      expect(suites.resumeRun(runId)).toBeNull();
+      await second.app.close();
     });
 
     it('keeps the trials only while the run may still run: dropped on completion, failure or cancel, kept on interruption', () => {
@@ -337,6 +365,28 @@ describe('resuming interrupted evaluation runs', () => {
       await second.app.close();
     });
 
+    it('is refused once retention deleted the results it scored, rather than scored and charged again', async () => {
+      const runId = await interruptedRun();
+      sweepResultsOf('eval_runs', runId);
+      expect(evals.findResultsByRunId(runId)).toEqual([]);
+      // Its lost results are why it cannot be resumed, said first, even when a case it had left is gone too.
+      datasets.deleteCaseInOrg(datasets.findCases(datasetId)[2]!.id, datasetId, ORG);
+      answerable = Number.POSITIVE_INFINITY;
+      const calls = answered.length;
+      const second = await serverWith(new HoldingGrader(0));
+
+      const refused = await second.app.inject({ method: 'POST', url: `/api/eval-runs/${runId}/resume`, headers: ASYNC, payload: { getActualUrl: url } });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({ error: { code: 'EVAL_RUN_RESULTS_PURGED', message: expect.stringMatching(/retention/) } });
+      expect(answered).toHaveLength(calls);
+      expect(evals.findRunById(runId)).toMatchObject({ status: 'interrupted', resultsPurgedAt: expect.any(String) });
+      expect(evals.findRunById(runId)).not.toHaveProperty('resumedAs');
+      // Nor can a request that read its results before they went continue it.
+      expect(evals.resumeExternalRun(runId, 'continuation-1', 'u-starter', ORG)).toBeNull();
+      expect(evals.findRunsByReleaseIdInOrg(releaseId, ORG)).toHaveLength(1);
+      await second.app.close();
+    });
+
     it('leaves release runs to their release evaluation', async () => {
       const [run] = evals.startReleaseRuns({ releaseId, datasetIds: [datasetId], scorer: 'deterministic', startedBy: 'u-starter', staleBefore: new Date().toISOString() }, ORG)!;
       evals.endRuns([run!.id], 'interrupted', EVAL_RUN_STOPPED_ERROR);
@@ -451,33 +501,108 @@ describe('resuming interrupted evaluation runs', () => {
       expect(currentRunOf(datasetId)).toMatchObject({ status: 'passed', passed: 3, total: 3 });
     });
 
+    /** Records an evaluation of both datasets, each run planning its dataset's cases as they are now. */
+    const recordEvaluation = () => evals.startReleaseRuns({
+      releaseId, datasetIds: [datasetId, secondDatasetId], scorer: 'deterministic', startedBy: null, staleBefore: new Date().toISOString(),
+      plannedCaseIds: { [datasetId]: datasets.findCases(datasetId).map((c) => c.id), [secondDatasetId]: datasets.findCases(secondDatasetId).map((c) => c.id) },
+    }, ORG)!;
+
     it.each([
-      ['a run of it was cancelled', (ids: string[]) => { evals.endRuns([ids[0]!], 'cancelled', 'cancelled by u-starter'); evals.endRuns([ids[1]!], 'interrupted', EVAL_RUN_STOPPED_ERROR); }],
-      ['a dataset was added since', (ids: string[]) => {
+      ['a run of it was cancelled', /ended cancelled/, (ids: string[]) => { evals.endRuns([ids[0]!], 'cancelled', 'cancelled by u-starter'); evals.endRuns([ids[1]!], 'interrupted', EVAL_RUN_STOPPED_ERROR); }],
+      ['a dataset was added since', /datasets changed/, (ids: string[]) => {
         evals.endRuns(ids, 'interrupted', EVAL_RUN_STOPPED_ERROR);
         const added = datasets.createInOrg({ capabilityId: 'cap-1', name: 'Added' }, ORG)!.id;
         datasets.addCaseInOrg(added, ORG, { inputs: JSON.stringify({ review: 'a0' }), expected: '"complaint"' });
       }],
-      ['a case it had left was deleted', (ids: string[]) => {
-        evals.endRuns(ids, 'interrupted', EVAL_RUN_STOPPED_ERROR);
-        datasets.deleteCaseInOrg(datasets.findCases(datasetId)[0]!.id, datasetId, ORG);
-      }],
-      ['nothing of it was interrupted', (ids: string[]) => {
+      ['nothing of it was interrupted', undefined, (ids: string[]) => {
         for (const id of ids) evals.updateRun(id, { status: 'passed', score: 1, passed: 1, failed: 0, total: 1 });
       }],
-    ])('starts again when %s', async (_name, change: (ids: string[]) => void) => {
-      const runs = evals.startReleaseRuns({
-        releaseId, datasetIds: [datasetId, secondDatasetId], scorer: 'deterministic', startedBy: null, staleBefore: new Date().toISOString(),
-        plannedCaseIds: { [datasetId]: datasets.findCases(datasetId).map((c) => c.id), [secondDatasetId]: datasets.findCases(secondDatasetId).map((c) => c.id) },
-      }, ORG)!;
-      change(runs.map((run) => run.id));
+    ])('starts again when %s, saying why only when it was cut short', async (_name, reason: RegExp | undefined, change: (ids: string[]) => void) => {
+      change(recordEvaluation().map((run) => run.id));
 
       const background = new BackgroundEvalRuns();
       const started = runnerOn(background, new CostedExecutor()).start(releaseId, ORG);
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       expect(started.runs.every((run) => run.resumedFrom === undefined)).toBe(true);
       expect(started.runs).toHaveLength(datasets.findByCapabilityIdInOrg('cap-1', ORG).length);
+      if (reason) expect(started.freshStartReason).toMatch(reason);
+      else expect(started).not.toHaveProperty('freshStartReason');
       await started.done;
+    });
+
+    it('starts again, saying why, once retention deleted what its interrupted run scored, rather than continuing as if it had scored nothing', async () => {
+      const [cut, done] = recordEvaluation();
+      const [first] = datasets.findCases(datasetId);
+      evals.addResult({ runId: cut!.id, caseId: first!.id, seq: first!.seq, passed: true, actual: '"complaint"', error: '', latencyMs: 1 });
+      evals.endRuns([cut!.id], 'interrupted', EVAL_RUN_STOPPED_ERROR);
+      evals.updateRun(done!.id, { status: 'passed', score: 1, passed: 1, failed: 0, total: 1 });
+      sweepResultsOf('eval_runs', cut!.id);
+
+      const executor = new CostedExecutor();
+      const started = runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
+      if (started.kind !== 'started') throw new Error('evaluation did not start');
+      expect(started.freshStartReason).toMatch(new RegExp(`run ${cut!.id}: .*retention`));
+      expect(started.runs.every((run) => run.resumedFrom === undefined)).toBe(true);
+      // A new evaluation, started on purpose and said so: every case is executed, none of the purged run's skipped blind.
+      expect(await started.done).toMatchObject({ kind: 'completed', costUsd: 4 * CASE_COST_USD });
+      expect(executor.executed.sort()).toEqual(['r0', 'r1', 'r2', 's0']);
+      expect(evals.findRunById(cut!.id)).not.toHaveProperty('resumedAs');
+      // Nor could a server that read its results before they went continue it.
+      const staleBefore = new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString();
+      expect(evals.resumeReleaseRuns({ releaseId, runIds: [cut!.id], startedBy: null, staleBefore }, ORG)).toBeNull();
+    });
+
+    it('covers the dataset as it is now: cases added since are scored, a case deleted since is no longer owed', async () => {
+      const [cut, done] = recordEvaluation();
+      const [r0, r1, r2] = datasets.findCases(datasetId);
+      evals.addResult({ runId: cut!.id, caseId: r0!.id, seq: r0!.seq, passed: true, actual: '"complaint"', error: '', latencyMs: 1 });
+      evals.endRuns([cut!.id], 'interrupted', EVAL_RUN_STOPPED_ERROR);
+      evals.updateRun(done!.id, { status: 'passed', score: 1, passed: 1, failed: 0, total: 1 });
+      datasets.deleteCaseInOrg(r1!.id, datasetId, ORG);
+      const r3 = datasets.addCaseInOrg(datasetId, ORG, { inputs: JSON.stringify({ review: 'r3' }), expected: '"complaint"' })!;
+      const r4 = datasets.addCaseInOrg(datasetId, ORG, { inputs: JSON.stringify({ review: 'r4' }), expected: '"complaint"' })!;
+
+      // Its server stops while r4 runs, so the continuation is cut short in turn.
+      const first = new BackgroundEvalRuns();
+      const stalling = new CostedExecutor(new Set(['r4']));
+      const resumed = runnerOn(first, stalling).start(releaseId, ORG);
+      if (resumed.kind !== 'started') throw new Error('evaluation did not resume');
+      expect(resumed).not.toHaveProperty('freshStartReason');
+      expect(resumed.runs).toEqual([expect.objectContaining({ resumedFrom: cut!.id, total: 4 })]);
+      const continuation = resumed.runs[0]!;
+      expect(evals.plannedCaseIds(continuation.id)).toEqual([r0!.id, r2!.id, r3.id, r4.id]);
+      await until(() => stalling.executed.includes('r4'));
+      await first.stop();
+      expect(await resumed.done).toMatchObject({ kind: 'stopped' });
+      expect(stalling.executed).toEqual(['r2', 'r3', 'r4']);
+
+      const executor = new CostedExecutor();
+      const again = runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
+      if (again.kind !== 'started') throw new Error('evaluation did not resume');
+      expect(again.runs.map((run) => run.resumedFrom)).toEqual([continuation.id]);
+      expect(await again.done).toMatchObject({ kind: 'completed', costUsd: CASE_COST_USD });
+      expect(executor.executed).toEqual(['r4']);
+      // Each case of the dataset as it is now has one result, and the run is tallied over exactly those.
+      const current = currentRunOf(datasetId)!;
+      expect(current).toMatchObject({ status: 'passed', passed: 4, failed: 0, total: 4 });
+      expect(evals.findResultsByRunId(current.id).map((result) => result.caseId)).toEqual([r0!.id, r2!.id, r3.id, r4.id]);
+    });
+
+    it('starts again, saying why, when a dataset its finished run scored gained a case, rather than leaving that case unscored', async () => {
+      const [cut, done] = recordEvaluation();
+      const [r0] = datasets.findCases(datasetId);
+      evals.addResult({ runId: cut!.id, caseId: r0!.id, seq: r0!.seq, passed: true, actual: '"complaint"', error: '', latencyMs: 1 });
+      evals.endRuns([cut!.id], 'interrupted', EVAL_RUN_STOPPED_ERROR);
+      evals.updateRun(done!.id, { status: 'passed', score: 1, passed: 1, failed: 0, total: 1 });
+      const s1 = datasets.addCaseInOrg(secondDatasetId, ORG, { inputs: JSON.stringify({ review: 's1' }), expected: '"complaint"' })!;
+
+      const executor = new CostedExecutor();
+      const started = runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
+      if (started.kind !== 'started') throw new Error('evaluation did not start');
+      expect(started.freshStartReason).toMatch(new RegExp(`dataset ${secondDatasetId} .*finished run ${done!.id}.*${s1.id}`));
+      expect(started.runs.every((run) => run.resumedFrom === undefined)).toBe(true);
+      expect(await started.done).toMatchObject({ kind: 'completed' });
+      expect(executor.executed).toContain('s1');
     });
 
     it('is continued by one server only', () => {
@@ -518,6 +643,26 @@ describe('the remainder of an interrupted eval run', () => {
 
   it('cannot be found when a case left was deleted', () => {
     expect(remainderOf(plan, [], cases.slice(0, 2))).toEqual({ kind: 'unavailable', reason: 'case c the run had not scored was deleted from the dataset' });
+  });
+
+  it('covering the dataset as it is now, is every case not scored: added ones included, deleted ones dropped', () => {
+    const now = [cases[0]!, cases[2]!, { id: 'd', seq: 3 } as unknown as DatasetCase];
+    expect(currentRemainderOf(plan, [{ caseId: 'a', passed: true }], now)).toEqual({
+      kind: 'continuable', remainder: { cases: [now[1], now[2]], passed: 1, total: 3, plannedCaseIds: ['a', 'c', 'd'] },
+    });
+  });
+
+  it('covering the dataset as it is now, still counts a scored case deleted since', () => {
+    expect(currentRemainderOf(plan, [{ caseId: null, passed: false }], cases.slice(1))).toEqual({
+      kind: 'continuable', remainder: { cases: [cases[1], cases[2]], passed: 0, total: 3, plannedCaseIds: ['a', 'b', 'c'] },
+    });
+  });
+
+  it.each([
+    ['no plan', null, [], /before the cases it planned/],
+    ['results out of plan order', plan, [{ caseId: 'b', passed: true }], /do not follow/],
+  ])('covering the dataset as it is now, cannot be found with %s', (_name, planned: string[] | null, scored: Array<{ caseId: string | null; passed: boolean }>, reason: RegExp) => {
+    expect(currentRemainderOf(planned, scored, cases)).toEqual({ kind: 'unavailable', reason: expect.stringMatching(reason) });
   });
 
   it('is tallied with what the continuation scored over every planned case', () => {

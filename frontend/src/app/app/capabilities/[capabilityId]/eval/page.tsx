@@ -87,9 +87,16 @@ export default function EvalRunsPage() {
 
   const evaluateRelease = useMutation({
     mutationFn: () => releaseApi.evaluate(selectedReleaseId),
-    onSuccess: () => {
+    onSuccess: (started) => {
       queryClient.invalidateQueries({ queryKey: ['eval-runs', capabilityId] });
-      toast({ title: 'Release evaluation started', description: 'Its runs appear below as each dataset finishes.', variant: 'success' });
+      toast({
+        title: 'Release evaluation started',
+        // An interrupted evaluation that could not be continued starts afresh, executing (and charging) every case again: say why.
+        description: started.freshStartReason
+          ? `Started afresh, since the interrupted evaluation could not be continued: ${started.freshStartReason}.`
+          : 'Its runs appear below as each dataset finishes.',
+        variant: 'success',
+      });
     },
     onError: (err) => toast({ title: 'Could not evaluate the release', description: getErrorMessage(err), variant: 'destructive' }),
   });

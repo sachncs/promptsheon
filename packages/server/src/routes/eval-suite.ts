@@ -495,13 +495,14 @@ export function registerEvalSuiteRoutes(
     if (resumed.kind === 'not-interrupted') {
       return reply.code(409).send({ error: { code: 'EVAL_RUN_NOT_INTERRUPTED', message: `only an interrupted run can be resumed; this one is ${resumed.run.status}` } });
     }
+    if (resumed.kind === 'results-purged') return reply.code(409).send({ error: { code: 'EVAL_RUN_RESULTS_PURGED', message: resumed.reason } });
     if (resumed.kind === 'not-resumable') return reply.code(422).send({ error: { code: 'EVAL_RUN_NOT_RESUMABLE', message: resumed.reason } });
     return sendStarted(request, reply, suiteId, organizationId, resumed);
   });
   registerRouteDoc({
     method: 'post',
     path: '/api/eval-suites/:id/runs/:runId/resume',
-    summary: 'Resume an interrupted suite run from the trials it graded, grading only the trials left: the ones its caller supplied, kept with the run, or, for an executed run, its cases left, executed again. For the member who started it or an admin. Answers like POST /api/eval-suites/:id/run',
+    summary: 'Resume an interrupted suite run from the trials it graded, grading only the trials left: the ones its caller supplied, kept with the run, or, for an executed run, its cases left, executed again. For the member who started it or an admin. Answers like POST /api/eval-suites/:id/run; a run whose graded trials retention deleted is refused (409 EVAL_RUN_RESULTS_PURGED) rather than graded, and charged, again',
     tags: ['evals'],
     params: RunParamsSchema,
   });

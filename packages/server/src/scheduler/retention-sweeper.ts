@@ -9,6 +9,18 @@ export const RETENTION_SWEEPER_ACTOR = 'retention-sweeper';
 /** Action of the decision a scheduled sweep records for each organization it deleted rows of. */
 export const RETENTION_SWEPT_ACTION = 'retention.swept';
 
+/** Scopes `er` (eval_runs) to its organization, as `w`, through its release. */
+const EVAL_RUN_ORG_SCOPE = `JOIN releases r ON r.id = er.release_id
+  JOIN capabilities c ON c.id = r.capability_id
+  JOIN projects p ON p.id = c.project_id
+  JOIN workspaces w ON w.id = p.workspace_id`;
+
+/** Scopes `sr` (eval_suite_runs) to its organization, as `w`, through its suite. */
+const SUITE_RUN_ORG_SCOPE = `JOIN eval_suites es ON es.id = sr.suite_id
+  JOIN capabilities c ON c.id = es.capability_id
+  JOIN projects p ON p.id = c.project_id
+  JOIN workspaces w ON w.id = p.workspace_id`;
+
 interface SweepResult {
   table: string;
   deletedRows: number;
@@ -31,10 +43,13 @@ interface AuditAppender {
  * older than the configured retention window.
  *
  * The audit chain itself is hash-linked and append-only, so
- * audit_entries are NOT pruned. Eval results and human-review
- * decided entries are cleared per workspace at the configured
- * horizon; the workspace boundary is the closest scoped
- * identifier the eval tables carry.
+ * audit_entries are NOT pruned. Eval run case results, suite run
+ * graded trials and the trials callers supplied to suite runs, and
+ * human-review decided entries are cleared per workspace at the
+ * configured horizon; the workspace boundary is the closest scoped
+ * identifier the eval tables carry. The runs themselves are kept,
+ * each marked with when its results went (`results_purged_at`), so
+ * an interrupted run is never resumed as if it had scored nothing.
  *
  * Per-org retention overrides live in the system_config table
  * (`org.retention.days.<orgId>`). Falling back to the
@@ -128,22 +143,52 @@ export class RetentionSweeper {
         const swept: SweepResult[] = [];
         const retentionDays = this.retentionDaysFor(currentOrgId);
         const cutoff = new Date(this.clock().getTime() - retentionDays * 86_400_000).toISOString();
+        const now = this.clock().toISOString();
+        // A run keeps when its results went, so an interrupted one is never resumed as if it had scored nothing.
+        this.db
+          .prepare(
+            `UPDATE eval_runs SET results_purged_at = ?
+             WHERE results_purged_at IS NULL
+               AND EXISTS (SELECT 1 FROM eval_results res WHERE res.run_id = eval_runs.id)
+               AND EXISTS (SELECT 1 FROM eval_runs er ${EVAL_RUN_ORG_SCOPE} WHERE er.id = eval_runs.id AND er.started_at < ? AND w.org_id = ?)`,
+          )
+          .run(now, cutoff, currentOrgId);
         const evalResults = this.db
           .prepare(
             `DELETE FROM eval_results
-             WHERE EXISTS (
-                 SELECT 1
-                 FROM eval_runs er
-                 JOIN releases r ON r.id = er.release_id
-                 JOIN capabilities c ON c.id = r.capability_id
-                 JOIN projects p ON p.id = c.project_id
-                 JOIN workspaces w ON w.id = p.workspace_id
-                 WHERE er.id = eval_results.run_id AND er.started_at < ? AND w.org_id = ?
-               )`,
+             WHERE EXISTS (SELECT 1 FROM eval_runs er ${EVAL_RUN_ORG_SCOPE} WHERE er.id = eval_results.run_id AND er.started_at < ? AND w.org_id = ?)`,
           )
           .run(cutoff, currentOrgId);
         if (evalResults.changes > 0) {
           swept.push({ table: 'eval_results', deletedRows: evalResults.changes, cutoff });
+        }
+
+        this.db
+          .prepare(
+            `UPDATE eval_suite_runs SET results_purged_at = ?
+             WHERE results_purged_at IS NULL
+               AND EXISTS (SELECT 1 FROM eval_suite_trial_results t WHERE t.run_id = eval_suite_runs.id)
+               AND EXISTS (SELECT 1 FROM eval_suite_runs sr ${SUITE_RUN_ORG_SCOPE} WHERE sr.id = eval_suite_runs.id AND sr.started_at < ? AND w.org_id = ?)`,
+          )
+          .run(now, cutoff, currentOrgId);
+        const trialResults = this.db
+          .prepare(
+            `DELETE FROM eval_suite_trial_results
+             WHERE EXISTS (SELECT 1 FROM eval_suite_runs sr ${SUITE_RUN_ORG_SCOPE} WHERE sr.id = eval_suite_trial_results.run_id AND sr.started_at < ? AND w.org_id = ?)`,
+          )
+          .run(cutoff, currentOrgId);
+        if (trialResults.changes > 0) {
+          swept.push({ table: 'eval_suite_trial_results', deletedRows: trialResults.changes, cutoff });
+        }
+
+        const suppliedTrials = this.db
+          .prepare(
+            `DELETE FROM eval_suite_run_supplied_trials
+             WHERE EXISTS (SELECT 1 FROM eval_suite_runs sr ${SUITE_RUN_ORG_SCOPE} WHERE sr.id = eval_suite_run_supplied_trials.run_id AND sr.started_at < ? AND w.org_id = ?)`,
+          )
+          .run(cutoff, currentOrgId);
+        if (suppliedTrials.changes > 0) {
+          swept.push({ table: 'eval_suite_run_supplied_trials', deletedRows: suppliedTrials.changes, cutoff });
         }
 
         const reviews = this.db

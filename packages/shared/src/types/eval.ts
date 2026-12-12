@@ -37,6 +37,12 @@ export interface EvalRun {
   resumedFrom?: string;
   /** On an interrupted run that was continued, the run that continues it. */
   resumedAs?: string;
+  /**
+   * When the retention sweep deleted the run's case results, which it keeps
+   * the run without; an interrupted run whose results are gone cannot be
+   * continued, since what it scored is no longer known.
+   */
+  resultsPurgedAt?: string;
 }
 
 /** The outcome of one case within an eval run. */

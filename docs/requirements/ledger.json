@@ -1322,7 +1322,7 @@
         "surfaces": 3,
         "endpoints": 3,
         "endpointsEvidenced": 0,
-        "tests": 1,
+        "tests": 2,
         "journeys": 2,
         "evals": 0,
         "gaps": 3
@@ -1376,12 +1376,14 @@
           "location": "packages/server/src/scheduler/retention-sweeper.ts",
           "gaps": [],
           "tests": [
+            "packages/server/test/eval-run-resume.test.ts",
             "packages/server/test/retention-sweeper.test.ts"
           ],
           "journeys": []
         }
       ],
       "tests": [
+        "packages/server/test/eval-run-resume.test.ts",
         "packages/server/test/retention-sweeper.test.ts"
       ],
       "journeys": [

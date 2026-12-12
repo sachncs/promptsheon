@@ -332,6 +332,12 @@ export interface EvalRun {
   startedBy: string | null;
   /** Why the run ended without a score, when it did. */
   error: string | null;
+  /** On a run that continues an interrupted one, the run it continues. */
+  resumedFrom?: string | undefined;
+  /** On an interrupted run that was continued, the run that continues it. */
+  resumedAs?: string | undefined;
+  /** When retention deleted the run's case results; an interrupted run whose results are gone cannot be resumed. */
+  resultsPurgedAt?: string | undefined;
 }
 
 export interface EvalResult {
@@ -798,6 +804,9 @@ const EvalRunSchema = z.object({
   finishedAt: z.string().nullable(),
   startedBy: z.string().nullable(),
   error: z.string().nullable(),
+  resumedFrom: z.string().optional(),
+  resumedAs: z.string().optional(),
+  resultsPurgedAt: z.string().optional(),
 });
 
 /** An eval run as the start and cancel routes answer it. */
@@ -1836,10 +1845,13 @@ export const releaseApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid canary assessment data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
   },
-  /** Starts the product's own evaluation of the release, the only kind of run that can promote it. */
-  evaluate: async (id: string): Promise<{ releaseId: string; status: 'started'; runs: EvalRun[] }> => {
+  /**
+   * Starts the product's own evaluation of the release, the only kind of run that can promote it.
+   * One a server stop cut short is continued; `freshStartReason` says why it started afresh instead.
+   */
+  evaluate: async (id: string): Promise<{ releaseId: string; status: 'started'; runs: EvalRun[]; freshStartReason?: string | undefined }> => {
     const r = await client.post<unknown>(`/releases/${id}/evaluate`, {});
-    const parsed = z.object({ releaseId: z.string(), status: z.literal('started'), runs: z.array(EvalRunSchema) }).safeParse(r.data);
+    const parsed = z.object({ releaseId: z.string(), status: z.literal('started'), runs: z.array(EvalRunSchema), freshStartReason: z.string().optional() }).safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid evaluation data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
   },
@@ -2152,6 +2164,16 @@ export const evalApi = {
   /** Starts scoring a created run against an agent endpoint; the server scores it in the background. */
   run: async (data: { evalRunId: string; getActualUrl: string }): Promise<{ data: EvalRun }> => {
     const r = await client.post<unknown>('/eval/run', data, { headers: { Prefer: 'respond-async' } });
+    const parsed = EvalRunEnvelopeSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid eval run data.', { code: 'INVALID_RESPONSE' });
+    return { data: parsed.data.run };
+  },
+  /**
+   * Resumes an interrupted external run against its agent endpoint, given again since it is never
+   * stored: a new run, linked by `resumedFrom`, scores only the cases left in the background.
+   */
+  resume: async (id: string, data: { getActualUrl: string }): Promise<{ data: EvalRun }> => {
+    const r = await client.post<unknown>(`/eval-runs/${id}/resume`, data, { headers: { Prefer: 'respond-async' } });
     const parsed = EvalRunEnvelopeSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid eval run data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data.run };

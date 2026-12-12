@@ -451,16 +451,20 @@ export function registerReleaseRoutes(
       return reply.code(409).send({ error: { code: 'EVALUATION_RUNNING', message: 'this release is already being evaluated' } });
     }
     const log = request.log;
+    const { freshStartReason } = started;
+    if (freshStartReason !== undefined) {
+      log.warn({ releaseId: id, freshStartReason }, 'release evaluation started afresh: its interrupted evaluation could not be continued');
+    }
     void started.done.then(
       (outcome) => log.info({ releaseId: id, outcome: outcome.kind }, 'release evaluation finished'),
       (error: unknown) => log.error({ releaseId: id, err: error }, 'release evaluation failed'),
     );
-    return reply.code(202).send({ releaseId: id, status: 'started', runs: started.runs });
+    return reply.code(202).send({ releaseId: id, status: 'started', runs: started.runs, ...(freshStartReason !== undefined ? { freshStartReason } : {}) });
   });
   registerRouteDoc({
     method: 'post',
     path: '/api/releases/:id/evaluate',
-    summary: 'Evaluate the release by executing its own manifest on every case of its capability\'s datasets, in the background; answers 202 with the run recorded for each dataset',
+    summary: 'Evaluate the release by executing its own manifest on every case of its capability\'s datasets, in the background; answers 202 with the run recorded for each dataset. An evaluation a server stop cut short is continued, over its datasets\' current cases it had not scored; when it cannot be, freshStartReason says why it started afresh',
     tags: ['releases'],
     params: ReleaseParamsSchema,
   });

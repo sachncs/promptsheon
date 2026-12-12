@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Retention now also deletes suite runs' kept supplied trials and trial results,
+  and marks a run whose results it deleted (`resultsPurgedAt`, migration 120).
+  Resuming such a run answers 409 `EVAL_RUN_RESULTS_PURGED` instead of executing
+  and charging its cases again. A continued release evaluation covers its
+  datasets' current cases, so cases added since it started are scored too.
 - A playground run's sealed endpoint key is erased from its stored job as soon
   as the run completes, fails, is cancelled or times out; a run still queued or
   running keeps it, so it can be picked up after a restart.
@@ -104,6 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- The eval run page offers Resume on an interrupted external run, asking for
+  the agent endpoint again since it is never stored. A release evaluation that
+  cannot be continued says why in `freshStartReason` (202 body and log).
 - A playground run or sweep whose stored endpoint key can no longer be read
   answers 409 `PLAYGROUND_KEY_UNAVAILABLE` instead of 502 `PROVIDER_ERROR`, makes
   no model call, and the playground page asks for the key again.
