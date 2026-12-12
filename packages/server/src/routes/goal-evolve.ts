@@ -6,6 +6,8 @@ import { ExclusiveJobConflictError, ExecutionQueueCapacityError, type ExecutionJ
 import type { ManifestRepo } from '../repos/manifest.js';
 import { parseBody, parseParams } from './validate.js';
 import { requireOrganizationId, requireRole } from '../middleware/org-context.js';
+import { ServerStoppingError } from '../application/durable-execution-service.js';
+import { sendServerStopping } from './error-handler.js';
 
 /** Starting an evolution spends the organization's money, so it is for admins and editors. */
 const SPENDERS = requireRole(['admin', 'editor']);
@@ -87,7 +89,13 @@ export function registerGoalEvolveRoutes(
     }
     // Not cancelled when the caller leaves: an evolution cannot stop mid-run,
     // and its result stays readable through the GET route.
-    const ended = await deps.evolutions.waitForEnd(organizationId, job.id);
+    let ended: ExecutionJob;
+    try {
+      ended = await deps.evolutions.waitForEnd(organizationId, job.id);
+    } catch (error) {
+      if (error instanceof ServerStoppingError) return sendServerStopping(reply, error);
+      throw error;
+    }
     if (ended.state === 'completed' && ended.resultJson !== null) {
       return reply.send(EvolutionResultSchema.parse(JSON.parse(ended.resultJson)));
     }

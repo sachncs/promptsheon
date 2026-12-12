@@ -12,6 +12,7 @@ import { registerErrorHandler, sendFrameworkError } from './routes/error-handler
 import { authMiddleware } from './middleware/index.js';
 import { orgContextMiddleware, viewerReadOnly } from './middleware/org-context.js';
 import { SseHub } from './sse/hub.js';
+import { handleShutdownSignals, type ShutdownSignal } from './infrastructure/shutdown-signals.js';
 import { SettingsResolver } from './settings/resolver.js';
 import { AuditChain } from './audit/chain.js';
 import { Scheduler } from './scheduler/scheduler.js';
@@ -791,7 +792,7 @@ async function main() {
   app.log.info({ event: 'server.started', host, port }, 'server.started');
 
   let shutdownStarted = false;
-  const shutdown = async (signal: string) => {
+  const shutdown = async (signal: ShutdownSignal): Promise<void> => {
     if (shutdownStarted) return;
     shutdownStarted = true;
     acceptingTraffic = false;
@@ -809,10 +810,15 @@ async function main() {
     await app.close();
     await observability.shutdown();
     db.close();
+    app.log.info({ event: 'server.stopped', signal }, 'server.stopped');
     process.exit(0);
   };
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.on('SIGINT', () => shutdown('SIGINT'));
+  handleShutdownSignals((signal) => {
+    shutdown(signal).catch((error: unknown) => {
+      app.log.error({ err: error, event: 'server.stop_failed', signal }, 'server.stop_failed');
+      process.exit(1);
+    });
+  });
 }
 
 main().catch((err) => {

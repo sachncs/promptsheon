@@ -146,6 +146,11 @@ export class DurableExecutionWorker {
     this.pump();
   }
 
+  /** Whether {@link stop} was called: the worker claims nothing more and hands running jobs back. */
+  get isStopping(): boolean {
+    return this.stopping;
+  }
+
   async stop(): Promise<void> {
     this.stopping = true;
     if (this.timer) clearTimeout(this.timer);

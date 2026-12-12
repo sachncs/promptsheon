@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import type { Manifest } from '@promptsheon/shared';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { ServerStoppingError } from '../src/application/durable-execution-service.js';
 import { buildTestConfig } from './helpers/config.js';
 import { testOrgContext } from './helpers/org-context.js';
 import { ExecutionQueueCapacityError } from '../src/repos/execution-job.js';
@@ -166,6 +167,42 @@ describe('POST /api/executions', () => {
 
     expect(response.statusCode).toBe(429);
     expect(response.json()).toEqual({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: 'execution queue capacity reached (1 pending jobs)' } });
+  });
+
+  it('answers 503 with the job to follow when the server stops while the caller waits', async () => {
+    const stopping = new ExecutionService(
+      manifestRepo,
+      { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0 }] },
+      new TraceRepo(db),
+      executionRepo,
+      executor,
+      selectByCanary,
+      {
+        submitManifestRun: (input) => ({ id: input.executionId }) as never,
+        waitForEnd: async (_organizationId, id) => { throw new ServerStoppingError(id); },
+      },
+    );
+    const stopApp = Fastify();
+    stopApp.addHook('preHandler', (request, _reply, done) => {
+      request.orgContext = testOrgContext('unscoped');
+      done();
+    });
+    registerErrorHandler(stopApp);
+    await stopApp.register(async (instance) => {
+      await registerExecutionRoutes(instance, {
+        executionRepo,
+        executionService: stopping,
+        sseHub: hub,
+        replayService: new ExecutionReplayService(executionRepo, manifestRepo, new TraceRepo(db), executor),
+      });
+    });
+    const hash = storeManifest(manifestRepo, buildLeafManifest('stopping-m'), 'unscoped');
+    const response = await stopApp.inject({ method: 'POST', url: '/api/executions', payload: { manifestHash: hash, inputs: {} } });
+    await stopApp.close();
+
+    expect(response.statusCode).toBe(503);
+    expect(response.headers['retry-after']).toBe('5');
+    expect(response.json()).toEqual({ error: { code: 'SERVER_STOPPING', message: 'the server is restarting; the job resumes when it is back', jobId: expect.any(String) } });
   });
 
   it('returns 404 when manifest hash is unknown', async () => {

@@ -2,6 +2,8 @@ import { isTerminalExecutionState } from '@promptsheon/shared';
 import type { ExecutionJob } from '../repos/execution-job.js';
 import type { RunEventReader } from '../sse/streamer.js';
 import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
+import { ServerStoppingError } from '../application/durable-execution-service.js';
+import { sendServerStopping } from './error-handler.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { ExecutionRepo } from '../repos/execution.js';
@@ -205,6 +207,7 @@ export function registerExecutionRoutes(
       if (err instanceof ExecutionQueueCapacityError) {
         return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: err.message } });
       }
+      if (err instanceof ServerStoppingError) return sendServerStopping(reply, err);
       throw err;
     }
     if (streamer) {

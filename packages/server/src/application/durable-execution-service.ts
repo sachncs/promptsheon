@@ -33,6 +33,20 @@ export class UserQuotaExceededError extends Error {
   get used(): number { return this.violation.used; }
 }
 
+/**
+ * Raised to a caller waiting on a job when this server starts shutting down.
+ * The job is not lost: a running attempt is handed back to the queue and
+ * resumes on the next start. HTTP 503, so the caller retries or follows the job.
+ */
+export class ServerStoppingError extends Error {
+  readonly statusCode = 503;
+
+  constructor(readonly jobId: string) {
+    super(`the server is shutting down; job ${jobId} resumes when it is back`);
+    this.name = 'ServerStoppingError';
+  }
+}
+
 /** Raised when a job that is not paused is asked to resume. HTTP 409. */
 export class ExecutionNotPausedError extends Error {
   readonly statusCode = 409;
@@ -218,11 +232,16 @@ export class DurableExecutionService {
    * seen too. When
    * `signal` aborts first the job is cancelled, and the job as it then
    * stands is returned.
+   *
+   * @throws ServerStoppingError once this server's worker is stopping: a
+   *   waiting caller would otherwise hold the shutdown open until the job
+   *   ends, which a job handed back to the queue never does in this process.
    */
   async waitForEnd(organizationId: string, id: string, signal?: AbortSignal, pollMs = MANIFEST_RUN_POLL_MS): Promise<ExecutionJob> {
     for (;;) {
       const job = this.jobs.get(organizationId, id);
       if (isTerminalExecutionState(job.state) || job.state === 'paused') return job;
+      if (this.worker?.isStopping) throw new ServerStoppingError(id);
       if (signal?.aborted) {
         try {
           return this.worker ? this.worker.cancel(organizationId, id) : this.jobs.cancel(organizationId, id);

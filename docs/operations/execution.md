@@ -19,8 +19,13 @@ Workers claim leases atomically and renew them while an attempt is active. An
 expired lease is requeued while attempts remain and is failed after the
 configured maximum. Each attempt also has a maximum wall-clock duration, so a
 lost lease or hung handler fails closed rather than running indefinitely.
-Process shutdown aborts active handlers and requeues them, so a restart does
-not silently lose work.
+Process shutdown (SIGTERM or SIGINT) stops admitting requests, aborts active
+handlers and requeues them, so a restart does not silently lose work. A caller
+still waiting on a run, such as a buffered `POST /api/executions`, is answered
+`503 SERVER_STOPPING` with `Retry-After` and the job id instead of holding the
+shutdown open; the job resumes when a server is back. A process killed without
+a signal it can handle (SIGKILL, power loss) leaves its jobs leased: they are
+reclaimed once the lease expires, so recovery takes up to one lease.
 
 Each worker enforces global and per-organization concurrency limits, bounded
 retry backoff with jitter, input/token/cost/wall-clock budgets, and an

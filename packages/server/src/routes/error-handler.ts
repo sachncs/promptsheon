@@ -1,8 +1,11 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ServerStoppingError } from '../application/durable-execution-service.js';
 
 const CLIENT_ERROR_STATUS = 400;
 const SERVER_ERROR_STATUS = 500;
 const MAX_ERROR_STATUS = 599;
+/** Seconds a caller cut off by a shutdown should wait before retrying: about one restart. */
+const SERVER_STOPPING_RETRY_AFTER_SECONDS = 5;
 
 function isClientErrorStatus(status: number | undefined): status is number {
   return status !== undefined && status >= CLIENT_ERROR_STATUS && status < SERVER_ERROR_STATUS;
@@ -54,4 +57,16 @@ export function sendFrameworkError(error: FastifyError, _request: FastifyRequest
     return;
   }
   void reply.code(SERVER_ERROR_STATUS).send({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
+}
+
+/**
+ * Answers a caller whose wait on a durable job was cut short because the
+ * server is shutting down: 503 with Retry-After, and the job to follow, since
+ * the job itself resumes on the next start.
+ */
+export function sendServerStopping(reply: FastifyReply, error: ServerStoppingError): FastifyReply {
+  return reply
+    .code(error.statusCode)
+    .header('retry-after', String(SERVER_STOPPING_RETRY_AFTER_SECONDS))
+    .send({ error: { code: 'SERVER_STOPPING', message: 'the server is restarting; the job resumes when it is back', jobId: error.jobId } });
 }

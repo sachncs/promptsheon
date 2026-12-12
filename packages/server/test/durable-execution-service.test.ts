@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AgentSpecificationSchema, applyMigrations, type MigrationSql } from '@promptsheon/shared';
-import { DurableExecutionService } from '../src/application/durable-execution-service.js';
+import { DurableExecutionService, ServerStoppingError } from '../src/application/durable-execution-service.js';
 import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
 import { ExecutionJobRepo } from '../src/repos/execution-job.js';
 import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
@@ -336,5 +336,28 @@ describe('DurableExecutionService', () => {
       expect(job.state).toBe('failed');
       expect(job.error).toContain('node answer used 40 tokens with no model.called event');
     });
+  });
+  it('releases a caller waiting on a run when the worker stops, and hands the run back to the queue', async () => {
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    const service = new DurableExecutionService(
+      new ExecutionJobRepo(db), { get: async () => { throw new Error('unused'); } }, { execute: async () => ({}) }, new ExecutionCheckpointRepo(db),
+    );
+    const worker = service.createWorker({
+      workerId: 'stopping-test', pollMs: 2, leaseMs: 500, maxBackoffMs: 1, random: () => 0,
+      // The run outlives the shutdown signal, as a model call in flight would.
+      manifestRuns: { run: async () => { started(); await new Promise((resolve) => setTimeout(resolve, 50)); return {}; } },
+    });
+    const job = service.submitManifestRun({
+      organizationId: 'org1', executionId: 'run-1', inputs: {},
+      manifestRun: { manifestHash: 'm'.repeat(64), environment: 'dev', releaseId: null, preview: true, traceId: null },
+    });
+    worker.start();
+    const waiting = service.waitForEnd('org1', job.id, undefined, 5).then(() => 'ended', (error: unknown) => error);
+    await running;
+    await worker.stop();
+    // Before, the caller kept waiting for a job that would only run again after a restart, which held the shutdown open.
+    expect(await waiting).toBeInstanceOf(ServerStoppingError);
+    expect(new ExecutionJobRepo(db).get('org1', job.id).state).toBe('queued');
   });
 });
