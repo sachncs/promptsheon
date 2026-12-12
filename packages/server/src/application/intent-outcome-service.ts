@@ -19,7 +19,7 @@ export interface IntentOutcomeDeps {
     get(organizationId: string, id: string): { confirmedSeq: number | null };
     versions(organizationId: string, id: string): Array<{ seq: number; spec: IntentSpec }>;
   };
-  builds: { builds(organizationId: string, intentId: string): Array<IntentBuild & { current: boolean }> };
+  builds: { currentBuild(organizationId: string, intentId: string): (IntentBuild & { current: boolean }) | null };
   steward: Pick<Steward, 'deliver'>;
   decisions: Pick<AutonomyGovernor, 'recordPerson'>;
 }
@@ -49,7 +49,7 @@ export class IntentOutcomeService {
     const intent = this.deps.intents.get(organizationId, intentId);
     if (intent.confirmedSeq === null) throw new IntentNotBuiltError('the intent has no confirmed version to deliver outcomes from');
     const spec = this.deps.intents.versions(organizationId, intentId).find((version) => version.seq === intent.confirmedSeq)?.spec;
-    const build = this.deps.builds.builds(organizationId, intentId).filter((candidate) => candidate.current).at(-1);
+    const build = this.deps.builds.currentBuild(organizationId, intentId);
     if (!spec || !build) throw new IntentNotBuiltError(`version ${intent.confirmedSeq} of the intent is not built yet; build it first`);
 
     const outcome = await this.deps.steward.deliver({

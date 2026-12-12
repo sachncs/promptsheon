@@ -170,6 +170,16 @@ export class IntentBuildService {
   }
 
   /**
+   * The newest build of the organization's intent made from its confirmed
+   * version, or null when that version is not built yet.
+   *
+   * @throws IntentNotFoundError when the organization has no such intent.
+   */
+  currentBuild(organizationId: string, intentId: string): IntentBuildView | null {
+    return this.builds(organizationId, intentId).find((build) => build.current) ?? null;
+  }
+
+  /**
    * Grant, for `days` days, or deny one pending access request.
    *
    * @throws IntentNotFoundError when the organization's intent has no such pending request.

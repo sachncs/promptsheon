@@ -346,6 +346,15 @@ describe('intent builds', () => {
       ]);
     });
 
+    it('runs the newest build of the confirmed version when it was built more than once', async () => {
+      const id = plannedIntent();
+      const first = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' })).json<IntentBuildView>();
+      const second = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityId: first.capabilityId })).json<IntentBuildView>();
+      expect(second.version).toBe(first.version + 1);
+      expect((await deliver(id)).json()).toMatchObject({ status: 'delivered', buildId: second.id, manifestHash: second.manifestHash });
+      expect(stewardRuns.map((run) => run.manifestHash)).toEqual([second.manifestHash]);
+    });
+
     it('reports what is missing when the agent never meets a criterion, after revising with it', async () => {
       const id = plannedIntent();
       await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' });
