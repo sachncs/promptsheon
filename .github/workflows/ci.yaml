@@ -227,13 +227,12 @@ jobs:
 
   # Screenshots are compared against baselines taken in this same image, so
   # font rasterisation matches. Dispatching CI with update_visual_baselines
-  # regenerates them and uploads them for review and commit.
+  # regenerates them instead and uploads them for review and commit.
   visual:
     name: Visual Baselines
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [typecheck, test, build]
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     container:
       image: mcr.microsoft.com/playwright:v1.65.2-noble
     steps:
