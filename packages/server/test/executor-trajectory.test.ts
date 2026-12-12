@@ -15,7 +15,7 @@ import {
   HARNESS_ORG, MemoryCheckpoints, RecordingEvidence, buildExecutorHarness, buildTool, buildToolRegistry, claudeAdapter, claudeDeps, claudeNode, withTool,
 } from './helpers/executor-harness.js';
 import { EvidenceRepo } from '../src/repos/evidence.js';
-import { MAX_IDENTICAL_TOOL_CALLS, ManifestGraphExecutor } from '../src/agents/executor/executor.js';
+import { MAX_IDENTICAL_TOOL_CALLS, ManifestGraphExecutor, type NodeReview } from '../src/agents/executor/executor.js';
 import { SseHub } from '../src/sse/hub.js';
 import { AsyncEvidenceSink } from '../src/observability/evidence-sink.js';
 import { recordGaps } from '../src/application/record-completeness.js';
@@ -999,5 +999,65 @@ describe('ManifestGraphExecutor failure classification', () => {
     const trace = await executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_ONCE)]), { executionId: 'e1', inputs: {} });
     expect(trace.status).toBe('failed');
     expect(trace.retryable).toBe(true);
+  });
+});
+
+describe('ManifestGraphExecutor review of a replayed tool-using node', () => {
+  it('reviews a replayed node on resume with the tool calls its live review saw, so drift through tools alone still pauses the run', async () => {
+    const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+    const manifest = buildManifest([lookupNode('n1', LOOKUP_TWICE)]);
+    const options = { executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
+    const live: NodeReview[] = [];
+
+    // The live review fails, as an unavailable reviewer does, so the node completes unreviewed.
+    const first = await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', manifest, {
+      ...options,
+      reviewNode: async (review) => { live.push(structuredClone(review)); throw new Error('reviewer unavailable'); },
+    });
+    expect(first.status).toBe('completed');
+    expect(live[0]?.toolCalls).toEqual([
+      { tool: 'lookup', args: { q: 'a' }, result: { found: 'a' } },
+      { tool: 'lookup', args: { q: 'b' }, result: { found: 'b' } },
+    ]);
+    const requestsSent = replay.requests.length;
+
+    // The output alone looks fine; only the tool calls show the drift.
+    const resumedReviews: NodeReview[] = [];
+    const resumed = await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', manifest, {
+      ...options,
+      reviewNode: async (review) => {
+        resumedReviews.push(review);
+        return review.toolCalls.some((call) => call.args['q'] === 'b') ? 'looked up b, which a non-goal rules out' : undefined;
+      },
+    });
+
+    // n1 is replayed, not run again, and reviewed with the trajectory the live review had.
+    expect(replay.requests).toHaveLength(requestsSent);
+    expect(tool.calls).toHaveLength(2);
+    expect(resumedReviews).toEqual(live);
+    expect({ status: resumed.status, pausedFor: resumed.pausedFor }).toEqual({ status: 'cancelled', pausedFor: 'looked up b, which a non-goal rules out' });
+    // The replayed trace still reports no tool calls for n1, which this attempt did not run.
+    expect(resumed.nodeResults['n1']?.toolCalls).toBeUndefined();
+    // Once marked, the node is never reviewed again, so its saved tool calls are dropped.
+    const metadata = checkpoints.list('e1').find((entry) => entry.stepId === 'n1')?.metadata;
+    expect(metadata).toMatchObject({ reviewed: true });
+    expect(metadata).not.toHaveProperty('toolCalls');
+  });
+});
+
+describe('ManifestGraphExecutor checkpoint of a tool-using node with no reviewer', () => {
+  it('saves no tool calls in the node checkpoint when nothing will review the node', async () => {
+    const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+
+    const trace = await buildExecutorHarness(claudeDeps(replay)).executor.execute('hash', buildManifest([lookupNode('n1', LOOKUP_TWICE)]), {
+      executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, toolAuthorizer: authorizer, checkpoints,
+    });
+
+    expect(trace.nodeResults['n1']?.toolCalls).toHaveLength(2);
+    expect(checkpoints.list('e1').find((entry) => entry.stepId === 'n1')?.metadata).not.toHaveProperty('toolCalls');
   });
 });

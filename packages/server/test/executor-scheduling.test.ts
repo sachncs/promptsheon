@@ -527,3 +527,172 @@ describe('ManifestGraphExecutor objections that race each other', () => {
     expect(finished).not.toContain('after');
   });
 });
+
+describe('ManifestGraphExecutor resume with unreviewed nodes on independent branches', () => {
+  /** Two chains, a1 -> a2 and b1 -> b2, whose first nodes an earlier attempt completed and never reviewed. */
+  const branches = () => {
+    const checkpoints = new MemoryCheckpoints();
+    for (const id of ['a1', 'b1']) {
+      checkpoints.save({ executionId: 'e1', stepId: id, state: 'completed', output: `${id} done`, metadata: { totalTokens: 2, latencyMs: 1, costUsd: 0 } });
+    }
+    const manifest = buildManifest(
+      [
+        claudeNode('a1', 'a1'), claudeNode('a2', 'a2', { node: { dependsOn: ['a1'] } }),
+        claudeNode('b1', 'b1'), claudeNode('b2', 'b2', { node: { dependsOn: ['b1'] } }),
+      ],
+      [],
+      { runtime: { timeoutMs: 1000, nodeTimeoutMs: 5000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 2 } },
+    );
+    const log: string[] = [];
+    const adapter: ModelAdapter = {
+      provider: 'anthropic',
+      async invoke(request: ModelRequest) {
+        const node = request.input.split('\n')[0] ?? '';
+        log.push(`run ${node}`);
+        return { text: `${node} done`, promptTokens: 1, completionTokens: 1, costUsd: 0 };
+      },
+    };
+    // a1's review answers only once b2 has run and been reviewed, or after a second if b2 waits on it.
+    let releaseA1!: () => void;
+    const b2Reviewed = new Promise<void>((resolve) => { releaseA1 = resolve; setTimeout(resolve, 1_000); });
+    const reviewer = (a1Verdict: string | undefined) => async ({ nodeId }: NodeReview): Promise<string | undefined> => {
+      log.push(`review ${nodeId}`);
+      if (nodeId === 'b2') releaseA1();
+      if (nodeId !== 'a1') return undefined;
+      await b2Reviewed;
+      log.push(`verdict a1`);
+      return a1Verdict;
+    };
+    return { checkpoints, manifest, log, adapter, reviewer };
+  };
+
+  it('lets a branch run while another branch\'s replayed node is still under review, and holds that node\'s dependents until it passes', async () => {
+    const { checkpoints, manifest, log, adapter, reviewer } = branches();
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints, reviewNode: reviewer(undefined) });
+
+    expect(trace.status).toBe('completed');
+    expect(log.indexOf('review b2')).toBeLessThan(log.indexOf('verdict a1'));
+    expect(log.indexOf('verdict a1')).toBeLessThan(log.indexOf('run a2'));
+    expect(log.filter((entry) => entry.startsWith('run')).sort()).toEqual(['run a2', 'run b2']);
+  });
+
+  it('never runs a dependent of a replayed node whose review objects, while the other branch completes', async () => {
+    const { checkpoints, manifest, log, adapter, reviewer } = branches();
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+
+    const trace = await executor.execute('hash', manifest, { executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints, reviewNode: reviewer('drifted') });
+
+    expect({ status: trace.status, pausedFor: trace.pausedFor }).toEqual({ status: 'cancelled', pausedFor: 'drifted' });
+    expect(log).not.toContain('run a2');
+    expect(trace.nodeResults['a2']).toBeUndefined();
+    expect(trace.nodeResults['b2']?.status).toBe('completed');
+    expect(checkpoints.list('e1').find((entry) => entry.stepId === 'a1')?.metadata).toMatchObject({ reviewed: true });
+  });
+});
+
+describe('ManifestGraphExecutor resume with a chain of unreviewed nodes', () => {
+  it('reviews a replayed node only after the replayed nodes it depends on passed, so an objection upstream holds everything downstream', async () => {
+    const { adapter, finished } = recordingAdapter('none');
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+    const checkpoints = new MemoryCheckpoints();
+    // An earlier attempt completed a and b and reviewed neither; c is still to run.
+    for (const id of ['a', 'b']) {
+      checkpoints.save({ executionId: 'e1', stepId: id, state: 'completed', output: `${id} done`, metadata: { totalTokens: 2, latencyMs: 1, costUsd: 0 } });
+    }
+    const manifest = buildManifest(
+      [claudeNode('a', 'first'), claudeNode('b', 'second', { node: { dependsOn: ['a'] } }), claudeNode('c', 'third', { node: { dependsOn: ['b'] } })],
+      [],
+      { runtime: { timeoutMs: 1000, nodeTimeoutMs: 5000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 4 } },
+    );
+    const reviewed: string[] = [];
+
+    const trace = await executor.execute('hash', manifest, {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints,
+      reviewNode: async ({ nodeId }) => {
+        reviewed.push(nodeId);
+        if (nodeId !== 'a') return undefined;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return 'drifted';
+      },
+    });
+
+    expect({ status: trace.status, pausedFor: trace.pausedFor }).toEqual({ status: 'cancelled', pausedFor: 'drifted' });
+    expect(reviewed).toEqual(['a']);
+    expect(finished).toEqual([]);
+  });
+});
+
+describe('ManifestGraphExecutor tool calls saved for a resume review', () => {
+  const runtime = { timeoutMs: 1000, nodeTimeoutMs: 1000, totalTimeoutMs: 5000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 };
+  const single = () => buildManifest([claudeNode('a', 'first')], [], { runtime });
+  const recorder = () => {
+    const recorded: AppendEvidenceInput[] = [];
+    return { recorded, evidence: { record: (input: AppendEvidenceInput) => { recorded.push(input); }, flush: async () => undefined } };
+  };
+
+  it('reviews a replayed node whose checkpoint predates saved tool calls with none', async () => {
+    const { adapter } = recordingAdapter('none');
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+    const checkpoints = new MemoryCheckpoints();
+    checkpoints.save({ executionId: 'e1', stepId: 'a', state: 'completed', output: 'first done', metadata: { totalTokens: 2, latencyMs: 1, costUsd: 0 } });
+    const reviewed: NodeReview[] = [];
+
+    await executor.execute('hash', single(), {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints, reviewNode: async (review) => { reviewed.push(review); return undefined; },
+    });
+
+    expect(reviewed).toEqual([{ nodeId: 'a', output: 'first done', toolCalls: [] }]);
+  });
+
+  it('counts the review of a replayed node whose saved tool calls cannot be read as failed: recorded, unmarked, never passed blind', async () => {
+    const { adapter } = recordingAdapter('none');
+    const { recorded, evidence } = recorder();
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter, evidence });
+    const checkpoints = new MemoryCheckpoints();
+    checkpoints.save({ executionId: 'e1', stepId: 'a', state: 'completed', output: 'first done', metadata: { totalTokens: 2, latencyMs: 1, costUsd: 0, toolCalls: [{ tool: 7 }] } });
+    const reviewed: string[] = [];
+
+    const trace = await executor.execute('hash', single(), {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints, reviewNode: async ({ nodeId }) => { reviewed.push(nodeId); return undefined; },
+    });
+
+    expect(trace.status).toBe('completed');
+    expect(reviewed).toEqual([]);
+    expect(recorded.filter((entry) => entry.eventType === 'error.observed').map((entry) => entry.payload))
+      .toEqual([{ kind: 'node-review', error: 'SavedToolCallsUnreadableError' }]);
+    expect(checkpoints.list('e1').find((entry) => entry.stepId === 'a')?.metadata).not.toHaveProperty('reviewed');
+  });
+});
+
+describe('ManifestGraphExecutor resume with a reviewed node below an unreviewed one', () => {
+  it('holds what depends on a reviewed replayed node until the unreviewed node above it passes', async () => {
+    const { adapter, finished } = recordingAdapter('none');
+    const { executor } = buildExecutorHarness({ modelAdapter: adapter });
+    const checkpoints = new MemoryCheckpoints();
+    // An earlier attempt's review of a threw, so b ran and was reviewed; c is still to run.
+    checkpoints.save({ executionId: 'e1', stepId: 'a', state: 'completed', output: 'a done', metadata: { totalTokens: 2, latencyMs: 1, costUsd: 0 } });
+    checkpoints.save({ executionId: 'e1', stepId: 'b', state: 'completed', output: 'b done', metadata: { totalTokens: 2, latencyMs: 1, costUsd: 0, reviewed: true } });
+    const manifest = buildManifest(
+      [claudeNode('a', 'first'), claudeNode('b', 'second', { node: { dependsOn: ['a'] } }), claudeNode('c', 'third', { node: { dependsOn: ['b'] } })],
+      [],
+      { runtime: { timeoutMs: 1000, nodeTimeoutMs: 5000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 4 } },
+    );
+    const reviewed: string[] = [];
+
+    const trace = await executor.execute('hash', manifest, {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints,
+      reviewNode: async ({ nodeId }) => {
+        reviewed.push(nodeId);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return nodeId === 'a' ? 'drifted' : undefined;
+      },
+    });
+
+    expect({ status: trace.status, pausedFor: trace.pausedFor }).toEqual({ status: 'cancelled', pausedFor: 'drifted' });
+    expect(reviewed).toEqual(['a']);
+    expect(finished).toEqual([]);
+    expect(trace.nodeResults['b']?.status).toBe('completed');
+  });
+});

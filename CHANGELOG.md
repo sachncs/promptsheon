@@ -219,6 +219,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A node reviewed on resume is reviewed with the tool calls it made, saved in
+  its checkpoint until its verdict is marked, so a node that drifted only
+  through tool use (such as sending an email) no longer passes a resume
+  review.
+- Replayed reviews no longer hold up the whole run: a node waiting for review
+  holds back only what depends on it, directly or further down the chain,
+  and independent branches proceed. A review that throws leaves no mark and
+  is retried on the next resume, so an outage never counts as a pass.
 - A scheduled vault purge is recorded on the audit hash chain instead of as a
   raw row outside it, so chain verification holds after a purge is queued.
 - SCIM user PATCH, vault key rotation, vault secret writes (by name only),
