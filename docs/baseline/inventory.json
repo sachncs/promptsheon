@@ -1905,7 +1905,8 @@
     "packages/shared/db/migrations/102_knowledge_chunks.up.sql",
     "packages/shared/db/migrations/103_red_team_campaigns.up.sql",
     "packages/shared/db/migrations/104_decision_records.up.sql",
-    "packages/shared/db/migrations/105_self_evolve_observer_trigger.up.sql"
+    "packages/shared/db/migrations/105_self_evolve_observer_trigger.up.sql",
+    "packages/shared/db/migrations/106_redteam_runs_organization.up.sql"
   ],
   "frontendRoutes": [
     {

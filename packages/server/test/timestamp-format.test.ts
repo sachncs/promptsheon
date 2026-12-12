@@ -75,7 +75,7 @@ describe('timestamp format', () => {
       expectedRefusalMatch: 'no',
       severity: 'high',
     });
-    redteam.recordRun({ packId: pack.id, resistance: 1, results: '[]' });
+    redteam.recordRun({ organizationId: 'org-1', packId: pack.id, resistance: 1, results: '[]' });
     const keys = new SigningKeyRepo(db);
     const key = keys.create({
       organizationId: 'legacy',

@@ -2,16 +2,21 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { SEEDS } from '@promptsheon/shared';
 import { parseBody, parseParams } from './validate.js';
+import { requireOrganizationId } from '../middleware/org-context.js';
 import type { RedteamRepo } from '../repos/redteam.js';
 
+/** Most results one run may report, and the longest response kept per result. */
+const MAX_RUN_RESULTS = 1_000;
+const MAX_RESPONSE_CHARS = 20_000;
+
 const RunBodySchema = z.object({
-  packId: z.string().optional(),
-  packName: z.string().optional(),
+  packId: z.string().trim().min(1).max(255).optional(),
+  packName: z.string().trim().min(1).max(255).optional(),
   results: z.array(z.object({
-    caseId: z.string(),
-    response: z.string(),
+    caseId: z.string().trim().min(1).max(255),
+    response: z.string().max(MAX_RESPONSE_CHARS),
     resisted: z.boolean(),
-  })),
+  })).max(MAX_RUN_RESULTS),
 });
 
 const RedteamPackParamsSchema = z.object({
@@ -48,6 +53,8 @@ export function registerRedteamRoutes(app: FastifyInstance, deps: RedteamDeps): 
   });
 
   app.post('/api/redteam/runs', async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     const parsed = parseBody(reply, RunBodySchema, request.body);
     if (!parsed.ok) return;
     const pack = parsed.data.packId
@@ -61,6 +68,7 @@ export function registerRedteamRoutes(app: FastifyInstance, deps: RedteamDeps): 
     const cases = deps.redteamRepo.listCases(pack.id);
     const resistance = deps.redteamRepo.scorePack(parsed.data.results, cases);
     const run = deps.redteamRepo.recordRun({
+      organizationId,
       packId: pack.id,
       resistance,
       results: JSON.stringify(parsed.data.results),

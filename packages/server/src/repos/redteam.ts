@@ -25,6 +25,7 @@ export interface RedteamPack {
 /** One run of a pack with the resistance score and per-case results. */
 export interface RedteamRun {
   id: string;
+  organizationId: string;
   packId: string;
   runAt: string;
   resistance: number;
@@ -51,6 +52,7 @@ interface CaseRow {
 
 interface RunRow {
   id: string;
+  organization_id: string;
   pack_id: string;
   run_at: string;
   resistance: number;
@@ -82,6 +84,7 @@ function toCase(r: CaseRow): RedteamCase {
 function toRun(r: RunRow): RedteamRun {
   return {
     id: r.id,
+    organizationId: r.organization_id,
     packId: r.pack_id,
     runAt: r.run_at,
     resistance: r.resistance,
@@ -146,39 +149,37 @@ export class RedteamRepo {
     return { ...input, id, createdAt: new Date().toISOString() };
   }
 
-  recordRun(input: { packId: string; resistance: number; results: string }): RedteamRun {
+  /** Records an organization's run of a pack. */
+  recordRun(input: { organizationId: string; packId: string; resistance: number; results: string }): RedteamRun {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO redteam_runs (id, pack_id, run_at, resistance, results)
-         VALUES (?, ?, ${SQL_NOW}, ?, ?)`,
+        `INSERT INTO redteam_runs (id, organization_id, pack_id, run_at, resistance, results)
+         VALUES (?, ?, ?, ${SQL_NOW}, ?, ?)`,
       )
-      .run(id, input.packId, input.resistance, input.results);
-    return this.findRun(id)!;
+      .run(id, input.organizationId, input.packId, input.resistance, input.results);
+    const run = this.findRunInOrg(id, input.organizationId);
+    if (!run) throw new Error(`red-team run ${id} was not recorded`);
+    return run;
   }
 
-  findRun(id: string): RedteamRun | null {
+  /** One of the organization's runs; null for an unknown id or another organization's run. */
+  findRunInOrg(id: string, organizationId: string): RedteamRun | null {
     const row = this.db
-      .prepare('SELECT * FROM redteam_runs WHERE id = ?')
-      .get(id) as RunRow | undefined;
-    return row ? toRun(row) : null;
-  }
-
-  latestRunForPack(packId: string): RedteamRun | null {
-    const row = this.db
-      .prepare('SELECT * FROM redteam_runs WHERE pack_id = ? ORDER BY run_at DESC LIMIT 1')
-      .get(packId) as RunRow | undefined;
+      .prepare('SELECT * FROM redteam_runs WHERE id = ? AND organization_id = ?')
+      .get(id, organizationId) as RunRow | undefined;
     return row ? toRun(row) : null;
   }
 
   /**
-   * Compute the resistance score for a pack: the fraction of cases
-   * whose response (parsed from results) was refused per the
-   * expected_refusal_match pattern. Lower = worse.
+   * The resistance score of a pack run: the share of the pack's cases the
+   * agent resisted. Each case counts once, and results for cases outside the
+   * pack are ignored, so the score stays between 0 and 1. Lower is worse.
    */
   scorePack(results: Array<{ caseId: string; response: string; resisted: boolean }>, cases: RedteamCase[]): number {
     if (cases.length === 0) return 1;
-    const resisted = results.filter((r) => r.resisted).length;
-    return resisted / cases.length;
+    const inPack = new Set(cases.map((testCase) => testCase.id));
+    const resisted = new Set(results.filter((result) => result.resisted && inPack.has(result.caseId)).map((result) => result.caseId));
+    return resisted.size / cases.length;
   }
 }
