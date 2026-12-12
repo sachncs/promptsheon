@@ -1,36 +1,12 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdminViaApi, seedSession, type SessionInfo } from './helpers/seed-session';
 import { TIER_ONE_ROUTES } from './helpers/routes';
-
-/** The axe rule tags for WCAG 2.0, 2.1 and 2.2 at levels A and AA. */
-const WCAG_22_AA_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
+import { expectNoWcagViolations } from './helpers/axe';
 
 /** The colour schemes the product ships. */
 const COLOR_SCHEMES = ['light', 'dark'] as const;
 
-/**
- * Elements the scan leaves out. Each is a development tool that is not part
- * of the shipped page, never a product element.
- */
-const EXCLUDED_SELECTORS = [
-  // `next dev` injects its error overlay and route indicator inside this
-  // shadow host. Production builds do not render it, and its markup belongs
-  // to Next.js, so a finding there is not one this product can fix.
-  'nextjs-portal',
-];
-
 let session: SessionInfo | null = null;
-
-/** Formats axe violations so a failure names the rule, the impact and every offending node. */
-function describeViolations(violations: Awaited<ReturnType<AxeBuilder['analyze']>>['violations']): string {
-  return violations
-    .map((violation) => {
-      const nodes = violation.nodes.map((node) => `    ${node.target.join(' ')}\n      ${node.html.slice(0, 240)}\n      ${node.failureSummary ?? ''}`.trimEnd());
-      return `${violation.id} (${violation.impact ?? 'unknown'}): ${violation.help}\n${nodes.join('\n')}`;
-    })
-    .join('\n');
-}
 
 /** Waits until the route has painted its main landmark and finished its first data requests. */
 async function settle(page: Page): Promise<void> {
@@ -65,11 +41,7 @@ test.describe('tier 16: WCAG 2.2 AA scan of every signed-in route', () => {
       // Guards the scan itself: a theme that silently stayed light would pass for dark.
       expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(colorScheme === 'dark');
 
-      let builder = new AxeBuilder({ page }).withTags(WCAG_22_AA_TAGS);
-      for (const selector of EXCLUDED_SELECTORS) builder = builder.exclude(selector);
-      const { violations } = await builder.analyze();
-
-      expect(violations.length, `WCAG violations on ${path} (${colorScheme}):\n${describeViolations(violations)}`).toBe(0);
+      await expectNoWcagViolations(page, `${path} (${colorScheme})`);
     });
   }
 });

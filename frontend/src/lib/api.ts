@@ -2051,6 +2051,27 @@ function parseSseBlock(block: string): { event: string; data: Record<string, unk
   return { event, data: parsed, timestamp: '' };
 }
 
+const CaseProposalSchema = z.object({
+  id: z.string().min(1),
+  datasetId: z.string().min(1),
+  proposedBy: z.string(),
+  executionId: z.string(),
+  rationale: z.string(),
+  proposedAt: z.string(),
+  case: z.object({ inputs: z.string(), expected: z.string(), description: z.string() }),
+});
+
+/** A case an agent run proposed for a dataset, waiting for a person to accept or reject it. */
+export type CaseProposal = z.infer<typeof CaseProposalSchema>;
+
+const CaseProposalDecisionSchema = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('accepted'), proposalId: z.string(), case: DatasetCaseSchema }),
+  z.object({ decision: z.literal('rejected'), proposalId: z.string() }),
+]);
+
+/** How a person decided a case proposal. */
+export type CaseProposalDecision = z.infer<typeof CaseProposalDecisionSchema>;
+
 export const datasetApi = {
   list: async (capabilityId: string): Promise<{ data: Dataset[] }> => {
     const r = await client.get<unknown>('/datasets', { params: { capabilityId } });
@@ -2082,6 +2103,20 @@ export const datasetApi = {
     const parsed = DatasetCaseSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid dataset case data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
+  },
+  /** Cases agent runs proposed for the dataset that no one has accepted or rejected yet. */
+  proposals: async (id: string): Promise<CaseProposal[]> => {
+    const r = await client.get<unknown>(`/datasets/${id}/proposals`);
+    const parsed = z.object({ items: z.array(CaseProposalSchema) }).safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid case proposals.', { code: 'INVALID_RESPONSE' });
+    return parsed.data.items;
+  },
+  /** Accepts a proposed case into the dataset, or rejects it; each proposal is decided once. */
+  decideProposal: async (id: string, proposalId: string, decision: { accept: boolean; reason: string }): Promise<CaseProposalDecision> => {
+    const r = await client.post<unknown>(`/datasets/${id}/proposals/${proposalId}/decision`, decision);
+    const parsed = CaseProposalDecisionSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid proposal decision.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
   },
 };
 

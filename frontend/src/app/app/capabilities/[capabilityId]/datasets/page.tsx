@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
+import { CaseProposals } from '@/components/dataset/case-proposals';
 
 export default function DatasetsPage() {
   const params = useParams<{ capabilityId: string }>();
@@ -213,6 +214,8 @@ export default function DatasetsPage() {
           </div>
         </Surface>
       )}
+
+      {activeDatasetId && <CaseProposals datasetId={activeDatasetId} />}
     </div>
   );
 }
