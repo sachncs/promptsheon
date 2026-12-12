@@ -141,7 +141,7 @@ export function IntentArchitect({ intentId, workspaceId, confirmedSeq }: { inten
               />
             </div>
             <label className="space-y-1">
-              <span className="block text-xs text-text-muted">New capability name (optional)</span>
+              <span className="block text-xs text-text-muted">Name of the capability to evaluate (optional)</span>
               <Input value={name} maxLength={200} disabled={run.isPending} onChange={(event) => setName(event.target.value)} />
             </label>
           </div>
