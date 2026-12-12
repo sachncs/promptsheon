@@ -15,6 +15,7 @@ import { SseHub } from './sse/hub.js';
 import { handleShutdownSignals, type ShutdownSignal } from './infrastructure/shutdown-signals.js';
 import { SettingsResolver } from './settings/resolver.js';
 import { AuditChain } from './audit/chain.js';
+import { loadExportSigner } from './audit/export-signer.js';
 import { Scheduler } from './scheduler/scheduler.js';
 import { EvaluationAgent } from './agents/evaluation/evaluation.js';
 import { GoalBasedEvolutionAgent } from './agents/evolution/goal-evolver.js';
@@ -205,6 +206,13 @@ async function main() {
 
   if (config.server.fipsMode) {
     app.log.warn('PROMPTSHEON_FIPS_MODE=true — audit chain requires a FIPS-validated Node build');
+  }
+  // Read once here so a missing or malformed key stops startup instead of leaving exports unsigned.
+  const exportSigner = config.exportSigning ? await loadExportSigner(config.exportSigning.privateKeyFile) : undefined;
+  if (exportSigner) {
+    app.log.info({ keyId: exportSigner.verificationKey.keyId }, 'compliance exports are signed');
+  } else if (config.server.nodeEnv === 'production') {
+    app.log.warn('PROMPTSHEON_EXPORT_SIGNING_KEY_FILE is not set: compliance exports are served unsigned');
   }
 
   app.log.info({ corsOrigin: config.server.corsOrigin }, 'CORS configuration');
@@ -841,6 +849,7 @@ async function main() {
     traceRepo: repos.trace,
     traceScoreRepo: repos.traceScore,
     evidenceRepo: repos.evidence,
+    ...(exportSigner === undefined ? {} : { exportSigner }),
     mutationProposalDeps: {
       mutationProposalRepo: repos.mutationProposal,
       promotionService: mutationPromotionService,

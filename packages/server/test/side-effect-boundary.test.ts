@@ -31,6 +31,7 @@ const SIDE_EFFECT_KINDS = {
     pattern: /from 'node:fs(?:\/promises)?'/,
     allowed: {
       'config/env.ts': 'reads the environment file at boot',
+      'audit/export-signer.ts': 'reads the export signing key file once at boot',
       'policy/authorizer.ts': 'reads Cedar policy files',
       'policy/regression.ts': 'reads Cedar policy regression fixtures',
       'db/backup.ts': 'writes database backups',

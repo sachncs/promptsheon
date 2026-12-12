@@ -19,3 +19,9 @@ overrides:
   '@opentelemetry/exporter-metrics-otlp-http': ^0.222.0
   '@opentelemetry/exporter-trace-otlp-http': ^0.222.0
   '@opentelemetry/api': '>=1.9.1 <1.10.0'
+  # Security floors for transitive dependencies, each within the semver major
+  # its parents ask for. See docs/operations/dependency-review.md.
+  'body-parser@>=2.0.0 <2.4.0': ^2.4.0
+  'fast-uri@>=3.0.0 <3.1.9': ^3.1.9
+  'proxy-addr@>=2.0.0 <2.0.8': ^2.0.8
+  'qs@>=6.0.0 <6.16.1': ^6.16.1

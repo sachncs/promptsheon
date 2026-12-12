@@ -4,7 +4,8 @@
  *
  * Stable exit codes (see ./version.ts):
  *   0 OK, 1 UNKNOWN, 2 BAD_ARGS, 3 API_ERROR, 4 NETWORK_ERROR,
- *   5 AUTH_ERROR, 6 NOT_FOUND, 7 CONFLICT, 8 PRECONDITION_FAILED, 9 GATE_FAILED
+ *   5 AUTH_ERROR, 6 NOT_FOUND, 7 CONFLICT, 8 PRECONDITION_FAILED, 9 GATE_FAILED,
+ *   10 SIGNATURE_INVALID
  *
  * Flags (apply to every subcommand):
  *   --json   output the raw response as JSON
@@ -19,8 +20,11 @@ import { PROMPTSHEON_CLI_VERSION, EXIT } from './version.js';
 import { makeClient, parseFlags, print, handleError } from './output.js';
 import {
   evalGateCommand,
+  evidenceExportCommand,
   evidenceListCommand,
+  evidenceSigningKeyCommand,
   evidenceTraceCommand,
+  evidenceVerifyCommand,
   executionCancelCommand,
   executionGetCommand,
   executionMetricsCommand,
@@ -68,6 +72,10 @@ Commands:
   execution metrics                  show execution queue metrics
   evidence list                      list execution evidence
   evidence trace <id>                show evidence for one trace
+  evidence export <file>             save the evidence export, and <file>.sig when signed
+  evidence signing-key               show the public key that verifies signed exports
+  evidence verify <file> <key.pem> [sig]
+                                     verify a signed export offline; exits 10 if invalid
   knowledge export <dir>             write organization knowledge as an OKF bundle
   knowledge import <dir>             import an OKF bundle (admin; all or nothing)
 
@@ -230,6 +238,22 @@ async function main(argv: string[]): Promise<number> {
           if (sub === 'trace') {
             print(flags.format, await evidenceTraceCommand(client, positional[2] ?? ''));
             return EXIT.OK;
+          }
+          if (sub === 'export') {
+            print(flags.format, await evidenceExportCommand(client, positional[2] ?? ''));
+            return EXIT.OK;
+          }
+          if (sub === 'signing-key') {
+            const key = await evidenceSigningKeyCommand(client);
+            const pem = (key as { publicKeyPem?: unknown }).publicKeyPem;
+            // In text mode print only the PEM so it can be redirected straight into a key file.
+            print(flags.format, flags.format === 'text' && typeof pem === 'string' ? pem.trimEnd() : key);
+            return EXIT.OK;
+          }
+          if (sub === 'verify') {
+            const result = await evidenceVerifyCommand(positional[2] ?? '', positional[3] ?? '', ...(positional[4] === undefined ? [] : [positional[4]]));
+            print(flags.format, flags.format === 'text' ? `${result.valid ? 'valid' : 'INVALID'}: ${result.file}` : result);
+            return result.valid ? EXIT.OK : EXIT.SIGNATURE_INVALID;
           }
           usage();
           return EXIT.BAD_ARGS;

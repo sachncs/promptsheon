@@ -18,6 +18,7 @@ export const PROMPTSHEON_CLI_VERSION = '0.5.0';
  *   7  CONFLICT                  — duplicate or invalid transition
  *   8  PRECONDITION_FAILED       — DRY-RUN detected unsafe state
  *   9  GATE_FAILED               — an evaluation gate ran and did not pass
+ *  10  SIGNATURE_INVALID         — a signed export failed verification
  */
 export const EXIT = {
   OK: 0,
@@ -30,6 +31,7 @@ export const EXIT = {
   CONFLICT: 7,
   PRECONDITION_FAILED: 8,
   GATE_FAILED: 9,
+  SIGNATURE_INVALID: 10,
 } as const;
 
 /** One of the documented process exit codes. */

@@ -154,7 +154,14 @@ export function loadConfig(): AppConfig {
     },
     auditReplica: loadAuditReplica(),
     ...loadMetrics(),
+    ...loadExportSigning(),
   };
+}
+
+/** Export signing settings: only the key file's path, so no key material sits in the config object. */
+function loadExportSigning(): Pick<AppConfig, 'exportSigning'> {
+  const privateKeyFile = process.env['PROMPTSHEON_EXPORT_SIGNING_KEY_FILE'];
+  return privateKeyFile ? { exportSigning: { privateKeyFile } } : {};
 }
 
 function loadMetrics(): Pick<AppConfig, 'metrics'> {

@@ -517,6 +517,11 @@
     {
       "file": "packages/server/src/routes/evidence.ts",
       "method": "GET",
+      "path": "/api/evidence/signing-key"
+    },
+    {
+      "file": "packages/server/src/routes/evidence.ts",
+      "method": "GET",
       "path": "/api/traces/:id/evidence"
     },
     {
@@ -2397,6 +2402,10 @@
     "execution metrics",
     "evidence list",
     "evidence trace <id>",
+    "evidence export <file>",
+    "evidence signing-key",
+    "evidence verify <file> <key.pem> [sig]",
+    "verify a signed export offline; exits 10 if invalid",
     "knowledge export <dir>",
     "knowledge import <dir>"
   ],

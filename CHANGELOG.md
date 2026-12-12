@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The evidence export and the audit report are serialized by the server and
+  sent as `application/json; charset=utf-8`, so the signed bytes are the bytes
+  sent; their JSON is unchanged. The server does not start when
+  `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE` is set but unreadable or not Ed25519.
 - Compiles, decompiles and knowledge curations run as durable `model-task`
   jobs (migration 115), and replays as durable manifest runs, so they survive
   a closed tab, a proxy timeout and a server restart. `POST /api/compiler/compile`,
@@ -75,6 +79,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Compliance exports (`GET /api/evidence/export`, `GET /api/audit/report`)
+  carry a detached Ed25519 signature when `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE`
+  is set, in the `x-promptsheon-signature`, `x-promptsheon-signature-key-id` and
+  `x-promptsheon-signature-algorithm` headers. `GET /api/evidence/signing-key`
+  serves the public key (404 `EXPORT_SIGNING_DISABLED` without one). The CLI
+  gains `evidence export <file>` (it removes a stale `<file>.sig` when the export
+  is unsigned), `evidence signing-key` and `evidence verify <file> <key.pem> [sig]`,
+  which exits 10 `SIGNATURE_INVALID` on tampering.
+- CI fails on high or critical production dependency advisories. The review is
+  `docs/operations/dependency-review.md`; the migration rollback procedure is
+  `docs/operations/migration-rollback.md`.
 - `GET /api/model-tasks/latest?tasks=…`, `GET /api/model-tasks/:jobId` and
   `POST /api/model-tasks/:jobId/cancel`: follow a compile or curation (its
   model calls and spend so far, then its result or failure) and cancel it, for
@@ -107,6 +122,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Raised the floors of proxy-addr (critical GHSA-jqcg-44mw-7w3h), body-parser,
+  fast-uri and qs, each within its parents' major version.
+- The air-gap guide described a failed migration and the audit report wrongly.
 - An editor preview picked up after a reload now ends as one started there
   does: it shows the outcome toast and opens its traces, or says it failed,
   rather than disappearing. The compiler's mode switch says which mode is

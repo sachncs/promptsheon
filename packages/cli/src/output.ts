@@ -27,10 +27,52 @@ export interface ApiClient {
   post<T>(path: string, body: unknown, opts?: { dryRun?: boolean }): Promise<T>;
 }
 
+/** A response body exactly as the server sent it, with its headers. */
+export interface RawResponse {
+  body: Buffer;
+  headers: Headers;
+}
+
+/**
+ * Client for commands that must keep a response byte for byte, such as a
+ * signed export whose detached signature covers the exact body.
+ */
+export interface RawApiClient {
+  getRaw(path: string): Promise<RawResponse>;
+}
+
 /** Builds an {@link ApiClient} from `PROMPTSHEON_API_URL` and `PROMPTSHEON_API_KEY`. */
-export function makeClient(): ApiClient {
+export function makeClient(): ApiClient & RawApiClient {
   const base = process.env['PROMPTSHEON_API_URL'] ?? 'http://127.0.0.1:8080';
   const key = process.env['PROMPTSHEON_API_KEY'] ?? '';
+
+  function parseBody(text: string): unknown {
+    try {
+      return text ? JSON.parse(text) : {};
+    } catch {
+      return text;
+    }
+  }
+
+  /** Sends one request and maps a failure status to its CLI error. */
+  async function send(method: string, path: string, init: RequestInit): Promise<Response> {
+    let res: Response;
+    try {
+      res = await fetch(`${base}/api${path}`, init);
+    } catch (err) {
+      const reason = (err as Error).message ?? 'network error';
+      throw new NetworkError(`${method.toUpperCase()} ${path}: ${reason}`);
+    }
+    if (res.ok) return res;
+    const text = await res.text().catch(() => '');
+    if (res.status === 401 || res.status === 403) {
+      throw new AuthError(`${res.status}: ${text}`);
+    }
+    if (res.status === 404) {
+      throw new ApiError(404, `not found`, parseBody(text));
+    }
+    throw new ApiError(res.status, text || res.statusText, parseBody(text));
+  }
 
   async function call<T>(
     method: string,
@@ -59,34 +101,17 @@ export function makeClient(): ApiClient {
       };
       return out as unknown as T;
     }
-    let res: Response;
-    try {
-      res = await fetch(`${base}/api${path}`, init);
-    } catch (err) {
-      const reason = (err as Error).message ?? 'network error';
-      throw new NetworkError(`${method.toUpperCase()} ${path}: ${reason}`);
-    }
+    const res = await send(method, path, init);
     const text = await res.text().catch(() => '');
-    let parsed: unknown = {};
-    try {
-      parsed = text ? JSON.parse(text) : {};
-    } catch {
-      parsed = text;
-    }
-    if (res.status === 401 || res.status === 403) {
-      throw new AuthError(`${res.status}: ${text}`);
-    }
-    if (res.status === 404) {
-      throw new ApiError(404, `not found`, parsed);
-    }
-    if (!res.ok) {
-      throw new ApiError(res.status, text || res.statusText, parsed);
-    }
-    return parsed as T;
+    return parseBody(text) as T;
   }
   return {
     get: (p) => call('GET', p, undefined, false),
     post: (p, b, opts) => call('POST', p, b, opts?.dryRun ?? false),
+    getRaw: async (p) => {
+      const res = await send('GET', p, { method: 'GET', headers: key ? { authorization: `Bearer ${key}` } : {} });
+      return { body: Buffer.from(await res.arrayBuffer()), headers: res.headers };
+    },
   };
 }
 

@@ -139,12 +139,21 @@ Evaluation:
   endpoint. Behaviour against a live OpenAI model is unverified.
 
 Outside this repository:
-- External penetration test, formal compliance evidence (SOC 2, ISO 27001,
-  HIPAA, GDPR as applicable) and a dependency vulnerability review.
+- External penetration test and formal compliance evidence (SOC 2, ISO 27001,
+  HIPAA, GDPR as applicable). The dependency review is in the repository
+  ([dependency-review.md](dependency-review.md)): no high or critical
+  production advisories, CI fails on any, and 5 moderate advisories are
+  accepted as build-time or dev-only.
 - Enterprise identity (OIDC/SAML login, SCIM lifecycle, team-scoped roles) is
   deferred.
-- Signing of exported compliance evidence by the deployment, and a migration
-  rollback procedure for the target hosting platform.
+- Compliance exports are signed with the deployment's Ed25519 key when
+  `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE` is set, and verify offline with the CLI
+  or OpenSSL (`export-signing.test.ts`, [evidence.md](evidence.md)); issuing,
+  keeping and rotating that key is the operator's, and only the current public
+  key is served, so retired keys must be kept by hand. A browser download
+  re-serializes the JSON and cannot be verified; save with the CLI or curl.
+  The [migration rollback procedure](migration-rollback.md) has not been
+  rehearsed on the target hosting platform.
 
 ## Release decision
 

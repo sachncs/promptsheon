@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { EVIDENCE_EVENT_TYPES, type EvidenceRepo } from '../repos/evidence.js';
 import { parseParams, parseQuery } from './validate.js';
 import { organizationIdOf } from '../middleware/org-context.js';
+import { sendSignedJson, type ExportSigner } from '../audit/export-signer.js';
 
 const EvidenceQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(500).default(100),
@@ -15,10 +16,18 @@ const EvidenceQuerySchema = z.strictObject({
 const TraceParamsSchema = z.strictObject({ id: z.string().min(1).max(255) });
 const TraceEvidenceQuerySchema = z.strictObject({ workspaceId: z.string().min(1).max(255).optional() });
 
-/** Tenant-scoped evidence timeline and export adapter. */
+/**
+ * Tenant-scoped evidence timeline and export adapter. With an export signer the
+ * export carries a detached Ed25519 signature, and `GET /api/evidence/signing-key`
+ * serves the public key that verifies it.
+ */
 export function registerEvidenceRoutes(
   app: FastifyInstance,
-  deps: { repo: EvidenceRepo; requireAdmin: () => (request: FastifyRequest, reply: FastifyReply) => Promise<void> },
+  deps: {
+    repo: EvidenceRepo;
+    requireAdmin: () => (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    exportSigner?: ExportSigner | undefined;
+  },
 ): void {
   app.get('/api/evidence', { preHandler: deps.requireAdmin() }, async (request, reply) => {
     const organizationId = organizationIdOf(request);
@@ -49,7 +58,15 @@ export function registerEvidenceRoutes(
       ? deps.repo.listByTrace(organizationId, parsed.data.traceId, parsed.data.workspaceId)
       : deps.repo.listByOrganization(organizationId, { limit: parsed.data.limit, ...(parsed.data.before ? { before: parsed.data.before } : {}), ...(parsed.data.eventType ? { eventType: parsed.data.eventType } : {}), ...(parsed.data.agentHash ? { agentHash: parsed.data.agentHash } : {}), ...(parsed.data.workspaceId ? { workspaceId: parsed.data.workspaceId } : {}) });
     reply.header('Content-Disposition', 'attachment; filename="promptsheon-evidence.json"');
-    return reply.send({ schemaVersion: '1.0', organizationId, exportedAt: new Date().toISOString(), items });
+    return sendSignedJson(reply, deps.exportSigner, { schemaVersion: '1.0', organizationId, exportedAt: new Date().toISOString(), items });
+  });
+
+  // The public key is not a secret; any signed-in caller may fetch it to verify an export.
+  app.get('/api/evidence/signing-key', async (_request, reply) => {
+    if (!deps.exportSigner) {
+      return reply.code(404).send({ error: { code: 'EXPORT_SIGNING_DISABLED', message: 'this deployment does not sign compliance exports' } });
+    }
+    return reply.send(deps.exportSigner.verificationKey);
   });
 
   app.get('/api/traces/:id/evidence', { preHandler: deps.requireAdmin() }, async (request, reply) => {

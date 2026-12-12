@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AuditChain } from '../audit/chain.js';
 import { parseQuery } from './validate.js';
 import { organizationIdOf } from '../middleware/org-context.js';
+import { sendSignedJson, type ExportSigner } from '../audit/export-signer.js';
 
 const ReportQuerySchema = z.object({
   fromTime: z.string().min(1).max(80).optional(),
@@ -47,12 +48,14 @@ interface AuditReport {
  *   2. The verified group of audit_entries within the date range.
  *   3. A SHA-256 signature over the canonical JSON.
  *
- * The signature is a SHA-256 content hash over the canonical JSON
- * payload before the signature field is added. It is deliberately
- * named as a content hash rather than RSA: asymmetric signing needs
- * a configured key-management policy and is a separate deployment
- * concern. Verification removes `signature`, serializes the remaining
- * fields in order, hashes the bytes, and compares the digest.
+ * The `signature` field is a SHA-256 content hash over the canonical
+ * JSON payload before the field is added: it detects accidental change
+ * but anyone can recompute it. Verification removes `signature`,
+ * serializes the remaining fields in order, hashes the bytes, and
+ * compares the digest. When the deployment configures an export
+ * signing key, the response also carries a detached Ed25519 signature
+ * over the exact body bytes (see `audit/export-signer.ts`), which only
+ * the key holder can produce.
  *
  * PDF export is intentionally not done server-side. Auditors
  * prefer signed JSON over PDF — easier to diff, easier to ingest
@@ -62,7 +65,7 @@ interface AuditReport {
  */
 export function registerAuditReportRoutes(
   app: FastifyInstance,
-  deps: { auditChain: AuditChain },
+  deps: { auditChain: AuditChain; exportSigner?: ExportSigner | undefined },
 ) {
   app.get('/api/audit/report', async (request, reply) => {
     const orgId = organizationIdOf(request);
@@ -120,7 +123,7 @@ export function registerAuditReportRoutes(
     const signature = createHash('sha256').update(canonical).digest('hex');
     const full: AuditReport = { ...report, signature: { algorithm: 'sha256-content-v1', value: signature } };
     reply.header('content-disposition', `attachment; filename="audit-report-${orgId}-${report.generatedAt.slice(0, 10)}.json"`);
-    return reply.send(full);
+    return sendSignedJson(reply, deps.exportSigner, full);
   });
 }
 

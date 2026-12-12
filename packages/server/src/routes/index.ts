@@ -236,6 +236,8 @@ export interface AppDeps {
   traceRepo: import('../repos/trace.js').TraceRepo;
   traceScoreRepo: import('../repos/trace-score.js').TraceScoreRepo;
   evidenceRepo: import('../repos/evidence.js').EvidenceRepo;
+  /** Signs the evidence export and the audit report; absent means they are served unsigned. */
+  exportSigner?: import('../audit/export-signer.js').ExportSigner;
   evidence: EvidenceRecorder;
   mutationProposalDeps: MutationProposalDeps;
   autoEval: import('../observability/auto-eval.js').AutoEval;
@@ -457,7 +459,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerTraceScoreRoutes(app, {
     service: traceService,
   });
-  registerEvidenceRoutes(app, { repo: deps.evidenceRepo, requireAdmin });
+  registerEvidenceRoutes(app, { repo: deps.evidenceRepo, requireAdmin, exportSigner: deps.exportSigner });
   registerRunContextRoutes(app, { executions: deps.executionRepo, versions: deps.versionRepo, traces: deps.traceRepo, evidence: deps.evidenceRepo });
   registerAccessRequestRoutes(app, deps.intentRepo);
   registerAgentMemoryRoutes(app, deps.agentMemoryService, deps.auditChain);
@@ -477,7 +479,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     scimOrganizationId: deps.scimOrganizationId,
   });
   registerSecurityRoutes(app, { scanRepo: deps.promptScanRepo });
-  registerAuditReportRoutes(app, { auditChain: deps.auditChain });
+  registerAuditReportRoutes(app, { auditChain: deps.auditChain, exportSigner: deps.exportSigner });
   if (deps.budgetDeps) {
     registerBudgetRoutes(app, deps.budgetDeps);
   }

@@ -23,6 +23,58 @@ export it through `GET /api/evidence` and `GET /api/evidence/export`.
 The trace dashboard reads `GET /api/traces/summary` for seven-day throughput,
 error rate, latency, token/cost totals, and model-level health breakdowns.
 
+## Signed exports
+
+The evidence export (`GET /api/evidence/export`) and the audit report
+(`GET /api/audit/report`) can carry a detached Ed25519 signature, so an
+auditor can check that a file is exactly what this deployment produced.
+
+1. Generate a key on the host and keep it readable only by the service user:
+
+   ```bash
+   openssl genpkey -algorithm ed25519 -out /etc/promptsheon/export-signing.pem
+   chmod 600 /etc/promptsheon/export-signing.pem
+   ```
+
+   Store it like any other secret (a secret manager or mounted secret in a
+   container). Set `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE` to its path. The
+   server reads it once at startup and refuses to start if it is missing or
+   not an Ed25519 private key; the key is never logged or served. Without the
+   variable the exports are unsigned, and a production server logs a warning
+   at startup.
+2. A signed response has three headers. `x-promptsheon-signature` is the
+   base64 signature over the exact response body bytes.
+   `x-promptsheon-signature-key-id` is the SHA-256 fingerprint of the public
+   key, and `x-promptsheon-signature-algorithm` is `ed25519`. Any change to
+   the body, including reformatting the JSON, breaks the signature, so save
+   the body as served. The console's download button re-serializes the
+   document and does not keep the signature; use the CLI or `curl -D`.
+3. Any signed-in user can fetch the public key from
+   `GET /api/evidence/signing-key` (`{ algorithm, keyId, publicKeyPem }`).
+   The route returns 404 `EXPORT_SIGNING_DISABLED` when no key is
+   configured. Give the auditor the PEM through a channel they trust.
+
+With the CLI:
+
+```bash
+promptsheon evidence export evidence.json        # writes evidence.json and evidence.json.sig
+promptsheon evidence signing-key > export-signing.pub.pem
+promptsheon evidence verify evidence.json export-signing.pub.pem   # exits 10 if invalid
+```
+
+Without Promptsheon tooling (OpenSSL 3 or later):
+
+```bash
+base64 -d < evidence.json.sig > evidence.sig.bin
+openssl pkeyutl -verify -pubin -inkey export-signing.pub.pem -rawin \
+  -in evidence.json -sigfile evidence.sig.bin
+```
+
+To rotate the key, generate a new one, point the variable at it and restart.
+Keep every retired public key with its key id: the server serves only the
+current one, and files signed earlier verify only against the key that
+signed them.
+
 ## Redaction policy
 
 Redaction runs at the persistence boundary and also on trace span fields and

@@ -12,10 +12,10 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (41 fully evidenced, 25 with known gaps)
-- Endpoints exercised: 287 of 357
+- Endpoints exercised: 288 of 358
 - Pages with a journey: 63 of 83
 - Known gaps: 90
-- Test files: 307; journey files: 28; eval reports cited: 8
+- Test files: 309; journey files: 28; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -36,8 +36,8 @@ and must exist.
 | [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 1/9 | 0 | 4 | 0 | 8 |
 | [REQ-RETENTION](#req-retention) | partial | 0/3 | 1 | 2 | 0 | 3 |
 | [REQ-SIGNING](#req-signing) | partial | 3/6 | 1 | 2 | 0 | 3 |
-| [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 5 | 4 | 0 | 0 |
-| [REQ-EVIDENCE](#req-evidence) | evidenced | 3/3 | 1 | 2 | 0 | 0 |
+| [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 6 | 4 | 0 | 0 |
+| [REQ-EVIDENCE](#req-evidence) | evidenced | 4/4 | 2 | 2 | 0 | 0 |
 | [REQ-SECURITY-SCANS](#req-security-scans) | evidenced | 4/4 | 1 | 3 | 0 | 0 |
 | [REQ-CHAOS](#req-chaos) | evidenced | 3/3 | 1 | 0 | 0 | 0 |
 | [REQ-HEALTH-AND-OPERATIONS](#req-health-and-operations) | evidenced | 3/3 | 3 | 3 | 0 | 0 |
@@ -83,7 +83,7 @@ and must exist.
 | [REQ-INCOMING-WEBHOOKS](#req-incoming-webhooks) | evidenced | 6/6 | 1 | 0 | 0 | 0 |
 | [REQ-CONSOLE-HOME](#req-console-home) | evidenced | - | 0 | 11 | 0 | 0 |
 | [REQ-PUBLIC-SITE-AND-DOCS](#req-public-site-and-docs) | partial | - | 0 | 23 | 0 | 10 |
-| [REQ-CLI](#req-cli) | evidenced | - | 1 | 0 | 0 | 0 |
+| [REQ-CLI](#req-cli) | evidenced | - | 2 | 0 | 0 | 0 |
 | [REQ-SDK](#req-sdk) | evidenced | - | 2 | 0 | 0 | 0 |
 
 ## REQ-BOOTSTRAP
@@ -334,11 +334,11 @@ Every state change is written to a tamper-evident audit chain that can be listed
 Status: **evidenced**
 
 - `api:audit` in `packages/server/src/routes/audit.ts`: 4 tests, 0 journeys
-- `api:audit-report` in `packages/server/src/routes/audit-report.ts`: 1 tests, 0 journeys
+- `api:audit-report` in `packages/server/src/routes/audit-report.ts`: 2 tests, 0 journeys
 - `page:/app/audit` in `frontend/src/app/app/audit/page.tsx`: 0 tests, 4 journeys
 - `page:/app/audit/reports` in `frontend/src/app/app/audit/reports/page.tsx`: 0 tests, 2 journeys
 
-Tests: `packages/server/test/audit-ingest-routes.test.ts`, `packages/server/test/audit-report.test.ts`, `packages/server/test/audit-routes.test.ts`, `packages/server/test/audit-verify-public.test.ts`, `packages/server/test/auth-middleware.test.ts`
+Tests: `packages/server/test/audit-ingest-routes.test.ts`, `packages/server/test/audit-report.test.ts`, `packages/server/test/audit-routes.test.ts`, `packages/server/test/audit-verify-public.test.ts`, `packages/server/test/auth-middleware.test.ts`, `packages/server/test/export-signing.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`
 
@@ -348,10 +348,10 @@ Run evidence is recorded per trace, listed and exported.
 
 Status: **evidenced**
 
-- `api:evidence` in `packages/server/src/routes/evidence.ts`: 1 tests, 1 journeys
+- `api:evidence` in `packages/server/src/routes/evidence.ts`: 2 tests, 1 journeys
 - `page:/app/evidence` in `frontend/src/app/app/evidence/page.tsx`: 0 tests, 1 journeys
 
-Tests: `packages/server/test/evidence.test.ts`
+Tests: `packages/server/test/evidence.test.ts`, `packages/server/test/export-signing.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
@@ -1034,9 +1034,9 @@ The operator CLI drives repositories, eval gates, releases, manifests, specifica
 
 Status: **evidenced**
 
-- `module:cli` in `packages/cli/src`: 1 tests, 0 journeys
+- `module:cli` in `packages/cli/src`: 2 tests, 0 journeys
 
-Tests: `packages/cli/test/cli.test.ts`
+Tests: `packages/cli/test/cli.test.ts`, `packages/cli/test/evidence-signing.test.ts`
 
 ## REQ-SDK
 

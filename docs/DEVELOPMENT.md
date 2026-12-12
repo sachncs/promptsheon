@@ -250,7 +250,8 @@ production databases and CAS paths. Production deployments should:
 - configure rate limits, CORS, outbound URL policy, retention, and allowed
   origins explicitly;
 - run migrations as a controlled deployment step and verify readiness before
-  routing traffic;
+  routing traffic, with the [migration rollback procedure](operations/migration-rollback.md)
+  rehearsed;
 - capture audit-chain verification and database/CAS backup checks in the
   operational runbook.
 

@@ -156,10 +156,13 @@ curl -s http://127.0.0.1:8080/api/health | jq '.fipsMode'
 If your auditor wants evidence:
 
 ```bash
-# Generate a signed audit report covering the last 90 days
-curl -s -X POST "http://127.0.0.1:8080/api/audit/report?from=...&to=..." \
-  -H "authorization: Bearer $PROMPTSHEON_API_KEY" | jq
-# The response is a JSON document signed with the per-org operator key.
+# Save an audit report for a time range, exactly as served, with its headers.
+curl -s -D report.headers -o report.json \
+  "http://127.0.0.1:8080/api/audit/report?fromTime=...&toTime=..." \
+  -H "authorization: Bearer $PROMPTSHEON_API_KEY"
+# The report carries a SHA-256 content hash. With
+# PROMPTSHEON_EXPORT_SIGNING_KEY_FILE set, report.headers also holds a
+# detached Ed25519 signature over report.json (see evidence.md, "Signed exports").
 ```
 
 ## 7. Upgrades
@@ -185,11 +188,13 @@ curl -s http://127.0.0.1:8080/api/audit/verify | jq '.valid'
 ```
 
 If a migration fails:
-1. The service stays up on the **previous schema** — better-sqlite3
-   refuses to commit a failing transaction.
+1. The service does not start. The failing migration is rolled back, but
+   migrations before it in the same upgrade stay applied.
 2. The failing migration is logged with its number; check the
    `CHANGELOG.md` for breaking changes that need a manual step.
-3. Restore the DB backup, contact support with the migration number.
+3. Roll back with the [migration rollback procedure](./migration-rollback.md):
+   restore the pre-migration backup and reinstall the previous release
+   together, then contact support with the migration number.
 
 ## 8. Operations
 

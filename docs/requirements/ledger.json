@@ -5,12 +5,12 @@
     "evidenced": 41,
     "partial": 25,
     "surfaces": 178,
-    "endpoints": 357,
-    "endpointsEvidenced": 287,
+    "endpoints": 358,
+    "endpointsEvidenced": 288,
     "pages": 83,
     "pagesEvidenced": 63,
     "gaps": 90,
-    "testFiles": 307,
+    "testFiles": 309,
     "journeyFiles": 28,
     "evalReports": 8
   },
@@ -1478,7 +1478,7 @@
         "surfaces": 4,
         "endpoints": 6,
         "endpointsEvidenced": 6,
-        "tests": 5,
+        "tests": 6,
         "journeys": 4,
         "evals": 0,
         "gaps": 0
@@ -1532,7 +1532,8 @@
           ],
           "gaps": [],
           "tests": [
-            "packages/server/test/audit-report.test.ts"
+            "packages/server/test/audit-report.test.ts",
+            "packages/server/test/export-signing.test.ts"
           ],
           "journeys": []
         },
@@ -1566,7 +1567,8 @@
         "packages/server/test/audit-report.test.ts",
         "packages/server/test/audit-routes.test.ts",
         "packages/server/test/audit-verify-public.test.ts",
-        "packages/server/test/auth-middleware.test.ts"
+        "packages/server/test/auth-middleware.test.ts",
+        "packages/server/test/export-signing.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
@@ -1582,9 +1584,9 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 2,
-        "endpoints": 3,
-        "endpointsEvidenced": 3,
-        "tests": 1,
+        "endpoints": 4,
+        "endpointsEvidenced": 4,
+        "tests": 2,
         "journeys": 2,
         "evals": 0,
         "gaps": 0
@@ -1605,13 +1607,18 @@
               "evidenced": true
             },
             {
+              "endpoint": "GET /api/evidence/signing-key",
+              "evidenced": true
+            },
+            {
               "endpoint": "GET /api/traces/:id/evidence",
               "evidenced": true
             }
           ],
           "gaps": [],
           "tests": [
-            "packages/server/test/evidence.test.ts"
+            "packages/server/test/evidence.test.ts",
+            "packages/server/test/export-signing.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-10-claude-execution.spec.ts"
@@ -1629,7 +1636,8 @@
         }
       ],
       "tests": [
-        "packages/server/test/evidence.test.ts"
+        "packages/server/test/evidence.test.ts",
+        "packages/server/test/export-signing.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-10-claude-execution.spec.ts",
@@ -6172,7 +6180,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 1,
+        "tests": 2,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -6185,13 +6193,15 @@
           "location": "packages/cli/src",
           "gaps": [],
           "tests": [
-            "packages/cli/test/cli.test.ts"
+            "packages/cli/test/cli.test.ts",
+            "packages/cli/test/evidence-signing.test.ts"
           ],
           "journeys": []
         }
       ],
       "tests": [
-        "packages/cli/test/cli.test.ts"
+        "packages/cli/test/cli.test.ts",
+        "packages/cli/test/evidence-signing.test.ts"
       ],
       "journeys": [],
       "evals": []

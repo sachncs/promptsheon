@@ -1,7 +1,8 @@
-import type { ApiClient } from './output.js';
+import type { ApiClient, RawApiClient } from './output.js';
 import { ApiError, BadArgsError, NotFoundError } from './errors.js';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
+import { EXPORT_SIGNATURE_HEADER, EXPORT_SIGNATURE_KEY_ID_HEADER, parseEd25519PublicKey, verifyDetachedSignature } from './signature.js';
 
 /** Authenticated user returned by `login`. */
 export interface LoginResult {
@@ -256,6 +257,67 @@ export async function evidenceListCommand(client: ApiClient, options: { agentHas
 export async function evidenceTraceCommand(client: ApiClient, traceId: string): Promise<unknown> {
   if (!traceId) throw new BadArgsError('evidence trace <traceId> — traceId is required');
   return client.get(`/traces/${encodeURIComponent(traceId)}/evidence`);
+}
+
+/** Where `evidence export` wrote the export and its detached signature. */
+export interface EvidenceExportResult {
+  file: string;
+  /** `<file>.sig`, or null when the deployment does not sign exports. */
+  signatureFile: string | null;
+  /** Fingerprint of the signing key, or null when unsigned. */
+  keyId: string | null;
+}
+
+/**
+ * Saves the organization's evidence export to `file` byte for byte and, when
+ * the server signed it, the base64 signature to `<file>.sig`. An unsigned export
+ * removes any `<file>.sig` left from an earlier export.
+ */
+export async function evidenceExportCommand(client: RawApiClient, file: string): Promise<EvidenceExportResult> {
+  if (!file) throw new BadArgsError('evidence export <file> — file is required');
+  const response = await client.getRaw('/evidence/export');
+  const signature = response.headers.get(EXPORT_SIGNATURE_HEADER);
+  const signatureFile = `${file}.sig`;
+  await writeFile(file, response.body);
+  if (signature === null) {
+    // A signature left by an earlier signed export would sit beside an unsigned file it does not cover.
+    await rm(signatureFile, { force: true });
+    return { file, signatureFile: null, keyId: null };
+  }
+  await writeFile(signatureFile, `${signature}\n`, 'utf8');
+  return { file, signatureFile, keyId: response.headers.get(EXPORT_SIGNATURE_KEY_ID_HEADER) };
+}
+
+/** Fetches the public key that verifies this deployment's signed exports. */
+export async function evidenceSigningKeyCommand(client: ApiClient): Promise<unknown> {
+  return client.get('/evidence/signing-key');
+}
+
+/** Outcome of `evidence verify`. */
+export interface EvidenceVerifyResult {
+  file: string;
+  signatureFile: string;
+  valid: boolean;
+}
+
+async function readArgumentFile(path: string): Promise<Buffer> {
+  try {
+    return await readFile(path);
+  } catch (error) {
+    throw new BadArgsError(`cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/**
+ * Checks, offline, that `file` is exactly what the deployment signed: the
+ * signature in `signatureFile` (default `<file>.sig`) must verify under the
+ * Ed25519 public key in `publicKeyFile`.
+ */
+export async function evidenceVerifyCommand(file: string, publicKeyFile: string, signatureFile = `${file}.sig`): Promise<EvidenceVerifyResult> {
+  if (!file || !publicKeyFile) throw new BadArgsError('evidence verify <file> <public-key.pem> [signature-file] — file and public key are required');
+  const publicKey = parseEd25519PublicKey((await readArgumentFile(publicKeyFile)).toString('utf8'));
+  const [data, signature] = await Promise.all([readArgumentFile(file), readArgumentFile(signatureFile)]);
+  return { file, signatureFile, valid: verifyDetachedSignature(data, signature.toString('utf8'), publicKey) };
 }
 
 /** One file of an Open Knowledge Format bundle, at its `/`-separated path relative to the bundle root. */
