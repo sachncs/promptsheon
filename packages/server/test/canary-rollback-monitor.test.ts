@@ -71,6 +71,21 @@ describe('CanaryRollbackMonitor', () => {
     })]);
   });
 
+  it('counts each rollback toward the daily cap, yet rolls back even when the cap is spent', async () => {
+    seedRelease(releases, CAP, 1, 'active');
+    const canary = seedRelease(releases, CAP, 2, 'canary');
+    seedEvalRun(db, { id: 'eval-1', releaseId: canary.id, datasetId, status: 'failed', score: 0.2, startedAt: '2026-02-01T00:00:00Z' });
+    governor.configure(ORG, 'admin-1', { level: 'observe', maxActionsPerDay: 1, maxSpendUsdPerDay: 1 });
+    governor.recordPlatform(ORG, { actorId: 'observer', action: 'observer.mined', subjectKind: 'capability', subjectId: CAP, reason: 'spends the day\'s only action', evidence: {} });
+    expect(governor.permit(ORG, 'observe').ok).toBe(false);
+    const before = governor.usage(ORG).actions;
+
+    await monitor().poll();
+
+    expect(releases.findById(canary.id)?.status).toBe('rolled_back');
+    expect(governor.usage(ORG).actions).toBe(before + 1);
+  });
+
   it('records nothing for a canary it leaves alone', async () => {
     seedRelease(releases, CAP, 1, 'active');
     const canary = seedRelease(releases, CAP, 2, 'canary');
