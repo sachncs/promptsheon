@@ -17,6 +17,7 @@ export * from './eval/sequential.js';
 export * from './eval/trajectory.js';
 export * from './eval/judge-calibration.js';
 export * from './redteam/seeds.js';
+export * from './redteam/attacks.js';
 export * from './builtin-tools.js';
 export * from './regex-safety.js';
 export * from './text.js';
