@@ -10,7 +10,6 @@ import { useRequireSession } from '@/hooks/use-session';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { StatCard } from '@/components/brand/stat-card';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
-import { TrustScore } from '@/components/brand/trust-score';
 import { Timeline } from '@/components/brand/timeline';
 import { EmptyState } from '@/components/brand/empty-state';
 import { DataTable } from '@/components/brand/data-table';
@@ -28,7 +27,6 @@ import {
   type EvalRun,
   type PendingApprovalSummary,
   type WorkspaceRow,
-  type Release,
 } from '@/lib/api';
 import { QueryError } from '@/components/brand/query-error';
 
@@ -131,7 +129,6 @@ function Dashboard() {
     );
   }
 
-  const trustScore = computeTrust(evalList, approvalList, releaseList);
   const openReleases = releaseList.filter((r) => r.status === 'active' || r.status === 'canary').length;
 
   const wsFirst = d.workspaceList[0];
@@ -207,8 +204,8 @@ function Dashboard() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <Surface className="lg:col-span-2">
+      <div>
+        <Surface>
           <SurfaceHeader
             title="Latest releases"
             description="The most recent releases across capabilities. Hash-linked and reversible."
@@ -234,11 +231,6 @@ function Dashboard() {
               ]}
             />
           )}
-        </Surface>
-
-        <Surface>
-          <SurfaceHeader title="Trust" description="Composite of eval pass rate, approval coverage, and runtime reliability." />
-          <TrustScore score={trustScore} className="mt-2" />
         </Surface>
       </div>
 
@@ -368,9 +360,3 @@ function passRate(evalList: EvalRun[]): number {
   return (passed / evalList.length) * 100;
 }
 
-function computeTrust(evals: EvalRun[], approvals: PendingApprovalSummary[], releases: Release[]): number {
-  const pr = passRate(evals);
-  const ap = approvals.length === 0 ? 100 : 60;
-  const rr = releases.length > 0 ? 90 : 70;
-  return Math.round(pr * 0.55 + ap * 0.2 + rr * 0.25);
-}
