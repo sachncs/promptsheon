@@ -28,6 +28,16 @@ test.describe('tier 15: autonomy', () => {
     await expect(page.getByRole('button', { name: 'Save level and caps' })).toBeDisabled();
     await page.getByLabel(/Most autonomous actions a day/).fill('7');
 
+    // Whether scheduled work counts toward the caps is the organization's choice, kept across visits.
+    const countScheduled = page.getByRole('checkbox', { name: 'Count scheduled work toward the caps' });
+    await expect(countScheduled).toBeChecked();
+    await countScheduled.uncheck();
+    await page.getByRole('button', { name: 'Save level and caps' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('checkbox', { name: 'Count scheduled work toward the caps' })).not.toBeChecked();
+    await expect(page.getByText('Used in the last 24 hours: 0 of 7.')).toBeVisible();
+
     const halt = page.getByRole('button', { name: 'Halt autonomy' });
     await expect(halt).toBeDisabled();
     await page.getByLabel(/Why halt/).fill('Pausing for the quarterly audit');
@@ -42,10 +52,13 @@ test.describe('tier 15: autonomy', () => {
     const rows = page.getByRole('table').getByRole('row');
     await expect(rows.filter({ hasText: 'autonomy.resumed' })).toHaveCount(1);
     await expect(rows.filter({ hasText: 'autonomy.halted' })).toContainText('Pausing for the quarterly audit');
-    await expect(rows.filter({ hasText: 'autonomy.configured' })).toContainText('Person');
+    await expect(rows.filter({ hasText: 'autonomy.configured' })).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'autonomy.configured' }).first()).toContainText('Person');
 
-    const configured = rows.filter({ hasText: 'autonomy.configured' });
+    // Newest first: the change that stopped counting scheduled work.
+    const configured = rows.filter({ hasText: 'autonomy.configured' }).first();
     await configured.getByText('Show evidence').click();
     await expect(configured.locator('pre')).toContainText('"level": "propose"');
+    await expect(configured.locator('pre')).toContainText('"countScheduledWork": false');
   });
 });

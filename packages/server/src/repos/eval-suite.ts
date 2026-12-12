@@ -57,6 +57,8 @@ interface SuiteRunRow {
   error: string | null;
   subject_hash: string | null;
   dataset_id: string | null;
+  started_by: string | null;
+  completed_trials: number;
 }
 
 interface SuiteTrialResultRow {
@@ -88,8 +90,13 @@ function toRun(row: SuiteRunRow): EvalSuiteRun {
     error: row.error,
     subjectHash: row.subject_hash,
     datasetId: row.dataset_id,
+    startedBy: row.started_by,
+    completedTrials: row.completed_trials,
   };
 }
+
+/** A run's columns plus how many trials it graded so far, for `FROM eval_suite_runs r`. */
+const RUN_COLUMNS = 'r.*, (SELECT COUNT(*) FROM eval_suite_trial_results t WHERE t.run_id = r.id) AS completed_trials';
 
 function toTrialResult(row: SuiteTrialResultRow): EvalSuiteTrialResult {
   return {
@@ -327,12 +334,25 @@ export class EvalSuiteRepo {
     return row ? toVersion(row) : null;
   }
 
-  createRun(input: { id: string; suiteId: string; suiteVersionId: string; n: number; k: number; startedAt: string; subject?: SuiteRunSubject }): void {
+  /** Records a run as running, started by `startedBy` (null for the platform's own), its heartbeat fresh. */
+  createRun(input: {
+    id: string;
+    suiteId: string;
+    suiteVersionId: string;
+    n: number;
+    k: number;
+    startedAt: string;
+    subject?: SuiteRunSubject;
+    startedBy?: string | null;
+  }): void {
     this.db.prepare(`
       INSERT INTO eval_suite_runs
-        (id, suite_id, suite_version_id, n, k, status, started_at, subject_hash, dataset_id)
-      VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)
-    `).run(input.id, input.suiteId, input.suiteVersionId, input.n, input.k, input.startedAt, input.subject?.hash ?? null, input.subject?.datasetId ?? null);
+        (id, suite_id, suite_version_id, n, k, status, started_at, subject_hash, dataset_id, started_by, heartbeat_at)
+      VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)
+    `).run(
+      input.id, input.suiteId, input.suiteVersionId, input.n, input.k, input.startedAt,
+      input.subject?.hash ?? null, input.subject?.datasetId ?? null, input.startedBy ?? null, input.startedAt,
+    );
   }
 
   addTrialResult(input: {
@@ -362,24 +382,52 @@ export class EvalSuiteRepo {
     passed: boolean;
     borderlineCount: number;
     finishedAt: string;
-  }): void {
-    this.db.prepare(`
+  }): boolean {
+    return this.db.prepare(`
       UPDATE eval_suite_runs
       SET pass_at_k = ?, pass_hat_k = ?, raw_score = ?, passed = ?, borderline_count = ?,
           status = 'completed', finished_at = ?, error = NULL
-      WHERE id = ?
-    `).run(input.passAtK, input.passHatK, input.rawScore, input.passed ? 1 : 0, input.borderlineCount, input.finishedAt, input.id);
+      WHERE id = ? AND status = 'running'
+    `).run(input.passAtK, input.passHatK, input.rawScore, input.passed ? 1 : 0, input.borderlineCount, input.finishedAt, input.id).changes > 0;
   }
 
-  failRun(id: string, error: string, finishedAt = new Date().toISOString()): void {
-    this.db.prepare(`
-      UPDATE eval_suite_runs SET status = 'failed', finished_at = ?, error = ? WHERE id = ?
-    `).run(finishedAt, error.slice(0, 2000), id);
+  /** Ends a running run as failed; false when it had already ended (say, cancelled). */
+  failRun(id: string, error: string, finishedAt = new Date().toISOString()): boolean {
+    return this.endRun(id, 'failed', error, finishedAt);
+  }
+
+  /** Ends a running run as cancelled; false when it had already ended. */
+  cancelRun(id: string, reason: string, finishedAt = new Date().toISOString()): boolean {
+    return this.endRun(id, 'cancelled', reason, finishedAt);
+  }
+
+  /** Refreshes a running run's heartbeat; false when it no longer runs. */
+  heartbeatRun(id: string, at = new Date().toISOString()): boolean {
+    return this.db.prepare("UPDATE eval_suite_runs SET heartbeat_at = ? WHERE id = ? AND status = 'running'").run(at, id).changes > 0;
+  }
+
+  /** Ends a running run as interrupted, its server having stopped; false when it had already ended. */
+  interruptRun(id: string, error: string, finishedAt = new Date().toISOString()): boolean {
+    return this.endRun(id, 'interrupted', error, finishedAt);
+  }
+
+  /** Ends as interrupted every running run whose heartbeat is older than `staleBefore`; returns how many. */
+  failInterrupted(staleBefore: string, error: string, finishedAt = new Date().toISOString()): number {
+    return this.db.prepare(`
+      UPDATE eval_suite_runs SET status = 'interrupted', finished_at = ?, error = ?
+      WHERE status = 'running' AND heartbeat_at IS NOT NULL AND heartbeat_at < ?
+    `).run(finishedAt, error, staleBefore).changes;
+  }
+
+  private endRun(id: string, status: 'failed' | 'cancelled' | 'interrupted', error: string, finishedAt: string): boolean {
+    return this.db.prepare(`
+      UPDATE eval_suite_runs SET status = ?, finished_at = ?, error = ? WHERE id = ? AND status = 'running'
+    `).run(status, finishedAt, error.slice(0, 2000), id).changes > 0;
   }
 
   listRunsInOrg(suiteId: string, organizationId: string): EvalSuiteRun[] {
     return (this.db.prepare(`
-      SELECT r.* FROM eval_suite_runs r
+      SELECT ${RUN_COLUMNS} FROM eval_suite_runs r
       JOIN eval_suites s ON s.id = r.suite_id
       JOIN capabilities c ON c.id = s.capability_id
       JOIN projects p ON p.id = c.project_id
@@ -391,7 +439,7 @@ export class EvalSuiteRepo {
 
   findRunInOrg(id: string, organizationId: string): EvalSuiteRun | null {
     const row = this.db.prepare(`
-      SELECT r.* FROM eval_suite_runs r
+      SELECT ${RUN_COLUMNS} FROM eval_suite_runs r
       JOIN eval_suites s ON s.id = r.suite_id
       JOIN capabilities c ON c.id = s.capability_id
       JOIN projects p ON p.id = c.project_id

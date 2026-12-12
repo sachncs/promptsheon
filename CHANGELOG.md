@@ -168,6 +168,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GET /api/intents/:id/outcomes/:jobId` or cancel it at
   `POST /api/intents/:id/outcomes/:jobId/cancel`. Without the header the
   call still waits for the result.
+- Eval runs and eval-suite runs have two more end states, `cancelled` and
+  `interrupted` (its server stopped). Callers that switch on the status must
+  handle them; neither counts as a pass or a failure of the release gate.
+  `POST /api/eval/run` answers 409 `EVAL_RUN_STARTED` for a run that was
+  already started, and the start routes answer 202 at once with
+  `Prefer: respond-async`.
 - **Breaking for CLI scripts:** `promptsheon eval gate <repoId> <trials.json>`
   now gates on the trials in the file and exits with the new code 9
   (`GATE_FAILED`) when the gate fails; it used to post a sample trial and

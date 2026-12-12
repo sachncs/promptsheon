@@ -14,6 +14,15 @@ export const MINIMUM_RELEASE_EVALUATION_SCORE = 0.7;
  */
 type EvaluationVerdict = 'pass' | 'fail' | 'pending' | 'none';
 
+/**
+ * Whether a run ended with a measurement of its release. A run still running
+ * has not; a cancelled or interrupted one never will, so it decides nothing
+ * and an earlier finished run keeps deciding.
+ */
+export function measuredRun(run: EvalRun): boolean {
+  return run.status === 'passed' || run.status === 'failed' || run.status === 'error';
+}
+
 /** A verdict together with the run that decided it, when one did. */
 export interface EvaluationAssessment {
   verdict: EvaluationVerdict;
@@ -29,7 +38,8 @@ export interface EvaluationAssessment {
  * caller supplied are ignored: they never executed the release. Each dataset
  * is judged by its newest finished run, so a stale pass cannot outvote a
  * later failure and one dataset's pass cannot hide another's failure. A run
- * still `running` is neither a pass nor a failure. When `datasetIds` is
+ * still `running` is neither a pass nor a failure, and a cancelled or
+ * interrupted one is ignored (see {@link measuredRun}). When `datasetIds` is
  * given, each of those datasets must have been evaluated for a pass.
  */
 export function assessEvaluationHistory(
@@ -37,7 +47,7 @@ export function assessEvaluationHistory(
   minimumScore: number = MINIMUM_RELEASE_EVALUATION_SCORE,
   datasetIds?: readonly string[],
 ): EvaluationAssessment {
-  const executed = runs.filter((run) => run.source === 'release');
+  const executed = runs.filter((run) => run.source === 'release' && (run.status === 'running' || measuredRun(run)));
   const datasets = datasetIds ?? [...new Set(executed.map((run) => run.datasetId))];
   if (datasets.length === 0) return { verdict: 'none' };
   const decided: EvalRun[] = [];
@@ -45,7 +55,7 @@ export function assessEvaluationHistory(
   let unevaluated = false;
   for (const datasetId of datasets) {
     const newestFirst = executed.filter((run) => run.datasetId === datasetId).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    const finished = newestFirst.find((run) => run.status !== 'running');
+    const finished = newestFirst.find(measuredRun);
     if (finished) decided.push(finished);
     else if (newestFirst.length > 0) pending = true;
     else unevaluated = true;

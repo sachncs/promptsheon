@@ -16,11 +16,12 @@ import { computeManifestHashFromJson } from '../src/repos/manifest.js';
 import { ReleaseEvaluationRunner, ReleaseEvaluationMisconfiguredError, type ReleaseCaseScorer } from '../src/application/release-evaluation-runner.js';
 import type { ActualOutput } from '../src/agents/evaluation/evaluation.js';
 import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
+import type { DecisionRecord } from '../src/repos/decisions.js';
 import { CANARY_ROTATION_ACTIONS, CanaryRotationService, CANARY_STEP_PERCENT } from '../src/application/canary-rotation-service.js';
 import { ReleaseService } from '../src/application/release-service.js';
 import { createReleaseEvaluationGate } from '../src/application/release-evaluation.js';
 import { releaseEvaluationSource } from '../src/composition.js';
-import { buildEvalScheduleHandler, buildReleaseRotationScheduleHandler } from '../src/scheduler/release-schedules.js';
+import { buildEvalScheduleHandler, buildReleaseRotationScheduleHandler, SCHEDULED_SPEND_ACTIONS } from '../src/scheduler/release-schedules.js';
 
 type Repos = ReturnType<typeof buildRepos>;
 
@@ -105,9 +106,11 @@ describe('scheduled release evaluation and rotation', () => {
       findReleaseInOrg: (id: string, org: string) => repos.release.findByIdInOrg(id, org),
       findDatasetsForCapabilityInOrg: (cap: string, org: string) => repos.dataset.findByCapabilityIdInOrg(cap, org),
       findCases: (id: string) => repos.dataset.findCases(id),
-      createRun: (d: { releaseId: string; datasetId: string; scorer: string; source: EvalRunSource }, org: string) => repos.eval.createRun(d, org),
+      startReleaseRuns: (d: Parameters<typeof repos.eval.startReleaseRuns>[0], org: string) => repos.eval.startReleaseRuns(d, org),
       updateRun: (id: string, d: Parameters<typeof repos.eval.updateRun>[1]) => repos.eval.updateRun(id, d),
       addResult: (d: Parameters<typeof repos.eval.addResult>[0]) => repos.eval.addResult(d),
+      endRuns: (ids: readonly string[], status: 'cancelled' | 'interrupted', error: string) => repos.eval.endRuns(ids, status, error),
+      heartbeatRuns: (ids: readonly string[]) => repos.eval.heartbeatRuns(ids),
     };
     return { runner: new ReleaseEvaluationRunner(store, () => new EvaluationAgent(buildTestConfig()), executor), requests: () => replay.requests.length - sentBefore };
   }
@@ -165,9 +168,11 @@ describe('scheduled release evaluation and rotation', () => {
         findReleaseInOrg: (id: string, org: string) => repos.release.findByIdInOrg(id, org),
         findDatasetsForCapabilityInOrg: (cap: string, org: string) => repos.dataset.findByCapabilityIdInOrg(cap, org),
         findCases: (id: string) => repos.dataset.findCases(id),
-        createRun: (d: { releaseId: string; datasetId: string; scorer: string; source: EvalRunSource }, org: string) => repos.eval.createRun(d, org),
+        startReleaseRuns: (d: Parameters<typeof repos.eval.startReleaseRuns>[0], org: string) => repos.eval.startReleaseRuns(d, org),
         updateRun: (id: string, d: Parameters<typeof repos.eval.updateRun>[1]) => repos.eval.updateRun(id, d),
         addResult: (d: Parameters<typeof repos.eval.addResult>[0]) => repos.eval.addResult(d),
+        endRuns: (ids: readonly string[], status: 'cancelled' | 'interrupted', error: string) => repos.eval.endRuns(ids, status, error),
+        heartbeatRuns: (ids: readonly string[]) => repos.eval.heartbeatRuns(ids),
       };
 
       await new ReleaseEvaluationRunner(store, () => scorer, executor).run(release.id, 'org-a');
@@ -246,42 +251,111 @@ describe('scheduled release evaluation and rotation', () => {
   });
 
   describe('eval schedule handler', () => {
-    it('resolves the organization from the workspace and logs the finished runs', async () => {
+    const decisions = () => new AutonomyGovernor({ store: repos.decisions, audit: new AuditChain(db, false) });
+    const recordedDecision: DecisionRecord = {
+      id: 'decision-1', actorKind: 'platform', actorId: 'schedule:sched-1', action: SCHEDULED_SPEND_ACTIONS.evaluation, subjectKind: 'release', subjectId: 'rel',
+      reason: '', evidence: {}, autonomyLevel: 'observe', costUsd: 0, scheduled: true, createdAt: 'now',
+    };
+    const fakeDecisions = () => ({ recordScheduled: vi.fn(() => recordedDecision), settle: vi.fn() });
+
+    it('resolves the organization from the workspace, logs the finished runs and records what they spent as a settled decision', async () => {
       const { workspaceId, capabilityId } = seedOrg(db, 'a');
       const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
       seedDataset(repos, capabilityId, [YES]);
       const { runner } = buildRunner();
       const info = vi.fn();
-      const handler = buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: runner, history: repos.eval, alerts: { broadcast: vi.fn() }, logger: { info, warn: vi.fn() } });
+      const handler = buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: runner, history: repos.eval, alerts: { broadcast: vi.fn() }, decisions: decisions(), logger: { info, warn: vi.fn() } });
 
       await handler(schedule(workspaceId, release.id, 'eval'));
 
-      expect(repos.eval.findRunsByReleaseIdInOrg(release.id, 'org-a')[0]?.status).toBe('passed');
+      const [run] = repos.eval.findRunsByReleaseIdInOrg(release.id, 'org-a');
+      expect(run?.status).toBe('passed');
       expect(info).toHaveBeenCalledWith(expect.objectContaining({ scheduleId: 'sched-1' }), 'scheduled evaluation finished');
+      const recorded = repos.decisions.list('org-a', { subjectKind: 'release', subjectId: release.id, limit: 10 });
+      expect(recorded).toEqual([expect.objectContaining({
+        actorKind: 'platform', actorId: 'schedule:sched-1', action: SCHEDULED_SPEND_ACTIONS.evaluation,
+        evidence: { scheduleId: 'sched-1', outcome: { status: 'completed', runs: [{ id: run!.id, status: 'passed', score: 1 }] } },
+      })]);
+      // The release's one execution was priced, so the spend is what it cost.
+      expect(recorded[0]!.costUsd).toBeGreaterThan(0);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM audit_entries WHERE action = 'decision.completed' AND resource_id = ?").get(recorded[0]!.id)).toEqual({ n: 1 });
     });
 
-    it('throws for a workspace without an organization', async () => {
+    it('records a misconfigured evaluation as a failed decision without backing off the organization\'s autonomy', async () => {
+      const { workspaceId, capabilityId } = seedOrg(db, 'a');
+      const release = seedRelease(repos, capabilityId, 'draft', JSON.stringify(evalManifest()));
+      const { runner, requests } = buildRunner();
+      const handler = buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: runner, history: repos.eval, alerts: { broadcast: vi.fn() }, decisions: decisions(), logger: { info: vi.fn(), warn: vi.fn() } });
+
+      await expect(handler(schedule(workspaceId, release.id, 'eval'))).rejects.toThrow('no evaluation datasets');
+
+      expect(requests()).toBe(0);
+      expect(repos.decisions.list('org-a', { subjectKind: 'release', subjectId: release.id, limit: 10 })).toEqual([expect.objectContaining({
+        action: SCHEDULED_SPEND_ACTIONS.evaluation, costUsd: 0,
+        evidence: { scheduleId: 'sched-1', outcome: { status: 'failed', error: expect.stringContaining('no evaluation datasets') } },
+      })]);
+      expect(repos.decisions.settings('org-a')).toMatchObject({ consecutiveFailures: 0, backoffUntil: null });
+    });
+
+    it('throws for a workspace without an organization, recording nothing', async () => {
+      const recorder = fakeDecisions();
       const handler = buildEvalScheduleHandler({
         workspaces: { findOrganizationId: () => null },
-        evaluations: { run: vi.fn() },
+        evaluations: { start: vi.fn() },
         history: { findRunsByReleaseIdInOrg: () => [] },
         alerts: { broadcast: vi.fn() },
+        decisions: recorder,
         logger: { info: vi.fn(), warn: vi.fn() },
       });
       await expect(handler(schedule('ws-x', 'rel', 'eval'))).rejects.toThrow('without an organization');
+      expect(recorder.recordScheduled).not.toHaveBeenCalled();
     });
 
-    it('skips and logs when an evaluation is already running', async () => {
+    it('skips and logs when an evaluation is already running, settling its decision as skipped at no cost', async () => {
       const info = vi.fn();
+      const recorder = fakeDecisions();
       const handler = buildEvalScheduleHandler({
         workspaces: { findOrganizationId: () => 'org-a' },
-        evaluations: { run: async () => ({ kind: 'already_running' }) },
+        evaluations: { start: () => ({ kind: 'already_running' }) },
         history: { findRunsByReleaseIdInOrg: () => [] },
         alerts: { broadcast: vi.fn() },
+        decisions: recorder,
         logger: { info, warn: vi.fn() },
       });
       await handler(schedule('ws-a', 'rel', 'eval'));
       expect(info).toHaveBeenCalledWith(expect.anything(), 'scheduled evaluation skipped: one is already running');
+      expect(recorder.settle).toHaveBeenCalledWith('org-a', 'decision-1', { succeeded: true, costUsd: 0, outcome: { status: 'skipped', reason: expect.any(String) } });
+    });
+
+    it('settles a stopped evaluation as unsuccessful, with what it spent before it stopped', async () => {
+      const recorder = fakeDecisions();
+      const handler = buildEvalScheduleHandler({
+        workspaces: { findOrganizationId: () => 'org-a' },
+        evaluations: { start: () => ({ kind: 'started', runs: [], done: Promise.resolve({ kind: 'stopped', runs: [], costUsd: 0.125 }) }) },
+        history: { findRunsByReleaseIdInOrg: () => [] },
+        alerts: { broadcast: vi.fn() },
+        decisions: recorder,
+        logger: { info: vi.fn(), warn: vi.fn() },
+      });
+      await handler(schedule('ws-a', 'rel', 'eval'));
+      expect(recorder.settle).toHaveBeenCalledWith('org-a', 'decision-1', { succeeded: false, costUsd: 0.125, outcome: { status: 'stopped', runs: [] } });
+    });
+
+    it('records the decision before the evaluation starts, so no spend goes unrecorded', async () => {
+      const order: string[] = [];
+      const handler = buildEvalScheduleHandler({
+        workspaces: { findOrganizationId: () => 'org-a' },
+        evaluations: { start: () => { order.push('start'); return { kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [], costUsd: 0.25 }) }; } },
+        history: { findRunsByReleaseIdInOrg: () => [] },
+        alerts: { broadcast: vi.fn() },
+        decisions: {
+          recordScheduled: () => { order.push('record'); throw new Error('decision store unavailable'); },
+          settle: vi.fn(),
+        },
+        logger: { info: vi.fn(), warn: vi.fn() },
+      });
+      await expect(handler(schedule('ws-a', 'rel', 'eval'))).rejects.toThrow('decision store unavailable');
+      expect(order).toEqual(['record']);
     });
   });
 
@@ -295,8 +369,10 @@ describe('scheduled release evaluation and rotation', () => {
         {},
         createReleaseEvaluationGate(releaseEvaluationSource(repos)),
       );
-      return new CanaryRotationService(repos.release, repos.eval, releaseService, audit, governor(audit));
+      return new CanaryRotationService(repos.release, repos.eval, releaseService, audit, governor(audit), atomically);
     }
+
+    const atomically = <T>(work: () => T): T => db.transaction(work)();
 
     function governor(audit: AuditChain): AutonomyGovernor {
       return new AutonomyGovernor({ store: repos.decisions, audit });
@@ -304,7 +380,9 @@ describe('scheduled release evaluation and rotation', () => {
 
     /** The decisions recorded about a release, oldest first. */
     function decisionsAbout(releaseId: string, org: string) {
-      return repos.decisions.list(org, { subjectKind: 'release', subjectId: releaseId, limit: 10 }).reverse();
+      // Decisions of one rotation can share a millisecond, so they are ordered as they were written.
+      const ids = db.prepare("SELECT id FROM decision_records WHERE organization_id = ? AND subject_kind = 'release' AND subject_id = ? ORDER BY rowid").pluck().all(org, releaseId);
+      return ids.map((id) => repos.decisions.find(org, String(id)));
     }
 
     function seedCanary(suffix: string, percent: number) {
@@ -425,13 +503,64 @@ describe('scheduled release evaluation and rotation', () => {
       recordRun(release.id, dataset.id, org, 'passed', 1);
       const audit = new AuditChain(db, false);
       const releaseService = new ReleaseService(repos.release, { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [] }, audit);
-      const rotation = new CanaryRotationService(repos.release, repos.eval, releaseService, audit, governor(audit));
+      const rotation = new CanaryRotationService(repos.release, repos.eval, releaseService, audit, governor(audit), atomically);
 
       expect(() => rotation.rotate(release.id, org, 'sched-1')).toThrow('insufficient approvers');
       expect(repos.release.findByIdInOrg(release.id, org)?.status).toBe('canary');
       expect(decisionsAbout(release.id, org)).toEqual([expect.objectContaining({
         action: CANARY_ROTATION_ACTIONS.promoted,
         evidence: expect.objectContaining({ outcome: { status: 'failed', error: expect.stringContaining('insufficient approvers') } }),
+      })]);
+    });
+
+    /** A rotation whose `attempt`-th decision record (counting from 1) fails when `fails` says so, as a full disk would. */
+    function rotationFailingToRecord(fails: (action: string, attempt: number) => boolean) {
+      const audit = new AuditChain(db, false);
+      const releaseService = new ReleaseService(
+        repos.release,
+        { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [{ userId: 'u1', vote: 'approve' }, { userId: 'u2', vote: 'approve' }] },
+        audit,
+        {},
+        createReleaseEvaluationGate(releaseEvaluationSource(repos)),
+      );
+      const real = governor(audit);
+      let attempt = 0;
+      const decisions = {
+        recordPlatform: (...args: Parameters<AutonomyGovernor['recordPlatform']>) => {
+          attempt += 1;
+          if (fails(args[1].action, attempt)) throw new Error('decision store unavailable');
+          return real.recordPlatform(...args);
+        },
+      };
+      return new CanaryRotationService(repos.release, repos.eval, releaseService, audit, decisions, atomically);
+    }
+
+    it('undoes a raise whose decision cannot be recorded, so no traffic change goes unrecorded', () => {
+      const { release, dataset, org } = seedCanary('a', 25);
+      recordRun(release.id, dataset.id, org, 'passed', 1);
+      const transitionsBefore = repos.release.listTransitions(release.id).length;
+      const rotation = rotationFailingToRecord((action) => action === CANARY_ROTATION_ACTIONS.raised);
+
+      expect(() => rotation.rotate(release.id, org, 'sched-1')).toThrow('decision store unavailable');
+
+      expect(repos.release.findByIdInOrg(release.id, org)).toMatchObject({ status: 'canary', canaryPercent: 25 });
+      expect(repos.release.listTransitions(release.id)).toHaveLength(transitionsBefore);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM audit_entries WHERE resource_id = ? AND action = 'release.canary'").get(release.id)).toEqual({ n: 0 });
+      expect(decisionsAbout(release.id, org)).toEqual([]);
+    });
+
+    it('undoes a promotion whose decision cannot be recorded, and records that it failed', () => {
+      const { release, dataset, org } = seedCanary('a', 100);
+      recordRun(release.id, dataset.id, org, 'passed', 1);
+      // The promotion's own record fails; the record of its failure is written.
+      const rotation = rotationFailingToRecord((_action, attempt) => attempt === 1);
+
+      expect(() => rotation.rotate(release.id, org, 'sched-1')).toThrow('decision store unavailable');
+
+      expect(repos.release.findByIdInOrg(release.id, org)).toMatchObject({ status: 'canary', canaryPercent: 100 });
+      expect(decisionsAbout(release.id, org)).toEqual([expect.objectContaining({
+        action: CANARY_ROTATION_ACTIONS.promoted,
+        evidence: expect.objectContaining({ outcome: { status: 'failed', error: 'internal error; see the server log' } }),
       })]);
     });
 

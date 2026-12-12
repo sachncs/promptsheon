@@ -102,7 +102,7 @@ describe('release evaluation gate', () => {
 
 describe('assessing evaluation history', () => {
   const at = (id: string, datasetId: string, status: EvalRun['status'], score: number, startedAt: string, source: EvalRun['source'] = 'release'): EvalRun => ({
-    id, releaseId: 'r1', datasetId, source, scorer: 's', score, passed: 0, failed: 0, total: 1, status, startedAt, finishedAt: null,
+    id, releaseId: 'r1', datasetId, source, scorer: 's', score, passed: 0, failed: 0, total: 1, status, startedAt, finishedAt: null, startedBy: null, error: null,
   });
 
   it('reports the weakest passing run, so monitors see the lowest score', () => {

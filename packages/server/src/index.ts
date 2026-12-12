@@ -34,6 +34,7 @@ import { AutonomyGovernor } from './application/autonomy-governor.js';
 import { RedTeamHarness } from './redteam/harness.js';
 import { ATTACKER_MAX_TOKENS, AttackerAgent, RED_TEAM_ATTACKER_CAPABILITY } from './agents/redteam/attacker.js';
 import { ReleaseEvaluationRunner } from './application/release-evaluation-runner.js';
+import { BackgroundEvalRuns, EVAL_RUN_HEARTBEAT_MS, reconcileInterruptedEvalRuns } from './application/background-eval-runs.js';
 import { CanaryRotationService } from './application/canary-rotation-service.js';
 import { SELF_EVOLVE_HEARTBEAT_MS, SELF_EVOLVE_STALE_AFTER_MS, SelfEvolveService } from './application/self-evolve-service.js';
 import { ReasoningCompiler } from './agents/compiler/compiler.js';
@@ -547,18 +548,38 @@ async function main() {
     () => new Date(),
     repos.evidence,
     app.log,
+    autonomy,
   );
   retention.start();
+
+  // Suite runs, external eval runs and release evaluations work in the background, each owned by
+  // its rows. Rows whose server stopped beating are ended as interrupted now and then every
+  // heartbeat, so a run a crash or restart cut short does not stay running; live servers' runs beat.
+  const backgroundEvalRuns = new BackgroundEvalRuns();
+  const reconcileInterruptedEvalRunRows = (): void => {
+    try {
+      const interruptedEvalRuns = reconcileInterruptedEvalRuns([repos.evalSuite, repos.eval]);
+      if (interruptedEvalRuns > 0) app.log.warn({ interruptedEvalRuns }, 'evaluation runs whose server stopped were marked interrupted');
+    } catch (error) {
+      app.log.error({ err: error }, 'interrupted evaluation runs could not be reconciled');
+    }
+  };
+  reconcileInterruptedEvalRunRows();
+  const evalRunReconcileTimer = setInterval(reconcileInterruptedEvalRunRows, EVAL_RUN_HEARTBEAT_MS);
+  evalRunReconcileTimer.unref();
+  app.addHook('onClose', async () => { clearInterval(evalRunReconcileTimer); });
 
   // Evaluates a release by executing its own manifest; started by the eval schedule and on demand.
   const releaseEvaluations = new ReleaseEvaluationRunner({
     findReleaseInOrg: (releaseId, organizationId) => repos.release.findByIdInOrg(releaseId, organizationId),
     findDatasetsForCapabilityInOrg: (capabilityId, organizationId) => repos.dataset.findByCapabilityIdInOrg(capabilityId, organizationId),
     findCases: (datasetId) => repos.dataset.findCases(datasetId),
-    createRun: (data, organizationId) => repos.eval.createRun(data, organizationId),
+    startReleaseRuns: (data, organizationId) => repos.eval.startReleaseRuns(data, organizationId),
     updateRun: (id, data) => repos.eval.updateRun(id, data),
     addResult: (data) => repos.eval.addResult(data),
-  }, (organizationId) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor);
+    endRuns: (ids, status, error) => repos.eval.endRuns(ids, status, error),
+    heartbeatRuns: (ids) => repos.eval.heartbeatRuns(ids),
+  }, (organizationId) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor, backgroundEvalRuns);
   const intentService = new IntentService({
     repo: repos.intent,
     elicitor: new IntentElicitationAgent(config, { spend: spendGate }),
@@ -649,6 +670,7 @@ async function main() {
       allowedHosts: config.server.evalAllowedHosts ?? [],
       allowPrivateNetworks: config.server.allowPrivateNetworks ?? config.server.nodeEnv !== 'production',
     },
+    backgroundEvalRuns,
     e2eSessionEnabled: config.server.e2eSessionEnabled ?? false,
     preconditionRepo: repos.precondition,
     alertRepo: repos.alert,
@@ -803,11 +825,11 @@ async function main() {
     cycles: selfEvolve,
     logger: app.log,
   }));
-  scheduler.registerHandler('eval', buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: releaseEvaluations, history: repos.eval, alerts: sseHub, logger: app.log }));
-  scheduler.registerHandler('red-team', buildRedTeamScheduleHandler({ workspaces: repos.workspace, releases: repos.release, redTeam, logger: app.log }));
+  scheduler.registerHandler('eval', buildEvalScheduleHandler({ workspaces: repos.workspace, evaluations: releaseEvaluations, history: repos.eval, alerts: sseHub, decisions: autonomy, logger: app.log }));
+  scheduler.registerHandler('red-team', buildRedTeamScheduleHandler({ workspaces: repos.workspace, releases: repos.release, redTeam, campaigns: repos.redTeam, decisions: autonomy, logger: app.log }));
   scheduler.registerHandler('release-rotation', buildReleaseRotationScheduleHandler({
     workspaces: repos.workspace,
-    rotations: new CanaryRotationService(repos.release, repos.eval, releaseService, auditChain, autonomy),
+    rotations: new CanaryRotationService(repos.release, repos.eval, releaseService, auditChain, autonomy, (work) => db.transaction(work)()),
     logger: app.log,
   }));
   scheduler.start();
@@ -835,7 +857,7 @@ async function main() {
     await observerMonitor.stop();
     await autoReleaseMonitor.stop();
     // Running cycles and jobs record their outcome before the database closes.
-    await Promise.all([selfEvolve.stop(), durableWorker.stop(), redTeam.stop()]);
+    await Promise.all([selfEvolve.stop(), durableWorker.stop(), redTeam.stop(), backgroundEvalRuns.stop()]);
     retention.stop();
     sseHub.destroy();
     await app.close();

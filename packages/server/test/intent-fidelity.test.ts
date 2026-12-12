@@ -37,6 +37,7 @@ const manifest = manifestFromIntentPlan(
 const run: EvalRun = {
   id: 'run-1', releaseId: 'rel-1', datasetId: 'dev', source: 'release', scorer: 'intent-fidelity',
   score: 0, passed: 0, failed: 0, total: 0, status: 'running', startedAt: '2026-12-11T00:00:00Z', finishedAt: null,
+  startedBy: null, error: null,
 };
 
 const review = (id: string, text: string, seq: number): DatasetCase => ({

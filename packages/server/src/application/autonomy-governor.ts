@@ -1,4 +1,4 @@
-import { AUTONOMY_LEVELS, type AutonomyLevel, type AutonomySettings, type DecisionRecord, type DecisionStore, type NewDecision } from '../repos/decisions.js';
+import { AUTONOMY_LEVELS, type AutonomyChange, type AutonomyLevel, type AutonomySettings, type DecisionRecord, type DecisionStore, type NewDecision } from '../repos/decisions.js';
 import type { AuditWriter } from './release-service.js';
 
 /** Things the platform may do on its own, each allowed from one autonomy level up. */
@@ -72,7 +72,8 @@ export class AutonomyGovernor {
 
   /** What the platform did on its own in the caps' window: the actions and spend the daily caps count. */
   usage(organizationId: string): { actions: number; spentUsd: number; windowHours: number } {
-    return { ...this.deps.store.platformActivitySince(organizationId, new Date(this.now().getTime() - CAP_WINDOW_MS)), windowHours: CAP_WINDOW_MS / 3_600_000 };
+    const includeScheduled = this.deps.store.settings(organizationId).countScheduledWork;
+    return { ...this.deps.store.platformActivitySince(organizationId, new Date(this.now().getTime() - CAP_WINDOW_MS), includeScheduled), windowHours: CAP_WINDOW_MS / 3_600_000 };
   }
 
   /** Whether the platform may take `action` now, expecting to spend `estimatedCostUsd`. */
@@ -83,7 +84,7 @@ export class AutonomyGovernor {
     if (AUTONOMY_LEVELS.indexOf(settings.level) < AUTONOMY_LEVELS.indexOf(required)) return { ok: false, refusal: { kind: 'level', level: settings.level, required } };
     const now = this.now();
     if (settings.backoffUntil && Date.parse(settings.backoffUntil) > now.getTime()) return { ok: false, refusal: { kind: 'backoff', until: settings.backoffUntil } };
-    const activity = this.deps.store.platformActivitySince(organizationId, new Date(now.getTime() - CAP_WINDOW_MS));
+    const activity = this.deps.store.platformActivitySince(organizationId, new Date(now.getTime() - CAP_WINDOW_MS), settings.countScheduledWork);
     if (activity.actions >= settings.maxActionsPerDay) return { ok: false, refusal: { kind: 'action-cap', limit: settings.maxActionsPerDay } };
     if (activity.spentUsd + estimatedCostUsd > settings.maxSpendUsdPerDay) {
       return { ok: false, refusal: { kind: 'spend-cap', limitUsd: settings.maxSpendUsdPerDay, spentUsd: activity.spentUsd } };
@@ -94,6 +95,15 @@ export class AutonomyGovernor {
   /** Records an action the platform took on its own, at the organization's current level. */
   recordPlatform(organizationId: string, decision: Omit<NewDecision, 'actorKind' | 'autonomyLevel'>): DecisionRecord {
     return this.record(organizationId, { ...decision, actorKind: 'platform', autonomyLevel: this.deps.store.settings(organizationId).level });
+  }
+
+  /**
+   * Records work the platform did on a standing instruction, such as a
+   * schedule a person set up. It counts toward the daily caps only when the
+   * organization chose so (`countScheduledWork`).
+   */
+  recordScheduled(organizationId: string, decision: Omit<NewDecision, 'actorKind' | 'autonomyLevel' | 'scheduled'>): DecisionRecord {
+    return this.record(organizationId, { ...decision, actorKind: 'platform', autonomyLevel: this.deps.store.settings(organizationId).level, scheduled: true });
   }
 
   /** Records a person's decision. */
@@ -107,8 +117,19 @@ export class AutonomyGovernor {
    * clears it after a success.
    */
   complete(organizationId: string, decisionId: string, result: { succeeded: boolean; costUsd: number; outcome: Record<string, unknown> }): void {
-    this.deps.store.complete(organizationId, decisionId, result.costUsd, result.outcome);
+    this.settle(organizationId, decisionId, result);
     this.deps.store.recordOutcome(organizationId, result.succeeded, (failures) => new Date(this.now().getTime() + Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** (failures - 1))));
+  }
+
+  /**
+   * Closes out work the platform did on a person's standing instruction (a
+   * schedule), which the governor did not permit and so does not brake:
+   * records what it spent and how it ended on its decision, and leaves the
+   * backoff alone. The spend still counts toward the daily caps of the
+   * organization's own autonomous actions.
+   */
+  settle(organizationId: string, decisionId: string, result: { succeeded: boolean; costUsd: number; outcome: Record<string, unknown> }): void {
+    this.deps.store.complete(organizationId, decisionId, result.costUsd, result.outcome);
     this.deps.audit.append({
       userId: 'system',
       action: 'decision.completed',
@@ -120,7 +141,7 @@ export class AutonomyGovernor {
   }
 
   /** Changes the level and daily caps; recorded as the person's decision. */
-  configure(organizationId: string, userId: string, change: { level: AutonomyLevel; maxActionsPerDay: number; maxSpendUsdPerDay: number }): AutonomySettings {
+  configure(organizationId: string, userId: string, change: AutonomyChange): AutonomySettings {
     const settings = this.deps.store.configure(organizationId, change, userId);
     this.recordPerson(organizationId, userId, { action: 'autonomy.configured', subjectKind: 'organization', subjectId: organizationId, reason: `level ${change.level}`, evidence: { ...change } });
     return settings;

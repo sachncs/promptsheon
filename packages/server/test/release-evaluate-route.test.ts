@@ -47,9 +47,11 @@ describe('POST /api/releases/:id/evaluate', () => {
     findReleaseInOrg: (id, organizationId) => new ReleaseRepo(db).findByIdInOrg(id, organizationId),
     findDatasetsForCapabilityInOrg: (capabilityId, organizationId) => new DatasetRepo(db).findByCapabilityIdInOrg(capabilityId, organizationId),
     findCases: (datasetId) => new DatasetRepo(db).findCases(datasetId),
-    createRun: (data, organizationId) => new EvalRepo(db).createRun(data, organizationId),
+    startReleaseRuns: (data, organizationId) => new EvalRepo(db).startReleaseRuns(data, organizationId),
     updateRun: (id, data) => new EvalRepo(db).updateRun(id, data),
     addResult: (data) => new EvalRepo(db).addResult(data),
+    endRuns: (ids, status, error) => new EvalRepo(db).endRuns(ids, status, error),
+    heartbeatRuns: (ids) => new EvalRepo(db).heartbeatRuns(ids),
   }, () => ({ listEvaluators: () => ['deterministic'], runEval: async () => { throw new Error('not reached'); } }), {
     execute: async () => { throw new Error('not reached'); },
   });
@@ -69,10 +71,10 @@ describe('POST /api/releases/:id/evaluate', () => {
 
   it('starts the evaluation in the background and answers 202', async () => {
     const started: string[] = [];
-    await build('editor', { start: (id): ReleaseEvaluationStart => { started.push(id); return { kind: 'started', done: Promise.resolve({ kind: 'completed', runs: [] }) }; } });
+    await build('editor', { start: (id): ReleaseEvaluationStart => { started.push(id); return { kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [], costUsd: 0 }) }; } });
     const response = await evaluate();
     expect(response.statusCode).toBe(202);
-    expect(response.json()).toEqual({ releaseId, status: 'started' });
+    expect(response.json()).toEqual({ releaseId, status: 'started', runs: [] });
     expect(started).toEqual([releaseId]);
   });
 

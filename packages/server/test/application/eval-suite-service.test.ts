@@ -54,6 +54,20 @@ function dependencies() {
   return { store, grader, reviews };
 }
 
+/** A run store whose every write succeeds: each run is still running when it ends. */
+function runStoreMock(): EvalSuiteRunStore {
+  return {
+    createRun: vi.fn(),
+    addTrialResult: vi.fn(),
+    finishRun: vi.fn(() => true),
+    failRun: vi.fn(() => true),
+    cancelRun: vi.fn(() => true),
+    interruptRun: vi.fn(() => true),
+    heartbeatRun: vi.fn(() => true),
+    findRunInOrg: vi.fn(() => null),
+  };
+}
+
 describe('EvalSuiteService', () => {
   it('does not run a suite across organization boundaries', async () => {
     const deps = dependencies();
@@ -100,12 +114,7 @@ describe('EvalSuiteService', () => {
 
   it('persists a completed run and each trial when a run store is supplied', async () => {
     const deps = dependencies();
-    const runStore: EvalSuiteRunStore = {
-      createRun: vi.fn(),
-      addTrialResult: vi.fn(),
-      finishRun: vi.fn(),
-      failRun: vi.fn(),
-    };
+    const runStore = runStoreMock();
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews, runStore);
 
     const result = await service.run(suite.id, 'org-a', { trials: [{ caseId: 'case-1', output: 'ok' }] });
@@ -212,7 +221,7 @@ describe('EvalSuiteService', () => {
 
   it('persists every supplied trial field and the grader result, and nothing it was not given', async () => {
     const deps = dependencies();
-    const runStore: EvalSuiteRunStore = { createRun: vi.fn(), addTrialResult: vi.fn(), finishRun: vi.fn(), failRun: vi.fn() };
+    const runStore = runStoreMock();
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews, runStore);
     const full: EvalTrial = {
       caseId: 'full',
@@ -235,10 +244,11 @@ describe('EvalSuiteService', () => {
   it('records a run as failed when a grader throws', async () => {
     const deps = dependencies();
     vi.mocked(deps.grader.create).mockReturnValue({ run: async () => { throw new Error('grader exploded'); } });
-    const runStore: EvalSuiteRunStore = { createRun: vi.fn(), addTrialResult: vi.fn(), finishRun: vi.fn(), failRun: vi.fn() };
+    const runStore = runStoreMock();
     const service = new EvalSuiteService(deps.store, deps.grader, deps.reviews, runStore);
 
-    await expect(service.run(suite.id, 'org-a', { trials: [{ caseId: 'a', output: 'ok' }] })).rejects.toThrow('grader exploded');
+    expect(await service.run(suite.id, 'org-a', { trials: [{ caseId: 'a', output: 'ok' }] }))
+      .toEqual({ kind: 'failed', runId: expect.stringMatching(/^run-/), error: 'grader exploded' });
     expect(runStore.failRun).toHaveBeenCalledWith(expect.stringMatching(/^run-/), 'grader exploded');
     expect(runStore.finishRun).not.toHaveBeenCalled();
   });

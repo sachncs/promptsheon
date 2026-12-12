@@ -1,5 +1,9 @@
-/** Progress of an eval run: `running`, `passed`, `failed` or `error`. */
-export type EvalRunStatus = 'running' | 'passed' | 'failed' | 'error';
+/**
+ * Progress of an eval run: `running`, then `passed`, `failed` or `error` (it
+ * could not be scored), which judge the release, or `cancelled` (a person
+ * stopped it) or `interrupted` (its server stopped), which measured nothing.
+ */
+export type EvalRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'cancelled' | 'interrupted';
 
 /**
  * Where an eval run's outputs came from: `release` when the product executed
@@ -22,6 +26,10 @@ export interface EvalRun {
   status: EvalRunStatus;
   startedAt: string;
   finishedAt: string | null;
+  /** The member who started the run; null for the platform's own runs and runs not yet started. */
+  startedBy: string | null;
+  /** Why the run ended without a score, when it did. */
+  error: string | null;
 }
 
 /** The outcome of one case within an eval run. */

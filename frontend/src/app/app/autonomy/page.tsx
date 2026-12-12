@@ -182,13 +182,15 @@ function LevelAndCaps({ settings, isAdmin }: { settings: AutonomySettings; isAdm
   const [level, setLevel] = useState<AutonomyLevel>(settings.level);
   const [maxActions, setMaxActions] = useState(String(settings.maxActionsPerDay));
   const [maxSpend, setMaxSpend] = useState(String(settings.maxSpendUsdPerDay));
+  const [countScheduled, setCountScheduled] = useState(settings.countScheduledWork);
   const actions = Number(maxActions);
   const spend = Number(maxSpend);
   const valid = maxActions.trim() !== '' && Number.isInteger(actions) && actions >= 0 && actions <= MAX_ACTIONS_PER_DAY
     && maxSpend.trim() !== '' && Number.isFinite(spend) && spend >= 0 && spend <= MAX_SPEND_USD_PER_DAY;
-  const changed = level !== settings.level || actions !== settings.maxActionsPerDay || spend !== settings.maxSpendUsdPerDay;
+  const changed = level !== settings.level || actions !== settings.maxActionsPerDay || spend !== settings.maxSpendUsdPerDay
+    || countScheduled !== settings.countScheduledWork;
   const configure = useMutation({
-    mutationFn: () => autonomyApi.configure({ level, maxActionsPerDay: actions, maxSpendUsdPerDay: spend }),
+    mutationFn: () => autonomyApi.configure({ level, maxActionsPerDay: actions, maxSpendUsdPerDay: spend, countScheduledWork: countScheduled }),
     onSuccess: async (updated) => {
       queryClient.setQueryData(SETTINGS_KEY, updated);
       await queryClient.invalidateQueries({ queryKey: AUTONOMY_KEY });
@@ -199,7 +201,7 @@ function LevelAndCaps({ settings, isAdmin }: { settings: AutonomySettings; isAdm
     <Surface>
       <SurfaceHeader
         title="Level and daily caps"
-        description="Each level includes everything the levels above it in this list allow. The caps count what the platform did on its own over the last 24 hours; when either is reached it stops until the window moves on."
+        description="Each level includes everything the levels above it in this list allow. The caps count what the platform did over the last 24 hours; when either is reached it stops acting on its own until the window moves on. Rollbacks always run and always count."
       />
       <form
         className="space-y-5"
@@ -250,6 +252,18 @@ function LevelAndCaps({ settings, isAdmin }: { settings: AutonomySettings; isAdm
             </p>
           </div>
         </div>
+        <label className="flex cursor-pointer gap-3 text-sm">
+          <input
+            type="checkbox" checked={countScheduled} disabled={!isAdmin} onChange={(event) => setCountScheduled(event.target.checked)}
+            className="mt-1" aria-describedby="autonomy-scheduled-help"
+          />
+          <span>
+            <span className="block font-medium text-text-strong">Count scheduled work toward the caps</span>
+            <span id="autonomy-scheduled-help" className="block text-xs text-text-muted">
+              Scheduled evaluations, red-team runs and retention sweeps run whatever the caps say. When counted, a heavy schedule can use up the budget the platform needs to act on its own.
+            </span>
+          </span>
+        </label>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={!isAdmin || !valid || !changed || configure.isPending}>
             {configure.isPending ? 'Saving…' : 'Save level and caps'}

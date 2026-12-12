@@ -154,6 +154,15 @@ export function organizationIdOf(request: FastifyRequest): string | null {
 }
 
 /**
+ * The member acting: the organization member the request resolved, else the
+ * authenticated user, else `system`. Records who started a piece of work, so
+ * the same member can be recognised when they come back to cancel it.
+ */
+export function actingMemberId(request: FastifyRequest): string {
+  return request.orgContext?.userId ?? request.userId ?? 'system';
+}
+
+/**
  * Returns the organization the request is authenticated for — a member's
  * organization or an agent credential's — or replies 401 `NO_ORG_CONTEXT`
  * and returns null when there is none.

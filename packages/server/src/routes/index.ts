@@ -171,6 +171,8 @@ export interface AppDeps {
   /** The process-wide gate that caps and books every model call's spend. */
   spendGate: SpendGate;
   evalRouteConfig: EvalRouteConfig;
+  /** Evaluation runs working in the background on this server; shared so a cancel stops a run at once. */
+  backgroundEvalRuns?: import('../application/background-eval-runs.js').BackgroundEvalRuns;
   compiler: ReasoningCompiler;
   planner: IdeaPlannerAgent;
   executor: ManifestGraphExecutor;
@@ -325,7 +327,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     });
   registerDatasetRoutes(app, deps.datasetRepo);
   registerCaseProposalRoutes(app, deps.caseProposalService);
-  registerEvalRoutes(app, deps.evalRepo, deps.evalAgent, deps.evalRouteConfig, deps.datasetRepo, deps.spendGate);
+  registerEvalRoutes(app, deps.evalRepo, deps.evalAgent, deps.evalRouteConfig, deps.datasetRepo, deps.spendGate, deps.backgroundEvalRuns);
   registerPreconditionRoutes(app, deps.preconditionRepo);
   registerAlertRoutes(app, deps.alertRepo);
   registerScheduleRoutes(app, new ScheduleService(deps.scheduleRepo), deps.scheduleRepo);
@@ -418,6 +420,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     deps.evalSuiteDeps.humanReviewRepo,
     deps.evalSuiteDeps.runStore ?? deps.evalSuiteDeps.suiteRepo,
     deps.evalSuiteDeps.humanReviewRepo,
+    deps.backgroundEvalRuns,
   );
   const subjectRunner = deps.evalSuiteDeps.subjectRunner
     ?? (deps.suiteSubjectDeps ? new SuiteSubjectRunner(deps.suiteSubjectDeps.store, deps.suiteSubjectDeps.executor, suiteExecution) : undefined);

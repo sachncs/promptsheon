@@ -110,7 +110,7 @@ describe('production composition', () => {
 
   it('refuses to promote a release whose newest evaluation failed after an earlier pass', () => {
     const run = (id: string, status: EvalRun['status'], startedAt: string, score: number): EvalRun => ({
-      id, releaseId: 'r1', datasetId: 'd', source: 'release', scorer: 's', score, passed: 0, failed: 0, total: 1, status, startedAt, finishedAt: startedAt,
+      id, releaseId: 'r1', datasetId: 'd', source: 'release', scorer: 's', score, passed: 0, failed: 0, total: 1, status, startedAt, finishedAt: startedAt, startedBy: null, error: null,
     });
     const build = (runs: EvalRun[]) => buildReleaseService({
       release: { findByIdInOrg: () => ({ id: 'r1', capabilityId: 'c1', status: 'review', createdBy: 'alice', manifest: '{}' }) },

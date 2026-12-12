@@ -22,17 +22,21 @@ export interface DecisionRecord {
   evidence: Record<string, unknown>;
   autonomyLevel: AutonomyLevel | null;
   costUsd: number;
+  /** True when the platform acted on a standing instruction, such as a schedule, rather than deciding on its own. */
+  scheduled: boolean;
   createdAt: string;
 }
 
 /** What a caller states to record a decision. */
-export type NewDecision = Omit<DecisionRecord, 'id' | 'createdAt' | 'autonomyLevel' | 'costUsd'> & { autonomyLevel?: AutonomyLevel | null; costUsd?: number };
+export type NewDecision = Omit<DecisionRecord, 'id' | 'createdAt' | 'autonomyLevel' | 'costUsd' | 'scheduled'> & { autonomyLevel?: AutonomyLevel | null; costUsd?: number; scheduled?: boolean };
 
 /** An organization's autonomy settings and brakes. */
 export interface AutonomySettings {
   level: AutonomyLevel;
   maxActionsPerDay: number;
   maxSpendUsdPerDay: number;
+  /** Whether scheduled work counts toward the daily caps; rollbacks and rotations always do. */
+  countScheduledWork: boolean;
   halted: boolean;
   haltReason: string | null;
   consecutiveFailures: number;
@@ -41,9 +45,17 @@ export interface AutonomySettings {
   updatedAt: string | null;
 }
 
+/** A change to an organization's level and caps; `countScheduledWork` left out keeps the current choice. */
+export interface AutonomyChange {
+  level: AutonomyLevel;
+  maxActionsPerDay: number;
+  maxSpendUsdPerDay: number;
+  countScheduledWork?: boolean | undefined;
+}
+
 /** Settings of an organization that never changed them: observe only. */
 export const DEFAULT_AUTONOMY: AutonomySettings = {
-  level: 'observe', maxActionsPerDay: 20, maxSpendUsdPerDay: 5, halted: false, haltReason: null,
+  level: 'observe', maxActionsPerDay: 20, maxSpendUsdPerDay: 5, countScheduledWork: true, halted: false, haltReason: null,
   consecutiveFailures: 0, backoffUntil: null, updatedBy: null, updatedAt: null,
 };
 
@@ -58,6 +70,7 @@ const DecisionRowSchema = z.object({
   evidence: z.string().transform((text) => z.record(z.string(), z.unknown()).parse(JSON.parse(text))),
   autonomyLevel: z.enum(AUTONOMY_LEVELS).nullable(),
   costUsd: z.number(),
+  scheduled: z.number().int().transform((value) => value === 1),
   createdAt: z.string(),
 });
 
@@ -65,6 +78,7 @@ const SettingsRowSchema = z.object({
   level: z.enum(AUTONOMY_LEVELS),
   maxActionsPerDay: z.number().int(),
   maxSpendUsdPerDay: z.number(),
+  countScheduledWork: z.number().int().transform((value) => value === 1),
   halted: z.number().int().transform((value) => value === 1),
   haltReason: z.string().nullable(),
   consecutiveFailures: z.number().int(),
@@ -74,8 +88,9 @@ const SettingsRowSchema = z.object({
 });
 
 const DECISION_COLUMNS = `id, actor_kind AS actorKind, actor_id AS actorId, action, subject_kind AS subjectKind, subject_id AS subjectId,
-  reason, evidence, autonomy_level AS autonomyLevel, cost_usd AS costUsd, created_at AS createdAt`;
-const SETTINGS_COLUMNS = `level, max_actions_per_day AS maxActionsPerDay, max_spend_usd_per_day AS maxSpendUsdPerDay, halted,
+  reason, evidence, autonomy_level AS autonomyLevel, cost_usd AS costUsd, scheduled, created_at AS createdAt`;
+const SETTINGS_COLUMNS = `level, max_actions_per_day AS maxActionsPerDay, max_spend_usd_per_day AS maxSpendUsdPerDay,
+  count_scheduled_work AS countScheduledWork, halted,
   halt_reason AS haltReason, consecutive_failures AS consecutiveFailures, backoff_until AS backoffUntil, updated_by AS updatedBy, updated_at AS updatedAt`;
 
 /**
@@ -88,11 +103,12 @@ export class DecisionStore {
   record(organizationId: string, decision: NewDecision): DecisionRecord {
     const id = randomUUID();
     const createdAt = this.now().toISOString();
-    this.db.prepare(`INSERT INTO decision_records (id, organization_id, actor_kind, actor_id, action, subject_kind, subject_id, reason, evidence, autonomy_level, cost_usd, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const scheduled = decision.scheduled ?? false;
+    this.db.prepare(`INSERT INTO decision_records (id, organization_id, actor_kind, actor_id, action, subject_kind, subject_id, reason, evidence, autonomy_level, cost_usd, scheduled, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, organizationId, decision.actorKind, decision.actorId, decision.action, decision.subjectKind, decision.subjectId, decision.reason,
-        JSON.stringify(decision.evidence), decision.autonomyLevel ?? null, decision.costUsd ?? 0, createdAt);
-    return { ...decision, id, createdAt, autonomyLevel: decision.autonomyLevel ?? null, costUsd: decision.costUsd ?? 0 };
+        JSON.stringify(decision.evidence), decision.autonomyLevel ?? null, decision.costUsd ?? 0, scheduled ? 1 : 0, createdAt);
+    return { ...decision, id, createdAt, autonomyLevel: decision.autonomyLevel ?? null, costUsd: decision.costUsd ?? 0, scheduled };
   }
 
   /**
@@ -136,11 +152,15 @@ export class DecisionStore {
       .all(...values, options.limit).map((row) => DecisionRowSchema.parse(row));
   }
 
-  /** How many actions the platform took on its own since `since`, and what they spent. */
-  platformActivitySince(organizationId: string, since: Date): { actions: number; spentUsd: number } {
+  /**
+   * How many actions the platform took since `since`, and what they spent;
+   * scheduled work only when `includeScheduled`.
+   */
+  platformActivitySince(organizationId: string, since: Date, includeScheduled = true): { actions: number; spentUsd: number } {
     const row = z.object({ actions: z.number(), spentUsd: z.number().nullable() }).parse(this.db.prepare(
-      `SELECT COUNT(*) AS actions, SUM(cost_usd) AS spentUsd FROM decision_records WHERE organization_id = ? AND actor_kind = 'platform' AND created_at >= ?`,
-    ).get(organizationId, since.toISOString()));
+      `SELECT COUNT(*) AS actions, SUM(cost_usd) AS spentUsd FROM decision_records
+        WHERE organization_id = ? AND actor_kind = 'platform' AND created_at >= ? AND (? = 1 OR scheduled = 0)`,
+    ).get(organizationId, since.toISOString(), includeScheduled ? 1 : 0));
     return { actions: row.actions, spentUsd: row.spentUsd ?? 0 };
   }
 
@@ -149,13 +169,19 @@ export class DecisionStore {
     return row === undefined ? DEFAULT_AUTONOMY : SettingsRowSchema.parse(row);
   }
 
-  /** Changes the level and caps; the brakes (halt, backoff) are left as they are. */
-  configure(organizationId: string, change: { level: AutonomyLevel; maxActionsPerDay: number; maxSpendUsdPerDay: number }, userId: string): AutonomySettings {
-    this.db.prepare(`INSERT INTO autonomy_settings (organization_id, level, max_actions_per_day, max_spend_usd_per_day, updated_by, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+  /**
+   * Changes the level and caps, and whether scheduled work counts toward
+   * them when `countScheduledWork` is given; the brakes (halt, backoff) are
+   * left as they are.
+   */
+  configure(organizationId: string, change: AutonomyChange, userId: string): AutonomySettings {
+    const count = change.countScheduledWork === undefined ? null : change.countScheduledWork ? 1 : 0;
+    this.db.prepare(`INSERT INTO autonomy_settings (organization_id, level, max_actions_per_day, max_spend_usd_per_day, count_scheduled_work, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, COALESCE(?, 1), ?, ?)
       ON CONFLICT (organization_id) DO UPDATE SET level = excluded.level, max_actions_per_day = excluded.max_actions_per_day,
-        max_spend_usd_per_day = excluded.max_spend_usd_per_day, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
-      .run(organizationId, change.level, change.maxActionsPerDay, change.maxSpendUsdPerDay, userId, this.now().toISOString());
+        max_spend_usd_per_day = excluded.max_spend_usd_per_day, count_scheduled_work = COALESCE(?, count_scheduled_work),
+        updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+      .run(organizationId, change.level, change.maxActionsPerDay, change.maxSpendUsdPerDay, count, userId, this.now().toISOString(), count);
     return this.settings(organizationId);
   }
 

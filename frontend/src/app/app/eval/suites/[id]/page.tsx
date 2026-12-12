@@ -12,6 +12,7 @@ import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
 import { JudgeCalibrationPanel } from '@/components/eval/judge-calibration-panel';
+import { SUITE_RUN_POLL_MS, SuiteRunProgress, useSuiteRun } from '@/components/eval/suite-run-progress';
 
 export default function EvalSuiteDetailPage() {
   const session = useRequireSession();
@@ -26,16 +27,18 @@ export default function EvalSuiteDetailPage() {
     queryFn: () => evalSuiteApi.get(id).then((r) => r.data),
     enabled: Boolean(id),
   });
+  // Runs are graded on the server, so the history is read again while one is still running.
   const runs = useQuery({
     queryKey: ['eval-suite-runs', id],
     queryFn: () => evalSuiteApi.runs(id),
     enabled: Boolean(id),
+    refetchInterval: (query) => (query.state.data?.some((item) => item.status === 'running') ? SUITE_RUN_POLL_MS : false),
   });
-  const runDetail = useQuery({
-    queryKey: ['eval-suite-run', id, selectedRunId],
-    queryFn: () => evalSuiteApi.runDetail(id, selectedRunId ?? ''),
-    enabled: Boolean(id && selectedRunId),
-  });
+  // A page opened while a run is grading picks it back up, and keeps showing it once it ends.
+  const runningRunId = runs.data?.find((item) => item.status === 'running')?.id ?? null;
+  if (selectedRunId === null && runningRunId !== null) setSelectedRunId(runningRunId);
+  const shownRunId = selectedRunId ?? runningRunId;
+  const runDetail = useSuiteRun(id, shownRunId);
   const run = useMutation({
     mutationFn: () => {
       let trials: unknown;
@@ -51,7 +54,7 @@ export default function EvalSuiteDetailPage() {
     },
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ['eval-suite-runs', id] });
-      setSelectedRunId(result.data.runId);
+      setSelectedRunId(result.data.id);
     },
   });
 
@@ -98,15 +101,16 @@ export default function EvalSuiteDetailPage() {
         </Surface>
 
         <Surface>
-          <SurfaceHeader title="Run" description="Paste trial JSON; runner applies the suite's current version." />
+          <SurfaceHeader title="Run" description="Paste trial JSON; the server grades it with the suite's current version, and the run keeps going if you leave." />
           <textarea
+            aria-label="Trials JSON"
             value={trialsJson}
             onChange={(e) => setTrialsJson(e.target.value)}
             className="h-64 w-full rounded-md border border-border-subtle bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
           />
           <div className="mt-3 flex items-center gap-2">
             <Button onClick={() => run.mutate()} disabled={run.isPending}>
-              <Play className="mr-1.5 h-3.5 w-3.5" />Run
+              <Play className="mr-1.5 h-3.5 w-3.5" />{run.isPending ? 'Starting…' : 'Run'}
             </Button>
           </div>
           {run.isError ? (
@@ -114,15 +118,15 @@ export default function EvalSuiteDetailPage() {
               {getErrorMessage(run.error, 'The evaluation run failed. Check the trial payload and try again.')}
             </p>
           ) : null}
-          {run.data && (
-            <pre tabIndex={0} className="mt-4 max-h-80 overflow-auto rounded-md border border-border-subtle bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
-{JSON.stringify(run.data, null, 2)}
-            </pre>
-          )}
+          {shownRunId ? (
+            <div className="mt-4">
+              <SuiteRunProgress suiteId={id} runId={shownRunId} label="Selected run progress" />
+            </div>
+          ) : null}
         </Surface>
       </div>
 
-      <JudgeCalibrationPanel suiteId={id} runId={selectedRunId} />
+      <JudgeCalibrationPanel suiteId={id} runId={shownRunId} />
 
       <Surface>
         <SurfaceHeader title="Run history" description="Durable runs survive refreshes and can be inspected by trial." />
@@ -134,13 +138,18 @@ export default function EvalSuiteDetailPage() {
               key={item.id}
               type="button"
               onClick={() => setSelectedRunId(item.id)}
-              className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors ${selectedRunId === item.id ? 'border-brand bg-brand/5' : 'border-border-subtle hover:border-border-strong'}`}
+              aria-pressed={shownRunId === item.id}
+              className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors ${shownRunId === item.id ? 'border-brand bg-brand/5' : 'border-border-subtle hover:border-border-strong'}`}
             >
               <span>
                 <span className="font-mono text-xs">{item.id.slice(0, 14)}</span>
                 <span className="ml-3 text-text-muted">{new Date(item.startedAt).toLocaleString()}</span>
               </span>
-              <span className={item.passed ? 'text-success' : 'text-destructive'}>{(item.rawScore * 100).toFixed(0)}% · {item.status}</span>
+              {item.status === 'completed' ? (
+                <span className={item.passed ? 'text-success' : 'text-destructive'}>{(item.rawScore * 100).toFixed(0)}% · {item.status}</span>
+              ) : (
+                <span className="text-text-muted">{item.completedTrials}/{item.n} · {item.status}</span>
+              )}
             </button>
           ))}
         </div>

@@ -133,6 +133,9 @@ export class EvaluationAgent {
    * Each case is isolated: a malformed case, a failing `getActual`, or a
    * scorer error yields an `error` outcome (counted as failed) and the run
    * continues, so one flaky provider call cannot discard the whole run.
+   *
+   * When `signal` aborts the run stops between cases and rejects with its
+   * reason; a case it cut short is not reported.
    */
   async runEval(
     evalRun: EvalRun,
@@ -141,6 +144,7 @@ export class EvaluationAgent {
     onProgress?: (completed: number, total: number) => void,
     manifest?: Manifest,
     onCaseResult?: (result: CaseResult) => void,
+    signal?: AbortSignal,
   ): Promise<EvalRun> {
     let score: CaseScorer;
     if (manifest && manifest.evaluation.scorers.length > 1) {
@@ -165,7 +169,9 @@ export class EvaluationAgent {
     const context = intent ? { intent } : undefined;
     let passed = 0;
     for (let i = 0; i < cases.length; i++) {
+      signal?.throwIfAborted();
       const result = await this.runCase(cases[i]!, getActual, score, context);
+      signal?.throwIfAborted();
       if (result.outcome === 'pass') passed++;
       onCaseResult?.(result);
       onProgress?.(i + 1, cases.length);

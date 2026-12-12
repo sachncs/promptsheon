@@ -11,7 +11,7 @@ import {
 import type { EvalRepo } from '../repos/eval.js';
 import type { ReleaseRepo } from '../repos/release.js';
 import type { AuditChain } from '../audit/chain.js';
-import { assessEvaluationHistory, MINIMUM_RELEASE_EVALUATION_SCORE } from './release-evaluation.js';
+import { assessEvaluationHistory, measuredRun, MINIMUM_RELEASE_EVALUATION_SCORE } from './release-evaluation.js';
 
 /**
  * Result of assessing one release for automatic rollback. `rollback_failed`
@@ -243,7 +243,7 @@ export class CanaryRollbackService {
 function newestFinishedRunPerDataset(runs: readonly EvalRun[]): Map<string, EvalRun> {
   const newest = new Map<string, EvalRun>();
   for (const run of runs) {
-    if (run.source !== 'release' || run.status === 'running') continue;
+    if (run.source !== 'release' || !measuredRun(run)) continue;
     const current = newest.get(run.datasetId);
     if (!current || run.startedAt > current.startedAt) newest.set(run.datasetId, run);
   }

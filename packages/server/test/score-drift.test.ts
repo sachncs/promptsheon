@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EvalRun, Schedule } from '@promptsheon/shared';
 import { DRIFT_DROP, detectScoreDrift } from '../src/evaluation/score-drift.js';
+import type { DecisionRecord } from '../src/repos/decisions.js';
 import { buildEvalScheduleHandler } from '../src/scheduler/release-schedules.js';
+
+/** The decision a scheduled evaluation records; its content is covered in release-schedules.test.ts. */
+const DECISION: DecisionRecord = {
+  id: 'decision-1', actorKind: 'platform', actorId: 'schedule:sched-1', action: 'schedule.evaluation', subjectKind: 'release', subjectId: 'rel-1',
+  reason: '', evidence: {}, autonomyLevel: 'observe', costUsd: 0, scheduled: true, createdAt: '2026-12-05T00:00:00.000Z',
+};
 
 function run(id: string, day: number, score: number, overrides: Partial<EvalRun> = {}): EvalRun {
   const startedAt = `2026-12-${String(day).padStart(2, '0')}T00:00:00.000Z`;
-  return { id, releaseId: 'rel-1', datasetId: 'ds-1', source: 'release', scorer: 'deterministic', score, passed: 0, failed: 0, total: 10, status: 'passed', startedAt, finishedAt: startedAt, ...overrides };
+  return { id, releaseId: 'rel-1', datasetId: 'ds-1', source: 'release', scorer: 'deterministic', score, passed: 0, failed: 0, total: 10, status: 'passed', startedAt, finishedAt: startedAt, startedBy: null, error: null, ...overrides };
 }
 
 const steady = [run('a', 1, 0.9), run('b', 2, 0.92), run('c', 3, 0.88), run('d', 4, 0.9)];
@@ -48,7 +55,8 @@ describe('eval schedule drift alerts', () => {
     const warn = vi.fn();
     const handler = buildEvalScheduleHandler({
       workspaces: { findOrganizationId: () => 'org-a' },
-      evaluations: { run: async () => ({ kind: 'completed', runs: [current] }) },
+      evaluations: { start: () => ({ kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [current], costUsd: 0 }) }) },
+      decisions: { recordScheduled: () => DECISION, settle: vi.fn() },
       history: { findRunsByReleaseIdInOrg: (releaseId, organizationId) => (releaseId === 'rel-1' && organizationId === 'org-a' ? [current, ...steady] : []) },
       alerts: { broadcast },
       logger: { info: vi.fn(), warn },
@@ -68,7 +76,8 @@ describe('eval schedule drift alerts', () => {
     const current = run('e', 5, 0.89);
     const handler = buildEvalScheduleHandler({
       workspaces: { findOrganizationId: () => 'org-a' },
-      evaluations: { run: async () => ({ kind: 'completed', runs: [current] }) },
+      evaluations: { start: () => ({ kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [current], costUsd: 0 }) }) },
+      decisions: { recordScheduled: () => DECISION, settle: vi.fn() },
       history: { findRunsByReleaseIdInOrg: () => [current, ...steady] },
       alerts: { broadcast },
       logger: { info: vi.fn(), warn: vi.fn() },

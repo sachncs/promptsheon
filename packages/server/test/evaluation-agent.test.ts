@@ -56,6 +56,8 @@ const evalRun: EvalRun = {
   status: 'running',
   startedAt: '2026-01-01T00:00:00Z',
   finishedAt: null,
+  startedBy: null,
+  error: null,
 };
 
 describe('EvaluationAgent.runEval', () => {

@@ -427,6 +427,11 @@
     {
       "file": "packages/server/src/routes/eval-suite.ts",
       "method": "POST",
+      "path": "/api/eval-suites/:id/runs/:runId/cancel"
+    },
+    {
+      "file": "packages/server/src/routes/eval-suite.ts",
+      "method": "POST",
       "path": "/api/repos/:id/eval-gate"
     },
     {
@@ -478,6 +483,11 @@
       "file": "packages/server/src/routes/eval.ts",
       "method": "POST",
       "path": "/api/eval/run"
+    },
+    {
+      "file": "packages/server/src/routes/eval.ts",
+      "method": "POST",
+      "path": "/api/eval-runs/:id/cancel"
     },
     {
       "file": "packages/server/src/routes/eval.ts",
@@ -1733,6 +1743,7 @@
     "packages/server/src/application/audit-replication-service.ts",
     "packages/server/src/application/auto-release-service.ts",
     "packages/server/src/application/autonomy-governor.ts",
+    "packages/server/src/application/background-eval-runs.ts",
     "packages/server/src/application/canary-rollback-service.ts",
     "packages/server/src/application/canary-rotation-service.ts",
     "packages/server/src/application/canary-routing.ts",
@@ -1959,7 +1970,9 @@
     "packages/shared/db/migrations/105_self_evolve_observer_trigger.up.sql",
     "packages/shared/db/migrations/106_redteam_runs_organization.up.sql",
     "packages/shared/db/migrations/107_architect_jobs.up.sql",
-    "packages/shared/db/migrations/108_intent_outcome_jobs.up.sql"
+    "packages/shared/db/migrations/108_intent_outcome_jobs.up.sql",
+    "packages/shared/db/migrations/109_eval_run_lifecycle.up.sql",
+    "packages/shared/db/migrations/110_scheduled_work_cap.up.sql"
   ],
   "frontendRoutes": [
     {

@@ -8,7 +8,7 @@ import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { DataTable } from '@/components/brand/data-table';
-import { StatusPill } from '@/components/brand/status-pill';
+import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
 import { Progress } from '@/components/ui/progress';
 import { EmptyState } from '@/components/brand/empty-state';
 import { FlaskConical } from 'lucide-react';
@@ -18,6 +18,9 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/brand/toast';
 import { getErrorMessage } from '@/lib/errors';
+
+/** How often the runs are read again while one is running. */
+const EVAL_RUN_POLL_MS = 3_000;
 
 export default function EvalRunsPage() {
   const params = useParams<{ capabilityId: string }>();
@@ -51,6 +54,8 @@ export default function EvalRunsPage() {
       return grouped.flat().sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     },
     enabled: Boolean(capabilityId) && Boolean(session) && releases.isSuccess,
+    // Runs are scored on the server, so the list is read again while one is still running.
+    refetchInterval: (query) => (query.state.data?.some((run) => run.status === 'running') ? EVAL_RUN_POLL_MS : false),
   });
 
   const [releaseId, setReleaseId] = React.useState('');
@@ -69,7 +74,7 @@ export default function EvalRunsPage() {
     },
     onSuccess: (run) => {
       queryClient.invalidateQueries({ queryKey: ['eval-runs', capabilityId] });
-      toast({ title: run.status === 'running' ? 'Eval run created' : 'Eval run complete', variant: 'success' });
+      toast({ title: actualUrl.trim() ? 'Eval run started' : 'Eval run created', variant: 'success' });
       router.push(`/app/eval/${run.id}`);
     },
     onError: (err) => toast({ title: 'Eval run failed', description: getErrorMessage(err), variant: 'destructive' }),
@@ -85,6 +90,16 @@ export default function EvalRunsPage() {
   });
 
   const rows: EvalRun[] = data ?? [];
+  // The selected release's evaluation still running, if any; cancelling one of its runs cancels it all.
+  const runningEvaluation = rows.find((run) => run.releaseId === selectedReleaseId && run.source === 'release' && run.status === 'running');
+  const cancelEvaluation = useMutation({
+    mutationFn: (runId: string) => evalApi.cancel(runId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['eval-runs', capabilityId] });
+      toast({ title: 'Release evaluation cancelled', variant: 'success' });
+    },
+    onError: (err) => toast({ title: 'Could not cancel the evaluation', description: getErrorMessage(err), variant: 'destructive' }),
+  });
 
   if (!session) return null;
 
@@ -133,11 +148,17 @@ export default function EvalRunsPage() {
         <div className="mt-4 flex items-center justify-between gap-3">
           <p className="text-xs text-text-muted">The endpoint receives each case input and must return the agent output. A run needs at least one dataset case. Scores from an outside endpoint are for comparison only: a release is promoted on the product&apos;s own evaluation of it.</p>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => evaluateRelease.mutate()} disabled={!selectedReleaseId || evaluateRelease.isPending}>
-              {evaluateRelease.isPending ? 'Starting…' : 'Evaluate release'}
-            </Button>
+            {runningEvaluation ? (
+              <Button variant="outline" onClick={() => cancelEvaluation.mutate(runningEvaluation.id)} disabled={cancelEvaluation.isPending}>
+                {cancelEvaluation.isPending ? 'Cancelling…' : 'Cancel evaluation'}
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={() => evaluateRelease.mutate()} disabled={!selectedReleaseId || evaluateRelease.isPending}>
+                {evaluateRelease.isPending ? 'Starting…' : 'Evaluate release'}
+              </Button>
+            )}
             <Button onClick={() => createRun.mutate()} disabled={!selectedReleaseId || !selectedDatasetId || !selectedScorer || !actualUrl.trim() || createRun.isPending}>
-              {createRun.isPending ? 'Running…' : 'Create and run'}
+              {createRun.isPending ? 'Starting…' : 'Create and run'}
             </Button>
           </div>
         </div>
@@ -178,10 +199,7 @@ export default function EvalRunsPage() {
                 key: 'status',
                 header: 'Status',
                 render: (r) => (
-                  <StatusPill
-                    kind={r.status === 'passed' ? 'active' : r.status === 'failed' ? 'rejected' : 'review'}
-                    label={r.status}
-                  />
+                  <StatusPill kind={statusKindOf(r.status, 'neutral')} label={r.status === 'running' ? `running · ${r.total} cases` : r.status} />
                 ),
               },
               {

@@ -122,8 +122,12 @@ export interface EvalSuiteRunInput {
   reason: 'manual' | 'release.gate' | 'schedule' | 'incident';
 }
 
-/** Progress of a suite run: `running`, `completed` or `failed`. */
-export type EvalSuiteRunStatus = 'running' | 'completed' | 'failed';
+/**
+ * Progress of a suite run: `running`, then `completed`, `failed` (a grader
+ * failed), `cancelled` (a person stopped it) or `interrupted` (its server
+ * stopped).
+ */
+export type EvalSuiteRunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 
 /** Durable summary of one suite execution. */
 export interface EvalSuiteRun {
@@ -151,6 +155,10 @@ export interface EvalSuiteRun {
   subjectHash: string | null;
   /** The dataset whose cases the subject was executed on, or null with no subject. */
   datasetId: string | null;
+  /** The member who started the run, or null for a run of the platform's own. */
+  startedBy: string | null;
+  /** Trials graded so far, out of `n`. */
+  completedTrials: number;
 }
 
 /** The manifest a suite run's trials came from, and the dataset whose cases it ran. */

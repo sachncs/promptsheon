@@ -1,28 +1,50 @@
 import { randomUUID } from 'node:crypto';
-import { ManifestSchema, type DatasetCase, type Dataset, type EvalRun, type EvalRunSource, type Manifest, type Release } from '@promptsheon/shared';
+import { ManifestSchema, type DatasetCase, type Dataset, type EvalRun, type Manifest, type Release } from '@promptsheon/shared';
 import { actualFromTrace, type ActualOutput, type CaseResult } from '../agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../agents/executor/executor.js';
 import { computeManifestHashFromJson } from '../repos/manifest.js';
+import {
+  BackgroundEvalRuns,
+  EVAL_RUN_STALE_AFTER_MS,
+  EVAL_RUN_STOPPED_ERROR,
+  EvalRunAlreadyActiveError,
+  stoppedByShutdown,
+} from './background-eval-runs.js';
 
 /** Scorer used when the manifest declares none; needs no judge model. */
 const DEFAULT_SCORER = 'deterministic';
 
-/** Raised when a release cannot be evaluated until an operator fixes its setup. */
+/**
+ * Raised when a release cannot be evaluated until an operator fixes its setup.
+ * `costUsd` is what its executions spent before it failed (0 when nothing ran).
+ */
 export class ReleaseEvaluationMisconfiguredError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly costUsd = 0) {
     super(message);
     this.name = 'ReleaseEvaluationMisconfiguredError';
   }
 }
 
-/** Reads and writes the release and dataset rows an evaluation needs, scoped to an organization. */
+/** Reads and writes the release and dataset rows an evaluation needs, scoped to an organization; satisfied by `EvalRepo`. */
 export interface ReleaseEvaluationStore {
   findReleaseInOrg(releaseId: string, organizationId: string): Release | null;
   findDatasetsForCapabilityInOrg(capabilityId: string, organizationId: string): Dataset[];
   findCases(datasetId: string): DatasetCase[];
-  createRun(data: { releaseId: string; datasetId: string; scorer: string; source: EvalRunSource }, organizationId: string): EvalRun | null;
+  /**
+   * Records a running release run per dataset, or returns null when the
+   * release has a release run a live server is still working on.
+   */
+  startReleaseRuns(
+    data: { releaseId: string; datasetIds: readonly string[]; scorer: string; startedBy: string | null; staleBefore: string },
+    organizationId: string,
+  ): EvalRun[] | null;
+  /** Records a running run's end; null when it had already ended (cancelled). */
   updateRun(id: string, data: Pick<EvalRun, 'score' | 'passed' | 'failed' | 'total' | 'status'>): EvalRun | null;
   addResult(data: { runId: string; caseId: string | null; seq: number; passed: boolean; actual: string; error: string; latencyMs: number }): unknown;
+  /** Ends the running runs among `ids` as `status`, recording why. */
+  endRuns(ids: readonly string[], status: 'cancelled' | 'interrupted', error: string): unknown;
+  /** Refreshes the heartbeat of the running runs among `ids`; false when none still runs. */
+  heartbeatRuns(ids: readonly string[]): boolean;
 }
 
 /** Scores dataset cases; satisfied by `EvaluationAgent`. */
@@ -35,6 +57,7 @@ export interface ReleaseCaseScorer {
     onProgress?: (completed: number, total: number) => void,
     manifest?: Manifest,
     onCaseResult?: (result: CaseResult) => void,
+    signal?: AbortSignal,
   ): Promise<EvalRun>;
 }
 
@@ -49,15 +72,37 @@ export interface ReleaseManifestExecutor {
   execute(manifestHash: string, manifest: Manifest, options: ExecuteOptions): Promise<ExecutionTrace>;
 }
 
-/** Outcome of one evaluation request: the runs it recorded, or why it did not start. */
+/**
+ * Outcome of one evaluation request: the runs it recorded and what the
+ * release's executions spent (judge model calls are billed to the
+ * organization's cost ledger on their own), or why it did not start.
+ * `stopped` is an evaluation cancelled or cut short by shutdown: its `runs`
+ * are the datasets it finished before, the rest ended `cancelled` or
+ * `interrupted`.
+ */
 export type ReleaseEvaluationOutcome =
-  | { kind: 'completed'; runs: EvalRun[] }
+  | { kind: 'completed'; runs: EvalRun[]; costUsd: number }
+  | { kind: 'stopped'; runs: EvalRun[]; costUsd: number }
   | { kind: 'already_running' };
 
-/** A started evaluation, whose cases run in the background, or why it did not start. */
+/**
+ * A started evaluation, with the run it recorded for each dataset, whose
+ * cases run in the background; or why it did not start.
+ */
 export type ReleaseEvaluationStart =
-  | { kind: 'started'; done: Promise<ReleaseEvaluationOutcome> }
+  | { kind: 'started'; runs: EvalRun[]; done: Promise<ReleaseEvaluationOutcome> }
   | { kind: 'already_running' };
+
+/** The key a release's evaluation works under in {@link BackgroundEvalRuns}. */
+export function releaseEvaluationKey(releaseId: string): string {
+  return `release-evaluation:${releaseId}`;
+}
+
+/** A dataset of the release's capability to evaluate, with its cases. */
+interface PlannedDataset {
+  dataset: Dataset;
+  cases: DatasetCase[];
+}
 
 /**
  * Evaluates a release by executing its own manifest once per dataset case and scoring the outputs.
@@ -65,37 +110,41 @@ export type ReleaseEvaluationStart =
  * Executions run in-process with the release's organization so cost caps and the ledger apply.
  * One `EvalRun` is recorded per dataset of the release's capability, exactly as the eval route
  * records an externally produced run, so the release gate and the canary monitor see it. At most
- * one evaluation per release runs at a time.
+ * one evaluation per release runs at a time, across every server: its runs are recorded, all
+ * running, before any case runs, and keep a heartbeat while it works (see `BackgroundEvalRuns`).
  */
 export class ReleaseEvaluationRunner {
-  private readonly inFlight = new Set<string>();
-
   constructor(
     private readonly store: ReleaseEvaluationStore,
     private readonly scorerFor: ReleaseScorerFor,
     private readonly executor: ReleaseManifestExecutor,
+    private readonly background: BackgroundEvalRuns = new BackgroundEvalRuns(),
   ) {}
 
   /**
-   * Evaluate `releaseId` over every dataset of its capability.
+   * Evaluates the release and waits for every dataset's run; see {@link start}.
    *
    * @throws ReleaseEvaluationMisconfiguredError when the release, its manifest, its datasets or its
    *   scorer cannot be evaluated, or when a dataset could not be scored at all.
    */
-  /** Evaluates the release and waits for every dataset's run. */
   async run(releaseId: string, organizationId: string): Promise<ReleaseEvaluationOutcome> {
     const started = this.start(releaseId, organizationId);
     return started.kind === 'started' ? started.done : started;
   }
 
   /**
-   * Checks the release can be evaluated and starts evaluating it. A missing
+   * Checks the release can be evaluated and starts evaluating it, for
+   * `startedBy` (absent for the platform's own evaluations). A missing
    * release, an unknown scorer, or a capability with no dataset or an empty
    * one throws {@link ReleaseEvaluationMisconfiguredError} before anything
-   * runs; otherwise the cases run in the background and `done` settles when
-   * every dataset's run is recorded.
+   * runs; otherwise a run is recorded per dataset, the cases run in the
+   * background and `done` settles when every dataset's run has ended. It
+   * rejects with {@link ReleaseEvaluationMisconfiguredError} when a dataset
+   * could not be scored at all.
+   *
+   * @throws EvalRunCapacityError or EvalRunsStoppingError when the server cannot take the run now.
    */
-  start(releaseId: string, organizationId: string): ReleaseEvaluationStart {
+  start(releaseId: string, organizationId: string, startedBy?: string): ReleaseEvaluationStart {
     const release = this.store.findReleaseInOrg(releaseId, organizationId);
     if (!release) throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} no longer exists`);
     const manifest = parseManifest(release);
@@ -106,9 +155,29 @@ export class ReleaseEvaluationRunner {
     }
     const plan = this.planDatasets(release, organizationId);
 
-    if (this.inFlight.has(releaseId)) return { kind: 'already_running' };
-    this.inFlight.add(releaseId);
-    return { kind: 'started', done: this.evaluate(release, organizationId, manifest, caseScorer, scorer, plan) };
+    const key = releaseEvaluationKey(releaseId);
+    try {
+      this.background.admit(key, organizationId);
+    } catch (error) {
+      if (error instanceof EvalRunAlreadyActiveError) return { kind: 'already_running' };
+      throw error;
+    }
+    const runs = this.store.startReleaseRuns({
+      releaseId,
+      datasetIds: plan.map(({ dataset }) => dataset.id),
+      scorer,
+      startedBy: startedBy ?? null,
+      staleBefore: new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString(),
+    }, organizationId);
+    if (!runs) return { kind: 'already_running' };
+    const ids = runs.map((run) => run.id);
+    const done = this.background.launch({
+      key,
+      organizationId,
+      heartbeat: () => this.store.heartbeatRuns(ids),
+      work: (signal) => this.evaluate(release, organizationId, manifest, caseScorer, plan.map((step, index) => ({ ...step, run: runs[index]! })), signal),
+    });
+    return { kind: 'started', runs, done };
   }
 
   private async evaluate(
@@ -116,31 +185,36 @@ export class ReleaseEvaluationRunner {
     organizationId: string,
     manifest: Manifest,
     caseScorer: ReleaseCaseScorer,
-    scorer: string,
-    plan: Array<{ dataset: Dataset; cases: DatasetCase[] }>,
+    plan: Array<PlannedDataset & { run: EvalRun }>,
+    signal: AbortSignal,
   ): Promise<ReleaseEvaluationOutcome> {
     const releaseId = release.id;
-    try {
-      const hash = computeManifestHashFromJson(release.manifest);
-      const runs: EvalRun[] = [];
-      const failures: string[] = [];
-      for (const { dataset, cases } of plan) {
-        try {
-          runs.push(await this.evaluateDataset(release, organizationId, manifest, hash, caseScorer, scorer, dataset, cases));
-        } catch (error) {
-          failures.push(`dataset ${dataset.id}: ${error instanceof Error ? error.message : String(error)}`);
-        }
+    const hash = computeManifestHashFromJson(release.manifest);
+    const runs: EvalRun[] = [];
+    const failures: string[] = [];
+    const spend = { usd: 0 };
+    for (const { dataset, cases, run } of plan) {
+      if (signal.aborted) break;
+      try {
+        const ended = await this.evaluateDataset(release, organizationId, manifest, hash, caseScorer, run, cases, spend, signal);
+        if (ended) runs.push(ended);
+      } catch (error) {
+        if (signal.aborted) break;
+        failures.push(`dataset ${dataset.id}: ${error instanceof Error ? error.message : String(error)}`);
       }
-      if (failures.length > 0) {
-        throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} evaluation failed for ${failures.join('; ')}`);
-      }
-      return { kind: 'completed', runs };
-    } finally {
-      this.inFlight.delete(releaseId);
     }
+    if (signal.aborted) {
+      // A cancel already ended the runs; a shutdown ends those it cut short here.
+      if (stoppedByShutdown(signal)) this.store.endRuns(plan.map(({ run }) => run.id), 'interrupted', EVAL_RUN_STOPPED_ERROR);
+      return { kind: 'stopped', runs, costUsd: spend.usd };
+    }
+    if (failures.length > 0) {
+      throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} evaluation failed for ${failures.join('; ')}`, spend.usd);
+    }
+    return { kind: 'completed', runs, costUsd: spend.usd };
   }
 
-  private planDatasets(release: Release, organizationId: string): Array<{ dataset: Dataset; cases: DatasetCase[] }> {
+  private planDatasets(release: Release, organizationId: string): PlannedDataset[] {
     const datasets = this.store.findDatasetsForCapabilityInOrg(release.capabilityId, organizationId);
     if (datasets.length === 0) {
       throw new ReleaseEvaluationMisconfiguredError(`release ${release.id} has no evaluation datasets for its capability`);
@@ -158,19 +232,21 @@ export class ReleaseEvaluationRunner {
     manifest: Manifest,
     hash: string,
     caseScorer: ReleaseCaseScorer,
-    scorer: string,
-    dataset: Dataset,
+    evalRun: EvalRun,
     cases: DatasetCase[],
-  ): Promise<EvalRun> {
-    const evalRun = this.store.createRun({ releaseId: release.id, datasetId: dataset.id, scorer, source: 'release' }, organizationId);
-    if (!evalRun) throw new Error('evaluation run could not be created');
+    spend: { usd: number },
+    signal: AbortSignal,
+  ): Promise<EvalRun | null> {
     const getActual = async (inputs: Record<string, unknown>): Promise<ActualOutput> => {
       const trace = await this.executor.execute(hash, manifest, {
         executionId: randomUUID(),
         inputs,
         environment: release.environment,
         organizationId,
+        signal,
       });
+      // Each case runs under a new execution id, so its trace's cumulative cost is its own.
+      spend.usd += trace.totalCost;
       if (trace.status !== 'completed') throw new Error(trace.error ?? `execution ${trace.status}`);
       return actualFromTrace(trace);
     };
@@ -185,11 +261,11 @@ export class ReleaseEvaluationRunner {
           error: caseResult.error,
           latencyMs: caseResult.latencyMs,
         });
-      });
-      this.store.updateRun(evalRun.id, result);
-      return result;
+      }, signal);
+      // Null when the run was cancelled after its last case: the cancel stands.
+      return this.store.updateRun(evalRun.id, result);
     } catch (error) {
-      this.store.updateRun(evalRun.id, { score: 0, passed: 0, failed: 0, total: 0, status: 'error' });
+      if (!signal.aborted) this.store.updateRun(evalRun.id, { score: 0, passed: 0, failed: 0, total: 0, status: 'error' });
       throw error;
     }
   }

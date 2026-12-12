@@ -1,10 +1,10 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, FlaskConical, ListChecks } from 'lucide-react';
-import { evalApi, type EvalResult } from '@/lib/api';
+import { evalApi, getErrorMessage, type EvalResult } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -14,21 +14,36 @@ import { EmptyState } from '@/components/brand/empty-state';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
 
+/** How often a running eval run and its results are read again. */
+const EVAL_RUN_POLL_MS = 2_000;
+
 export default function EvalRunPage() {
   const session = useRequireSession();
   const params = useParams<{ runId: string }>();
   const id = params.runId;
+  const queryClient = useQueryClient();
 
+  // The run is scored on the server: it is read again while it runs, and found again after a reload.
   const run = useQuery({
     queryKey: ['eval-run', id],
     queryFn: () => evalApi.get(id).then((r) => r.data),
     enabled: Boolean(id) && Boolean(session),
+    refetchInterval: (query) => (query.state.data?.status === 'running' ? EVAL_RUN_POLL_MS : false),
   });
+  const running = run.data?.status === 'running';
 
   const results = useQuery({
     queryKey: ['eval-run', id, 'results'],
     queryFn: () => evalApi.getResults(id).then((r) => r.data),
     enabled: Boolean(id) && Boolean(session),
+    refetchInterval: running ? EVAL_RUN_POLL_MS : false,
+  });
+
+  const cancel = useMutation({
+    mutationFn: () => evalApi.cancel(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['eval-run', id] });
+    },
   });
 
   if (run.isLoading) return <div className="text-text-muted text-sm">Loading run…</div>;
@@ -62,9 +77,30 @@ export default function EvalRunPage() {
           eyebrow="Evaluation"
           title={`Run ${evalRun.id.slice(0, 8)}`}
           subtitle="Per-case results, scoring summary, and threshold gate visualisation."
-          actions={<StatusPill kind={statusKindOf(evalRun.status, 'pending')} />}
+          actions={
+            <div className="flex items-center gap-2">
+              <StatusPill kind={statusKindOf(evalRun.status, 'neutral')} label={evalRun.status} />
+              {running ? (
+                <Button size="sm" variant="outline" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
+                  {cancel.isPending ? 'Cancelling…' : 'Cancel run'}
+                </Button>
+              ) : null}
+            </div>
+          }
         />
       </div>
+
+      {running || evalRun.error || cancel.isError ? (
+        <section aria-label="Run progress" className="rounded-xl border border-border-subtle bg-surface-1 p-4 text-sm">
+          {running ? (
+            <p aria-live="polite" className="text-text-default">
+              {evalRun.total > 0 ? `${rows.length} of ${evalRun.total} cases scored` : 'Starting…'} · the run keeps going if you leave this page
+            </p>
+          ) : null}
+          {evalRun.error ? <p className="text-text-muted">Ended {evalRun.status}: {evalRun.error}</p> : null}
+          {cancel.isError ? <p role="alert" className="text-destructive">{getErrorMessage(cancel.error, 'The run could not be cancelled.')}</p> : null}
+        </section>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="rounded-xl border border-border-subtle bg-surface-1 p-5">

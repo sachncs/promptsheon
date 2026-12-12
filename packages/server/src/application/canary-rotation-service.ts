@@ -67,6 +67,12 @@ export interface CanaryRotationAudit {
 }
 
 /**
+ * Runs `work` in one database transaction: every write in it commits, or none does when it throws.
+ * The release, audit and decision stores must share the database it opens the transaction on.
+ */
+export type CanaryRotationAtomically = <T>(work: () => T) => T;
+
+/**
  * Progressive canary delivery: each rotation of a healthy canary raises its traffic share by
  * {@link CANARY_STEP_PERCENT} and promotes it once it reaches full traffic.
  *
@@ -77,6 +83,12 @@ export interface CanaryRotationAudit {
  * a promotion, or a promotion the gates refused) is recorded as a platform decision, settled with
  * its outcome. The schedule is a person's standing instruction, so rotations are not refused by
  * the organization's autonomy level.
+ *
+ * A change and its decision record commit together, in one transaction: a change whose record
+ * cannot be written is undone, so the release never serves traffic no decision accounts for, and
+ * a record never claims a change that did not happen. (Recording first and settling afterwards
+ * would still leave an unsettled record, or an unrecorded outcome, whenever the second write
+ * failed; all three stores live in the same database, so one transaction closes the gap.)
  */
 export class CanaryRotationService {
   constructor(
@@ -85,6 +97,7 @@ export class CanaryRotationService {
     private readonly promoter: CanaryPromoter,
     private readonly audit: CanaryRotationAudit,
     private readonly decisions: Pick<AutonomyGovernor, 'recordPlatform'>,
+    private readonly atomically: CanaryRotationAtomically,
   ) {}
 
   /**
@@ -108,20 +121,24 @@ export class CanaryRotationService {
     const fromPercent = release.canaryPercent;
     if (fromPercent < FULL_TRAFFIC_PERCENT) {
       const toPercent = Math.min(FULL_TRAFFIC_PERCENT, fromPercent + CANARY_STEP_PERCENT);
-      const raised = this.releases.raiseCanaryPercentInOrg(releaseId, organizationId, fromPercent, toPercent, {
-        actorId: SYSTEM_ACTOR_ID,
-        reason: `${reason}: canary traffic ${fromPercent}% to ${toPercent}%`,
+      const raised = this.atomically(() => {
+        const release = this.releases.raiseCanaryPercentInOrg(releaseId, organizationId, fromPercent, toPercent, {
+          actorId: SYSTEM_ACTOR_ID,
+          reason: `${reason}: canary traffic ${fromPercent}% to ${toPercent}%`,
+        });
+        if (!release) return false;
+        this.audit.append({
+          userId: SYSTEM_ACTOR_ID,
+          action: 'release.canary',
+          resource: 'release',
+          details: JSON.stringify({ releaseId, canaryPercent: toPercent, scheduleId }),
+          resourceKind: 'release',
+          resourceId: releaseId,
+        });
+        this.record(decided, CANARY_ROTATION_ACTIONS.raised, { fromPercent, toPercent }, { status: 'raised', canaryPercent: toPercent });
+        return true;
       });
       if (!raised) return { action: 'skipped', reason: 'release changed while it was being rotated' };
-      this.audit.append({
-        userId: SYSTEM_ACTOR_ID,
-        action: 'release.canary',
-        resource: 'release',
-        details: JSON.stringify({ releaseId, canaryPercent: toPercent, scheduleId }),
-        resourceKind: 'release',
-        resourceId: releaseId,
-      });
-      this.record(decided, CANARY_ROTATION_ACTIONS.raised, { fromPercent, toPercent }, { status: 'raised', canaryPercent: toPercent });
       if (toPercent < FULL_TRAFFIC_PERCENT) return { action: 'raised', fromPercent, toPercent };
     }
     return this.promote(decided, fromPercent);
@@ -130,13 +147,16 @@ export class CanaryRotationService {
   private promote(decided: RotationDecision, fromPercent: number): CanaryRotationOutcome {
     const { releaseId, organizationId, reason } = decided;
     try {
-      this.promoter.transition({ releaseId, organizationId, actorId: SYSTEM_ACTOR_ID, to: 'active', reason: `${reason}: canary reached full traffic` });
+      this.atomically(() => {
+        this.promoter.transition({ releaseId, organizationId, actorId: SYSTEM_ACTOR_ID, to: 'active', reason: `${reason}: canary reached full traffic` });
+        this.record(decided, CANARY_ROTATION_ACTIONS.promoted, { fromPercent }, { status: 'active' });
+      });
     } catch (error) {
       if (error instanceof ReleasePromotionConflictError) return { action: 'skipped', reason: 'release changed while it was being promoted' };
+      // The promotion and its record were rolled back together, so the failure is recorded on its own.
       this.record(decided, CANARY_ROTATION_ACTIONS.promoted, { fromPercent }, { status: 'failed', error: describeError(error) });
       throw error;
     }
-    this.record(decided, CANARY_ROTATION_ACTIONS.promoted, { fromPercent }, { status: 'active' });
     return { action: 'promoted', fromPercent };
   }
 

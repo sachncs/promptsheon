@@ -14,16 +14,21 @@ import { StatusPill, statusKindOf, type StatusKind } from '@/components/brand/st
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
+import { SuiteRunProgress } from '@/components/eval/suite-run-progress';
 
-/** What a reviewer has picked and produced to evidence one proposal. */
+/**
+ * What a reviewer has picked and produced to evidence one proposal. Runs are
+ * graded on the server; `runSuiteId` is the suite they were started on.
+ */
 interface EvidenceDraft {
   suiteId: string;
   datasetId: string;
+  runSuiteId: string;
   candidateRunId: string;
   baselineRunId: string;
 }
 
-const EMPTY_EVIDENCE: EvidenceDraft = { suiteId: '', datasetId: '', candidateRunId: '', baselineRunId: '' };
+const EMPTY_EVIDENCE: EvidenceDraft = { suiteId: '', datasetId: '', runSuiteId: '', candidateRunId: '', baselineRunId: '' };
 
 function riskLabel(risk: MutationProposal['risk']): StatusKind {
   return risk === 'critical' || risk === 'high' ? 'error' : risk === 'medium' ? 'review' : 'active';
@@ -61,8 +66,11 @@ export default function MutationProposalsPage() {
       const { suiteId, datasetId } = evidenceOf(id);
       return evalSuiteApi.execute(suiteId.trim(), { proposalId: id, subject, datasetId: datasetId.trim() });
     },
+    // The run is started, not finished: its progress shows below, and the server accepts it as evidence once it completes.
     onSuccess: (result, { id, subject }) =>
-      setEvidence(id, subject === 'candidate' ? { candidateRunId: result.data.runId } : { baselineRunId: result.data.runId }),
+      setEvidence(id, subject === 'candidate'
+        ? { runSuiteId: result.data.suiteId, candidateRunId: result.data.id }
+        : { runSuiteId: result.data.suiteId, baselineRunId: result.data.id }),
   });
   const attachEvaluation = useMutation({
     mutationFn: (id: string) => {
@@ -244,6 +252,22 @@ export default function MutationProposalsPage() {
                       <p className="font-mono text-[11px] text-text-subtle sm:col-span-2">
                         candidate run {evidence.candidateRunId || '—'} · source run {evidence.baselineRunId || '—'}
                       </p>
+                      {evidence.candidateRunId ? (
+                        <div className="sm:col-span-2">
+                          <SuiteRunProgress suiteId={evidence.runSuiteId} runId={evidence.candidateRunId} label={`Candidate run for ${proposal.id}`} />
+                        </div>
+                      ) : null}
+                      {evidence.baselineRunId ? (
+                        <div className="sm:col-span-2">
+                          <SuiteRunProgress suiteId={evidence.runSuiteId} runId={evidence.baselineRunId} label={`Source run for ${proposal.id}`} />
+                        </div>
+                      ) : null}
+                      {evidence.runSuiteId ? (
+                        <p className="text-xs text-text-muted sm:col-span-2">
+                          The runs keep going if you leave; find them again under the{' '}
+                          <Link className="text-brand hover:underline" href={`/app/eval/suites/${evidence.runSuiteId}`}>suite&apos;s run history</Link>.
+                        </p>
+                      ) : null}
                     </div>
                   ) : null}
                   {(validate.isError || decide.isError || promote.isError || attachEvaluation.isError || executeSide.isError) && (

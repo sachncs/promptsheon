@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { assessJudgeCalibration, passAtK, passHatK, usesModelJudge, type CalibrationPair, type CalibrationStatus, type EvalSuite, type EvalSuiteVersion, type GraderSpec, type SuiteRunSubject } from '@promptsheon/shared';
+import { assessJudgeCalibration, passAtK, passHatK, usesModelJudge, type CalibrationPair, type CalibrationStatus, type EvalSuite, type EvalSuiteRun, type EvalSuiteRunStatus, type EvalSuiteVersion, type GraderSpec, type SuiteRunSubject } from '@promptsheon/shared';
 import type { ToolCallRecord } from '../evaluation/evaluators.js';
+import { BackgroundEvalRuns, cancelReason, mayCancel, EVAL_RUN_STOPPED_ERROR, EvalRunCancelForbiddenError, stoppedByShutdown, type EvalRunCanceller } from './background-eval-runs.js';
 
 /** A single externally supplied trial evaluated by a suite. */
 export interface EvalTrial {
@@ -12,6 +13,12 @@ export interface EvalTrial {
   referenceTranscript?: string;
 }
 
+/**
+ * A trial a suite run grades: given outright, or produced when the run
+ * reaches it (by executing a case), stopping when `signal` aborts.
+ */
+export type TrialSource = EvalTrial | ((signal: AbortSignal) => Promise<EvalTrial>);
+
 /** Input accepted by a suite run. */
 export interface EvalSuiteRunInput {
   suiteVersionId?: string;
@@ -20,13 +27,15 @@ export interface EvalSuiteRunInput {
   /** Trials drawn per pass@k and pass^k estimate; at most the number of trials. */
   k?: number;
   /** The trials to grade; a run grades only what it is given. */
-  trials: EvalTrial[];
+  trials: readonly TrialSource[];
   /**
    * The manifest the product executed to produce `trials`. Set only by the
    * product's own executor, never from a request, so a run with a subject is
    * evidence about that manifest.
    */
   subject?: SuiteRunSubject;
+  /** The member who starts the run; only they or an admin may cancel it. Absent for the platform's own. */
+  startedBy?: string;
 }
 
 
@@ -78,9 +87,13 @@ export interface JudgeCalibrationSource {
   labelledTrialsInOrg(suiteId: string, organizationId: string): CalibrationPair[];
 }
 
-/** Durable persistence port for suite runs and per-trial grader results. */
+/**
+ * Durable persistence port for suite runs and per-trial grader results. Each
+ * way a run ends applies only to a run still running and reports whether it
+ * did, so a cancel and the run's own end never overwrite each other.
+ */
 export interface EvalSuiteRunStore {
-  createRun(input: { id: string; suiteId: string; suiteVersionId: string; n: number; k: number; startedAt: string; subject?: SuiteRunSubject }): void;
+  createRun(input: { id: string; suiteId: string; suiteVersionId: string; n: number; k: number; startedAt: string; subject?: SuiteRunSubject; startedBy?: string | null }): void;
   addTrialResult(input: {
     runId: string;
     seq: number;
@@ -90,33 +103,51 @@ export interface EvalSuiteRunStore {
     trial: Record<string, unknown>;
     graderResult: Record<string, unknown>;
   }): void;
-  finishRun(input: { id: string; passAtK: number; passHatK: number; rawScore: number; passed: boolean; borderlineCount: number; finishedAt: string }): void;
-  failRun(id: string, error: string, finishedAt?: string): void;
+  finishRun(input: { id: string; passAtK: number; passHatK: number; rawScore: number; passed: boolean; borderlineCount: number; finishedAt: string }): boolean;
+  failRun(id: string, error: string): boolean;
+  cancelRun(id: string, reason: string): boolean;
+  interruptRun(id: string, error: string): boolean;
+  /** Refreshes the run's heartbeat; false once it no longer runs. */
+  heartbeatRun(id: string): boolean;
+  findRunInOrg(id: string, organizationId: string): EvalSuiteRun | null;
+}
+
+
+/** A graded suite run: its scores and each trial's grader result. */
+export interface EvalSuiteRunOutcome {
+  runId: string;
+  suiteId: string;
+  suiteVersionId: string;
+  passThreshold: number;
+  passAtK: number;
+  passHatK: number;
+  rawScore: number;
+  passed: boolean;
+  borderlineCount: number;
+  gradedAt: string;
+  results: Array<{ trial: EvalTrial; result: GraderResult }>;
 }
 
 /**
- * Outcome of running a suite: `suite-not-found`, `version-not-found`, or `success` carrying the run
- * id and its results.
+ * How a started suite run ended: `success` with its outcome, `failed` when a
+ * trial could not be produced or graded, or `stopped` when it was cancelled
+ * or its server stopped, with the status recorded.
  */
-export type EvalSuiteRunResult =
-  | { kind: 'suite-not-found' }
-  | { kind: 'version-not-found' }
-  | {
-      kind: 'success';
-      value: {
-        runId: string;
-        suiteId: string;
-        suiteVersionId: string;
-        passThreshold: number;
-        passAtK: number;
-        passHatK: number;
-        rawScore: number;
-        passed: boolean;
-        borderlineCount: number;
-        gradedAt: string;
-        results: Array<{ trial: EvalTrial; result: GraderResult }>;
-      };
-    };
+export type EvalSuiteRunEnd =
+  | { kind: 'success'; value: EvalSuiteRunOutcome }
+  | { kind: 'failed'; runId: string; error: string }
+  | { kind: 'stopped'; runId: string; status: EvalSuiteRunStatus };
+
+/** Why a suite run could not start. */
+export type EvalSuiteRunRefusal = { kind: 'suite-not-found' } | { kind: 'version-not-found' };
+
+/** A suite run started in the background, or why it did not start. `done` never rejects. */
+export type EvalSuiteRunStart =
+  | EvalSuiteRunRefusal
+  | { kind: 'started'; runId: string; done: Promise<EvalSuiteRunEnd> };
+
+/** Outcome of running a suite to its end, or why it did not start. */
+export type EvalSuiteRunResult = EvalSuiteRunRefusal | EvalSuiteRunEnd;
 
 /**
  * Result of the evaluation gate over a set of suites: overall pass, aggregate score, any
@@ -159,7 +190,16 @@ function serializeGraderResult(result: GraderResult): Record<string, unknown> {
   };
 }
 
-/** Coordinates suite version selection, grading, scoring, and review routing. */
+/** The key a suite run works under in {@link BackgroundEvalRuns}. */
+function suiteRunKey(runId: string): string {
+  return `suite-run:${runId}`;
+}
+
+/**
+ * Coordinates suite version selection, grading, scoring, and review routing.
+ * Runs grade in the background (`background`), recorded trial by trial, so
+ * a run outlives the request that started it and can be cancelled.
+ */
 export class EvalSuiteService {
   constructor(
     private readonly store: EvalSuiteStore,
@@ -167,6 +207,7 @@ export class EvalSuiteService {
     private readonly reviews: HumanReviewQueue,
     private readonly runStore?: EvalSuiteRunStore,
     private readonly calibration?: JudgeCalibrationSource,
+    private readonly background: BackgroundEvalRuns = new BackgroundEvalRuns(),
   ) {}
 
   /**
@@ -178,11 +219,22 @@ export class EvalSuiteService {
     return assessJudgeCalibration(this.calibration?.labelledTrialsInOrg(suiteId, organizationId) ?? []).status;
   }
 
-  async run(
-    suiteId: string,
-    organizationId: string,
-    input: EvalSuiteRunInput,
-  ): Promise<EvalSuiteRunResult> {
+  /** Runs the suite and waits for its end; see {@link start}. */
+  async run(suiteId: string, organizationId: string, input: EvalSuiteRunInput): Promise<EvalSuiteRunResult> {
+    const started = this.start(suiteId, organizationId, input);
+    return started.kind === 'started' ? started.done : started;
+  }
+
+  /**
+   * Records a run of the suite's chosen version (its current one by default)
+   * and grades its trials in the background, one at a time, saving each as it
+   * is graded so the run's progress can be read. Borderline trials are queued
+   * for review once the run completes.
+   *
+   * @throws EvalRunCapacityError when the organization has too many runs working.
+   * @throws EvalRunsStoppingError while the server shuts down.
+   */
+  start(suiteId: string, organizationId: string, input: EvalSuiteRunInput): EvalSuiteRunStart {
     const suite = this.store.findByIdInOrg(suiteId, organizationId);
     if (!suite) return { kind: 'suite-not-found' };
 
@@ -191,12 +243,12 @@ export class EvalSuiteService {
       : this.store.findVersionInOrg(suiteId, suite.currentVersion, organizationId);
     if (!version) return { kind: 'version-not-found' };
 
-    const trials = input.trials;
-    // The estimates are over the trials actually graded, never a caller-claimed count.
-    const n = trials.length;
-    const k = input.k ?? 1;
-    const runner = this.graders.create(version.graderConfig, organizationId);
     const runId = `run-${randomUUID()}`;
+    const key = suiteRunKey(runId);
+    this.background.admit(key, organizationId);
+    // The estimates are over the trials actually graded, never a caller-claimed count.
+    const n = input.trials.length;
+    const k = input.k ?? 1;
     this.runStore?.createRun({
       id: runId,
       suiteId: suite.id,
@@ -205,36 +257,76 @@ export class EvalSuiteService {
       k,
       startedAt: new Date().toISOString(),
       ...(input.subject ? { subject: input.subject } : {}),
+      startedBy: input.startedBy ?? null,
     });
-    let results: Array<{ trial: EvalTrial; result: GraderResult }>;
+    const done = this.background.launch({
+      key,
+      organizationId,
+      heartbeat: () => this.runStore?.heartbeatRun(runId) ?? true,
+      work: (signal) => this.grade({ runId, suite, version, organizationId, trials: input.trials, n, k }, signal),
+    });
+    return { kind: 'started', runId, done };
+  }
+
+  /**
+   * Cancels the organization's suite run, for the member who started it or
+   * an admin: it ends `cancelled` now, and stops at its next trial on
+   * whichever server grades it. A run already ended is returned as it is;
+   * null when the organization has no such run.
+   *
+   * @throws EvalRunCancelForbiddenError when `canceller` may not cancel it.
+   */
+  cancel(organizationId: string, runId: string, canceller: EvalRunCanceller): EvalSuiteRun | null {
+    const run = this.runStore?.findRunInOrg(runId, organizationId) ?? null;
+    if (!run || run.status !== 'running') return run;
+    if (!mayCancel(canceller, run.startedBy)) throw new EvalRunCancelForbiddenError(runId);
+    this.runStore?.cancelRun(runId, cancelReason(canceller));
+    this.background.abort(suiteRunKey(runId));
+    return this.runStore?.findRunInOrg(runId, organizationId) ?? null;
+  }
+
+  private async grade(
+    run: { runId: string; suite: EvalSuite; version: EvalSuiteVersion; organizationId: string; trials: readonly TrialSource[]; n: number; k: number },
+    signal: AbortSignal,
+  ): Promise<EvalSuiteRunEnd> {
+    const { runId, suite, version } = run;
+    const runner = this.graders.create(version.graderConfig, run.organizationId);
+    const results: Array<{ trial: EvalTrial; result: GraderResult }> = [];
     try {
       // Trials are graded one at a time so a suite's judge calls do not burst the provider.
-      results = [];
-      for (const trial of trials) results.push({ trial, result: await runner.run(trial) });
+      for (const [seq, source] of run.trials.entries()) {
+        signal.throwIfAborted();
+        const trial = typeof source === 'function' ? await source(signal) : source;
+        signal.throwIfAborted();
+        const result = await runner.run(trial);
+        // A trial graded after the run was stopped is not recorded: the run ended before it.
+        signal.throwIfAborted();
+        results.push({ trial, result });
+        this.runStore?.addTrialResult({
+          runId,
+          seq,
+          caseId: trial.caseId,
+          passed: result.passed,
+          weightedScore: result.weightedScore,
+          trial: serializeTrial(trial),
+          graderResult: serializeGraderResult(result),
+        });
+      }
     } catch (error) {
-      this.runStore?.failRun(runId, error instanceof Error ? error.message : 'grader failed');
-      throw error;
+      if (signal.aborted) return this.stopped(run.organizationId, runId, signal);
+      const message = error instanceof Error ? error.message : 'grader failed';
+      this.runStore?.failRun(runId, message);
+      return { kind: 'failed', runId, error: message };
     }
     const successes = results.filter(({ result }) => result.passed).length;
     const rawScore = results.reduce((total, { result }) => total + result.weightedScore, 0) / Math.max(1, results.length);
     const borderline = results.filter(
       ({ result }) => Math.abs(result.weightedScore - version.passThreshold) <= version.borderlineBand && !result.passed,
     );
-    results.forEach(({ trial, result }, seq) => {
-      this.runStore?.addTrialResult({
-        runId,
-        seq,
-        caseId: trial.caseId,
-        passed: result.passed,
-        weightedScore: result.weightedScore,
-        trial: serializeTrial(trial),
-        graderResult: serializeGraderResult(result),
-      });
-    });
-    const passAtKValue = passAtK(n, k, successes);
-    const passHatKValue = passHatK(n, k, successes);
+    const passAtKValue = passAtK(run.n, run.k, successes);
+    const passHatKValue = passHatK(run.n, run.k, successes);
     const passed = suitePasses(results.map(({ result }) => result), version.passThreshold);
-    this.runStore?.finishRun({
+    const finished = this.runStore?.finishRun({
       id: runId,
       passAtK: passAtKValue,
       passHatK: passHatKValue,
@@ -242,7 +334,9 @@ export class EvalSuiteService {
       passed,
       borderlineCount: borderline.length,
       finishedAt: new Date().toISOString(),
-    });
+    }) ?? true;
+    // Cancelled between its last trial and its end: the cancel stands.
+    if (!finished) return this.stopped(run.organizationId, runId, signal);
     for (const { trial, result } of results) {
       if (Math.abs(result.weightedScore - version.passThreshold) <= version.borderlineBand) {
         this.reviews.enqueue(trial.caseId, suite.id, runId);
@@ -265,6 +359,13 @@ export class EvalSuiteService {
         results,
       },
     };
+  }
+
+  /** Records why a run stopped short, unless someone already ended it, and reports its end. */
+  private stopped(organizationId: string, runId: string, signal: AbortSignal): EvalSuiteRunEnd {
+    if (stoppedByShutdown(signal)) this.runStore?.interruptRun(runId, EVAL_RUN_STOPPED_ERROR);
+    const status = this.runStore?.findRunInOrg(runId, organizationId)?.status;
+    return { kind: 'stopped', runId, status: status ?? (stoppedByShutdown(signal) ? 'interrupted' : 'cancelled') };
   }
 
   /**

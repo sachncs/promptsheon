@@ -1,5 +1,5 @@
 import type { RubricGrader } from '../evaluation/rubric-judge.js';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   assessJudgeCalibration,
@@ -15,16 +15,14 @@ import {
   type EvalSuiteRepo,
   type HumanReviewRepo,
 } from '../repos/eval-suite.js';
-import type { EvalSuiteRunStore, EvalSuiteService } from '../application/eval-suite-service.js';
+import type { EvalSuiteRunEnd, EvalSuiteRunStore, EvalSuiteService } from '../application/eval-suite-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
-import { requireOrganizationId, requireRole } from '../middleware/org-context.js';
-import { MAX_EXECUTED_CASES, type SubjectRunResult, type SuiteSubjectRunner } from '../application/suite-subject-runner.js';
+import { actingMemberId, requireOrganizationId, requireRole } from '../middleware/org-context.js';
+import { MAX_EXECUTED_CASES, type SubjectRunStart, type SuiteSubjectRunner } from '../application/suite-subject-runner.js';
+import { prefersRespondAsync } from './prefer.js';
+import { sendEvalRunError } from './eval-run-errors.js';
 
-/** The member acting: the organization member the request resolved, else the authenticated user. */
-function actorOf(request: FastifyRequest): string {
-  return request.orgContext?.userId ?? request.userId ?? 'system';
-}
 
 /** Body of `POST /api/eval-suites`; exported for its input tests. */
 export const CreateSuiteSchema = z.object({
@@ -225,7 +223,7 @@ const RunParamsSchema = z.object({ id: z.string().min(1).max(200), runId: z.stri
 /** Members who may spend on executing agents for evidence. */
 const EXECUTORS = requireRole(['admin', 'editor']);
 
-const SUBJECT_RUN_ERRORS: Record<Exclude<SubjectRunResult['kind'], 'success'>, { status: number; code: string; message: string }> = {
+const SUBJECT_RUN_ERRORS: Record<Exclude<SubjectRunStart['kind'], 'started'>, { status: number; code: string; message: string }> = {
   'suite-not-found': { status: 404, code: 'NOT_FOUND', message: 'suite not found' },
   'version-not-found': { status: 404, code: 'NOT_VERSION', message: 'suite has no versioned graders' },
   'proposal-not-found': { status: 404, code: 'PROPOSAL_NOT_FOUND', message: 'mutation proposal not found' },
@@ -278,7 +276,7 @@ export function registerEvalSuiteRoutes(
       description: parsed.data.description ?? null,
       passThreshold: parsed.data.passThreshold ?? 0.92,
       borderlineBand: parsed.data.borderlineBand ?? 0.05,
-      createdBy: actorOf(request),
+      createdBy: actingMemberId(request),
       initialGraders: initial,
       notes: parsed.data.notes ?? null,
     };
@@ -308,7 +306,8 @@ export function registerEvalSuiteRoutes(
   registerRouteDoc({ method: 'get', path: '/api/eval-suites/:id/runs', summary: 'List durable runs for an evaluation suite', tags: ['evals'] });
 
   app.get('/api/eval-suites/:id/runs/:runId', async (request, reply) => {
-    const parsed = parseParams(reply, z.object({ id: z.string().min(1).max(200), runId: z.string().uuid() }), request.params);
+    // Run ids are `run-<uuid>`, so they are read as the run routes' other ids are.
+    const parsed = parseParams(reply, RunParamsSchema, request.params);
     if (!parsed.ok) return;
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
@@ -337,6 +336,32 @@ export function registerEvalSuiteRoutes(
     tags: ['evals'],
   });
 
+  /**
+   * Answers a started suite run: at once with the run (202) when the caller
+   * prefers `respond-async`, else once it ends, with its outcome (201). A
+   * caller that stops waiting leaves the run going; it reads it later.
+   */
+  const sendStarted = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    suiteId: string,
+    organizationId: string,
+    started: { runId: string; done: Promise<EvalSuiteRunEnd> },
+  ): Promise<FastifyReply> => {
+    if (prefersRespondAsync(request)) {
+      // The run is recorded before it is launched, so it is there to read.
+      return reply.code(202).header('location', `/api/eval-suites/${suiteId}/runs/${started.runId}`)
+        .send({ run: deps.suiteRepo.findRunInOrg(started.runId, organizationId) });
+    }
+    const ended = await started.done;
+    if (ended.kind === 'success') return reply.code(201).send(ended.value);
+    if (ended.kind === 'stopped') {
+      return reply.code(409).send({ error: { code: 'EVAL_RUN_STOPPED', message: `the suite run ended ${ended.status}`, runId: ended.runId } });
+    }
+    request.log.error({ runId: ended.runId, error: ended.error }, 'suite run failed');
+    return reply.code(500).send({ error: { code: 'EVAL_RUN_FAILED', message: ended.error, runId: ended.runId } });
+  };
+
   app.post('/api/eval-suites/:id/run', async (request, reply) => {
     const parsedParams = parseParams(reply, SuiteIdParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -345,14 +370,30 @@ export function registerEvalSuiteRoutes(
     if (!parsed.ok) return;
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
-    const result = await deps.suiteExecution?.run(id, organizationId, parsed.data);
-    if (!result || result.kind === 'suite-not-found') {
+    if (!deps.suiteExecution) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
+    let started;
+    try {
+      started = deps.suiteExecution.start(id, organizationId, { ...parsed.data, startedBy: actingMemberId(request) });
+    } catch (error) {
+      const sent = sendEvalRunError(reply, error);
+      if (sent) return sent;
+      throw error;
+    }
+    if (started.kind === 'suite-not-found') {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
     }
-    if (result.kind === 'version-not-found') {
+    if (started.kind === 'version-not-found') {
       return reply.code(404).send({ error: { code: 'NOT_VERSION', message: 'suite has no versioned graders' } });
     }
-    return reply.code(201).send(result.value);
+    return sendStarted(request, reply, id, organizationId, started);
+  });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/eval-suites/:id/run',
+    summary: 'Grade supplied trials with the suite in the background; answers with the graded run (201) when it ends, or at once with the run (202) under Prefer: respond-async',
+    tags: ['evals'],
+    params: SuiteIdParamsSchema,
+    body: RunSuiteSchema,
   });
 
   app.post('/api/eval-suites/:id/execute', { preHandler: EXECUTORS }, async (request, reply) => {
@@ -366,17 +407,59 @@ export function registerEvalSuiteRoutes(
       return reply.code(503).send({ error: { code: 'EXECUTION_UNAVAILABLE', message: 'executed suite runs are not configured' } });
     }
     const { proposalId, subject, datasetId, suiteVersionId, k } = parsed.data;
-    const result = await deps.subjectRunner.run({
-      suiteId: parsedParams.data.id,
-      proposalId,
-      subject,
-      datasetId,
-      ...(suiteVersionId ? { suiteVersionId } : {}),
-      ...(k !== undefined ? { k } : {}),
-    }, organizationId);
-    if (result.kind === 'success') return reply.code(201).send(result.value);
-    const error = SUBJECT_RUN_ERRORS[result.kind];
+    let started;
+    try {
+      started = await deps.subjectRunner.start({
+        suiteId: parsedParams.data.id,
+        proposalId,
+        subject,
+        datasetId,
+        startedBy: actingMemberId(request),
+        ...(suiteVersionId ? { suiteVersionId } : {}),
+        ...(k !== undefined ? { k } : {}),
+      }, organizationId);
+    } catch (error) {
+      const sent = sendEvalRunError(reply, error);
+      if (sent) return sent;
+      throw error;
+    }
+    if (started.kind === 'started') return sendStarted(request, reply, parsedParams.data.id, organizationId, started);
+    const error = SUBJECT_RUN_ERRORS[started.kind];
     return reply.code(error.status).send({ error: { code: error.code, message: error.message } });
+  });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/eval-suites/:id/execute',
+    summary: 'Execute one side of a mutation proposal on a dataset\'s cases and grade the traces with the suite, in the background; answers like POST /api/eval-suites/:id/run',
+    tags: ['evals'],
+    params: SuiteIdParamsSchema,
+    body: ExecuteSuiteSchema,
+  });
+
+  app.post('/api/eval-suites/:id/runs/:runId/cancel', async (request, reply) => {
+    const parsedParams = parseParams(reply, RunParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const existing = deps.suiteRepo.findRunInOrg(parsedParams.data.runId, organizationId);
+    if (!existing || existing.suiteId !== parsedParams.data.id || !deps.suiteExecution) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite run not found' } });
+    }
+    try {
+      const run = deps.suiteExecution.cancel(organizationId, existing.id, { userId: actingMemberId(request), admin: request.orgContext?.role === 'admin' });
+      return reply.send({ run });
+    } catch (error) {
+      const sent = sendEvalRunError(reply, error);
+      if (sent) return sent;
+      throw error;
+    }
+  });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/eval-suites/:id/runs/:runId/cancel',
+    summary: 'Cancel a suite run that has not ended, stopping its spending; for the member who started it or an admin. A run already ended is returned as it is',
+    tags: ['evals'],
+    params: RunParamsSchema,
   });
 
   /**
@@ -419,7 +502,7 @@ export function registerEvalSuiteRoutes(
     if (!parsed.ok) return;
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
-    const review = deps.humanReviewRepo.decideInOrg(id, organizationId, actorOf(request), parsed.data.decision, parsed.data.notes ?? null);
+    const review = deps.humanReviewRepo.decideInOrg(id, organizationId, actingMemberId(request), parsed.data.decision, parsed.data.notes ?? null);
     if (!review) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'review not found' } });
     return reply.send(review);
   });

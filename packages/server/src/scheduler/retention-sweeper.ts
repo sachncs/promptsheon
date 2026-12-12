@@ -1,8 +1,13 @@
 import type Database from 'better-sqlite3';
+import type { AutonomyGovernor } from '../application/autonomy-governor.js';
 import type { EvidenceRepo } from '../repos/evidence.js';
 import { SQL_NOW } from '../repos/sql-time.js';
 
 const DEFAULT_RETENTION_DAYS = 90;
+/** Who a scheduled sweep's decision records name. */
+export const RETENTION_SWEEPER_ACTOR = 'retention-sweeper';
+/** Action of the decision a scheduled sweep records for each organization it deleted rows of. */
+export const RETENTION_SWEPT_ACTION = 'retention.swept';
 
 interface SweepResult {
   table: string;
@@ -35,6 +40,13 @@ interface AuditAppender {
  * (`org.retention.days.<orgId>`). Falling back to the
  * DEFAULT_RETENTION_DAYS keeps the sweep safe for orgs that
  * haven't pinned a value.
+ *
+ * A scheduled sweep deletes with no person in the loop, so the
+ * rows it deletes for each organization are recorded as one
+ * settled platform decision, in the same transaction as the
+ * deletions: if the record cannot be written, nothing is deleted.
+ * Retention is the organization's own policy, so the autonomy
+ * level and caps never refuse it.
  */
 export class RetentionSweeper {
   private interval: ReturnType<typeof setInterval> | null = null;
@@ -46,6 +58,8 @@ export class RetentionSweeper {
     private readonly evidence?: EvidenceRepo,
     /** Told when a scheduled sweep fails; the next period tries again. */
     private readonly logger?: { error(data: Record<string, unknown>, message: string): void },
+    /** Records what scheduled sweeps delete; must write to `db` so a record and its deletions commit together. */
+    private readonly decisions?: Pick<AutonomyGovernor, 'recordScheduled'>,
   ) {}
 
   /** Sweeps now and then every `periodMs` until {@link stop}. A failed sweep never throws out of the timer. */
@@ -61,7 +75,7 @@ export class RetentionSweeper {
    */
   private sweepAndLogFailure(): void {
     try {
-      this.sweepOnce();
+      this.sweepScheduled();
     } catch (error) {
       this.logger?.error({ err: error }, 'retention sweep failed; retrying at the next period');
     }
@@ -90,12 +104,30 @@ export class RetentionSweeper {
       .run(`org.retention.days.${orgId}`, String(days));
   }
 
+  /**
+   * Sweeps one organization (or every one) on a person's request; the caller
+   * accounts for who asked. Records no decision.
+   */
   sweepOnce(orgId?: string, retentionClass?: string): SweepResult[] {
+    return this.sweep(orgId, retentionClass, false);
+  }
+
+  /**
+   * The sweep {@link start} runs each period: every organization, each one's
+   * deletions recorded as a settled platform decision when it has any.
+   */
+  sweepScheduled(): SweepResult[] {
+    return this.sweep(undefined, undefined, true);
+  }
+
+  private sweep(orgId: string | undefined, retentionClass: string | undefined, recordDecisions: boolean): SweepResult[] {
     const out: SweepResult[] = [];
     const organizations = orgId ? [orgId] : this.organizationIds();
     this.db.transaction(() => {
       for (const currentOrgId of organizations) {
-        const cutoff = new Date(this.clock().getTime() - this.retentionDaysFor(currentOrgId) * 86_400_000).toISOString();
+        const swept: SweepResult[] = [];
+        const retentionDays = this.retentionDaysFor(currentOrgId);
+        const cutoff = new Date(this.clock().getTime() - retentionDays * 86_400_000).toISOString();
         const evalResults = this.db
           .prepare(
             `DELETE FROM eval_results
@@ -111,7 +143,7 @@ export class RetentionSweeper {
           )
           .run(cutoff, currentOrgId);
         if (evalResults.changes > 0) {
-          out.push({ table: 'eval_results', deletedRows: evalResults.changes, cutoff });
+          swept.push({ table: 'eval_results', deletedRows: evalResults.changes, cutoff });
         }
 
         const reviews = this.db
@@ -129,13 +161,15 @@ export class RetentionSweeper {
           )
           .run(cutoff, currentOrgId);
         if (reviews.changes > 0) {
-          out.push({ table: 'human_review_queue', deletedRows: reviews.changes, cutoff });
+          swept.push({ table: 'human_review_queue', deletedRows: reviews.changes, cutoff });
         }
 
         const evidenceRows = this.evidence?.deleteBefore(currentOrgId, cutoff, retentionClass);
         if (evidenceRows && evidenceRows > 0) {
-          out.push({ table: 'evidence_records', deletedRows: evidenceRows, cutoff });
+          swept.push({ table: 'evidence_records', deletedRows: evidenceRows, cutoff });
         }
+        if (recordDecisions && swept.length > 0) this.recordSweep(currentOrgId, retentionDays, cutoff, swept);
+        out.push(...swept);
       }
     })();
     if (out.length > 0) {
@@ -149,6 +183,22 @@ export class RetentionSweeper {
       });
     }
     return out;
+  }
+
+  /** The deletions have run in the open transaction, so the decision carries its outcome from the start. */
+  private recordSweep(organizationId: string, retentionDays: number, cutoff: string, swept: SweepResult[]): void {
+    this.decisions?.recordScheduled(organizationId, {
+      actorId: RETENTION_SWEEPER_ACTOR,
+      action: RETENTION_SWEPT_ACTION,
+      subjectKind: 'organization',
+      subjectId: organizationId,
+      reason: `rows older than the organization's retention of ${retentionDays} days`,
+      evidence: {
+        retentionDays,
+        cutoff,
+        outcome: { status: 'deleted', swept: swept.map(({ table, deletedRows }) => ({ table, deletedRows })) },
+      },
+    });
   }
 
   private organizationIds(): string[] {

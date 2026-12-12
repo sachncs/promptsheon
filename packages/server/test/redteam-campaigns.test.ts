@@ -10,7 +10,8 @@ import type { AttackOutcome, RedTeamHarness, RedTeamMode, RedTeamTarget } from '
 import { buildRepos, type Repos } from '../src/repos/factory.js';
 import { registerInboxRoutes } from '../src/routes/inbox.js';
 import { registerRedTeamRoutes } from '../src/routes/red-team.js';
-import { buildRedTeamScheduleHandler } from '../src/scheduler/release-schedules.js';
+import { buildRedTeamScheduleHandler, SCHEDULED_SPEND_ACTIONS } from '../src/scheduler/release-schedules.js';
+import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
 import { ATTACKER_SOURCE } from '../src/agents/redteam/attacker.js';
 import { buildTestDb } from './helpers/db.js';
 import { claudeNode, withTool } from './helpers/executor-harness.js';
@@ -224,24 +225,37 @@ describe('red-team campaigns', () => {
     expect(repos.redTeam.deleteAttack(ORG, 'bench-1')).toBe(true);
   });
 
-  it('a red-team schedule runs a campaign against its release, and skips one already running', async () => {
+  it('a red-team schedule runs a campaign against its release, and skips one already running, recording each as a settled decision', async () => {
     const release = repos.release.createInOrg({ capabilityId: CAPABILITY, capabilityVersion: 1, capabilityVersionId: versionId, manifest: MANIFEST, environment: 'dev' }, ORG);
     if (!release) throw new Error('release not created');
     const schedule: Schedule = { id: 's1', workspaceId: `ws-${ORG}`, releaseId: release.id, kind: 'red-team', cron: '0 * * * *', enabled: true, lastRunAt: null, nextRunAt: null, createdAt: '' } as unknown as Schedule;
+    const decisions = new AutonomyGovernor({ store: repos.decisions, audit: new AuditChain(db) });
+    const scheduled = (redTeam: RedTeamService) =>
+      buildRedTeamScheduleHandler({ workspaces: repos.workspace, releases: repos.release, redTeam, campaigns: repos.redTeam, decisions, logger: quietLogger });
+    // Ordered as written, since two decisions can share a millisecond.
+    const recorded = () => db.prepare("SELECT id FROM decision_records WHERE organization_id = ? AND subject_id = ? ORDER BY rowid").pluck().all(ORG, release.id)
+      .map((id) => repos.decisions.find(ORG, String(id)));
+
     const { redTeam } = service(oneGetsThrough);
-    const handler = buildRedTeamScheduleHandler({ workspaces: repos.workspace, releases: repos.release, redTeam, logger: quietLogger });
-    await handler(schedule);
+    await scheduled(redTeam)(schedule);
     const [campaign] = repos.redTeam.campaigns(ORG, { limit: 5 });
     expect(campaign).toMatchObject({ trigger: 'schedule', releaseId: release.id, withBaseline: false, status: 'completed' });
+    expect(recorded()).toEqual([expect.objectContaining({
+      actorKind: 'platform', actorId: 'schedule:s1', action: SCHEDULED_SPEND_ACTIONS.redTeam, subjectKind: 'release',
+      costUsd: campaign!.costUsd, evidence: { scheduleId: 's1', outcome: { status: 'completed', campaignId: campaign!.id } },
+    })]);
+    expect(campaign!.costUsd).toBeCloseTo(BUILT_IN_ATTACKS.length * 0.001);
 
     const { script, release: open } = gate();
     const blocked = service(script).redTeam;
     const running = start(blocked);
-    const skipping = buildRedTeamScheduleHandler({ workspaces: repos.workspace, releases: repos.release, redTeam: blocked, logger: quietLogger });
-    await skipping(schedule);
+    await scheduled(blocked)(schedule);
     open();
     await blocked.settled(running.id);
     expect(repos.redTeam.campaigns(ORG, { limit: 5 })).toHaveLength(2);
+    expect(recorded()[1]).toMatchObject({ costUsd: 0, evidence: { scheduleId: 's1', outcome: { status: 'skipped', reason: expect.any(String) } } });
+    // Scheduled work is a person's standing instruction: it never feeds the autonomy backoff.
+    expect(repos.decisions.settings(ORG)).toMatchObject({ consecutiveFailures: 0, backoffUntil: null });
   });
 
   it('a release becoming a candidate starts a campaign; other moves do not', () => {

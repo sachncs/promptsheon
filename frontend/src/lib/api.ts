@@ -265,7 +265,8 @@ export interface EvalSuiteRun {
   rawScore: number;
   passed: boolean;
   borderlineCount: number;
-  status: 'running' | 'completed' | 'failed';
+  /** `cancelled`: a person stopped it; `interrupted`: its server stopped. */
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
   startedAt: string;
   finishedAt: string | null;
   error: string | null;
@@ -273,20 +274,10 @@ export interface EvalSuiteRun {
   subjectHash: string | null;
   /** Dataset whose cases the subject ran on, or null with no subject. */
   datasetId: string | null;
-}
-
-/** The graded outcome of a suite run as the run endpoints return it. */
-export interface EvalSuiteRunOutcome {
-  runId: string;
-  suiteId: string;
-  suiteVersionId: string;
-  passThreshold: number;
-  passAtK: number;
-  passHatK: number;
-  rawScore: number;
-  passed: boolean;
-  borderlineCount: number;
-  gradedAt: string;
+  /** The member who started the run; only they or an admin may cancel it. */
+  startedBy: string | null;
+  /** Trials graded so far, out of `n`. */
+  completedTrials: number;
 }
 
 export interface MutationProposal {
@@ -319,7 +310,8 @@ export interface MutationProposal {
   promotedAt: string | null;
 }
 
-export type EvalRunStatus = 'running' | 'passed' | 'failed' | 'error';
+/** `cancelled` (a person stopped it) and `interrupted` (its server stopped) measured nothing. */
+export type EvalRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'cancelled' | 'interrupted';
 
 export interface EvalRun {
   id: string;
@@ -335,6 +327,10 @@ export interface EvalRun {
   status: EvalRunStatus;
   startedAt: string;
   finishedAt: string | null;
+  /** The member who started the run; only they or an admin may cancel it. */
+  startedBy: string | null;
+  /** Why the run ended without a score, when it did. */
+  error: string | null;
 }
 
 export interface EvalResult {
@@ -685,26 +681,18 @@ const EvalSuiteRunSchema = z.object({
   rawScore: z.number().min(0).max(1),
   passed: z.boolean(),
   borderlineCount: z.number().int().nonnegative(),
-  status: z.enum(['running', 'completed', 'failed']),
+  status: z.enum(['running', 'completed', 'failed', 'cancelled', 'interrupted']),
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
   error: z.string().nullable(),
   subjectHash: z.string().nullable(),
   datasetId: z.string().nullable(),
+  startedBy: z.string().nullable(),
+  completedTrials: z.number().int().nonnegative(),
 });
 
-const EvalSuiteRunOutcomeSchema = z.object({
-  runId: z.string(),
-  suiteId: z.string(),
-  suiteVersionId: z.string(),
-  passThreshold: z.number().min(0).max(1),
-  passAtK: z.number().min(0).max(1),
-  passHatK: z.number().min(0).max(1),
-  rawScore: z.number().min(0).max(1),
-  passed: z.boolean(),
-  borderlineCount: z.number().int().nonnegative(),
-  gradedAt: z.string(),
-});
+/** A suite run as the start and cancel routes answer it. */
+const EvalSuiteRunEnvelopeSchema = z.object({ run: EvalSuiteRunSchema });
 
 const EvalSuiteTrialResultSchema = z.object({
   id: z.string(),
@@ -788,10 +776,15 @@ const EvalRunSchema = z.object({
   passed: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
-  status: z.enum(['running', 'passed', 'failed', 'error']),
+  status: z.enum(['running', 'passed', 'failed', 'error', 'cancelled', 'interrupted']),
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
+  startedBy: z.string().nullable(),
+  error: z.string().nullable(),
 });
+
+/** An eval run as the start and cancel routes answer it. */
+const EvalRunEnvelopeSchema = z.object({ run: EvalRunSchema });
 
 const EvalResultSchema = z.object({
   id: z.string(),
@@ -1294,6 +1287,12 @@ function parseEvalSuiteRuns(raw: unknown): EvalSuiteRun[] {
     if (!parsed.success) throw new ApiError('The server returned invalid eval suite run data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
   });
+}
+
+function parseEvalSuiteRunEnvelope(raw: unknown): EvalSuiteRun {
+  const parsed = EvalSuiteRunEnvelopeSchema.safeParse(raw);
+  if (!parsed.success) throw new ApiError('The server returned an invalid evaluation suite run.', { code: 'INVALID_RESPONSE' });
+  return parsed.data.run;
 }
 
 function parseEvalSuiteRunDetail(raw: unknown): { run: EvalSuiteRun; results: Array<z.infer<typeof EvalSuiteTrialResultSchema>> } {
@@ -1813,9 +1812,9 @@ export const releaseApi = {
     return parsed.data;
   },
   /** Starts the product's own evaluation of the release, the only kind of run that can promote it. */
-  evaluate: async (id: string): Promise<{ releaseId: string; status: 'started' }> => {
+  evaluate: async (id: string): Promise<{ releaseId: string; status: 'started'; runs: EvalRun[] }> => {
     const r = await client.post<unknown>(`/releases/${id}/evaluate`, {});
-    const parsed = z.object({ releaseId: z.string(), status: z.literal('started') }).safeParse(r.data);
+    const parsed = z.object({ releaseId: z.string(), status: z.literal('started'), runs: z.array(EvalRunSchema) }).safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid evaluation data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
   },
@@ -2135,9 +2134,19 @@ export const evalApi = {
     const r = await client.post<unknown>('/eval-runs', data);
     return { data: parseEvalRun(r.data) };
   },
+  /** Starts scoring a created run against an agent endpoint; the server scores it in the background. */
   run: async (data: { evalRunId: string; getActualUrl: string }): Promise<{ data: EvalRun }> => {
-    const r = await client.post<unknown>('/eval/run', data, modelCall);
-    return { data: parseEvalRun(r.data) };
+    const r = await client.post<unknown>('/eval/run', data, { headers: { Prefer: 'respond-async' } });
+    const parsed = EvalRunEnvelopeSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid eval run data.', { code: 'INVALID_RESPONSE' });
+    return { data: parsed.data.run };
+  },
+  /** Cancels a running eval run; a release run cancels the rest of its release evaluation. */
+  cancel: async (id: string): Promise<{ data: EvalRun }> => {
+    const r = await client.post<unknown>(`/eval-runs/${id}/cancel`, {});
+    const parsed = EvalRunEnvelopeSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid eval run data.', { code: 'INVALID_RESPONSE' });
+    return { data: parsed.data.run };
   },
   evaluators: async (): Promise<{ data: string[] }> => {
     const r = await client.get<unknown>('/eval/evaluators');
@@ -2295,6 +2304,7 @@ const AutonomySettingsSchema = z.object({
   level: z.enum(AUTONOMY_LEVELS),
   maxActionsPerDay: z.number().int(),
   maxSpendUsdPerDay: z.number(),
+  countScheduledWork: z.boolean(),
   halted: z.boolean(),
   haltReason: z.string().nullable(),
   consecutiveFailures: z.number().int(),
@@ -2336,7 +2346,7 @@ export interface DecisionQuery {
 export const autonomyApi = {
   settings: async (): Promise<AutonomySettings> =>
     parseResponse(AutonomySettingsSchema, (await client.get<unknown>('/autonomy')).data, 'autonomy settings'),
-  configure: async (change: { level: AutonomyLevel; maxActionsPerDay: number; maxSpendUsdPerDay: number }): Promise<AutonomySettings> =>
+  configure: async (change: { level: AutonomyLevel; maxActionsPerDay: number; maxSpendUsdPerDay: number; countScheduledWork: boolean }): Promise<AutonomySettings> =>
     parseResponse(AutonomySettingsSchema, (await client.put<unknown>('/autonomy', change)).data, 'autonomy settings'),
   /** Kill switch: stops every action the platform takes on its own. */
   halt: async (reason: string): Promise<AutonomySettings> =>
@@ -3030,21 +3040,23 @@ export const evalSuiteApi = {
     if (!parsed.success) throw new ApiError('The server returned an invalid evaluation suite.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
-  run: async (suiteId: string, trials: unknown): Promise<{ data: EvalSuiteRunOutcome }> => {
-    const r = await client.post<unknown>(`/eval-suites/${suiteId}/run`, trials);
-    const parsed = EvalSuiteRunOutcomeSchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned an invalid evaluation suite run.', { code: 'INVALID_RESPONSE' });
-    return { data: parsed.data };
+  /** Starts grading the trials with the suite; the server grades them in the background. */
+  run: async (suiteId: string, trials: unknown): Promise<{ data: EvalSuiteRun }> => {
+    const r = await client.post<unknown>(`/eval-suites/${suiteId}/run`, trials, { headers: { Prefer: 'respond-async' } });
+    return { data: parseEvalSuiteRunEnvelope(r.data) };
   },
-  /** Executes a proposal's candidate or source on a dataset's cases and grades the traces with the suite. */
+  /** Starts executing a proposal's candidate or source on a dataset's cases, grading the traces with the suite, in the background. */
   execute: async (
     suiteId: string,
     input: { proposalId: string; subject: 'candidate' | 'source'; datasetId: string },
-  ): Promise<{ data: EvalSuiteRunOutcome }> => {
-    const r = await client.post<unknown>(`/eval-suites/${suiteId}/execute`, input);
-    const parsed = EvalSuiteRunOutcomeSchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned an invalid evaluation suite run.', { code: 'INVALID_RESPONSE' });
-    return { data: parsed.data };
+  ): Promise<{ data: EvalSuiteRun }> => {
+    const r = await client.post<unknown>(`/eval-suites/${suiteId}/execute`, input, { headers: { Prefer: 'respond-async' } });
+    return { data: parseEvalSuiteRunEnvelope(r.data) };
+  },
+  /** Cancels a suite run that has not ended; for the member who started it or an admin. */
+  cancel: async (suiteId: string, runId: string): Promise<{ data: EvalSuiteRun }> => {
+    const r = await client.post<unknown>(`/eval-suites/${suiteId}/runs/${runId}/cancel`, {});
+    return { data: parseEvalSuiteRunEnvelope(r.data) };
   },
   /** How far the suite's model judge agrees with people, and the trials waiting for a person's label. */
   calibration: async (suiteId: string): Promise<JudgeCalibration> => {

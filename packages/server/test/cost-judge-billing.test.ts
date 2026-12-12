@@ -97,9 +97,17 @@ describe('scheduled release evaluation', () => {
     findReleaseInOrg: () => release,
     findDatasetsForCapabilityInOrg: () => [{ id: 'ds-1' } as never],
     findCases: () => [testCase],
-    createRun: (data) => ({ id: 'run-1', ...data, score: 0, passed: 0, failed: 0, total: 0, status: 'running', startedAt: '', finishedAt: null }) as EvalRun,
-    updateRun: () => null,
+    startReleaseRuns: (data) => data.datasetIds.map((datasetId): EvalRun => ({
+      id: 'run-1', releaseId: data.releaseId, datasetId, source: 'release', scorer: data.scorer,
+      score: 0, passed: 0, failed: 0, total: 0, status: 'running', startedAt: '', finishedAt: null, startedBy: data.startedBy, error: null,
+    })),
+    // The run is still running when it is scored, so its end is recorded.
+    updateRun: (id, data) => ({
+      id, releaseId: release.id, datasetId: 'ds-1', source: 'release', scorer: 'deterministic', startedAt: '', finishedAt: '', startedBy: null, error: null, ...data,
+    }),
     addResult: () => undefined,
+    endRuns: () => [],
+    heartbeatRuns: () => true,
   };
   const executor = {
     execute: async (hash: string): Promise<ExecutionTrace> => ({

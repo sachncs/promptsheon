@@ -96,6 +96,29 @@ describe('autonomy', () => {
       expect(governor.permit(ORG, 'evolve').ok).toBe(true);
     });
 
+    it('counts scheduled work toward the caps only while the organization chooses so; its own actions always count', () => {
+      const scheduledWork = (costUsd: number) =>
+        governor.recordScheduled(ORG, { actorId: 'schedule:s-1', action: 'schedule.evaluation', subjectKind: 'release', subjectId: 'rel', reason: 'r', evidence: {}, costUsd });
+      allowEvolving({ maxActionsPerDay: 2, maxSpendUsdPerDay: 1 });
+      expect(governor.settings(ORG).countScheduledWork).toBe(true);
+      scheduledWork(0.6);
+      scheduledWork(0.3);
+      expect(governor.usage(ORG)).toMatchObject({ actions: 2, spentUsd: expect.closeTo(0.9, 9) });
+      expect(governor.permit(ORG, 'evolve')).toEqual({ ok: false, refusal: { kind: 'action-cap', limit: 2 } });
+
+      governor.configure(ORG, 'u-admin', { level: 'propose', maxActionsPerDay: 2, maxSpendUsdPerDay: 1, countScheduledWork: false });
+      expect(governor.usage(ORG)).toMatchObject({ actions: 0, spentUsd: 0 });
+      expect(governor.permit(ORG, 'evolve', 0.9).ok).toBe(true);
+      platformAction(0.5);
+      platformAction();
+      expect(governor.permit(ORG, 'evolve')).toEqual({ ok: false, refusal: { kind: 'action-cap', limit: 2 } });
+
+      // A change that leaves the choice out keeps it.
+      allowEvolving({ maxActionsPerDay: 2, maxSpendUsdPerDay: 1 });
+      expect(governor.settings(ORG).countScheduledWork).toBe(false);
+      expect(store.list(ORG, { subjectKind: 'release', limit: 5 }).every((decision) => decision.scheduled && decision.actorKind === 'platform')).toBe(true);
+    });
+
     it('caps the spend per day, reserving what an action may spend before it starts', () => {
       allowEvolving({ maxSpendUsdPerDay: 1 });
       expect(governor.permit(ORG, 'evolve', 1.01)).toMatchObject({ ok: false, refusal: { kind: 'spend-cap', limitUsd: 1, spentUsd: 0 } });
@@ -167,14 +190,18 @@ describe('autonomy', () => {
       expect(invalid.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR' } });
       expect((await instance.inject({ method: 'PUT', url: '/api/autonomy', payload: { level: 'propose', maxActionsPerDay: -1, maxSpendUsdPerDay: 1 } })).statusCode).toBe(422);
 
+      expect((await instance.inject({ method: 'PUT', url: '/api/autonomy', payload: { level: 'propose', maxActionsPerDay: 5, maxSpendUsdPerDay: 1, countScheduledWork: 'no' } })).statusCode).toBe(422);
+
       const set = await instance.inject({ method: 'PUT', url: '/api/autonomy', payload: { level: 'propose', maxActionsPerDay: 5, maxSpendUsdPerDay: 1 } });
-      expect(set.json()).toMatchObject({ level: 'propose', maxActionsPerDay: 5, maxSpendUsdPerDay: 1, updatedBy: 'u-admin' });
+      expect(set.json()).toMatchObject({ level: 'propose', maxActionsPerDay: 5, maxSpendUsdPerDay: 1, countScheduledWork: true, updatedBy: 'u-admin' });
+      const uncounted = await instance.inject({ method: 'PUT', url: '/api/autonomy', payload: { level: 'propose', maxActionsPerDay: 5, maxSpendUsdPerDay: 1, countScheduledWork: false } });
+      expect(uncounted.json()).toMatchObject({ countScheduledWork: false });
       now += 1000;
       const halted = await instance.inject({ method: 'POST', url: '/api/autonomy/halt', payload: { reason: 'pause for the audit' } });
       expect(halted.json()).toMatchObject({ halted: true, haltReason: 'pause for the audit', level: 'propose' });
 
       const listed = await instance.inject({ method: 'GET', url: '/api/decisions?subjectKind=organization' });
-      expect(listed.json().items.map((item: { action: string; actorId: string }) => `${item.action}:${item.actorId}`)).toEqual(['autonomy.halted:u-admin', 'autonomy.configured:u-admin']);
+      expect(listed.json().items.map((item: { action: string; actorId: string }) => `${item.action}:${item.actorId}`)).toEqual(['autonomy.halted:u-admin', 'autonomy.configured:u-admin', 'autonomy.configured:u-admin']);
     });
 
     it("reports what the platform did on its own in the caps' window, never a person's decisions", async () => {

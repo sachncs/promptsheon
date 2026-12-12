@@ -467,10 +467,8 @@
       "unevidenced": [
         "GET /api/eval-suites",
         "GET /api/eval-suites/:id/runs",
-        "GET /api/eval-suites/:id/runs/:runId",
         "GET /api/eval-suites/:id",
-        "GET /api/human-review",
-        "page:/app/eval/suites/:id"
+        "GET /api/human-review"
       ]
     },
     {
@@ -490,7 +488,6 @@
         "GET /api/eval-runs/:id",
         "POST /api/eval-runs",
         "GET /api/eval-runs/:id/results",
-        "POST /api/eval/run",
         "page:/app/eval/:runId",
         "page:/app/capabilities/:capabilityId/eval"
       ]

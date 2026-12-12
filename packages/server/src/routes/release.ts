@@ -21,8 +21,9 @@ import type { CanaryRollbackService } from '../application/canary-rollback-servi
 import { ReleaseEvaluationMisconfiguredError, type ReleaseEvaluationStart } from '../application/release-evaluation-runner.js';
 import type { SigningKeyRepo } from '../repos/signing-key.js';
 import { releaseManifestHash, signedReleaseMessage } from '../application/release-signing.js';
-import { registerFallbackRouteDoc } from '../openapi.js';
-import { organizationIdOf, requireOrganizationId, requireRole } from '../middleware/org-context.js';
+import { registerFallbackRouteDoc, registerRouteDoc } from '../openapi.js';
+import { actingMemberId, organizationIdOf, requireOrganizationId, requireRole } from '../middleware/org-context.js';
+import { sendEvalRunError } from './eval-run-errors.js';
 
 export { approvalGate } from '../application/release-service.js';
 
@@ -86,7 +87,7 @@ function actorOf(request: FastifyRequest): string {
  */
 /** Starts an evaluation of a release by executing its own manifest; satisfied by `ReleaseEvaluationRunner`. */
 export interface ReleaseEvaluationStarter {
-  start(releaseId: string, organizationId: string): ReleaseEvaluationStart;
+  start(releaseId: string, organizationId: string, startedBy?: string): ReleaseEvaluationStart;
 }
 
 /** Roles that may spend on evaluating a release. */
@@ -106,7 +107,6 @@ export function registerReleaseRoutes(
   },
 ) {
   registerFallbackRouteDoc('post', '/api/releases/:id/sign');
-  registerFallbackRouteDoc('post', '/api/releases/:id/evaluate');
   registerFallbackRouteDoc('post', '/api/releases/:id/auto-rollback');
 
   app.get('/api/releases', async (request, reply) => {
@@ -425,8 +425,8 @@ export function registerReleaseRoutes(
   /**
    * Evaluates the release by executing its own manifest on every case of
    * every dataset of its capability, the only kind of run that can promote
-   * it. The cases run in the background; the runs appear under the release's
-   * eval runs as they are recorded.
+   * it. The cases run in the background; the run of each dataset is recorded
+   * at once and answered, and can be read and cancelled under /api/eval-runs.
    */
   app.post('/api/releases/:id/evaluate', { preHandler: EVALUATORS }, async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
@@ -438,11 +438,13 @@ export function registerReleaseRoutes(
     if (!repo.findByIdInOrg(id, organizationId)) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
     let started: ReleaseEvaluationStart;
     try {
-      started = deps.releaseEvaluations.start(id, organizationId);
+      started = deps.releaseEvaluations.start(id, organizationId, actingMemberId(request));
     } catch (error) {
       if (error instanceof ReleaseEvaluationMisconfiguredError) {
         return reply.code(422).send({ error: { code: 'EVALUATION_MISCONFIGURED', message: error.message } });
       }
+      const sent = sendEvalRunError(reply, error);
+      if (sent) return sent;
       throw error;
     }
     if (started.kind === 'already_running') {
@@ -453,7 +455,14 @@ export function registerReleaseRoutes(
       (outcome) => log.info({ releaseId: id, outcome: outcome.kind }, 'release evaluation finished'),
       (error: unknown) => log.error({ releaseId: id, err: error }, 'release evaluation failed'),
     );
-    return reply.code(202).send({ releaseId: id, status: 'started' });
+    return reply.code(202).send({ releaseId: id, status: 'started', runs: started.runs });
+  });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/releases/:id/evaluate',
+    summary: 'Evaluate the release by executing its own manifest on every case of its capability\'s datasets, in the background; answers 202 with the run recorded for each dataset',
+    tags: ['releases'],
+    params: ReleaseParamsSchema,
   });
 
   app.post('/api/releases/:id/auto-rollback', async (request, reply) => {

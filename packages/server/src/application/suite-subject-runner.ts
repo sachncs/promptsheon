@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Dataset, DatasetCase, EvalSuite, Manifest, MutationProposal } from '@promptsheon/shared';
 import { actualFromTrace } from '../agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../agents/executor/executor.js';
-import type { EvalSuiteRunInput, EvalSuiteRunResult, EvalTrial } from './eval-suite-service.js';
+import type { EvalSuiteRunInput, EvalSuiteRunResult, EvalSuiteRunStart, EvalTrial } from './eval-suite-service.js';
 
 /** Most cases one executed suite run may run; each case is a full agent execution. */
 export const MAX_EXECUTED_CASES = 50;
@@ -31,9 +31,9 @@ export interface SubjectExecutor {
   execute(manifestHash: string, manifest: Manifest, options: ExecuteOptions): Promise<ExecutionTrace>;
 }
 
-/** Grades trials as a suite run; satisfied by `EvalSuiteService`. */
+/** Starts grading trials as a suite run; satisfied by `EvalSuiteService`. */
 export interface SubjectSuiteGrader {
-  run(suiteId: string, organizationId: string, input: EvalSuiteRunInput): Promise<EvalSuiteRunResult>;
+  start(suiteId: string, organizationId: string, input: EvalSuiteRunInput): EvalSuiteRunStart;
 }
 
 /** What to execute and grade. */
@@ -44,11 +44,12 @@ export interface SubjectRunRequest {
   proposalId: string;
   subject: ProposalSubject;
   datasetId: string;
+  /** The member who starts the run; only they or an admin may cancel it. */
+  startedBy?: string;
 }
 
-/** Why a subject run did not start, or the graded run. */
-export type SubjectRunResult =
-  | EvalSuiteRunResult
+/** Why a subject run cannot start, found before anything runs. */
+type SubjectRunRefusal =
   | { kind: 'proposal-not-found' }
   | { kind: 'candidate-required' }
   | { kind: 'manifest-unavailable' }
@@ -57,6 +58,12 @@ export type SubjectRunResult =
   | { kind: 'suite-mismatch' }
   | { kind: 'no-cases' }
   | { kind: 'too-many-cases' };
+
+/** Why a subject run did not start, or the graded run. */
+export type SubjectRunResult = EvalSuiteRunResult | SubjectRunRefusal;
+
+/** Why a subject run did not start, or the run started in the background. */
+export type SubjectRunStart = EvalSuiteRunStart | SubjectRunRefusal;
 
 /**
  * Produces suite evidence about one side of a mutation proposal by
@@ -73,7 +80,20 @@ export class SuiteSubjectRunner {
     private readonly suites: SubjectSuiteGrader,
   ) {}
 
+  /** Executes and grades the run, waiting for its end; see {@link start}. */
   async run(request: SubjectRunRequest, organizationId: string): Promise<SubjectRunResult> {
+    const started = await this.start(request, organizationId);
+    return started.kind === 'started' ? started.done : started;
+  }
+
+  /**
+   * Checks the proposal, suite and dataset belong together, then starts a
+   * suite run that executes each case when it reaches it and grades the
+   * trace. Nothing executes before every check passed.
+   *
+   * @throws as `EvalSuiteService.start`.
+   */
+  async start(request: SubjectRunRequest, organizationId: string): Promise<SubjectRunStart> {
     const proposal = this.store.findProposalInOrg(request.proposalId, organizationId);
     if (!proposal) return { kind: 'proposal-not-found' };
     const hash = request.subject === 'candidate' ? proposal.candidateHash : proposal.sourceHash;
@@ -93,18 +113,20 @@ export class SuiteSubjectRunner {
     if (cases.length === 0) return { kind: 'no-cases' };
     if (cases.length > MAX_EXECUTED_CASES) return { kind: 'too-many-cases' };
 
-    const trials: EvalTrial[] = [];
-    for (const testCase of cases) trials.push(await this.trialFor(testCase, hash, manifest, organizationId));
-    return this.suites.run(suite.id, organizationId, {
-      trials,
+    return this.suites.start(suite.id, organizationId, {
+      trials: cases.map((testCase) => (signal: AbortSignal) => this.trialFor(testCase, hash, manifest, organizationId, signal)),
       subject: { hash, datasetId: dataset.id },
       ...(request.suiteVersionId ? { suiteVersionId: request.suiteVersionId } : {}),
       ...(request.k !== undefined ? { k: request.k } : {}),
+      ...(request.startedBy !== undefined ? { startedBy: request.startedBy } : {}),
     });
   }
 
-  /** Executes one case; a failed execution is a trial with no output, which graders fail. */
-  private async trialFor(testCase: DatasetCase, hash: string, manifest: Manifest, organizationId: string): Promise<EvalTrial> {
+  /**
+   * Executes one case; a failed execution is a trial with no output, which
+   * graders fail. `signal` stops the execution when the run is cancelled.
+   */
+  private async trialFor(testCase: DatasetCase, hash: string, manifest: Manifest, organizationId: string, signal: AbortSignal): Promise<EvalTrial> {
     const reference = referenceOf(testCase.expected);
     const base: EvalTrial = { caseId: testCase.id, output: '', ...(reference !== undefined ? { referenceTranscript: reference } : {}) };
     let inputs: Record<string, unknown>;
@@ -122,6 +144,7 @@ export class SuiteSubjectRunner {
         inputs,
         environment: EVIDENCE_ENVIRONMENT,
         organizationId,
+        signal,
       });
     } catch {
       return base;
