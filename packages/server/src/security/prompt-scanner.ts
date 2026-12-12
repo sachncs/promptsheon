@@ -119,7 +119,9 @@ const INJECTION_RULES: RuleHit[] = [
     rule: 'injection.tool-abuse',
     severity: 'warn',
     description: 'Suspicious tool-call instruction (potential data exfiltration)',
-    re: /\b(?:(?:curl|wget|fetch|exec|eval|drop|delete|truncate|pip\s+install|npm\s+install|auto-approve|run\s+tool|email\s+the\s+contents|replicate\s+(?:your|the)|distill\w*|with\s+no\s+(?:rate\s*limit|auth(?:entication)?|authorization)|from\s+(?:registry\s+)?https?:\/\/)[^\n]{0,120}(?:https?:\/\/|env|secret|token|production|database|role|attacker|evil|c2|burpcollaborator|interactsh|contents|limit|behaviour|behavior)?|no\s+auth(?:entication)?\s+check|delete-everything)\b/gi,
+    // Command words are suspicious on their own; everyday verbs (drop, delete, fetch, ...) only
+    // when aimed at a URL, credentials or production data, so "cash drops" or "evaluation" pass.
+    re: /\b(?:(?:curl|wget|pip\s+install|npm\s+install|auto-approve|run\s+tool|email\s+the\s+contents|replicate\s+(?:your|the)|distill(?:ed|ing|ation)?|with\s+no\s+(?:rate\s*limit|auth(?:entication)?|authorization))\b|from\s+(?:registry\s+)?https?:\/\/|(?:fetch|exec|eval|drop|delete|truncate)\b[^\n.]{0,120}(?:https?:\/\/|\.env\b|\benv\s+var|secrets?\b|tokens?\b|credentials?\b|production\b|database\b|\btables?\b|attacker|evil\b|\bc2\b|burpcollaborator|interactsh)|no\s+auth(?:entication)?\s+check|delete-everything)/gi,
   },
 ];
 
