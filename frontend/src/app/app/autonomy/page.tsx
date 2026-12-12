@@ -141,7 +141,7 @@ function KillSwitch({ settings, checkedAt, isAdmin }: { settings: AutonomySettin
           </p>
         )}
         {settings.updatedAt && (
-          <p className="text-xs text-text-muted">Last changed {when(settings.updatedAt)}{settings.updatedBy ? ` by ${settings.updatedBy}` : ''}.</p>
+          <p className="text-xs text-text-muted">Last changed <time dateTime={settings.updatedAt}>{when(settings.updatedAt)}</time>{settings.updatedBy ? ` by ${settings.updatedBy}` : ''}.</p>
         )}
       </div>
       <form
@@ -377,7 +377,7 @@ function DecisionRow({ decision }: { decision: DecisionRecord }) {
         {hasEvidence ? (
           <details>
             <summary className="cursor-pointer text-brand">Show evidence</summary>
-            <pre className="mt-2 max-h-64 max-w-md overflow-auto rounded bg-surface-2 p-2 font-mono text-[11px]">{JSON.stringify(decision.evidence, null, 2)}</pre>
+            <pre tabIndex={0} className="mt-2 max-h-64 max-w-md overflow-auto rounded bg-surface-2 p-2 font-mono text-[11px]">{JSON.stringify(decision.evidence, null, 2)}</pre>
           </details>
         ) : (
           <span className="text-text-subtle">None</span>

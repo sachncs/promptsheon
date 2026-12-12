@@ -33,7 +33,7 @@ export default function AgentSpecificationsDocsPage() {
 
       <section>
         <h2 className="font-semibold text-h2 text-text-strong">Minimum specification</h2>
-        <pre className="mt-4 overflow-x-auto rounded-xl border border-border-subtle bg-surface-0 p-5 font-mono text-xs leading-relaxed text-text-muted">{`{
+        <pre tabIndex={0} className="mt-4 overflow-x-auto rounded-xl border border-border-subtle bg-surface-0 p-5 font-mono text-xs leading-relaxed text-text-muted">{`{
   "role": "Research assistant",
   "objective": "Answer questions with evidence.",
   "prompt": { "system": "Be precise." },
@@ -49,7 +49,7 @@ export default function AgentSpecificationsDocsPage() {
       <section>
         <h2 className="font-semibold text-h2 text-text-strong">Advanced policies</h2>
         <p className="mt-3 text-sm leading-relaxed text-text-muted">The builder accepts an optional advanced JSON object for policy sections that are not part of the compact form. Child revisions inherit these sections and merge explicit overrides.</p>
-        <pre className="mt-4 overflow-x-auto rounded-xl border border-border-subtle bg-surface-0 p-5 font-mono text-xs leading-relaxed text-text-muted">{`{
+        <pre tabIndex={0} className="mt-4 overflow-x-auto rounded-xl border border-border-subtle bg-surface-0 p-5 font-mono text-xs leading-relaxed text-text-muted">{`{
   "guardrails": [{ "id": "no-secrets", "kind": "policy", "rule": "no-secrets" }],
   "permissions": { "allowedTools": [], "network": "none", "filesystem": "none", "secrets": "none" },
   "evaluationPolicy": { "suites": [], "requiredScore": 0.8 },
@@ -80,7 +80,7 @@ export default function AgentSpecificationsDocsPage() {
       <section className="space-y-5">
         <h2 className="font-semibold text-h2 text-text-strong">Execute a revision</h2>
         <DocCurl cmd="POST /api/workspaces/{workspaceId}/execution-jobs" />
-        <pre className="overflow-x-auto rounded-xl border border-border-subtle bg-surface-0 p-5 font-mono text-xs leading-relaxed text-text-muted">{`{
+        <pre tabIndex={0} className="overflow-x-auto rounded-xl border border-border-subtle bg-surface-0 p-5 font-mono text-xs leading-relaxed text-text-muted">{`{
   "agentHash": "<64-character revision hash>",
   "inputs": { "input": "hello" },
   "idempotencyKey": "local-run-001"

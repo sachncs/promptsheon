@@ -172,7 +172,7 @@ export default function RepositoryDetail() {
                   title={viewPath ?? ''}
                   description={viewOid ? `blob ${viewOid.slice(0, 16)}…` : undefined}
                 >
-                  <pre className="max-h-[60vh] overflow-auto rounded-md border border-border-subtle bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
+                  <pre tabIndex={0} className="max-h-[60vh] overflow-auto rounded-md border border-border-subtle bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
 {viewContent ?? 'loading…'}
                   </pre>
                   <div className="mt-3 text-xs text-text-muted">
@@ -183,12 +183,12 @@ export default function RepositoryDetail() {
               <SurfaceHeader title="Stage a file" description="Files written here are pinned the next time you commit." />
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-xs uppercase tracking-wider text-text-subtle">Path</label>
-                  <Input value={newPath} onChange={(e) => setNewPath(e.target.value)} className="mt-2" />
+                  <label htmlFor="repo-file-path" className="text-xs uppercase tracking-wider text-text-subtle">Path</label>
+                  <Input id="repo-file-path" value={newPath} onChange={(e) => setNewPath(e.target.value)} className="mt-2" />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="text-xs uppercase tracking-wider text-text-subtle">Content</label>
-                  <textarea
+                  <label htmlFor="repo-file-content" className="text-xs uppercase tracking-wider text-text-subtle">Content</label>
+                  <textarea id="repo-file-content"
                     value={newContent}
                     onChange={(e) => setNewContent(e.target.value)}
                     className="mt-2 w-full rounded-md border border-border-subtle bg-surface-1 p-3 font-mono text-xs text-text-default focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"

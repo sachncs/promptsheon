@@ -206,7 +206,7 @@ export default function OnboardingPage() {
       ) : null}
       {restoreCandidate ? (
         <div className="mb-4 rounded-xl border border-border-subtle bg-surface-1 p-4">
-          <div className="text-sm font-semibold text-text-strong">Restore your browser session</div>
+          <h1 className="text-sm font-semibold text-text-strong">Restore your browser session</h1>
           <p className="mt-1 text-xs leading-relaxed text-text-muted">
             Authentication is enabled, so the server cannot issue a new credential here. Use an existing administrator API key; it is verified once and kept only in this browser session.
           </p>
@@ -227,27 +227,33 @@ export default function OnboardingPage() {
           </div>
         </div>
       ) : null}
-      <div className="ps-aurora-bg pointer-events-none absolute -inset-x-12 -top-12 -bottom-12 -z-10 rounded-[3rem]" aria-hidden />
-      <div className="rounded-2xl border border-border-subtle bg-surface-1 p-8 shadow-2 sm:p-10">
-        <StepIndicator steps={steps} currentIndex={index} />
-        <div className="mt-8">
-          {index === 0 && <Welcome onNext={() => setIndex(status.data?.needsAdmin ? 1 : 2)} />}
-          {index === 1 && (
-            <AdminStep
-              onBack={() => setIndex(0)}
-              onNext={() => setIndex(2)}
-            />
-          )}
-          {index === 2 && (
-            <LlmStep
-              presetProvider={status.data?.provider ?? undefined}
-              onBack={() => setIndex(1)}
-              onNext={() => setIndex(3)}
-            />
-          )}
-          {index === 3 && <Finish onDone={() => router.push('/app')} />}
-        </div>
-      </div>
+      {/* An installation that already has an admin is signed into, not set
+          up again: while a key is required, the first-run steps stay hidden. */}
+      {restoreCandidate ? null : (
+        <>
+          <div className="ps-aurora-bg pointer-events-none absolute -inset-x-12 -top-12 -bottom-12 -z-10 rounded-[3rem]" aria-hidden />
+          <div className="rounded-2xl border border-border-subtle bg-surface-1 p-8 shadow-2 sm:p-10">
+            <StepIndicator steps={steps} currentIndex={index} />
+            <div className="mt-8">
+              {index === 0 && <Welcome onNext={() => setIndex(status.data?.needsAdmin ? 1 : 2)} />}
+              {index === 1 && (
+                <AdminStep
+                  onBack={() => setIndex(0)}
+                  onNext={() => setIndex(2)}
+                />
+              )}
+              {index === 2 && (
+                <LlmStep
+                  presetProvider={status.data?.provider ?? undefined}
+                  onBack={() => setIndex(1)}
+                  onNext={() => setIndex(3)}
+                />
+              )}
+              {index === 3 && <Finish onDone={() => router.push('/app')} />}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -138,7 +138,7 @@ export default function CompilerPage() {
             />
           ) : (
             <div className="space-y-3">
-              <pre className="max-h-96 overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
+              <pre tabIndex={0} className="max-h-96 overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
                 {mode === 'compile' ? JSON.stringify(result.manifest, null, 2) : (result.prompt ?? '')}
               </pre>
             </div>

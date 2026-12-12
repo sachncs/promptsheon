@@ -107,7 +107,7 @@ export default function PlaygroundPage() {
         <FieldGroup>
           <div className="grid grid-cols-1 gap-4 px-5 pb-5 md:grid-cols-4">
             <Field label="Provider" htmlFor="play-provider">
-              <ThemedSelect
+              <ThemedSelect id="play-provider"
                 value={provider}
                 onValueChange={(v) => {
                   if (isLlmProvider(v)) setProvider(v);
@@ -307,7 +307,7 @@ function RunCard({ run, variant }: { run: PlaygroundRun; variant: Variant }) {
 function ResultBlock({ run }: { run: PlaygroundRun }) {
   return (
     <div className="px-5 pb-5">
-      <pre className="max-h-80 overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
+      <pre tabIndex={0} className="max-h-80 overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
         {run.content}
       </pre>
       <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-text-muted">

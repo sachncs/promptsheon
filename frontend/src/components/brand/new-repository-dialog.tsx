@@ -107,7 +107,7 @@ export function NewRepositoryDialog({ workspaceId, workspaces, disabled }: NewRe
                 htmlFor="repo-workspace"
                 error={form.formState.errors.workspaceId?.message}
               >
-                <ThemedSelect
+                <ThemedSelect id="repo-workspace"
                   value={workspaceIdValue}
                   onValueChange={(v) => form.setValue('workspaceId', v, { shouldValidate: true })}
                   options={workspaces.map((w) => ({ value: w.id, label: w.name }))}
@@ -127,7 +127,7 @@ export function NewRepositoryDialog({ workspaceId, workspaces, disabled }: NewRe
               <Input id="repo-default-branch" {...form.register('defaultBranch')} />
             </Field>
             <Field label="Visibility" htmlFor="repo-visibility" error={form.formState.errors.visibility?.message}>
-              <ThemedSelect
+              <ThemedSelect id="repo-visibility"
                 value={visibilityValue ?? 'private'}
                 onValueChange={(v) => form.setValue('visibility', v as 'private' | 'internal' | 'public', { shouldValidate: true })}
                 options={[

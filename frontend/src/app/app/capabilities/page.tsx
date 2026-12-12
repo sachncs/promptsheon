@@ -68,7 +68,9 @@ export default function CapabilitiesRegistryPage() {
 
   const failedQuery = [workspaces, projects, capabilities].find((query) => query.isError);
   if (failedQuery) return <QueryError message={failedQuery.error} onRetry={() => void failedQuery.refetch()} />;
-  if (workspaces.isPending || projects.isPending || capabilities.isPending) {
+  // A query waiting on data that does not exist (no workspace, no project)
+  // stays pending without fetching; only a query in flight is loading.
+  if (workspaces.isPending || projects.isLoading || capabilities.isLoading) {
     return <div className="space-y-6" aria-busy="true"><PageHeader eyebrow="Capabilities" title="Registry" /><Surface className="h-72 animate-pulse bg-surface-2/40"><span className="sr-only">Loading capabilities</span></Surface></div>;
   }
 

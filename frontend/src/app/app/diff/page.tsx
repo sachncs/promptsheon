@@ -4,7 +4,7 @@ import { Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   ArrowLeft, GitCompareArrows, ScrollText,
 } from 'lucide-react';
@@ -124,7 +124,7 @@ function DiffPageInner() {
           <SurfaceHeader title="Unified diff" description="+ added · − removed · ~ modified" />
           <div className="rounded-lg border border-border-subtle bg-surface-0 overflow-hidden">
             <ScrollText className="ml-3 mt-3 h-3.5 w-3.5 text-text-subtle inline" />
-            <pre className="overflow-x-auto px-3 py-3 text-xs font-mono leading-relaxed">
+            <pre tabIndex={0} className="overflow-x-auto px-3 py-3 text-xs font-mono leading-relaxed">
               {unifiedLines.map((line) => (
                 <DiffLine key={line.id} type={line.type} text={line.text} />
               ))}
@@ -147,11 +147,13 @@ function SourcePicker({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const selectId = useId();
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wider text-text-subtle">{label}</label>
+      <label htmlFor={selectId} className="block text-xs font-medium uppercase tracking-wider text-text-subtle">{label}</label>
       <div className="mt-2">
         <ThemedSelect
+          id={selectId}
           value={value || undefined}
           onValueChange={onChange}
           placeholder="Choose a version…"
@@ -176,7 +178,7 @@ function DiffPanel({ label, text, hash }: { label: string; text: string; hash?: 
         title={label}
         description={hash ? <HashChip hash={hash} /> : 'No manifest content available.'}
       />
-      <pre className="max-h-[480px] overflow-auto rounded-md border border-border-subtle bg-surface-0 p-4 text-xs leading-relaxed font-mono">
+      <pre tabIndex={0} className="max-h-[480px] overflow-auto rounded-md border border-border-subtle bg-surface-0 p-4 text-xs leading-relaxed font-mono">
         {text}
       </pre>
     </Surface>

@@ -32,7 +32,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           Skip to main content
         </a>
-        <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
+        {/* The main region is the page's scroll container, so it takes keyboard
+            focus: a page with no focusable content must still scroll by
+            keyboard (WCAG 2.1.1). It is also the skip link's target. A short
+            name keeps focus from announcing the whole page. */}
+        <main id="main-content" tabIndex={0} aria-label="Page content" className="flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/40">
           <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8">{children}</div>
         </main>
       </div>

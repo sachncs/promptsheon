@@ -110,9 +110,9 @@ export default function SchedulesPage() {
         />
         <div className="grid gap-3 sm:grid-cols-4">
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Release</label>
+            <label htmlFor="schedule-release" className="text-xs uppercase tracking-wider text-text-subtle">Release</label>
             <div className="mt-2">
-              <ThemedSelect
+              <ThemedSelect id="schedule-release"
                 value={releaseId || undefined}
                 onValueChange={setReleaseId}
                 placeholder="— pick a release —"
@@ -126,9 +126,9 @@ export default function SchedulesPage() {
             </div>
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Kind</label>
+            <label htmlFor="schedule-kind" className="text-xs uppercase tracking-wider text-text-subtle">Kind</label>
             <div className="mt-2">
-              <ThemedSelect
+              <ThemedSelect id="schedule-kind"
                 value={kind}
                 onValueChange={(v) => { if (isScheduleKind(v)) setKind(v); }}
                 options={KIND_OPTIONS.map((k) => ({ value: k.value, label: k.label }))}

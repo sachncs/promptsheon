@@ -38,6 +38,8 @@
     "src/**/*.tsx",
     "tests/**/*.ts",
     "playwright.config.ts",
+    "playwright.shared.ts",
+    "playwright.visual.config.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],

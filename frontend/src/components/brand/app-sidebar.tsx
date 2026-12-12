@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Logo } from '@/brand/logo';
 import { ThemedSelect } from '@/components/brand/themed-select';
-import { Avatar } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { chooseWorkspace, useActiveWorkspace } from '@/lib/active-workspace';
@@ -303,10 +303,13 @@ export function AppSidebar({
           <button
             type="button"
             onClick={() => setUserOpen((v) => !v)}
+            aria-expanded={userOpen}
             className="flex w-full items-center gap-3 rounded-md px-1 py-1 text-left hover:bg-surface-2"
           >
-            <Avatar className="h-8 w-8 bg-brand text-brand-foreground text-xs">
-              {session.userName?.slice(0, 2).toUpperCase() ?? 'U'}
+            <Avatar className="h-8 w-8 text-xs">
+              <AvatarFallback className="bg-brand text-brand-foreground">
+                {session.userName?.slice(0, 2).toUpperCase() ?? 'U'}
+              </AvatarFallback>
             </Avatar>
             <div className="flex-1 min-w-0">
               <div className="truncate text-[13px] font-medium text-text-strong">{session.userName}</div>
@@ -326,6 +329,7 @@ export function AppSidebar({
               <button
                 type="button"
                 onClick={() => setTheme('light')}
+                aria-pressed={theme === 'light'}
                 className={cn(
                   'flex flex-col items-center gap-1 rounded-md py-2 text-xs transition-colors',
                   theme === 'light' ? 'bg-brand-50 text-brand-700 dark:bg-surface-2 dark:text-text-strong' : 'text-text-muted hover:bg-surface-2',
@@ -336,6 +340,7 @@ export function AppSidebar({
               <button
                 type="button"
                 onClick={() => setTheme('dark')}
+                aria-pressed={theme === 'dark'}
                 className={cn(
                   'flex flex-col items-center gap-1 rounded-md py-2 text-xs transition-colors',
                   theme === 'dark' ? 'bg-brand-50 text-brand-700 dark:bg-surface-2 dark:text-text-strong' : 'text-text-muted hover:bg-surface-2',

@@ -115,7 +115,7 @@ export default function EvalSuiteDetailPage() {
             </p>
           ) : null}
           {run.data && (
-            <pre className="mt-4 max-h-80 overflow-auto rounded-md border border-border-subtle bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
+            <pre tabIndex={0} className="mt-4 max-h-80 overflow-auto rounded-md border border-border-subtle bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
 {JSON.stringify(run.data, null, 2)}
             </pre>
           )}
@@ -167,11 +167,11 @@ export default function EvalSuiteDetailPage() {
                     <div className="mt-2 flex flex-wrap gap-3 text-xs text-text-subtle">
                       <details>
                         <summary className="cursor-pointer hover:text-text-default">Trial input</summary>
-                        <pre className="mt-2 max-w-full overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] text-text-default">{JSON.stringify(result.trial, null, 2)}</pre>
+                        <pre tabIndex={0} className="mt-2 max-w-full overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] text-text-default">{JSON.stringify(result.trial, null, 2)}</pre>
                       </details>
                       <details>
                         <summary className="cursor-pointer hover:text-text-default">Grader output</summary>
-                        <pre className="mt-2 max-w-full overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] text-text-default">{JSON.stringify(result.graderResult, null, 2)}</pre>
+                        <pre tabIndex={0} className="mt-2 max-w-full overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] text-text-default">{JSON.stringify(result.graderResult, null, 2)}</pre>
                       </details>
                     </div>
                   </li>

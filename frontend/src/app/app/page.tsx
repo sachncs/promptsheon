@@ -192,18 +192,12 @@ function Dashboard() {
           value={<AnimatedNumber value={approvalList.length} />}
           hint="Awaiting a second reviewer"
           icon={ShieldCheck}
-          delta={approvalList.length > 0 ? { value: `${approvalList.length} pending`, trend: 'up' } : undefined}
         />
         <StatCard
           label="Latest eval pass rate"
           value={<AnimatedNumber value={Math.round(passRate(evalList))} format={(n) => `${n}%`} />}
-          hint="Across the last 8 runs"
+          hint={evalList.length === 0 ? 'No evaluation runs yet' : 'Across the last 8 runs'}
           icon={FlaskConical}
-          delta={
-            passRate(evalList) >= 90
-              ? { value: '+4 pts', trend: 'up' }
-              : { value: '-2 pts', trend: 'down' }
-          }
         />
         <StatCard
           label="Open releases"

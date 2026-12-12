@@ -169,7 +169,7 @@ export default function TeamsPage() {
             <FieldGroup>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="Provider" htmlFor="sso-provider">
-                  <ThemedSelect
+                  <ThemedSelect id="sso-provider"
                     value={ssoProvider}
                     onValueChange={setSsoProvider}
                     options={[
@@ -303,12 +303,14 @@ function AddMemberInline({ teamId, onAdded }: { teamId: string; onAdded: () => v
         value={userId}
         onChange={(e) => setUserId(e.target.value)}
         placeholder="user-id"
+        aria-label="User id"
         className="w-40 rounded-md border border-border-subtle bg-surface-1 px-2 py-1 text-sm font-mono"
       />
       <ThemedSelect
         value={role}
         onValueChange={(v) => setRole(v as TeamMember['role'])}
         options={ROLE_OPTIONS}
+        ariaLabel="Role"
       />
       <Button size="sm" onClick={() => addMember.mutate()} disabled={!userId || addMember.isPending}>
         Add

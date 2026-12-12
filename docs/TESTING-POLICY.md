@@ -84,6 +84,27 @@ Rules:
 
 Details and commands: [`docs/evaluation/README.md`](evaluation/README.md).
 
+## Browser tests
+
+The functional browser suite (`frontend/tests/e2e`) covers every route,
+the journeys, and a WCAG 2.2 A and AA scan of every route in the light
+and dark themes (`tier-16-axe.spec.ts`). One run covers one browser on a
+fresh database, because the journeys assert a fresh install:
+
+- `pnpm --dir frontend test:e2e` runs Chromium;
+  `PROMPTSHEON_E2E_BROWSER=firefox` or `webkit` picks another.
+- `pnpm --dir frontend test:e2e:all` runs all three in turn and fails if
+  any fails.
+- CI runs each browser as its own job.
+
+Visual baselines of the key screens (`frontend/tests/visual`) are kept
+per platform and browser. Run them with `pnpm --dir frontend test:visual`;
+after an intentional UI change, add `--update-snapshots`. CI compares
+against Linux baselines taken in the official Playwright image. To
+regenerate them, dispatch the CI workflow with `update_visual_baselines`,
+then review and commit the uploaded images. Baselines taken on a laptop
+are never used in CI.
+
 ## Requirements ledger
 
 Every route file, endpoint, page, agent, scheduler, the CLI and the SDK

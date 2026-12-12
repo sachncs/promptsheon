@@ -217,7 +217,7 @@ function OutcomeView({ outcome }: { outcome: IntentOutcome }) {
       {outcome.output !== null ? (
         <div>
           <h4 className="text-xs font-medium text-text-strong">{outcome.status === 'delivered' ? 'Output' : 'Output of the last attempt (not delivered)'}</h4>
-          <pre className="mt-1 max-h-80 overflow-auto rounded bg-surface-2 p-3 font-mono text-xs whitespace-pre-wrap">{outcome.output}</pre>
+          <pre tabIndex={0} className="mt-1 max-h-80 overflow-auto rounded bg-surface-2 p-3 font-mono text-xs whitespace-pre-wrap">{outcome.output}</pre>
         </div>
       ) : null}
       {outcome.status !== 'delivered' && outcome.missing.length > 0 ? (

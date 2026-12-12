@@ -91,8 +91,9 @@ export default function AlertRulesPage() {
         <SurfaceHeader title="New rule" description="Rules are checked every minute. A rule raises one alert while its condition holds and resolves it when the condition clears." />
         <div className="grid gap-3 sm:grid-cols-5">
           <div className="sm:col-span-2">
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
+            <label htmlFor="alert-rule-name" className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
             <Input
+              id="alert-rule-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="eval-score-drop"
@@ -100,9 +101,10 @@ export default function AlertRulesPage() {
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Type</label>
+            <label htmlFor="alert-rule-type" className="text-xs uppercase tracking-wider text-text-subtle">Type</label>
             <div className="mt-2">
               <ThemedSelect
+                id="alert-rule-type"
                 value={type}
                 onValueChange={(v) => {
                   const option = TYPE_OPTIONS.find((candidate) => candidate.value === v);
@@ -117,9 +119,10 @@ export default function AlertRulesPage() {
             </div>
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Severity</label>
+            <label htmlFor="alert-rule-severity" className="text-xs uppercase tracking-wider text-text-subtle">Severity</label>
             <div className="mt-2">
               <ThemedSelect
+                id="alert-rule-severity"
                 value={severity}
                 onValueChange={(v) => setSeverity(v as typeof SEVERITY_OPTIONS[number])}
                 options={SEVERITY_OPTIONS.map((s) => ({ value: s, label: s }))}
@@ -129,8 +132,9 @@ export default function AlertRulesPage() {
             </div>
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Threshold</label>
+            <label htmlFor="alert-rule-threshold" className="text-xs uppercase tracking-wider text-text-subtle">Threshold</label>
             <Input
+              id="alert-rule-threshold"
               value={threshold}
               onChange={(e) => setThreshold(e.target.value)}
               className="mt-2 font-mono"
@@ -139,8 +143,9 @@ export default function AlertRulesPage() {
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-5">
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Window (s)</label>
+            <label htmlFor="alert-rule-window" className="text-xs uppercase tracking-wider text-text-subtle">Window (s)</label>
             <Input
+              id="alert-rule-window"
               value={window}
               onChange={(e) => setWindow(e.target.value)}
               className="mt-2 font-mono"

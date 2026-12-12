@@ -29,7 +29,7 @@ export default function DocsIndex() {
             { tag: 'Audit chain', body: 'Hash-linked, append-only, with a /api/audit/verify endpoint and a retention cron that never sweeps the chain.' },
           ].map((b) => (
             <div key={b.tag} className="rounded-xl border border-border-subtle bg-surface-2/40 p-4">
-              <Badge className="bg-surface-3">{b.tag}</Badge>
+              <Badge variant="secondary">{b.tag}</Badge>
               <p className="mt-3 text-sm text-text-muted">{b.body}</p>
             </div>
           ))}
@@ -45,7 +45,7 @@ export default function DocsIndex() {
         </p>
         <div className="mt-4 rounded-xl border border-border-subtle bg-surface-0 p-5">
           <p className="text-sm font-semibold text-text-default">Example layout</p>
-          <pre className="mt-3 overflow-x-auto rounded-md bg-surface-2 p-4 font-mono text-xs leading-relaxed text-text-muted">
+          <pre tabIndex={0} className="mt-3 overflow-x-auto rounded-md bg-surface-2 p-4 font-mono text-xs leading-relaxed text-text-muted">
 {`repo://acme/refund-triage
 ├── prompts/
 │   └── main.md

@@ -150,6 +150,7 @@ export default function FeatureFlagsPage() {
                   return (
                     <div className="flex items-center gap-2">
                       <Input
+                        aria-label={`Value of ${k}`}
                         value={value}
                         onChange={(e) => setEditing((prev) => ({ ...prev, [k]: e.target.value }))}
                         className="h-7 max-w-48 font-mono text-xs"

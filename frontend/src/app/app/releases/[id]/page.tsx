@@ -388,8 +388,8 @@ export default function ReleaseDetailPage() {
             <DialogDescription>Weighted traffic split for this release. Live eval scores are watched while canary is non-zero.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Percent</label>
-            <Input
+            <label htmlFor="release-canary-percent" className="text-xs uppercase tracking-wider text-text-subtle">Percent</label>
+            <Input id="release-canary-percent"
               type="number"
               min={0}
               max={100}

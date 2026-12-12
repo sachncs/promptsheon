@@ -103,7 +103,7 @@ export default function EvidencePage() {
                 options={[{ value: 'all', label: 'All workspaces' }, ...(workspaces.data ?? []).map((workspace) => ({ value: workspace.id, label: workspace.name }))]}
                 ariaLabel="Filter evidence by workspace"
               />
-              <ThemedSelect value={eventType || 'all'} onValueChange={(value) => setEventType(value === 'all' ? '' : value)} options={eventOptions} />
+              <ThemedSelect value={eventType || 'all'} onValueChange={(value) => setEventType(value === 'all' ? '' : value)} options={eventOptions} ariaLabel="Filter evidence by event type" />
             </div>
           }
         />
@@ -155,7 +155,7 @@ function EvidenceRow({ item }: { item: EvidenceRecord }) {
       </div>
       <details className="mt-2">
         <summary className="cursor-pointer text-xs text-text-muted hover:text-text-default">View redacted payload</summary>
-        <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] leading-relaxed text-text-default">{JSON.stringify(item.payload, null, 2)}</pre>
+        <pre tabIndex={0} className="mt-1 max-h-40 overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] leading-relaxed text-text-default">{JSON.stringify(item.payload, null, 2)}</pre>
       </details>
     </li>
   );

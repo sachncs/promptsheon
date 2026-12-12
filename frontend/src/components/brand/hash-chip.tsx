@@ -35,7 +35,8 @@ export function HashChip({
         mono && 'font-mono tracking-tight',
         className,
       )}
-      aria-label="Copy hash"
+      // The name keeps the visible hash so speech input can target it (WCAG 2.5.3).
+      aria-label={`Copy hash ${truncated}`}
     >
       <span>{truncated}</span>
       {copied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}

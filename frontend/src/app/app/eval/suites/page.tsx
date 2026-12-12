@@ -78,7 +78,9 @@ export default function EvalSuitesPage() {
   if (failedQuery) {
     return <QueryError message={failedQuery.error} onRetry={() => void failedQuery.refetch()} />;
   }
-  if (suites.isPending || workspaces.isPending || projects.isPending || capabilities.isPending) {
+  // Projects and capabilities wait on a workspace and a project; with none
+  // they never fetch, so only an in-flight request counts as loading.
+  if (suites.isPending || workspaces.isPending || projects.isLoading || capabilities.isLoading) {
     return <div className="space-y-6" aria-busy="true"><PageHeader eyebrow="Quality" title="Eval suites" /><Surface className="h-72 animate-pulse bg-surface-2/40"><span className="sr-only">Loading evaluation suites</span></Surface></div>;
   }
   const rows: EvalSuite[] = suites.data ?? [];
@@ -97,21 +99,23 @@ export default function EvalSuitesPage() {
           <div>
             <label className="text-xs uppercase tracking-wider text-text-subtle" htmlFor="eval-capability">Capability</label>
             <ThemedSelect
+              id="eval-capability"
               value={capabilityId}
               onValueChange={setCapabilityId}
               options={capabilityOptions.map((capability) => ({ value: capability.id, label: `${capability.name} · ${capability.projectName}` }))}
               ariaLabel="Capability"
               triggerClassName="mt-2 w-full"
-              placeholder={capabilities.isPending ? 'Loading capabilities…' : 'Choose a capability'}
-              disabled={capabilities.isPending || capabilityOptions.length === 0}
+              placeholder={capabilities.isLoading ? 'Loading capabilities…' : 'Choose a capability'}
+              disabled={capabilities.isLoading || capabilityOptions.length === 0}
             />
-            {capabilityOptions.length === 0 && !capabilities.isPending ? (
+            {capabilityOptions.length === 0 && !capabilities.isLoading ? (
               <p className="mt-2 text-xs text-text-muted">Author a capability before creating an evaluation suite.</p>
             ) : null}
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Suite name</label>
+            <label htmlFor="eval-suite-name" className="text-xs uppercase tracking-wider text-text-subtle">Suite name</label>
             <input
+              id="eval-suite-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="mt-2 w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-sm text-text-default focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
@@ -119,41 +123,45 @@ export default function EvalSuitesPage() {
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Pass threshold</label>
+            <label htmlFor="eval-pass-threshold" className="text-xs uppercase tracking-wider text-text-subtle">Pass threshold</label>
             <input
               type="number"
               step="0.01"
               min={0}
               max={1}
+              id="eval-pass-threshold"
               value={passThreshold}
               onChange={(e) => setPassThreshold(Number(e.target.value))}
               className="mt-2 w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-sm text-text-default"
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Borderline band</label>
+            <label htmlFor="eval-borderline-band" className="text-xs uppercase tracking-wider text-text-subtle">Borderline band</label>
             <input
               type="number"
               step="0.01"
               min={0}
               max={1}
+              id="eval-borderline-band"
               value={borderlineBand}
               onChange={(e) => setBorderlineBand(Number(e.target.value))}
               className="mt-2 w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-sm text-text-default"
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Regex pattern</label>
+            <label htmlFor="eval-grader-pattern" className="text-xs uppercase tracking-wider text-text-subtle">Regex pattern</label>
             <input
+              id="eval-grader-pattern"
               value={graderPattern}
               onChange={(e) => setGraderPattern(e.target.value)}
               className="mt-2 w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-sm font-mono"
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Match field</label>
+            <label htmlFor="eval-grader-field" className="text-xs uppercase tracking-wider text-text-subtle">Match field</label>
             <div className="mt-2">
               <ThemedSelect
+                id="eval-grader-field"
                 value={graderField}
                 onValueChange={(v) => setGraderField(v as 'output' | 'transcript' | 'metadata')}
                 options={[

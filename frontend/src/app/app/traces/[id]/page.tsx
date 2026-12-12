@@ -204,7 +204,7 @@ function EvidenceRow({ item }: { item: EvidenceRecord }) {
       </div>
       <details className="mt-2">
         <summary className="cursor-pointer text-xs text-text-muted hover:text-text-default">redacted payload</summary>
-        <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] leading-relaxed text-text-default">
+        <pre tabIndex={0} className="mt-1 max-h-40 overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] leading-relaxed text-text-default">
           {JSON.stringify(item.payload, null, 2)}
         </pre>
       </details>
@@ -286,7 +286,7 @@ function SpanNode({
               <summary className="cursor-pointer text-text-muted hover:text-text-default">
                 input
               </summary>
-              <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] leading-relaxed text-text-default">
+              <pre tabIndex={0} className="mt-1 max-h-40 overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] leading-relaxed text-text-default">
                 {span.inputText}
               </pre>
             </details>
@@ -296,7 +296,7 @@ function SpanNode({
               <summary className="cursor-pointer text-text-muted hover:text-text-default">
                 output
               </summary>
-              <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] leading-relaxed text-text-default">
+              <pre tabIndex={0} className="mt-1 max-h-40 overflow-auto rounded-md bg-surface-0 p-2 font-mono text-[11px] leading-relaxed text-text-default">
                 {span.outputText}
               </pre>
             </details>

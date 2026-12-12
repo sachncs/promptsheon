@@ -160,14 +160,14 @@ export default function ExecutionDetailPage() {
           <div className="grid gap-5 lg:grid-cols-2">
             <Surface padded={false}>
               <SurfaceHeader className="px-5 pt-5" title="Inputs" description="What was passed to the capability." />
-              <pre className="mx-5 mb-5 max-h-96 overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
+              <pre tabIndex={0} className="mx-5 mb-5 max-h-96 overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
                 {inputs ? JSON.stringify(inputs, null, 2) : '(no inputs recorded)'}
               </pre>
             </Surface>
 
             <Surface padded={false}>
               <SurfaceHeader className="px-5 pt-5" title="Outputs" description="What the capability returned." />
-              <pre className="mx-5 mb-5 max-h-96 overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
+              <pre tabIndex={0} className="mx-5 mb-5 max-h-96 overflow-auto rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
                 {outputs ? JSON.stringify(outputs, null, 2) : '(no outputs yet)'}
               </pre>
             </Surface>

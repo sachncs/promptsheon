@@ -150,7 +150,7 @@ export default function SecurityPage() {
                     </div>
                     <p className="mt-0.5 text-text-default">{f.message}</p>
                     {f.snippet && (
-                      <pre className="mt-1 max-h-24 overflow-auto rounded bg-surface-0 p-2 font-mono text-[11px] text-text-muted">
+                      <pre tabIndex={0} className="mt-1 max-h-24 overflow-auto rounded bg-surface-0 p-2 font-mono text-[11px] text-text-muted">
                         {f.snippet}
                       </pre>
                     )}

@@ -79,8 +79,8 @@ export default function WorkspaceProjectsPage() {
         <SurfaceHeader title="New project" description="A workspace can host many projects." />
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
-            <Input
+            <label htmlFor="workspace-project-name" className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
+            <Input id="workspace-project-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="refund-triage"
@@ -88,8 +88,8 @@ export default function WorkspaceProjectsPage() {
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Description</label>
-            <Textarea
+            <label htmlFor="workspace-project-description" className="text-xs uppercase tracking-wider text-text-subtle">Description</label>
+            <Textarea id="workspace-project-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What lives in this project?"

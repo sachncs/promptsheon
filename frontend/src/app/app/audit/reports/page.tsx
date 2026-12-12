@@ -101,7 +101,7 @@ export default function AuditReportsPage() {
                 <Input id="rpt-resource" value={resource} onChange={(e) => setResource(e.target.value)} placeholder="manifest" />
               </Field>
               <Field label="Action" htmlFor="rpt-action">
-                <ThemedSelect
+                <ThemedSelect id="rpt-action"
                   value={action || 'all'}
                   onValueChange={(v) => setAction(v === 'all' ? '' : v)}
                   options={[

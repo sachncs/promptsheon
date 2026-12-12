@@ -122,7 +122,7 @@ export function NewReleaseDialog({ capabilityId }: NewReleaseDialogProps) {
         <form onSubmit={onSubmit} className="space-y-5">
           <FieldGroup>
             <Field label="Capability" htmlFor="rel-cap" error={form.formState.errors.capabilityId?.message} required>
-              <ThemedSelect
+              <ThemedSelect id="rel-cap"
                 value={capabilityIdValue ?? ''}
                 onValueChange={(v) => {
                   form.setValue('capabilityId', v, { shouldValidate: true });
@@ -133,7 +133,7 @@ export function NewReleaseDialog({ capabilityId }: NewReleaseDialogProps) {
               />
             </Field>
             <Field label="Version" htmlFor="rel-ver" error={form.formState.errors.capabilityVersion?.message} required>
-              <ThemedSelect
+              <ThemedSelect id="rel-ver"
                 value={String(capabilityVersionValue ?? '1')}
                 onValueChange={(v) => form.setValue('capabilityVersion', Number(v), { shouldValidate: true })}
                 options={(versions.data ?? []).map((v) => ({ value: String(v.version), label: `v${v.version}` }))}
@@ -141,7 +141,7 @@ export function NewReleaseDialog({ capabilityId }: NewReleaseDialogProps) {
               />
             </Field>
             <Field label="Environment" htmlFor="rel-env" error={form.formState.errors.environment?.message} required>
-              <ThemedSelect
+              <ThemedSelect id="rel-env"
                 value={environmentValue ?? 'dev'}
                 onValueChange={(v) =>
                   form.setValue('environment', v as 'dev' | 'staging' | 'prod', { shouldValidate: true })

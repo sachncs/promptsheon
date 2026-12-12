@@ -58,6 +58,7 @@ export default function AnalyticsPage() {
         subtitle="See who's running what, when, and at what cost. Useful for finding runaway consumers and right-sizing per-user rate limits."
         actions={
           <ThemedSelect
+            ariaLabel="Time range"
             value={String(days)}
             onValueChange={(v) => setDays(Number(v))}
             options={[

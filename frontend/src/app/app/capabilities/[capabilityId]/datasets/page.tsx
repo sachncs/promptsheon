@@ -99,8 +99,8 @@ export default function DatasetsPage() {
         <SurfaceHeader title="Create dataset" description="Datasets scope eval cases to this capability." />
         <div className="flex items-end gap-3">
           <div className="flex-1">
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="refund-suite" className="mt-2" />
+            <label htmlFor="dataset-name" className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
+            <Input id="dataset-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="refund-suite" className="mt-2" />
           </div>
           <Button onClick={() => createDataset.mutate()} disabled={!name.trim() || createDataset.isPending}>
             <Plus className="mr-1.5 size-3.5" />
@@ -175,8 +175,8 @@ export default function DatasetsPage() {
           />
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="text-xs uppercase tracking-wider text-text-subtle">Inputs (JSON)</label>
-              <Textarea
+              <label htmlFor="dataset-case-inputs" className="text-xs uppercase tracking-wider text-text-subtle">Inputs (JSON)</label>
+              <Textarea id="dataset-case-inputs"
                 value={inputs}
                 onChange={(e) => setInputs(e.target.value)}
                 className="mt-2 min-h-32 font-mono text-xs"
@@ -184,8 +184,8 @@ export default function DatasetsPage() {
               />
             </div>
             <div>
-              <label className="text-xs uppercase tracking-wider text-text-subtle">Expected (JSON)</label>
-              <Textarea
+              <label htmlFor="dataset-case-expected" className="text-xs uppercase tracking-wider text-text-subtle">Expected (JSON)</label>
+              <Textarea id="dataset-case-expected"
                 value={expected}
                 onChange={(e) => setExpected(e.target.value)}
                 className="mt-2 min-h-32 font-mono text-xs"
@@ -194,8 +194,8 @@ export default function DatasetsPage() {
             </div>
           </div>
           <div className="mt-3">
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Description (optional)</label>
-            <Input
+            <label htmlFor="dataset-case-description" className="text-xs uppercase tracking-wider text-text-subtle">Description (optional)</label>
+            <Input id="dataset-case-description"
               value={caseDescription}
               onChange={(e) => setCaseDescription(e.target.value)}
               placeholder="What does this case test?"

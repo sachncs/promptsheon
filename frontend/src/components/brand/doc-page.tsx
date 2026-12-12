@@ -25,7 +25,8 @@ export function DocPage({
 
 export function DocCurl({ cmd }: { cmd: string }) {
   return (
-    <pre>
+    // Focusable so keyboard users can scroll a long command (WCAG 2.1.1).
+    <pre tabIndex={0}>
       <code>{cmd}</code>
     </pre>
   );

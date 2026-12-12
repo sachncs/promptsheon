@@ -15,74 +15,74 @@ and must exist.
 - Endpoints exercised: 260 of 333
 - Pages with a journey: 61 of 82
 - Known gaps: 94
-- Test files: 297; journey files: 18; eval reports cited: 7
+- Test files: 297; journey files: 20; eval reports cited: 7
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
-| [REQ-BOOTSTRAP](#req-bootstrap) | evidenced | 5/5 | 2 | 18 | 0 | 0 |
-| [REQ-AUTH-SESSION](#req-auth-session) | partial | 1/2 | 0 | 16 | 0 | 1 |
-| [REQ-USERS](#req-users) | partial | 3/5 | 2 | 2 | 0 | 2 |
+| [REQ-BOOTSTRAP](#req-bootstrap) | evidenced | 5/5 | 2 | 20 | 0 | 0 |
+| [REQ-AUTH-SESSION](#req-auth-session) | partial | 1/2 | 0 | 18 | 0 | 1 |
+| [REQ-USERS](#req-users) | partial | 3/5 | 2 | 3 | 0 | 2 |
 | [REQ-TEAMS-AND-SSO](#req-teams-and-sso) | partial | 9/10 | 2 | 0 | 0 | 2 |
 | [REQ-ORGANIZATIONS](#req-organizations) | partial | 8/11 | 3 | 0 | 0 | 3 |
-| [REQ-WORKSPACES](#req-workspaces) | partial | 4/5 | 2 | 8 | 0 | 1 |
-| [REQ-PROJECTS](#req-projects) | partial | 1/5 | 0 | 6 | 0 | 4 |
-| [REQ-API-KEYS](#req-api-keys) | evidenced | 3/3 | 1 | 3 | 0 | 0 |
-| [REQ-SETTINGS](#req-settings) | evidenced | 3/3 | 2 | 2 | 0 | 0 |
-| [REQ-PERMISSIONS](#req-permissions) | evidenced | 1/1 | 1 | 1 | 0 | 0 |
+| [REQ-WORKSPACES](#req-workspaces) | partial | 4/5 | 2 | 10 | 0 | 1 |
+| [REQ-PROJECTS](#req-projects) | partial | 1/5 | 0 | 7 | 0 | 4 |
+| [REQ-API-KEYS](#req-api-keys) | evidenced | 3/3 | 1 | 4 | 0 | 0 |
+| [REQ-SETTINGS](#req-settings) | evidenced | 3/3 | 2 | 3 | 0 | 0 |
+| [REQ-PERMISSIONS](#req-permissions) | evidenced | 1/1 | 1 | 2 | 0 | 0 |
 | [REQ-WORKLOAD-IDENTITY](#req-workload-identity) | evidenced | 3/3 | 2 | 0 | 0 | 0 |
 | [REQ-USER-QUOTAS](#req-user-quotas) | evidenced | 4/4 | 1 | 1 | 0 | 0 |
-| [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 2 | 0 | 0 |
+| [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 2/4 | 2 | 0 | 0 | 3 |
-| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 1/9 | 0 | 3 | 0 | 8 |
-| [REQ-RETENTION](#req-retention) | partial | 0/3 | 1 | 1 | 0 | 3 |
-| [REQ-SIGNING](#req-signing) | partial | 3/6 | 1 | 1 | 0 | 3 |
-| [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 5 | 3 | 0 | 0 |
+| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 1/9 | 0 | 4 | 0 | 8 |
+| [REQ-RETENTION](#req-retention) | partial | 0/3 | 1 | 2 | 0 | 3 |
+| [REQ-SIGNING](#req-signing) | partial | 3/6 | 1 | 2 | 0 | 3 |
+| [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 5 | 4 | 0 | 0 |
 | [REQ-EVIDENCE](#req-evidence) | evidenced | 3/3 | 1 | 2 | 0 | 0 |
-| [REQ-SECURITY-SCANS](#req-security-scans) | evidenced | 4/4 | 1 | 2 | 0 | 0 |
+| [REQ-SECURITY-SCANS](#req-security-scans) | evidenced | 4/4 | 1 | 3 | 0 | 0 |
 | [REQ-CHAOS](#req-chaos) | evidenced | 3/3 | 1 | 0 | 0 | 0 |
-| [REQ-HEALTH-AND-OPERATIONS](#req-health-and-operations) | evidenced | 3/3 | 3 | 2 | 0 | 0 |
+| [REQ-HEALTH-AND-OPERATIONS](#req-health-and-operations) | evidenced | 3/3 | 3 | 3 | 0 | 0 |
 | [REQ-LIVE-EVENTS](#req-live-events) | evidenced | 1/1 | 2 | 0 | 0 | 0 |
 | [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 5/7 | 2 | 2 | 0 | 2 |
-| [REQ-INTENTS](#req-intents) | evidenced | 14/14 | 8 | 1 | 1 | 0 |
+| [REQ-INTENTS](#req-intents) | evidenced | 14/14 | 8 | 4 | 1 | 0 |
 | [REQ-IDEA-PLANNING](#req-idea-planning) | evidenced | 1/1 | 8 | 0 | 1 | 0 |
-| [REQ-COMPILER](#req-compiler) | evidenced | 2/2 | 4 | 1 | 1 | 0 |
-| [REQ-MANIFESTS](#req-manifests) | evidenced | 3/3 | 1 | 7 | 0 | 0 |
-| [REQ-MANIFEST-AND-RELEASE-APPROVALS](#req-manifest-and-release-approvals) | evidenced | 6/6 | 4 | 2 | 0 | 0 |
-| [REQ-CAPABILITIES](#req-capabilities) | partial | 5/5 | 1 | 2 | 0 | 1 |
+| [REQ-COMPILER](#req-compiler) | evidenced | 2/2 | 4 | 2 | 1 | 0 |
+| [REQ-MANIFESTS](#req-manifests) | evidenced | 3/3 | 1 | 8 | 0 | 0 |
+| [REQ-MANIFEST-AND-RELEASE-APPROVALS](#req-manifest-and-release-approvals) | evidenced | 6/6 | 4 | 3 | 0 | 0 |
+| [REQ-CAPABILITIES](#req-capabilities) | partial | 5/5 | 1 | 3 | 0 | 1 |
 | [REQ-CAPABILITY-VERSIONS](#req-capability-versions) | partial | 2/5 | 1 | 1 | 0 | 3 |
-| [REQ-PRECONDITIONS](#req-preconditions) | partial | 1/5 | 1 | 1 | 0 | 4 |
-| [REQ-EXECUTIONS](#req-executions) | partial | 6/6 | 48 | 2 | 1 | 1 |
+| [REQ-PRECONDITIONS](#req-preconditions) | partial | 1/5 | 1 | 2 | 0 | 4 |
+| [REQ-EXECUTIONS](#req-executions) | partial | 6/6 | 48 | 3 | 1 | 1 |
 | [REQ-DURABLE-EXECUTION](#req-durable-execution) | partial | 5/6 | 1 | 0 | 0 | 1 |
 | [REQ-SESSIONS](#req-sessions) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
 | [REQ-PLAYGROUND](#req-playground) | evidenced | 2/2 | 2 | 1 | 0 | 0 |
 | [REQ-OPENAI-GATEWAY](#req-openai-gateway) | evidenced | 1/1 | 85 | 0 | 0 | 0 |
 | [REQ-MODEL-RUNTIME](#req-model-runtime) | evidenced | - | 64 | 0 | 0 | 0 |
-| [REQ-DATASETS](#req-datasets) | partial | 8/9 | 3 | 1 | 0 | 1 |
-| [REQ-EVAL-SUITES](#req-eval-suites) | partial | 8/13 | 18 | 1 | 1 | 6 |
-| [REQ-EVAL-RUNS](#req-eval-runs) | partial | 2/7 | 2 | 2 | 1 | 7 |
+| [REQ-DATASETS](#req-datasets) | partial | 8/9 | 3 | 2 | 0 | 1 |
+| [REQ-EVAL-SUITES](#req-eval-suites) | partial | 8/13 | 18 | 2 | 1 | 6 |
+| [REQ-EVAL-RUNS](#req-eval-runs) | partial | 2/7 | 2 | 3 | 1 | 7 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 3 | 0 | 6 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
-| [REQ-RELEASES](#req-releases) | partial | 8/14 | 9 | 3 | 0 | 7 |
-| [REQ-AUTONOMY](#req-autonomy) | partial | 4/5 | 2 | 2 | 0 | 1 |
-| [REQ-GOAL-EVOLUTION](#req-goal-evolution) | evidenced | 4/4 | 13 | 2 | 0 | 0 |
-| [REQ-SELF-EVOLVE](#req-self-evolve) | evidenced | 5/5 | 2 | 1 | 0 | 0 |
+| [REQ-RELEASES](#req-releases) | partial | 8/14 | 9 | 4 | 0 | 7 |
+| [REQ-AUTONOMY](#req-autonomy) | partial | 4/5 | 2 | 4 | 0 | 1 |
+| [REQ-GOAL-EVOLUTION](#req-goal-evolution) | evidenced | 4/4 | 13 | 3 | 0 | 0 |
+| [REQ-SELF-EVOLVE](#req-self-evolve) | evidenced | 5/5 | 2 | 2 | 0 | 0 |
 | [REQ-MUTATION-PROPOSALS](#req-mutation-proposals) | partial | 5/7 | 1 | 0 | 0 | 3 |
 | [REQ-OBSERVER](#req-observer) | evidenced | - | 1 | 0 | 0 | 0 |
 | [REQ-KNOWLEDGE](#req-knowledge) | evidenced | 16/16 | 7 | 1 | 2 | 0 |
-| [REQ-RED-TEAM-CAMPAIGNS](#req-red-team-campaigns) | evidenced | 7/7 | 3 | 1 | 2 | 0 |
+| [REQ-RED-TEAM-CAMPAIGNS](#req-red-team-campaigns) | evidenced | 7/7 | 3 | 3 | 2 | 0 |
 | [REQ-RED-TEAM-PACKS](#req-red-team-packs) | evidenced | 5/5 | 1 | 0 | 0 | 0 |
-| [REQ-REPOSITORIES](#req-repositories) | partial | 11/17 | 1 | 1 | 0 | 6 |
-| [REQ-MERGE-REQUESTS](#req-merge-requests) | partial | 3/7 | 1 | 1 | 0 | 5 |
+| [REQ-REPOSITORIES](#req-repositories) | partial | 11/17 | 1 | 2 | 0 | 6 |
+| [REQ-MERGE-REQUESTS](#req-merge-requests) | partial | 3/7 | 1 | 2 | 0 | 5 |
 | [REQ-SNAPSHOTS](#req-snapshots) | evidenced | 3/3 | 2 | 0 | 0 | 0 |
-| [REQ-SCHEDULES](#req-schedules) | evidenced | 5/5 | 4 | 2 | 0 | 0 |
-| [REQ-ALERTS](#req-alerts) | evidenced | 7/7 | 2 | 2 | 0 | 0 |
+| [REQ-SCHEDULES](#req-schedules) | evidenced | 5/5 | 4 | 3 | 0 | 0 |
+| [REQ-ALERTS](#req-alerts) | evidenced | 7/7 | 2 | 3 | 0 | 0 |
 | [REQ-INCIDENTS](#req-incidents) | evidenced | 3/3 | 1 | 0 | 0 | 0 |
-| [REQ-INBOX](#req-inbox) | evidenced | 3/3 | 2 | 1 | 0 | 0 |
-| [REQ-FEATURE-FLAGS](#req-feature-flags) | evidenced | 3/3 | 2 | 3 | 0 | 0 |
-| [REQ-WEBHOOKS](#req-webhooks) | evidenced | 4/4 | 2 | 4 | 0 | 0 |
+| [REQ-INBOX](#req-inbox) | evidenced | 3/3 | 2 | 2 | 0 | 0 |
+| [REQ-FEATURE-FLAGS](#req-feature-flags) | evidenced | 3/3 | 2 | 4 | 0 | 0 |
+| [REQ-WEBHOOKS](#req-webhooks) | evidenced | 4/4 | 2 | 5 | 0 | 0 |
 | [REQ-INCOMING-WEBHOOKS](#req-incoming-webhooks) | evidenced | 6/6 | 1 | 0 | 0 | 0 |
-| [REQ-CONSOLE-HOME](#req-console-home) | evidenced | - | 0 | 9 | 0 | 0 |
-| [REQ-PUBLIC-SITE-AND-DOCS](#req-public-site-and-docs) | partial | - | 0 | 13 | 0 | 10 |
+| [REQ-CONSOLE-HOME](#req-console-home) | evidenced | - | 0 | 11 | 0 | 0 |
+| [REQ-PUBLIC-SITE-AND-DOCS](#req-public-site-and-docs) | partial | - | 0 | 15 | 0 | 10 |
 | [REQ-CLI](#req-cli) | evidenced | - | 1 | 0 | 0 | 0 |
 | [REQ-SDK](#req-sdk) | evidenced | - | 2 | 0 | 0 | 0 |
 
@@ -92,12 +92,12 @@ A fresh install is set up through first-run onboarding: create the first adminis
 
 Status: **evidenced**
 
-- `api:bootstrap` in `packages/server/src/routes/bootstrap.ts`: 2 tests, 17 journeys
-- `page:/onboarding` in `frontend/src/app/onboarding/page.tsx`: 0 tests, 9 journeys
+- `api:bootstrap` in `packages/server/src/routes/bootstrap.ts`: 2 tests, 19 journeys
+- `page:/onboarding` in `frontend/src/app/onboarding/page.tsx`: 0 tests, 11 journeys
 
 Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/bootstrap-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-AUTH-SESSION
 
@@ -105,10 +105,10 @@ A user signs in to an HTTP-only session and signs out, and the session is the on
 
 Status: **partial**
 
-- `api:auth-session` in `packages/server/src/routes/auth-session.ts`: 0 tests, 16 journeys
+- `api:auth-session` in `packages/server/src/routes/auth-session.ts`: 0 tests, 18 journeys
   - no evidence: `DELETE /api/auth/logout`
 
-Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-USERS
 
@@ -119,11 +119,11 @@ Status: **partial**
 - `api:users` in `packages/server/src/routes/users.ts`: 2 tests, 0 journeys
   - no evidence: `GET /api/users/me`
   - no evidence: `GET /api/users/:id`
-- `page:/app/users` in `frontend/src/app/app/users/page.tsx`: 0 tests, 2 journeys
+- `page:/app/users` in `frontend/src/app/app/users/page.tsx`: 0 tests, 3 journeys
 
 Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/users-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
 ## REQ-TEAMS-AND-SSO
 
@@ -158,14 +158,14 @@ Workspaces are created, listed, renamed and deleted within an organization and c
 
 Status: **partial**
 
-- `api:workspace` in `packages/server/src/routes/workspace.ts`: 2 tests, 7 journeys
+- `api:workspace` in `packages/server/src/routes/workspace.ts`: 2 tests, 8 journeys
   - no evidence: `PUT /api/workspaces/:id`
-- `page:/app/workspaces` in `frontend/src/app/app/workspaces/page.tsx`: 0 tests, 3 journeys
+- `page:/app/workspaces` in `frontend/src/app/app/workspaces/page.tsx`: 0 tests, 4 journeys
 - `page:/app/workspaces/:workspaceId/projects` in `frontend/src/app/app/workspaces/[workspaceId]/projects/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-PROJECTS
 
@@ -178,10 +178,10 @@ Status: **partial**
   - no evidence: `GET /api/projects/:id`
   - no evidence: `PUT /api/projects/:id`
   - no evidence: `DELETE /api/projects/:id`
-- `page:/app/projects` in `frontend/src/app/app/projects/page.tsx`: 0 tests, 2 journeys
-- `page:/app/projects/:projectId/capabilities` in `frontend/src/app/app/projects/[projectId]/capabilities/page.tsx`: 0 tests, 1 journeys
+- `page:/app/projects` in `frontend/src/app/app/projects/page.tsx`: 0 tests, 3 journeys
+- `page:/app/projects/:projectId/capabilities` in `frontend/src/app/app/projects/[projectId]/capabilities/page.tsx`: 0 tests, 2 journeys
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 
 ## REQ-API-KEYS
 
@@ -190,11 +190,11 @@ API keys are issued with a role, listed by prefix only and revoked; the secret i
 Status: **evidenced**
 
 - `api:api-keys` in `packages/server/src/routes/api-keys.ts`: 1 tests, 1 journeys
-- `page:/app/api-keys` in `frontend/src/app/app/api-keys/page.tsx`: 0 tests, 3 journeys
+- `page:/app/api-keys` in `frontend/src/app/app/api-keys/page.tsx`: 0 tests, 4 journeys
 
 Tests: `packages/server/test/api-keys-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
 ## REQ-SETTINGS
 
@@ -203,11 +203,11 @@ Platform settings are read and changed by administrators only.
 Status: **evidenced**
 
 - `api:settings` in `packages/server/src/routes/settings.ts`: 2 tests, 1 journeys
-- `page:/app/settings` in `frontend/src/app/app/settings/page.tsx`: 0 tests, 2 journeys
+- `page:/app/settings` in `frontend/src/app/app/settings/page.tsx`: 0 tests, 3 journeys
 
 Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/settings-route.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
 ## REQ-PERMISSIONS
 
@@ -216,11 +216,11 @@ An operator simulates whether a principal may perform an action before granting 
 Status: **evidenced**
 
 - `api:permissions` in `packages/server/src/routes/permissions.ts`: 1 tests, 0 journeys
-- `page:/app/permissions` in `frontend/src/app/app/permissions/page.tsx`: 0 tests, 1 journeys
+- `page:/app/permissions` in `frontend/src/app/app/permissions/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/permissions-route.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 ## REQ-WORKLOAD-IDENTITY
 
@@ -253,11 +253,11 @@ Status: **evidenced**
 
 - `api:budget` in `packages/server/src/routes/budget.ts`: 1 tests, 0 journeys
 - `page:/app/admin/budgets` in `frontend/src/app/app/admin/budgets/page.tsx`: 0 tests, 1 journeys
-- `page:/app/admin/cost` in `frontend/src/app/app/admin/cost/page.tsx`: 0 tests, 1 journeys
+- `page:/app/admin/cost` in `frontend/src/app/app/admin/cost/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/budget-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
 ## REQ-ANALYTICS
 
@@ -288,10 +288,10 @@ Status: **partial**
   - no evidence: `POST /api/analytics/rollups`
   - no evidence: `GET /api/analytics/cost`
   - no evidence: `GET /api/search`
-- `page:/app/vault` in `frontend/src/app/app/vault/page.tsx`: 0 tests, 3 journeys
-- `page:/app/search` in `frontend/src/app/app/search/page.tsx`: 0 tests, 1 journeys
+- `page:/app/vault` in `frontend/src/app/app/vault/page.tsx`: 0 tests, 4 journeys
+- `page:/app/search` in `frontend/src/app/app/search/page.tsx`: 0 tests, 2 journeys
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
 ## REQ-RETENTION
 
@@ -303,12 +303,12 @@ Status: **partial**
   - no evidence: `GET /api/orgs/:id/retention`
   - no evidence: `PUT /api/orgs/:id/retention`
   - no evidence: `POST /api/orgs/:id/retention/sweep`
-- `page:/app/settings/retention` in `frontend/src/app/app/settings/retention/page.tsx`: 0 tests, 1 journeys
+- `page:/app/settings/retention` in `frontend/src/app/app/settings/retention/page.tsx`: 0 tests, 2 journeys
 - `module:server/scheduler/retention-sweeper` in `packages/server/src/scheduler/retention-sweeper.ts`: 1 tests, 0 journeys
 
 Tests: `packages/server/test/retention-sweeper.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 ## REQ-SIGNING
 
@@ -320,11 +320,11 @@ Status: **partial**
   - no evidence: `POST /api/commits/:oid/sign`
   - no evidence: `GET /api/commits/:oid/verify`
   - no evidence: `POST /api/commits/_sign-helper`
-- `page:/app/settings/signing-keys` in `frontend/src/app/app/settings/signing-keys/page.tsx`: 0 tests, 1 journeys
+- `page:/app/settings/signing-keys` in `frontend/src/app/app/settings/signing-keys/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/signing-key-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 ## REQ-AUDIT
 
@@ -334,12 +334,12 @@ Status: **evidenced**
 
 - `api:audit` in `packages/server/src/routes/audit.ts`: 4 tests, 0 journeys
 - `api:audit-report` in `packages/server/src/routes/audit-report.ts`: 1 tests, 0 journeys
-- `page:/app/audit` in `frontend/src/app/app/audit/page.tsx`: 0 tests, 3 journeys
-- `page:/app/audit/reports` in `frontend/src/app/app/audit/reports/page.tsx`: 0 tests, 1 journeys
+- `page:/app/audit` in `frontend/src/app/app/audit/page.tsx`: 0 tests, 4 journeys
+- `page:/app/audit/reports` in `frontend/src/app/app/audit/reports/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/audit-ingest-routes.test.ts`, `packages/server/test/audit-report.test.ts`, `packages/server/test/audit-routes.test.ts`, `packages/server/test/audit-verify-public.test.ts`, `packages/server/test/auth-middleware.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`
 
 ## REQ-EVIDENCE
 
@@ -361,11 +361,11 @@ Manifests are scanned for security findings, scans are saved and summarized for 
 Status: **evidenced**
 
 - `api:security` in `packages/server/src/routes/security.ts`: 1 tests, 0 journeys
-- `page:/app/admin/security` in `frontend/src/app/app/admin/security/page.tsx`: 0 tests, 2 journeys
+- `page:/app/admin/security` in `frontend/src/app/app/admin/security/page.tsx`: 0 tests, 3 journeys
 
 Tests: `packages/server/test/prompt-security.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
 ## REQ-CHAOS
 
@@ -384,11 +384,11 @@ Liveness, readiness and schema status are reported, and operators see health, qu
 Status: **evidenced**
 
 - `api:health` in `packages/server/src/routes/health.ts`: 3 tests, 0 journeys
-- `page:/app/operations` in `frontend/src/app/app/operations/page.tsx`: 0 tests, 2 journeys
+- `page:/app/operations` in `frontend/src/app/app/operations/page.tsx`: 0 tests, 3 journeys
 
 Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/db-health.test.ts`, `packages/server/test/routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
 ## REQ-LIVE-EVENTS
 
@@ -423,14 +423,14 @@ A described intent is elicited through questions and examples, confirmed, planne
 
 Status: **evidenced**
 
-- `api:intent` in `packages/server/src/routes/intent.ts`: 3 tests, 0 journeys
-- `page:/app/intents` in `frontend/src/app/app/intents/page.tsx`: 0 tests, 1 journeys
-- `page:/app/intents/:intentId` in `frontend/src/app/app/intents/[intentId]/page.tsx`: 0 tests, 1 journeys
+- `api:intent` in `packages/server/src/routes/intent.ts`: 3 tests, 1 journeys
+- `page:/app/intents` in `frontend/src/app/app/intents/page.tsx`: 0 tests, 4 journeys
+- `page:/app/intents/:intentId` in `frontend/src/app/app/intents/[intentId]/page.tsx`: 0 tests, 2 journeys
 - `module:server/agents/intent` in `packages/server/src/agents/intent`: 8 tests, 0 journeys
 
 Tests: `packages/server/test/architect.test.ts`, `packages/server/test/intent-benchmark.test.ts`, `packages/server/test/intent-builds.test.ts`, `packages/server/test/intent-drift-review.test.ts`, `packages/server/test/intent-elicitation.test.ts`, `packages/server/test/intent-routes.test.ts`, `packages/server/test/outcome-benchmark-claude.test.ts`, `packages/server/test/steward.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-14-intents.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 Evals: `packages/server/evals/results/intent-outcomes.md`
 
@@ -454,12 +454,12 @@ Prompts are compiled into manifests and manifests decompiled back to prompts.
 Status: **evidenced**
 
 - `api:compiler` in `packages/server/src/routes/compiler.ts`: 3 tests, 0 journeys
-- `page:/app/compiler` in `frontend/src/app/app/compiler/page.tsx`: 0 tests, 1 journeys
+- `page:/app/compiler` in `frontend/src/app/app/compiler/page.tsx`: 0 tests, 2 journeys
 - `module:server/agents/compiler` in `packages/server/src/agents/compiler`: 3 tests, 0 journeys
 
 Tests: `packages/server/test/compiler-llm.test.ts`, `packages/server/test/compiler-prompt.test.ts`, `packages/server/test/compiler-runtime.test.ts`, `packages/server/test/cost-agents.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 Evals: `packages/server/evals/results/2026-12-10.md`
 
@@ -470,13 +470,13 @@ Manifests are validated, stored by content hash, viewed, edited and diffed.
 Status: **evidenced**
 
 - `api:manifest-hash` in `packages/server/src/routes/manifest-hash.ts`: 1 tests, 2 journeys
-- `page:/app/manifests/:versionId` in `frontend/src/app/app/manifests/[versionId]/page.tsx`: 0 tests, 2 journeys
-- `page:/app/editor/:[...hash]` in `frontend/src/app/app/editor/[[...hash]]/page.tsx`: 0 tests, 5 journeys
-- `page:/app/diff` in `frontend/src/app/app/diff/page.tsx`: 0 tests, 1 journeys
+- `page:/app/manifests/:versionId` in `frontend/src/app/app/manifests/[versionId]/page.tsx`: 0 tests, 3 journeys
+- `page:/app/editor/:[...hash]` in `frontend/src/app/app/editor/[[...hash]]/page.tsx`: 0 tests, 6 journeys
+- `page:/app/diff` in `frontend/src/app/app/diff/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/manifest-hash-route.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 
 ## REQ-MANIFEST-AND-RELEASE-APPROVALS
 
@@ -486,12 +486,12 @@ Status: **evidenced**
 
 - `api:manifest-approval` in `packages/server/src/routes/manifest-approval.ts`: 3 tests, 0 journeys
 - `api:approval` in `packages/server/src/routes/approval.ts`: 2 tests, 1 journeys
-- `page:/app/approvals` in `frontend/src/app/app/approvals/page.tsx`: 0 tests, 1 journeys
-- `page:/app/approvals/:releaseId` in `frontend/src/app/app/approvals/[releaseId]/page.tsx`: 0 tests, 1 journeys
+- `page:/app/approvals` in `frontend/src/app/app/approvals/page.tsx`: 0 tests, 2 journeys
+- `page:/app/approvals/:releaseId` in `frontend/src/app/app/approvals/[releaseId]/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/approval-reconcile.test.ts`, `packages/server/test/manifest-approval-route.test.ts`, `packages/server/test/tenancy-composition.test.ts`, `packages/server/test/tenancy-manifest-approval.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 
 ## REQ-CAPABILITIES
 
@@ -500,13 +500,13 @@ Capabilities are created, read, updated and deleted, with an overview page per c
 Status: **partial**
 
 - `api:capability` in `packages/server/src/routes/capability.ts`: 1 tests, 1 journeys
-- `page:/app/capabilities` in `frontend/src/app/app/capabilities/page.tsx`: 0 tests, 1 journeys
+- `page:/app/capabilities` in `frontend/src/app/app/capabilities/page.tsx`: 0 tests, 2 journeys
 - `page:/app/capabilities/:capabilityId` in `frontend/src/app/app/capabilities/[capabilityId]/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/capabilities/:capabilityId`
 
 Tests: `packages/server/test/capability-route.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 
 ## REQ-CAPABILITY-VERSIONS
 
@@ -534,11 +534,11 @@ Status: **partial**
   - no evidence: `GET /api/preconditions/:id`
   - no evidence: `POST /api/preconditions`
   - no evidence: `DELETE /api/preconditions/:id`
-- `page:/app/capabilities/:capabilityId/preconditions` in `frontend/src/app/app/capabilities/[capabilityId]/preconditions/page.tsx`: 0 tests, 1 journeys
+- `page:/app/capabilities/:capabilityId/preconditions` in `frontend/src/app/app/capabilities/[capabilityId]/preconditions/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/preconditions-update.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 ## REQ-EXECUTIONS
 
@@ -547,14 +547,14 @@ Capabilities run on the executor with a tool loop, guardrails, tool-output scree
 Status: **partial**
 
 - `api:execution` in `packages/server/src/routes/execution.ts`: 4 tests, 1 journeys
-- `page:/app/executions/:id` in `frontend/src/app/app/executions/[id]/page.tsx`: 0 tests, 1 journeys
+- `page:/app/executions/:id` in `frontend/src/app/app/executions/[id]/page.tsx`: 0 tests, 2 journeys
 - `page:/app/capabilities/:capabilityId/executions` in `frontend/src/app/app/capabilities/[capabilityId]/executions/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/capabilities/:capabilityId/executions`
 - `module:server/agents/executor` in `packages/server/src/agents/executor`: 46 tests, 0 journeys
 
 Tests: `packages/server/test/agent-delegation.test.ts`, `packages/server/test/agent-memory.test.ts`, `packages/server/test/agent-security.test.ts`, `packages/server/test/architect.test.ts`, `packages/server/test/builtin-tools.test.ts`, `packages/server/test/chaos.test.ts`, `packages/server/test/composition.test.ts`, `packages/server/test/cost-agents.test.ts`, `packages/server/test/cost-judge-billing.test.ts`, `packages/server/test/cost-run-budget-attempts.test.ts`, `packages/server/test/dag-durable-resume.test.ts`, `packages/server/test/dag-validator.test.ts`, `packages/server/test/durable-execution-outcome.test.ts`, `packages/server/test/durable-execution-service.test.ts`, `packages/server/test/error-classification.test.ts`, `packages/server/test/eval-trajectory.test.ts`, `packages/server/test/execution-replay.test.ts`, `packages/server/test/execution-route.test.ts`, `packages/server/test/executor-scheduling.test.ts`, `packages/server/test/executor-tool-loop-spend.test.ts`, `packages/server/test/executor-trajectory.test.ts`, `packages/server/test/goal-evolver-search.test.ts`, `packages/server/test/goal-evolver.test.ts`, `packages/server/test/guardrails.test.ts`, `packages/server/test/intent-drift-review.test.ts`, `packages/server/test/knowledge-curator.test.ts`, `packages/server/test/knowledge-routes.test.ts`, `packages/server/test/loss-signals.test.ts`, `packages/server/test/metrics.test.ts`, `packages/server/test/node-context.test.ts`, `packages/server/test/outcome-benchmark-claude.test.ts`, `packages/server/test/permissions-route.test.ts`, `packages/server/test/platform-tools.test.ts`, `packages/server/test/redteam-attacker-claude.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/redteam-claude.test.ts`, `packages/server/test/redteam-engine.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/run-events.test.ts`, `packages/server/test/secret-markers.test.ts`, `packages/server/test/self-evolve-governance.test.ts`, `packages/server/test/steward.test.ts`, `packages/server/test/suite-pass-rule.test.ts`, `packages/server/test/suite-subject-runner.test.ts`, `packages/server/test/tenancy-execution-cancel.test.ts`, `packages/server/test/tenancy-execution-events.test.ts`, `packages/server/test/tenancy-live-agents.test.ts`, `packages/server/test/worker-crash.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 Evals: `packages/server/evals/results/2026-12-10.md`
 
@@ -622,11 +622,11 @@ Status: **partial**
 - `api:dataset` in `packages/server/src/routes/dataset.ts`: 2 tests, 0 journeys
   - no evidence: `GET /api/datasets/:id`
 - `api:case-proposals` in `packages/server/src/routes/case-proposals.ts`: 1 tests, 0 journeys
-- `page:/app/capabilities/:capabilityId/datasets` in `frontend/src/app/app/capabilities/[capabilityId]/datasets/page.tsx`: 0 tests, 1 journeys
+- `page:/app/capabilities/:capabilityId/datasets` in `frontend/src/app/app/capabilities/[capabilityId]/datasets/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/case-proposals.test.ts`, `packages/server/test/dataset-sealed-route.test.ts`, `packages/server/test/viewer-read-only.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 ## REQ-EVAL-SUITES
 
@@ -640,14 +640,14 @@ Status: **partial**
   - no evidence: `GET /api/eval-suites/:id/runs/:runId`
   - no evidence: `GET /api/eval-suites/:id`
   - no evidence: `GET /api/human-review`
-- `page:/app/eval/suites` in `frontend/src/app/app/eval/suites/page.tsx`: 0 tests, 1 journeys
+- `page:/app/eval/suites` in `frontend/src/app/app/eval/suites/page.tsx`: 0 tests, 2 journeys
 - `page:/app/eval/suites/:id` in `frontend/src/app/app/eval/suites/[id]/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/eval/suites/:id`
 - `module:server/agents/evaluation` in `packages/server/src/agents/evaluation`: 16 tests, 0 journeys
 
 Tests: `packages/server/test/cost-agents.test.ts`, `packages/server/test/cost-judge-billing.test.ts`, `packages/server/test/eval-evaluators-route.test.ts`, `packages/server/test/eval-grader-runner.test.ts`, `packages/server/test/eval-judge.test.ts`, `packages/server/test/eval-suite-grading.test.ts`, `packages/server/test/eval-suite-routes.test.ts`, `packages/server/test/evaluation-agent.test.ts`, `packages/server/test/evaluator-registry.test.ts`, `packages/server/test/evaluators.test.ts`, `packages/server/test/executor-trajectory.test.ts`, `packages/server/test/intent-fidelity.test.ts`, `packages/server/test/judge-calibration-routes.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/rubric-judge.test.ts`, `packages/server/test/suite-runner.test.ts`, `packages/server/test/suite-subject-runner.test.ts`, `packages/server/test/viewer-read-only.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 Evals: `packages/server/evals/results/judge-detection.md`
 
@@ -663,7 +663,7 @@ Status: **partial**
   - no evidence: `POST /api/eval-runs`
   - no evidence: `GET /api/eval-runs/:id/results`
   - no evidence: `POST /api/eval/run`
-- `page:/app/eval` in `frontend/src/app/app/eval/page.tsx`: 0 tests, 2 journeys
+- `page:/app/eval` in `frontend/src/app/app/eval/page.tsx`: 0 tests, 3 journeys
 - `page:/app/eval/:runId` in `frontend/src/app/app/eval/[runId]/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/eval/:runId`
 - `page:/app/capabilities/:capabilityId/eval` in `frontend/src/app/app/capabilities/[capabilityId]/eval/page.tsx`: 0 tests, 0 journeys
@@ -671,7 +671,7 @@ Status: **partial**
 
 Tests: `packages/server/test/cost-agents.test.ts`, `packages/server/test/eval-evaluators-route.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
 Evals: `packages/server/evals/results/2026-12-10.md`
 
@@ -719,8 +719,8 @@ Status: **partial**
   - no evidence: `POST /api/releases/:id/sign`
   - no evidence: `PUT /api/releases/:id/canary-rule`
   - no evidence: `POST /api/releases/:id/auto-rollback`
-- `page:/app/releases` in `frontend/src/app/app/releases/page.tsx`: 0 tests, 2 journeys
-- `page:/app/releases/:id` in `frontend/src/app/app/releases/[id]/page.tsx`: 0 tests, 1 journeys
+- `page:/app/releases` in `frontend/src/app/app/releases/page.tsx`: 0 tests, 3 journeys
+- `page:/app/releases/:id` in `frontend/src/app/app/releases/[id]/page.tsx`: 0 tests, 2 journeys
 - `page:/app/capabilities/:capabilityId/releases` in `frontend/src/app/app/capabilities/[capabilityId]/releases/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/capabilities/:capabilityId/releases`
 - `module:server/scheduler/canary-rollback-monitor` in `packages/server/src/scheduler/canary-rollback-monitor.ts`: 2 tests, 0 journeys
@@ -728,7 +728,7 @@ Status: **partial**
 
 Tests: `packages/server/test/canary-rollback-monitor.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/release-approval-gate.test.ts`, `packages/server/test/release-evaluate-route.test.ts`, `packages/server/test/release-route.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/scheduler/canary-rollback-monitor.test.ts`, `packages/server/test/score-drift.test.ts`, `packages/server/test/tenancy-composition.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 
 ## REQ-AUTONOMY
 
@@ -738,12 +738,12 @@ Status: **partial**
 
 - `api:autonomy` in `packages/server/src/routes/autonomy.ts`: 1 tests, 0 journeys
   - no evidence: `POST /api/autonomy/resume`
-- `page:/app/autonomy` in `frontend/src/app/app/autonomy/page.tsx`: 0 tests, 2 journeys
+- `page:/app/autonomy` in `frontend/src/app/app/autonomy/page.tsx`: 0 tests, 4 journeys
 - `module:server/scheduler/auto-release-monitor` in `packages/server/src/scheduler/auto-release-monitor.ts`: 1 tests, 0 journeys
 
 Tests: `packages/server/test/auto-release.test.ts`, `packages/server/test/autonomy.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-GOAL-EVOLUTION
 
@@ -753,13 +753,13 @@ Status: **evidenced**
 
 - `api:goal-evolve` in `packages/server/src/routes/goal-evolve.ts`: 1 tests, 0 journeys
 - `api:goals` in `packages/server/src/routes/goals.ts`: 3 tests, 0 journeys
-- `page:/app/goals` in `frontend/src/app/app/goals/page.tsx`: 0 tests, 2 journeys
-- `page:/app/goals/:hash` in `frontend/src/app/app/goals/[hash]/page.tsx`: 0 tests, 1 journeys
+- `page:/app/goals` in `frontend/src/app/app/goals/page.tsx`: 0 tests, 3 journeys
+- `page:/app/goals/:hash` in `frontend/src/app/app/goals/[hash]/page.tsx`: 0 tests, 2 journeys
 - `module:server/agents/evolution` in `packages/server/src/agents/evolution`: 11 tests, 0 journeys
 
 Tests: `packages/server/test/autonomy.test.ts`, `packages/server/test/cost-agents.test.ts`, `packages/server/test/cost-judge-billing.test.ts`, `packages/server/test/evolution-lease.test.ts`, `packages/server/test/goal-evolve-route.test.ts`, `packages/server/test/goal-evolver-search.test.ts`, `packages/server/test/goal-evolver.test.ts`, `packages/server/test/goals-route.test.ts`, `packages/server/test/observer.test.ts`, `packages/server/test/self-evolve-governance.test.ts`, `packages/server/test/self-evolve.test.ts`, `packages/server/test/tenancy-composition.test.ts`, `packages/server/test/tenancy-goals.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
 ## REQ-SELF-EVOLVE
 
@@ -768,13 +768,13 @@ Governed self-evolve cycles run on demand or on schedule and file mutation propo
 Status: **evidenced**
 
 - `api:self-evolve` in `packages/server/src/routes/self-evolve.ts`: 1 tests, 0 journeys
-- `page:/app/capabilities/:capabilityId/self-evolve` in `frontend/src/app/app/capabilities/[capabilityId]/self-evolve/page.tsx`: 0 tests, 1 journeys
+- `page:/app/capabilities/:capabilityId/self-evolve` in `frontend/src/app/app/capabilities/[capabilityId]/self-evolve/page.tsx`: 0 tests, 2 journeys
 - `module:server/scheduler/self-evolve-monitor` in `packages/server/src/scheduler/self-evolve-monitor.ts`: 1 tests, 0 journeys
 - `module:server/scheduler/self-evolve-schedule` in `packages/server/src/scheduler/self-evolve-schedule.ts`: 2 tests, 0 journeys
 
 Tests: `packages/server/test/autonomy.test.ts`, `packages/server/test/self-evolve.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 ## REQ-MUTATION-PROPOSALS
 
@@ -824,12 +824,12 @@ Attack libraries are imported and red-team campaigns run against an agent, with 
 Status: **evidenced**
 
 - `api:red-team` in `packages/server/src/routes/red-team.ts`: 1 tests, 0 journeys
-- `page:/app/red-team` in `frontend/src/app/app/red-team/page.tsx`: 0 tests, 1 journeys
+- `page:/app/red-team` in `frontend/src/app/app/red-team/page.tsx`: 0 tests, 3 journeys
 - `module:server/agents/redteam` in `packages/server/src/agents/redteam`: 3 tests, 0 journeys
 
 Tests: `packages/server/test/redteam-attacker-claude.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/redteam-engine.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 Evals: `packages/server/evals/results/red-team-adaptive.md`, `packages/server/evals/results/red-team.md`
 
@@ -858,12 +858,12 @@ Status: **partial**
   - no evidence: `GET /api/commits/:oid`
 - `api:contents` in `packages/server/src/routes/contents.ts`: 1 tests, 0 journeys
   - no evidence: `DELETE /api/repos/:id/contents/*`
-- `page:/app/repos` in `frontend/src/app/app/repos/page.tsx`: 0 tests, 1 journeys
-- `page:/app/repos/:id` in `frontend/src/app/app/repos/[id]/page.tsx`: 0 tests, 1 journeys
+- `page:/app/repos` in `frontend/src/app/app/repos/page.tsx`: 0 tests, 2 journeys
+- `page:/app/repos/:id` in `frontend/src/app/app/repos/[id]/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/repo-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 ## REQ-MERGE-REQUESTS
 
@@ -876,13 +876,13 @@ Status: **partial**
   - no evidence: `GET /api/merge-requests/:id`
   - no evidence: `POST /api/merge-requests/:id/comments`
   - no evidence: `POST /api/merge-requests/:id/close`
-- `page:/app/merge-requests` in `frontend/src/app/app/merge-requests/page.tsx`: 0 tests, 1 journeys
+- `page:/app/merge-requests` in `frontend/src/app/app/merge-requests/page.tsx`: 0 tests, 2 journeys
 - `page:/app/merge-requests/:id` in `frontend/src/app/app/merge-requests/[id]/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/merge-requests/:id`
 
 Tests: `packages/server/test/mr-maker-checker.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 ## REQ-SNAPSHOTS
 
@@ -901,13 +901,13 @@ Schedules are created, listed, updated and deleted, and the scheduler fires due 
 Status: **evidenced**
 
 - `api:schedule` in `packages/server/src/routes/schedule.ts`: 2 tests, 0 journeys
-- `page:/app/schedules` in `frontend/src/app/app/schedules/page.tsx`: 0 tests, 2 journeys
+- `page:/app/schedules` in `frontend/src/app/app/schedules/page.tsx`: 0 tests, 3 journeys
 - `module:server/scheduler/scheduler` in `packages/server/src/scheduler/scheduler.ts`: 1 tests, 0 journeys
 - `module:server/scheduler/cron` in `packages/server/src/scheduler/cron.ts`: 1 tests, 0 journeys
 
 Tests: `packages/server/test/cron.test.ts`, `packages/server/test/scheduler.test.ts`, `packages/server/test/tenancy-composition.test.ts`, `packages/server/test/tenancy-schedules.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`
 
 ## REQ-ALERTS
 
@@ -916,13 +916,13 @@ Alert rules are managed, a monitor evaluates them, and fired alerts are listed a
 Status: **evidenced**
 
 - `api:alert` in `packages/server/src/routes/alert.ts`: 1 tests, 1 journeys
-- `page:/app/alerts/active` in `frontend/src/app/app/alerts/active/page.tsx`: 0 tests, 1 journeys
-- `page:/app/alerts/rules` in `frontend/src/app/app/alerts/rules/page.tsx`: 0 tests, 2 journeys
+- `page:/app/alerts/active` in `frontend/src/app/app/alerts/active/page.tsx`: 0 tests, 2 journeys
+- `page:/app/alerts/rules` in `frontend/src/app/app/alerts/rules/page.tsx`: 0 tests, 3 journeys
 - `module:server/scheduler/alert-rule-monitor` in `packages/server/src/scheduler/alert-rule-monitor.ts`: 1 tests, 0 journeys
 
 Tests: `packages/server/test/alert-evaluator.test.ts`, `packages/server/test/tenancy-alerts.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`
 
 ## REQ-INCIDENTS
 
@@ -941,11 +941,11 @@ An operator inbox collects runs awaiting a decision and findings to acknowledge.
 Status: **evidenced**
 
 - `api:inbox` in `packages/server/src/routes/inbox.ts`: 2 tests, 0 journeys
-- `page:/app/inbox` in `frontend/src/app/app/inbox/page.tsx`: 0 tests, 1 journeys
+- `page:/app/inbox` in `frontend/src/app/app/inbox/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/execution-jobs-route.test.ts`, `packages/server/test/redteam-campaigns.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
 ## REQ-FEATURE-FLAGS
 
@@ -954,11 +954,11 @@ Feature flags are listed, set and removed.
 Status: **evidenced**
 
 - `api:feature-flag` in `packages/server/src/routes/feature-flag.ts`: 2 tests, 1 journeys
-- `page:/app/feature-flags` in `frontend/src/app/app/feature-flags/page.tsx`: 0 tests, 3 journeys
+- `page:/app/feature-flags` in `frontend/src/app/app/feature-flags/page.tsx`: 0 tests, 4 journeys
 
 Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/feature-flag-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
 ## REQ-WEBHOOKS
 
@@ -967,11 +967,11 @@ Outgoing webhooks are created, listed, updated and deleted.
 Status: **evidenced**
 
 - `api:webhooks-crud` in `packages/server/src/routes/webhooks-crud.ts`: 2 tests, 1 journeys
-- `page:/app/webhooks` in `frontend/src/app/app/webhooks/page.tsx`: 0 tests, 4 journeys
+- `page:/app/webhooks` in `frontend/src/app/app/webhooks/page.tsx`: 0 tests, 5 journeys
 
 Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/webhooks-crud.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
 ## REQ-INCOMING-WEBHOOKS
 
@@ -989,9 +989,9 @@ The signed-in console home summarizes the workspace and links to every area.
 
 Status: **evidenced**
 
-- `page:/app` in `frontend/src/app/app/page.tsx`: 0 tests, 9 journeys
+- `page:/app` in `frontend/src/app/app/page.tsx`: 0 tests, 11 journeys
 
-Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`
+Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-PUBLIC-SITE-AND-DOCS
 
@@ -999,9 +999,9 @@ The public landing page and the in-product documentation explain agents, the API
 
 Status: **partial**
 
-- `page:/` in `frontend/src/app/page.tsx`: 0 tests, 13 journeys
-- `page:/docs` in `frontend/src/app/docs/page.tsx`: 0 tests, 2 journeys
-- `page:/docs/quickstart` in `frontend/src/app/docs/quickstart/page.tsx`: 0 tests, 1 journeys
+- `page:/` in `frontend/src/app/page.tsx`: 0 tests, 15 journeys
+- `page:/docs` in `frontend/src/app/docs/page.tsx`: 0 tests, 3 journeys
+- `page:/docs/quickstart` in `frontend/src/app/docs/quickstart/page.tsx`: 0 tests, 2 journeys
 - `page:/docs/agents` in `frontend/src/app/docs/agents/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/docs/agents`
 - `page:/docs/api` in `frontend/src/app/docs/api/page.tsx`: 0 tests, 0 journeys
@@ -1023,7 +1023,7 @@ Status: **partial**
 - `page:/docs/vault` in `frontend/src/app/docs/vault/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/docs/vault`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-CLI
 

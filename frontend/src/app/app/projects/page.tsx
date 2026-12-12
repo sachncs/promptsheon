@@ -76,8 +76,8 @@ export default function ProjectsPage() {
         <SurfaceHeader title="New project" description={wsId ? `In workspace ${wsId.slice(0, 8)}…` : 'No workspace available'} />
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
-            <Input
+            <label htmlFor="project-name" className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
+            <Input id="project-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="refund-triage"
@@ -85,8 +85,8 @@ export default function ProjectsPage() {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Description</label>
-            <Textarea
+            <label htmlFor="project-description" className="text-xs uppercase tracking-wider text-text-subtle">Description</label>
+            <Textarea id="project-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What lives in this project? What does it ship?"

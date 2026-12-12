@@ -6,12 +6,11 @@ export interface StatCardProps {
   label: string;
   value: React.ReactNode;
   hint?: string | undefined;
-  delta?: { value: string; trend: 'up' | 'down' | 'flat' } | undefined;
   icon?: LucideIcon | undefined;
   className?: string | undefined;
 }
 
-export function StatCard({ label, value, hint, delta, icon: Icon, className }: StatCardProps) {
+export function StatCard({ label, value, hint, icon: Icon, className }: StatCardProps) {
   return (
     <div
       className={cn(
@@ -31,21 +30,6 @@ export function StatCard({ label, value, hint, delta, icon: Icon, className }: S
           </div>
         )}
       </div>
-      {delta && (
-        <div className="mt-4 flex items-center gap-1.5 text-xs">
-          <span
-            className={cn(
-              'inline-flex items-center rounded-full px-2 py-0.5 font-medium',
-              delta.trend === 'up' && 'bg-success/10 text-success',
-              delta.trend === 'down' && 'bg-destructive/10 text-destructive',
-              delta.trend === 'flat' && 'bg-surface-2 text-text-muted',
-            )}
-          >
-            {delta.value}
-          </span>
-          {hint && <span className="text-text-subtle">vs. baseline</span>}
-        </div>
-      )}
     </div>
   );
 }

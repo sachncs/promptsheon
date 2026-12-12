@@ -131,7 +131,7 @@ export default function MutationProposalsPage() {
                   </div>
                   <details className="rounded-lg border border-border-subtle bg-surface-2/50 px-3 py-2 text-xs">
                     <summary className="cursor-pointer font-medium text-text-muted">View proposed changes</summary>
-                    <pre className="mt-3 overflow-x-auto whitespace-pre-wrap text-text-subtle">{JSON.stringify(proposal.changes, null, 2)}</pre>
+                    <pre tabIndex={0} className="mt-3 overflow-x-auto whitespace-pre-wrap text-text-subtle">{JSON.stringify(proposal.changes, null, 2)}</pre>
                   </details>
                   {reviewable ? (
                     <div className="grid gap-3 lg:grid-cols-[1fr_auto] lg:items-end">

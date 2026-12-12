@@ -104,8 +104,9 @@ export default function WebhooksPage() {
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Events</label>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            {/* A set of toggle buttons is a group, not a labelable control. */}
+            <span id="webhook-events-label" className="text-xs uppercase tracking-wider text-text-subtle">Events</span>
+            <div role="group" aria-labelledby="webhook-events-label" className="mt-2 flex flex-wrap gap-1.5">
               {EVENT_PRESETS.map((ev) => {
                 const active = events.includes(ev);
                 return (
@@ -167,7 +168,7 @@ export default function WebhooksPage() {
                   return (
                     <div className="flex flex-wrap gap-1">
                       {evs.slice(0, 3).map((ev) => <Badge key={ev}>{ev}</Badge>)}
-                      {evs.length > 3 && <Badge className="bg-surface-3">+{evs.length - 3}</Badge>}
+                      {evs.length > 3 && <Badge variant="secondary">+{evs.length - 3}</Badge>}
                     </div>
                   );
                 },

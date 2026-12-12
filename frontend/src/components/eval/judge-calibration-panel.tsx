@@ -93,7 +93,7 @@ export function JudgeCalibrationPanel({ suiteId, runId }: { suiteId: string; run
             <span>Case {next.caseId}</span>
             <span>{data.open.length} awaiting a label</span>
           </div>
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-surface-0 p-3 font-mono text-xs text-text-default">{next.output || '(no output)'}</pre>
+          <pre tabIndex={0} className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-surface-0 p-3 font-mono text-xs text-text-default">{next.output || '(no output)'}</pre>
           <div className="mt-3 flex gap-2">
             <Button onClick={() => label.mutate({ reviewId: next.id, decision: 'approve' })} disabled={label.isPending}>
               <Check className="mr-1.5 h-3.5 w-3.5" />Good output

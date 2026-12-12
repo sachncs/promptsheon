@@ -93,8 +93,8 @@ export default function PreconditionsPage() {
         />
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
-            <Input
+            <label htmlFor="precondition-name" className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
+            <Input id="precondition-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="PG reachable"
@@ -102,8 +102,8 @@ export default function PreconditionsPage() {
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Command</label>
-            <Input
+            <label htmlFor="precondition-command" className="text-xs uppercase tracking-wider text-text-subtle">Command</label>
+            <Input id="precondition-command"
               value={command}
               onChange={(e) => setCommand(e.target.value)}
               placeholder="pg_isready -h $DB_HOST"

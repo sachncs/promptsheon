@@ -196,6 +196,7 @@ export default function TracesPage() {
           actions={
             <div className="flex items-center gap-2">
               <ThemedSelect
+                ariaLabel="Filter runs by status"
                 value={status || 'all'}
                 onValueChange={(v) => setStatus(v === 'all' ? '' : v)}
                 options={[
@@ -206,6 +207,7 @@ export default function TracesPage() {
                 ]}
               />
               <ThemedSelect
+                ariaLabel="Filter runs by environment"
                 value={environment || 'all'}
                 onValueChange={(v) => setEnvironment(v === 'all' ? '' : v)}
                 options={[

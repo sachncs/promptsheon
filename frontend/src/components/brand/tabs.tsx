@@ -10,6 +10,10 @@ interface TabsContextValue {
   setValue: (v: string) => void;
   variant: TabsVariant;
   id: string;
+  /** Values whose panel is mounted; a tab names its panel in aria-controls only while it exists. */
+  panels: ReadonlySet<string>;
+  /** Records a mounted panel and returns the function that removes it. */
+  registerPanel: (value: string) => () => void;
 }
 
 const TabsContext = React.createContext<TabsContextValue | null>(null);
@@ -36,6 +40,7 @@ export function Tabs({
   children: React.ReactNode;
 }) {
   const [internal, setInternal] = React.useState(defaultValue ?? '');
+  const [panels, setPanels] = React.useState<ReadonlySet<string>>(() => new Set());
   const id = React.useId();
   const current = value ?? internal;
 
@@ -47,8 +52,17 @@ export function Tabs({
     [value, onValueChange],
   );
 
+  const registerPanel = React.useCallback((panel: string) => {
+    setPanels((previous) => new Set(previous).add(panel));
+    return () => setPanels((previous) => {
+      const next = new Set(previous);
+      next.delete(panel);
+      return next;
+    });
+  }, []);
+
   return (
-    <TabsContext.Provider value={{ value: current, setValue, variant, id }}>
+    <TabsContext.Provider value={{ value: current, setValue, variant, id, panels, registerPanel }}>
       <div className={className}>{children}</div>
     </TabsContext.Provider>
   );
@@ -118,7 +132,9 @@ export function TabsTrigger({
       id={tabId}
       role="tab"
       aria-selected={active}
-      aria-controls={panelId}
+      // Filter-style tabs render no panel, and a reference to a missing
+      // element is invalid ARIA (WCAG 4.1.2).
+      aria-controls={ctx.panels.has(value) ? panelId : undefined}
       tabIndex={active ? 0 : -1}
       data-tab-value={value}
       onClick={() => ctx.setValue(value)}
@@ -167,7 +183,10 @@ export function TabsContent({
   children: React.ReactNode;
 }) {
   const ctx = useTabsContext('TabsContent');
-  if (ctx.value !== value) return null;
+  const active = ctx.value === value;
+  const { registerPanel } = ctx;
+  React.useEffect(() => (active ? registerPanel(value) : undefined), [active, registerPanel, value]);
+  if (!active) return null;
   const tabKey = value.replace(/[^a-zA-Z0-9_-]/g, '-');
   return (
     <div

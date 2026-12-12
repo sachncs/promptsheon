@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      update_visual_baselines:
+        description: Regenerate the Linux visual baselines and upload them as an artifact
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -181,10 +186,14 @@ jobs:
         run: pnpm --dir packages/server bench:security
 
   e2e:
-    name: Browser Smoke Tests
+    name: Browser Tests (${{ matrix.browser }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [typecheck, test, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -193,19 +202,69 @@ jobs:
           node-version: '26'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - name: install Chromium
-        run: pnpm --dir frontend exec playwright install chromium
-      # Every spec runs: an allowlist of titles silently skipped any spec it did not name.
+      - name: install ${{ matrix.browser }}
+        run: pnpm --dir frontend exec playwright install --with-deps ${{ matrix.browser }}
+      # Every spec runs, including the WCAG 2.2 AA scan of every route. Each
+      # browser gets its own job and so its own fresh database.
       - name: run credential-free browser gates
         run: pnpm --dir frontend exec playwright test
+        env:
+          PROMPTSHEON_E2E_BROWSER: ${{ matrix.browser }}
       - name: upload browser diagnostics
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
         with:
-          name: playwright-report-${{ github.run_id }}
+          name: playwright-report-${{ matrix.browser }}-${{ github.run_id }}
           path: |
             frontend/playwright-report
             frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Screenshots are compared against baselines taken in this same image, so
+  # font rasterisation matches. Dispatching CI with update_visual_baselines
+  # regenerates them and uploads them for review and commit.
+  visual:
+    name: Visual Baselines
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [typecheck, test, build]
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: compare key screens with their baselines
+        if: ${{ !inputs.update_visual_baselines }}
+        run: pnpm --dir frontend test:visual
+        env:
+          HOME: /root
+      - name: regenerate the baselines
+        if: ${{ inputs.update_visual_baselines }}
+        run: pnpm --dir frontend test:visual --update-snapshots=all
+        env:
+          HOME: /root
+      - name: upload regenerated baselines
+        if: ${{ inputs.update_visual_baselines }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: visual-baselines-linux-${{ github.run_id }}
+          path: frontend/tests/visual/key-screens.spec.ts-snapshots/linux
+          retention-days: 7
+      - name: upload visual diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-report-visual-${{ github.run_id }}
+          path: |
+            frontend/playwright-report/visual
+            frontend/test-results/visual
           if-no-files-found: ignore
           retention-days: 14
 

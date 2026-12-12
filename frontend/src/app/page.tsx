@@ -89,7 +89,7 @@ export default function LandingPage() {
                   </div>
                   <HashChip hash="sha256:9c4f…a02b" />
                 </div>
-                <pre className="mt-4 overflow-x-auto rounded-md bg-surface-0 p-4 text-[12.5px] leading-relaxed font-mono">
+                <pre tabIndex={0} className="mt-4 overflow-x-auto rounded-md bg-surface-0 p-4 text-[12.5px] leading-relaxed font-mono">
                   <code>
                     <span className="text-text-subtle"># capability:</span>{'\n'}
                     <span className="text-brand-highlight">name:</span> refund-triage{'\n'}

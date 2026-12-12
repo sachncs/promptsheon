@@ -131,7 +131,7 @@ export default function ManifestDetailPage() {
                 title="Source"
                 description="The compiled manifest content."
               />
-              <pre className="mx-5 mb-5 max-h-[28rem] overflow-auto rounded-md bg-surface-0 p-4 font-mono text-xs leading-relaxed text-text-default">
+              <pre tabIndex={0} className="mx-5 mb-5 max-h-[28rem] overflow-auto rounded-md bg-surface-0 p-4 font-mono text-xs leading-relaxed text-text-default">
                 {sourceText || '(no source available)'}
               </pre>
             </Surface>

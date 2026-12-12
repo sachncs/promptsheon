@@ -104,9 +104,9 @@ export default function ApiKeysPage() {
             />
           </div>
           <div>
-            <label className="text-xs uppercase tracking-wider text-text-subtle">Role</label>
+            <label htmlFor="api-key-role" className="text-xs uppercase tracking-wider text-text-subtle">Role</label>
             <div className="mt-2">
-              <ThemedSelect
+              <ThemedSelect id="api-key-role"
                 value={role}
                 onValueChange={(value) => {
                   if (value === 'reader' || value === 'editor' || value === 'admin' || value === 'system') {
@@ -134,7 +134,7 @@ export default function ApiKeysPage() {
         {issued && (
           <div className="mt-4 rounded-lg border border-warning/30 bg-warning/10 p-3">
             <div className="text-sm font-semibold text-warning">Save this key — it will not be shown again.</div>
-            <pre className="mt-2 overflow-x-auto rounded-md bg-surface-0 p-3 font-mono text-xs text-text-default">
+            <pre tabIndex={0} className="mt-2 overflow-x-auto rounded-md bg-surface-0 p-3 font-mono text-xs text-text-default">
 {issued.key}
             </pre>
             <Button

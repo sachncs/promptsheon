@@ -23,6 +23,7 @@ export function ThemedSelect({
   placeholder,
   disabled = false,
   ariaLabel,
+  id,
   className,
   triggerClassName,
 }: {
@@ -32,6 +33,8 @@ export function ThemedSelect({
   placeholder?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  /** The trigger's id, so a `<label htmlFor>` (or `<Field htmlFor>`) names it. */
+  id?: string;
   className?: string;
   triggerClassName?: string;
 }) {
@@ -42,6 +45,7 @@ export function ThemedSelect({
   return (
     <Select {...selectProps}>
       <SelectTrigger
+        id={id}
         aria-label={ariaLabel}
         className={cn('h-10 rounded-lg border-border-subtle bg-surface-1', triggerClassName)}
       >

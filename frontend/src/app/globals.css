@@ -44,7 +44,8 @@
   --text-strong: oklch(0.158 0.006 270);
   --text-default: oklch(0.282 0.006 270);
   --text-muted: oklch(0.498 0.006 270);
-  --text-subtle: oklch(0.660 0.005 270);
+  /* Subtle is the lightest text that still reads at 4.5:1 on every light surface (WCAG 1.4.3). */
+  --text-subtle: oklch(0.520 0.005 270);
 
   /* Borders — light. */
   --border-strong: oklch(0.852 0.005 270);
@@ -66,23 +67,25 @@
   --accent: var(--brand-50);
   --accent-foreground: var(--brand-700);
 
-  --destructive: oklch(0.582 0.214 25);
+  /* Status colours double as text on their own 10–15% tints, so each holds 4.5:1 there. */
+  --destructive: oklch(0.520 0.214 25);
   --destructive-foreground: oklch(0.985 0 0);
-  --success: oklch(0.660 0.150 155);
+  --success: oklch(0.480 0.150 155);
   --success-foreground: oklch(0.150 0 0);
-  --warning: oklch(0.780 0.160 75);
+  --warning: oklch(0.520 0.140 70);
   --warning-foreground: oklch(0.180 0 0);
-  --info: oklch(0.660 0.100 230);
+  --info: oklch(0.500 0.100 230);
   --info-foreground: oklch(0.160 0 0);
 
   --border: var(--border-subtle);
   --input: var(--border-strong);
   --ring: var(--brand-500);
 
-  /* Brand semantic — light picks the deeper stop for contrast on white. */
-  --brand: var(--brand-500);
+  /* Brand semantic — light picks the deeper stops: white text on --brand and
+     --brand-highlight text on light surfaces both hold 4.5:1. */
+  --brand: var(--brand-600);
   --brand-foreground: var(--surface-1);
-  --brand-highlight: var(--brand-100);
+  --brand-highlight: var(--brand-700);
 
   /* Charts. */
   --chart-1: var(--brand-500);
@@ -139,7 +142,7 @@
   --text-strong: oklch(0.972 0 0);
   --text-default: oklch(0.862 0.005 270);
   --text-muted: oklch(0.620 0.005 270);
-  --text-subtle: oklch(0.480 0.005 270);
+  --text-subtle: oklch(0.600 0.005 270);
 
   /* Borders — dark. */
   --border-strong: oklch(0.260 0.005 270);

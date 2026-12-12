@@ -21,10 +21,12 @@ export function AnimatedNumber({ value, durationMs = 600, format, className }: A
     if (from === to) return;
     const start = performance.now();
     startRef.current = start;
+    // Visitors who ask for reduced motion see the final value in one frame.
+    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : durationMs;
 
     const tick = (now: number) => {
       const elapsed = now - start;
-      const t = Math.min(1, elapsed / durationMs);
+      const t = duration > 0 ? Math.min(1, elapsed / duration) : 1;
       const eased = 1 - Math.pow(1 - t, 3);
       const current = from + (to - from) * eased;
       setDisplay(current);

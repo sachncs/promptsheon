@@ -11,7 +11,7 @@
     "pagesEvidenced": 61,
     "gaps": 94,
     "testFiles": 297,
-    "journeyFiles": 18,
+    "journeyFiles": 20,
     "evalReports": 7
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 2,
-        "journeys": 18,
+        "journeys": 20,
         "evals": 0,
         "gaps": 0
       },
@@ -72,13 +72,15 @@
             "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
             "frontend/tests/e2e/tier-14-intents.spec.ts",
             "frontend/tests/e2e/tier-15-autonomy.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
             "frontend/tests/e2e/tier-6-audit.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts",
-            "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
+            "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
         {
@@ -92,11 +94,13 @@
             "frontend/tests/e2e/tier-1-routes.spec.ts",
             "frontend/tests/e2e/tier-12-accessibility.spec.ts",
             "frontend/tests/e2e/tier-12-knowledge.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-2-marketing.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
             "frontend/tests/e2e/tier-6-audit.spec.ts",
-            "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
+            "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         }
       ],
@@ -115,6 +119,7 @@
         "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
         "frontend/tests/e2e/tier-14-intents.spec.ts",
         "frontend/tests/e2e/tier-15-autonomy.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-2-marketing.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -122,7 +127,8 @@
         "frontend/tests/e2e/tier-6-audit.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts",
-        "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
+        "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
+        "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": []
     },
@@ -135,7 +141,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 1,
         "tests": 0,
-        "journeys": 16,
+        "journeys": 18,
         "evals": 0,
         "gaps": 1
       },
@@ -172,12 +178,14 @@
             "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
             "frontend/tests/e2e/tier-14-intents.spec.ts",
             "frontend/tests/e2e/tier-15-autonomy.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
             "frontend/tests/e2e/tier-6-audit.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
-            "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
+            "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         }
       ],
@@ -193,12 +201,14 @@
         "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
         "frontend/tests/e2e/tier-14-intents.spec.ts",
         "frontend/tests/e2e/tier-15-autonomy.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
-        "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
+        "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
+        "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": []
     },
@@ -211,7 +221,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 3,
         "tests": 2,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 2
       },
@@ -264,6 +274,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
         }
@@ -274,6 +285,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
       "evals": []
@@ -479,7 +491,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 4,
         "tests": 2,
-        "journeys": 8,
+        "journeys": 10,
         "evals": 0,
         "gaps": 1
       },
@@ -527,7 +539,8 @@
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
-            "frontend/tests/e2e/tier-8-approvals.spec.ts"
+            "frontend/tests/e2e/tier-8-approvals.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
         {
@@ -538,6 +551,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts"
           ]
@@ -563,10 +577,12 @@
         "frontend/tests/e2e/tier-11-ui-execution.spec.ts",
         "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
         "frontend/tests/e2e/tier-14-intents.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
-        "frontend/tests/e2e/tier-8-approvals.spec.ts"
+        "frontend/tests/e2e/tier-8-approvals.spec.ts",
+        "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": []
     },
@@ -579,7 +595,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 1,
         "tests": 0,
-        "journeys": 6,
+        "journeys": 7,
         "evals": 0,
         "gaps": 4
       },
@@ -639,6 +655,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts"
           ]
         },
@@ -649,7 +666,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -658,6 +676,7 @@
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-11-ui-execution.spec.ts",
         "frontend/tests/e2e/tier-14-intents.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
@@ -673,7 +692,7 @@
         "endpoints": 3,
         "endpointsEvidenced": 3,
         "tests": 1,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 0,
         "gaps": 0
       },
@@ -713,6 +732,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
@@ -723,6 +743,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
@@ -737,7 +758,7 @@
         "endpoints": 3,
         "endpointsEvidenced": 3,
         "tests": 2,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 0
       },
@@ -778,6 +799,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
         }
@@ -788,6 +810,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
       "evals": []
@@ -801,7 +824,7 @@
         "endpoints": 1,
         "endpointsEvidenced": 1,
         "tests": 1,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 0
       },
@@ -830,7 +853,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -838,7 +862,8 @@
         "packages/server/test/permissions-route.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": []
     },
@@ -961,7 +986,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 1,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 0
       },
@@ -1016,7 +1041,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -1025,6 +1051,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts"
       ],
       "evals": []
@@ -1107,7 +1134,7 @@
         "endpoints": 9,
         "endpointsEvidenced": 1,
         "tests": 0,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 0,
         "gaps": 8
       },
@@ -1187,6 +1214,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
@@ -1198,13 +1226,15 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
       "tests": [],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
@@ -1219,7 +1249,7 @@
         "endpoints": 3,
         "endpointsEvidenced": 0,
         "tests": 1,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 3
       },
@@ -1262,7 +1292,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -1280,7 +1311,8 @@
         "packages/server/test/retention-sweeper.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": []
     },
@@ -1293,7 +1325,7 @@
         "endpoints": 6,
         "endpointsEvidenced": 3,
         "tests": 1,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 3
       },
@@ -1350,7 +1382,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -1358,7 +1391,8 @@
         "packages/server/test/signing-key-routes.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": []
     },
@@ -1371,7 +1405,7 @@
         "endpoints": 6,
         "endpointsEvidenced": 6,
         "tests": 5,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 0,
         "gaps": 0
       },
@@ -1436,6 +1470,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-6-audit.spec.ts"
           ]
@@ -1447,7 +1482,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -1460,6 +1496,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts"
       ],
@@ -1535,7 +1572,7 @@
         "endpoints": 4,
         "endpointsEvidenced": 4,
         "tests": 1,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 0
       },
@@ -1577,6 +1614,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
         }
@@ -1586,6 +1624,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
       "evals": []
@@ -1645,7 +1684,7 @@
         "endpoints": 3,
         "endpointsEvidenced": 3,
         "tests": 3,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 0
       },
@@ -1685,6 +1724,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts"
           ]
         }
@@ -1696,6 +1736,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts"
       ],
       "evals": []
@@ -1853,7 +1894,7 @@
         "endpoints": 14,
         "endpointsEvidenced": 14,
         "tests": 8,
-        "journeys": 1,
+        "journeys": 4,
         "evals": 1,
         "gaps": 0
       },
@@ -1927,7 +1968,9 @@
             "packages/server/test/intent-builds.test.ts",
             "packages/server/test/intent-routes.test.ts"
           ],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/visual/key-screens.spec.ts"
+          ]
         },
         {
           "id": "page:/app/intents",
@@ -1936,7 +1979,10 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-14-intents.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-14-intents.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
         {
@@ -1946,7 +1992,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-14-intents.spec.ts"
+            "frontend/tests/e2e/tier-14-intents.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
         {
@@ -1978,7 +2025,10 @@
         "packages/server/test/steward.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-14-intents.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-14-intents.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
+        "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": [
         "packages/server/evals/results/intent-outcomes.md"
@@ -2058,7 +2108,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 2,
         "tests": 4,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 1,
         "gaps": 0
       },
@@ -2093,7 +2143,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -2116,7 +2167,8 @@
         "packages/server/test/cost-agents.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": [
         "packages/server/evals/results/2026-12-10.md"
@@ -2131,7 +2183,7 @@
         "endpoints": 3,
         "endpointsEvidenced": 3,
         "tests": 1,
-        "journeys": 7,
+        "journeys": 8,
         "evals": 0,
         "gaps": 0
       },
@@ -2172,6 +2224,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts"
           ]
         },
@@ -2184,6 +2237,7 @@
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
             "frontend/tests/e2e/tier-11-ui-execution.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts"
@@ -2196,7 +2250,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -2207,6 +2262,7 @@
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-10-claude-execution.spec.ts",
         "frontend/tests/e2e/tier-11-ui-execution.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -2223,7 +2279,7 @@
         "endpoints": 6,
         "endpointsEvidenced": 6,
         "tests": 4,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 0
       },
@@ -2289,7 +2345,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -2299,7 +2356,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -2311,6 +2369,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
       "evals": []
@@ -2324,7 +2383,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 1,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 1
       },
@@ -2373,7 +2432,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -2392,6 +2452,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
       "evals": []
@@ -2471,7 +2532,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 1,
         "tests": 1,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 4
       },
@@ -2526,7 +2587,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -2534,7 +2596,8 @@
         "packages/server/test/preconditions-update.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": []
     },
@@ -2547,7 +2610,7 @@
         "endpoints": 6,
         "endpointsEvidenced": 6,
         "tests": 48,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 1,
         "gaps": 1
       },
@@ -2603,7 +2666,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -2724,7 +2788,8 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
-        "frontend/tests/e2e/tier-10-claude-execution.spec.ts"
+        "frontend/tests/e2e/tier-10-claude-execution.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": [
         "packages/server/evals/results/2026-12-10.md"
@@ -3284,7 +3349,7 @@
         "endpoints": 9,
         "endpointsEvidenced": 8,
         "tests": 3,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 1
       },
@@ -3362,7 +3427,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -3372,7 +3438,8 @@
         "packages/server/test/viewer-read-only.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": []
     },
@@ -3385,7 +3452,7 @@
         "endpoints": 13,
         "endpointsEvidenced": 8,
         "tests": 18,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 1,
         "gaps": 6
       },
@@ -3478,7 +3545,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -3538,7 +3606,8 @@
         "packages/server/test/viewer-read-only.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": [
         "packages/server/evals/results/judge-detection.md"
@@ -3553,7 +3622,7 @@
         "endpoints": 7,
         "endpointsEvidenced": 2,
         "tests": 2,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 1,
         "gaps": 7
       },
@@ -3622,6 +3691,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts"
           ]
         },
@@ -3652,6 +3722,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts"
       ],
       "evals": [
@@ -3836,7 +3907,7 @@
         "endpoints": 14,
         "endpointsEvidenced": 8,
         "tests": 9,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 0,
         "gaps": 7
       },
@@ -3938,6 +4009,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-6-audit.spec.ts"
           ]
         },
@@ -3948,7 +4020,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -3998,6 +4071,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
@@ -4012,7 +4086,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 4,
         "tests": 2,
-        "journeys": 2,
+        "journeys": 4,
         "evals": 0,
         "gaps": 1
       },
@@ -4062,7 +4136,9 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
-            "frontend/tests/e2e/tier-15-autonomy.spec.ts"
+            "frontend/tests/e2e/tier-15-autonomy.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
         {
@@ -4082,7 +4158,9 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
-        "frontend/tests/e2e/tier-15-autonomy.spec.ts"
+        "frontend/tests/e2e/tier-15-autonomy.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
+        "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": []
     },
@@ -4095,7 +4173,7 @@
         "endpoints": 4,
         "endpointsEvidenced": 4,
         "tests": 13,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 0
       },
@@ -4151,6 +4229,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts"
           ]
         },
@@ -4161,7 +4240,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -4202,6 +4282,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts"
       ],
       "evals": []
@@ -4215,7 +4296,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 2,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 0
       },
@@ -4260,7 +4341,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -4290,7 +4372,8 @@
         "packages/server/test/self-evolve.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": []
     },
@@ -4559,7 +4642,7 @@
         "endpoints": 7,
         "endpointsEvidenced": 7,
         "tests": 3,
-        "journeys": 1,
+        "journeys": 3,
         "evals": 2,
         "gaps": 0
       },
@@ -4612,7 +4695,9 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
         {
@@ -4634,7 +4719,9 @@
         "packages/server/test/redteam-engine.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
+        "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": [
         "packages/server/evals/results/red-team-adaptive.md",
@@ -4704,7 +4791,7 @@
         "endpoints": 17,
         "endpointsEvidenced": 11,
         "tests": 1,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 6
       },
@@ -4837,7 +4924,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -4847,7 +4935,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -4855,7 +4944,8 @@
         "packages/server/test/repo-routes.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": []
     },
@@ -4868,7 +4958,7 @@
         "endpoints": 7,
         "endpointsEvidenced": 3,
         "tests": 1,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 5
       },
@@ -4932,7 +5022,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -4950,7 +5041,8 @@
         "packages/server/test/mr-maker-checker.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": []
     },
@@ -5011,7 +5103,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 4,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 0
       },
@@ -5058,6 +5150,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts"
           ]
         },
@@ -5090,6 +5183,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts"
       ],
       "evals": []
@@ -5103,7 +5197,7 @@
         "endpoints": 7,
         "endpointsEvidenced": 7,
         "tests": 2,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 0
       },
@@ -5158,7 +5252,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -5169,6 +5264,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts"
           ]
         },
@@ -5189,6 +5285,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts"
       ],
       "evals": []
@@ -5248,7 +5345,7 @@
         "endpoints": 3,
         "endpointsEvidenced": 3,
         "tests": 2,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 0
       },
@@ -5286,7 +5383,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         }
       ],
@@ -5295,7 +5393,8 @@
         "packages/server/test/redteam-campaigns.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-1-routes.spec.ts"
+        "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts"
       ],
       "evals": []
     },
@@ -5308,7 +5407,7 @@
         "endpoints": 3,
         "endpointsEvidenced": 3,
         "tests": 2,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 0,
         "gaps": 0
       },
@@ -5349,6 +5448,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
@@ -5360,6 +5460,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
@@ -5374,7 +5475,7 @@
         "endpoints": 4,
         "endpointsEvidenced": 4,
         "tests": 2,
-        "journeys": 4,
+        "journeys": 5,
         "evals": 0,
         "gaps": 0
       },
@@ -5420,6 +5521,7 @@
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
             "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
@@ -5432,6 +5534,7 @@
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
@@ -5504,7 +5607,7 @@
         "endpoints": 0,
         "endpointsEvidenced": 0,
         "tests": 0,
-        "journeys": 9,
+        "journeys": 11,
         "evals": 0,
         "gaps": 0
       },
@@ -5523,9 +5626,11 @@
             "frontend/tests/e2e/tier-12-accessibility.spec.ts",
             "frontend/tests/e2e/tier-12-knowledge.spec.ts",
             "frontend/tests/e2e/tier-14-intents.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
-            "frontend/tests/e2e/tier-6-audit.spec.ts"
+            "frontend/tests/e2e/tier-6-audit.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         }
       ],
@@ -5537,9 +5642,11 @@
         "frontend/tests/e2e/tier-12-accessibility.spec.ts",
         "frontend/tests/e2e/tier-12-knowledge.spec.ts",
         "frontend/tests/e2e/tier-14-intents.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
-        "frontend/tests/e2e/tier-6-audit.spec.ts"
+        "frontend/tests/e2e/tier-6-audit.spec.ts",
+        "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": []
     },
@@ -5552,7 +5659,7 @@
         "endpoints": 0,
         "endpointsEvidenced": 0,
         "tests": 0,
-        "journeys": 13,
+        "journeys": 15,
         "evals": 0,
         "gaps": 10
       },
@@ -5584,11 +5691,13 @@
             "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
             "frontend/tests/e2e/tier-14-intents.spec.ts",
             "frontend/tests/e2e/tier-15-autonomy.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-2-marketing.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
-            "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
+            "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
+            "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
         {
@@ -5599,6 +5708,7 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-2-marketing.spec.ts"
           ]
         },
@@ -5609,7 +5719,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-1-routes.spec.ts"
+            "frontend/tests/e2e/tier-1-routes.spec.ts",
+            "frontend/tests/e2e/tier-16-axe.spec.ts"
           ]
         },
         {
@@ -5723,11 +5834,13 @@
         "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
         "frontend/tests/e2e/tier-14-intents.spec.ts",
         "frontend/tests/e2e/tier-15-autonomy.spec.ts",
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-2-marketing.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
-        "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
+        "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
+        "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": []
     },
