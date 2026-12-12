@@ -23,7 +23,9 @@ export interface ModelSpendPolicy {
  * including agents created where hooks cannot be attached (the LLM judge).
  * A refused call throws `CostCapExceededError` out of the agent invocation.
  * A call that fails before reporting usage is booked as free, as the
- * executor books it.
+ * executor books it; one its cancel signal cut off is booked at its
+ * reservation, as an estimate, since the provider may bill the work it did
+ * (the executor books its own cut-off calls the same way).
  */
 export class SpendGatedModel extends Model<BaseModelConfig> {
   constructor(private readonly inner: Model<BaseModelConfig>, private readonly policy: ModelSpendPolicy) {
@@ -54,6 +56,7 @@ export class SpendGatedModel extends Model<BaseModelConfig> {
     });
     let spentUsd = 0;
     let prompt: PromptTokenUsage | undefined;
+    let finished = false;
     try {
       for await (const event of this.inner.stream(messages, options)) {
         if (event.type === 'modelMetadataEvent' && event.usage) {
@@ -67,8 +70,12 @@ export class SpendGatedModel extends Model<BaseModelConfig> {
         }
         yield event;
       }
+      finished = true;
     } finally {
-      hold.settle(spentUsd, prompt);
+      const cutOff = !finished && prompt === undefined && options?.cancelSignal?.aborted === true;
+      const estimatedUsd = cutOff ? hold.heldUsd() : 0;
+      spentUsd += estimatedUsd;
+      hold.settle(spentUsd, prompt, estimatedUsd);
       this.policy.onSpent?.(spentUsd);
     }
   }

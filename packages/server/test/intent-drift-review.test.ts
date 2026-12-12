@@ -19,7 +19,7 @@ import { ExecutionCheckpointRepo } from '../src/repos/execution-checkpoint.js';
 import { ExecutionJobRepo } from '../src/repos/execution-job.js';
 import { TraceRepo } from '../src/repos/trace.js';
 import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
-import { SpendGate } from '../src/hardening/cost-caps.js';
+import { SpendGate, type ObservedModelCall } from '../src/hardening/cost-caps.js';
 import { SseHub } from '../src/sse/hub.js';
 import type { ClaudeReplay } from '../evals/claude-replay.js';
 import { CLAUDE_MODEL_ID, claudeModel, startClaude } from './helpers/claude.js';
@@ -27,6 +27,7 @@ import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildManifest } from './helpers/manifest.js';
 import { claudeNode } from './helpers/executor-harness.js';
+import { HangingModel } from './helpers/hanging-model.js';
 
 const ORG = 'org-a';
 
@@ -113,18 +114,55 @@ describe('driftReviewOf', () => {
   const step: NodeReview = { nodeId: 'n', output: 'o', toolCalls: [] };
 
   it('reviews only runs of a manifest an intent built, and turns a drift into a pause reason', async () => {
-    const asked: Array<{ organizationId: string; goal: string }> = [];
+    const asked: Array<{ organizationId: string; goal: string; signal: AbortSignal | undefined }> = [];
     const reviewFor = driftReviewOf(
       { intentOfManifestInOrg: (hash, orgId) => (hash === 'built' && orgId === ORG ? { intentId: 'intent-1', version: { spec: INTENT } } : null) },
-      { review: async (organizationId, intent) => { asked.push({ organizationId, goal: intent.goal }); return { drifted: asked.length > 1, reason: 'sent an email' }; } },
+      { review: async (organizationId, intent, _step, signal) => { asked.push({ organizationId, goal: intent.goal, signal }); return { drifted: asked.length > 1, reason: 'sent an email' }; } },
     );
+    const run = new AbortController();
 
     expect(reviewFor(ORG, 'hand-written')).toBeUndefined();
     expect(reviewFor('org-b', 'built')).toBeUndefined();
     const review = reviewFor(ORG, 'built');
-    expect(await review?.(step)).toBeUndefined();
-    expect(await review?.(step)).toBe('drifted from intent intent-1: sent an email');
-    expect(asked).toEqual([{ organizationId: ORG, goal: INTENT.goal }, { organizationId: ORG, goal: INTENT.goal }]);
+    expect(await review?.(step, run.signal)).toBeUndefined();
+    expect(await review?.(step, run.signal)).toBe('drifted from intent intent-1: sent an email');
+    // The run's signal reaches the review, so stopping the run ends its model call.
+    expect(asked).toEqual([{ organizationId: ORG, goal: INTENT.goal, signal: run.signal }, { organizationId: ORG, goal: INTENT.goal, signal: run.signal }]);
+  });
+});
+
+describe('IntentDriftReviewer cut off by its run', () => {
+  it('ends the model call in flight when the signal aborts, and books the cut-off call at its reservation', async () => {
+    const db = buildTestDb();
+    try {
+      const hanging = new HangingModel();
+      const observed: ObservedModelCall[] = [];
+      // Production's gate observes every call, as this one does, so the estimate must pass through the observer too.
+      const spend = new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 1, capabilityDailyUsd: 1, ledger: new SqliteCostLedger(db) }, {
+        observer: { observe: (call) => { observed.push(call); } },
+      });
+      const reviewer = new IntentDriftReviewer(buildTestConfig({ defaultProvider: 'anthropic', defaultModel: 'claude-haiku-5-5' }), {
+        modelFactory: () => hanging,
+        spend,
+      });
+      const run = new AbortController();
+      const review = reviewer.review(ORG, INTENT, { nodeId: 'n', output: 'o', toolCalls: [] }, run.signal);
+      await expect.poll(() => hanging.calls).toBe(1);
+
+      run.abort(new Error('run halted'));
+
+      await expect(review).rejects.toThrow('run halted');
+      expect(hanging.signals[0]?.aborted).toBe(true);
+      // The provider may bill work it did before the cut: the reservation is booked, as an estimate, to the review's capability.
+      await expect.poll(() => db.prepare('SELECT capability_id, cost_usd, estimated FROM cost_ledger').all()).toEqual([
+        { capability_id: DRIFT_REVIEW_CAPABILITY, cost_usd: expect.any(Number), estimated: 1 },
+      ]);
+      const [booked] = db.prepare('SELECT cost_usd FROM cost_ledger').all() as Array<{ cost_usd: number }>;
+      expect(booked?.cost_usd).toBeGreaterThan(0);
+      expect(observed).toMatchObject([{ outcome: 'settled', usageReported: false, costUsd: booked?.cost_usd }]);
+    } finally {
+      db.close();
+    }
   });
 });
 

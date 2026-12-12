@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `NodeReviewer` and `ExecuteOptions.reviewNode` take an `AbortSignal` as a
+  second argument, and `IntentDriftReviewer.review` an optional `signal`.
+  Completed checkpoints carry `reviewed: true` once reviewed.
 - `promptsheon evidence verify` names the key that verified a file. It
   refuses a JSON `.sig` that names no key (`unnamed-key`); bare signatures
   from the first signing CLI are still checked against every key. A signed
@@ -213,6 +216,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A drift review running when its run halts, is cancelled or times out is
+  aborted with the run, and a verdict arriving afterwards never pauses a run
+  that already stopped. Of two nodes objecting at once, the one whose
+  objection does not pause the run is reviewed again on resume.
+- A gated agent's model call (such as a drift review) cut off by a cancel is
+  booked at its reservation as estimated spend instead of as free.
+- A node that completed while its run was paused, halting or crashing, or
+  whose review failed, is reviewed when the run resumes, before its
+  dependents run.
 - A provider base URL with a query (such as Azure OpenAI's `?api-version=`)
   gets the API path added to its path instead of after the query; the query
   is kept and a fragment is never sent. This covers completions, streams and

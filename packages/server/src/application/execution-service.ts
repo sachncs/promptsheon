@@ -99,8 +99,12 @@ export interface ExecutionRunner {
 }
 
 
-/** Reviews a completed node; a returned reason pauses the run for a person. */
-export type NodeReviewer = (review: NodeReview) => Promise<string | undefined>;
+/**
+ * Reviews a completed node; a returned reason pauses the run for a person.
+ * `signal` aborts when the run stops, and the review's model call should end
+ * with it; see the executor's `ExecuteOptions.reviewNode`.
+ */
+export type NodeReviewer = (review: NodeReview, signal: AbortSignal) => Promise<string | undefined>;
 
 /** Port for the durable queue that runs manifest runs. */
 export interface ManifestRunQueue {

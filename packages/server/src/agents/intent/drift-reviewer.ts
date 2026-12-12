@@ -78,12 +78,15 @@ export class IntentDriftReviewer {
   constructor(private readonly config: AppConfig, private readonly deps: DriftReviewerDeps = {}) {}
 
   /**
-   * Review one step against the intent.
+   * Review one step against the intent. When `signal` aborts, the model call
+   * in flight ends and the review rejects with the signal's reason; a call
+   * the abort cut off is booked at its reservation, since the provider may
+   * bill the work it did.
    *
    * @throws DriftReviewFailedError when the model never produced a usable verdict.
    * @throws CostCapExceededError when the cost caps refuse the review.
    */
-  async review(organizationId: string, intent: IntentSpec, step: NodeReview): Promise<DriftVerdict> {
+  async review(organizationId: string, intent: IntentSpec, step: NodeReview, signal?: AbortSignal): Promise<DriftVerdict> {
     const model = meteredModelFactory({
       config: this.config,
       injected: this.deps.modelFactory,
@@ -91,6 +94,7 @@ export class IntentDriftReviewer {
       scope: { orgId: organizationId, capabilityId: DRIFT_REVIEW_CAPABILITY },
       multiTurn: true,
       maxTokens: DRIFT_REVIEW_MAX_OUTPUT_TOKENS,
+      ...(signal ? { signal } : {}),
     })();
     const agent = new Agent({ id: 'intentDriftReview', model, printer: false, systemPrompt: SYSTEM_PROMPT });
     let modelCalls = 0;
@@ -102,6 +106,7 @@ export class IntentDriftReviewer {
     try {
       result = await invokeAgent(agent, reviewPrompt(intent, step), { role: 'intent drift review', structuredOutputSchema: VerdictSchema });
     } catch (error) {
+      if (signal?.aborted) throw signal.reason;
       if (error instanceof ModelRefusedError || error instanceof ModelTruncatedError) {
         throw new DriftReviewFailedError(error.message, { cause: error });
       }
@@ -157,17 +162,17 @@ export interface ManifestIntentSource {
  * Builds the node review of a run of the organization's manifest: each
  * completed step is reviewed against the intent the manifest was built
  * from, and a drifted step's reason pauses the run. A manifest no intent
- * built has no review.
+ * built has no review. The run's signal reaches the review's model call.
  */
 export function driftReviewOf(
   intents: ManifestIntentSource,
   reviewer: Pick<IntentDriftReviewer, 'review'>,
-): (organizationId: string, manifestHash: string) => ((step: NodeReview) => Promise<string | undefined>) | undefined {
+): (organizationId: string, manifestHash: string) => ((step: NodeReview, signal: AbortSignal) => Promise<string | undefined>) | undefined {
   return (organizationId, manifestHash) => {
     const intent = intents.intentOfManifestInOrg(manifestHash, organizationId);
     if (intent === null) return undefined;
-    return async (step) => {
-      const verdict = await reviewer.review(organizationId, intent.version.spec, step);
+    return async (step, signal) => {
+      const verdict = await reviewer.review(organizationId, intent.version.spec, step, signal);
       return verdict.drifted ? `drifted from intent ${intent.intentId}: ${verdict.reason}` : undefined;
     };
   };

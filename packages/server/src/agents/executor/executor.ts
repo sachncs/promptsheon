@@ -119,6 +119,12 @@ function toTokenUsage(usage: NodeUsage): TokenUsage {
 const TOOL_JOURNAL_PREFIX = 'tool:';
 
 /**
+ * Metadata key of a completed node checkpoint, set to true once the node's
+ * review returned a verdict. A replayed node without it is reviewed again.
+ */
+const REVIEWED_MARK = 'reviewed';
+
+/**
  * Identity of a tool call that survives a resumed node: its name, the
  * canonical hash of its input, and how many identical calls preceded it in
  * this node attempt. A resumed node runs its model again, and providers
@@ -298,10 +304,17 @@ export interface ExecuteOptions {
    * Reviews each node this attempt runs, once it completes. A returned reason
    * pauses the run: no further node starts and the trace carries the reason in
    * `pausedFor`. A review that throws is recorded and lets the run continue,
-   * so an unavailable reviewer cannot stop work. Nodes replayed from
-   * checkpoints are not reviewed again.
+   * so an unavailable reviewer cannot stop work.
+   *
+   * `signal` aborts when the run stops (paused, failed, cancelled or out of
+   * time); a reviewer passes it to its model call so the call ends then. A
+   * verdict that arrives after the run stopped is discarded: it never pauses
+   * the run. Each verdict is marked in the node's completed checkpoint, and a
+   * resumed run reviews every node it replays without that mark (one that
+   * completed while the run was stopping, or whose review failed or was cut
+   * off) before any other node starts.
    */
-  reviewNode?: (review: NodeReview) => Promise<string | undefined>;
+  reviewNode?: (review: NodeReview, signal: AbortSignal) => Promise<string | undefined>;
   /**
    * Told what this attempt has spent each time that changes: as a model call
    * reserves its estimate (or more of it, in a tool loop) and as it settles.
@@ -494,26 +507,43 @@ export class ManifestGraphExecutor {
     // only once each of them has settled its spend.
     const haltController = new AbortController();
     const runSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), budgetController.signal, pauseController.signal, haltController.signal]);
-    // Stops the run for a person to decide; the first reason wins.
+    // Stops the run for a person to decide; the first reason wins. A run that
+    // already stopped (failed, cancelled, out of time) stays as it ended.
     const pause = (reason: string): boolean => {
-      if (pauseController.signal.aborted) return false;
+      if (runSignal.aborted) return false;
       trace.pausedFor = reason;
       pauseController.abort();
       return true;
     };
+    // Metadata of each completed node's checkpoint, so its review mark is added without losing the rest.
+    const completedMetadata = new Map<string, Record<string, unknown>>();
     const reviewCompletedNode = async (node: Manifest['nodes'][number]): Promise<void> => {
       const result = trace.nodeResults[node.id];
-      // A review cannot be cancelled once started, so none starts for a run
-      // that already failed: the run would wait it out before rejecting.
-      if (!options.reviewNode || result?.status !== 'completed' || pauseController.signal.aborted || haltController.signal.aborted) return;
+      // A stopped run starts no review; its unreviewed nodes are reviewed when it resumes.
+      if (!options.reviewNode || result?.status !== 'completed' || runSignal.aborted) return;
       let reason: string | undefined;
       try {
-        reason = await options.reviewNode({ nodeId: node.id, output: result.output, toolCalls: result.toolCalls ?? [] });
+        reason = await options.reviewNode({ nodeId: node.id, output: result.output, toolCalls: result.toolCalls ?? [] }, runSignal);
       } catch (error) {
+        // A review the run's stop cut off did not fail; it runs again on resume.
+        if (runSignal.aborted) return;
         this.recordEvidence(options, manifestHash, node.id, 'error.observed', { kind: 'node-review', error: error instanceof Error ? error.name : 'unknown' });
         return;
       }
-      if (reason === undefined || !pause(reason)) return;
+      // A verdict that arrives after the run stopped counts for nothing: a
+      // resumed run reviews the node again rather than lose an objection.
+      if (runSignal.aborted) return;
+      // The pause is taken in the same turn as the check above: an objection
+      // is marked only once it paused the run, so one that lost the pause to
+      // another node's objection while its mark was being saved is not lost.
+      const paused = reason !== undefined && pause(reason);
+      const metadata = completedMetadata.get(node.id);
+      if (metadata !== undefined && metadata[REVIEWED_MARK] !== true) {
+        const reviewed = { ...metadata, [REVIEWED_MARK]: true };
+        await options.checkpoints?.save({ executionId: options.executionId, stepId: node.id, state: 'completed', output: result.output, metadata: reviewed });
+        completedMetadata.set(node.id, reviewed);
+      }
+      if (!paused) return;
       this.deps.hub.broadcast({
         type: 'alert',
         data: { kind: 'drift_detected', executionId: options.executionId, nodeId: node.id, reason },
@@ -944,13 +974,15 @@ export class ManifestGraphExecutor {
         const latencyMs = Date.now() - nodeStartedAt;
         const { costUsd: cost, totalTokens } = trace.nodeResults[node.id]!;
 
+        const completedStep = { totalTokens, latencyMs, costUsd: cost, ...(taint.tainted ? { tainted: true } : {}) };
         await options.checkpoints?.save({
           executionId: options.executionId,
           stepId: node.id,
           state: 'completed',
           output: finalOutput,
-          metadata: { totalTokens, latencyMs, costUsd: cost, ...(taint.tainted ? { tainted: true } : {}) },
+          metadata: completedStep,
         });
+        completedMetadata.set(node.id, completedStep);
         trace.nodeResults[node.id] = {
           nodeId: node.id,
           status: 'completed',
@@ -1029,6 +1061,7 @@ export class ManifestGraphExecutor {
       };
       trace.totalCost += costUsd;
       trace.totalTokens += totalTokens;
+      completedMetadata.set(node.id, step.metadata ?? {});
       pending.delete(node.id);
       completed.add(node.id);
     }
@@ -1062,6 +1095,12 @@ export class ManifestGraphExecutor {
       }
     };
     try {
+      // A replayed node the run never reviewed (it completed while the run was
+      // stopping, or its review failed or was cut off) is reviewed before any
+      // node starts, so an objection still stops its dependents.
+      for (const node of manifest.nodes) {
+        if (recovered.has(node.id) && completedMetadata.get(node.id)?.[REVIEWED_MARK] !== true) await reviewCompletedNode(node);
+      }
       for (;;) {
         if (runSignal.aborted) {
           // Running nodes see the abort and settle; nothing new starts.
