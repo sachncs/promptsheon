@@ -11,6 +11,8 @@ export interface ModelSpendPolicy {
   gate: SpendGate | undefined;
   /** Organization and capability each call is billed to. */
   scope: CallScope;
+  /** Told what each call cost once it is booked, so a caller can total one operation's spend. Must not throw. */
+  onSpent?: (costUsd: number) => void;
 }
 
 /**
@@ -67,6 +69,7 @@ export class SpendGatedModel extends Model<BaseModelConfig> {
       }
     } finally {
       hold.settle(spentUsd, prompt);
+      this.policy.onSpent?.(spentUsd);
     }
   }
 }
@@ -86,6 +89,8 @@ export interface MeteredModelFactoryOptions {
   maxTokens?: number;
   /** A model of the configured provider other than its default, as an evaluation suite names its judge. */
   modelId?: string;
+  /** Told what each gated call cost; see {@link ModelSpendPolicy.onSpent}. */
+  onSpent?: (costUsd: number) => void;
 }
 
 /**
@@ -97,7 +102,7 @@ export interface MeteredModelFactoryOptions {
  * its own spend, which is how tests supply models over recorded exchanges.
  */
 export function meteredModelFactory(options: MeteredModelFactoryOptions): () => Model<BaseModelConfig> {
-  const { config, injected, spend, scope, multiTurn = false, maxTokens, modelId } = options;
+  const { config, injected, spend, scope, multiTurn = false, maxTokens, modelId, onSpent } = options;
   const override = maxTokens === undefined && modelId === undefined
     ? undefined
     : { provider: config.llm.defaultProvider, modelId: modelId ?? config.llm.defaultModel, ...(maxTokens === undefined ? {} : { maxTokens }) };
@@ -107,7 +112,7 @@ export function meteredModelFactory(options: MeteredModelFactoryOptions): () => 
     return model;
   };
   if (injected !== undefined && spend === undefined) return build;
-  return () => new SpendGatedModel(build(), { gate: spend, scope });
+  return () => new SpendGatedModel(build(), { gate: spend, scope, ...(onSpent ? { onSpent } : {}) });
 }
 
 /**

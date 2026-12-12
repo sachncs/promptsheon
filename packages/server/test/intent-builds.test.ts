@@ -19,6 +19,13 @@ import type { OrgContext } from '../src/middleware/org-context.js';
 import { buildTestDb } from './helpers/db.js';
 import { testOrgContext } from './helpers/org-context.js';
 import { seedTenant, seedWorkspace, type SeededTenant } from './tenancy-fixtures.js';
+import { CriterionVerifier } from '../src/agents/intent/criterion-verifier.js';
+import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
+import { durableStewardRunner, IntentOutcomeService } from '../src/application/intent-outcome-service.js';
+import { ManifestRunFailedError, type ExecutionRunOptions } from '../src/application/execution-service.js';
+import { Steward, type StewardRunTrace } from '../src/application/steward.js';
+import { AuditChain } from '../src/audit/chain.js';
+import { DecisionStore } from '../src/repos/decisions.js';
 
 const AT = '2026-12-11T00:00:00.000Z';
 
@@ -49,6 +56,11 @@ describe('intent builds', () => {
   let a: SeededTenant;
   let b: SeededTenant;
   let projectId: string;
+  let decisions: DecisionStore;
+  /** Each run the Steward asked for: the manifest hash, and the memory it carried. */
+  let stewardRuns: Array<{ manifestHash: string; memory: readonly string[] | undefined }>;
+  /** What the scripted agent answers. */
+  let agentOutput: string;
 
   /** A confirmed, planned intent in tenant a's workspace, asking for `permissions` beyond reading the reviews feed. */
   const plannedIntent = (systemPrompt?: string, permissions: IntentSpec['permissions'] = []): string => {
@@ -89,7 +101,25 @@ describe('intent builds', () => {
     app.addHook('preHandler', async (request) => {
       if (caller) request.orgContext = caller;
     });
-    registerIntentRoutes(app, intents, builds);
+    decisions = new DecisionStore(db);
+    stewardRuns = [];
+    agentOutput = 'tag: praise';
+    const steward = new Steward({
+      runner: {
+        execute: async (manifestHash, options): Promise<StewardRunTrace> => {
+          stewardRuns.push({ manifestHash, memory: options.memory });
+          return { status: 'completed', totalCost: 0.001, nodeResults: { tagger: { output: agentOutput } } };
+        },
+      },
+      // Met when the result carries a tag.
+      verifierFor: (_organizationId, onSpent) => new CriterionVerifier(async (_system, payload, schema) => {
+        onSpent(0.0001);
+        const met = (JSON.parse(payload) as { result: string }).result.startsWith('tag:');
+        return schema.parse({ met, evidence: met ? 'the result is a tag' : 'no tag in the result' });
+      }),
+    });
+    const outcomes = new IntentOutcomeService({ intents, builds, steward, decisions: new AutonomyGovernor({ store: decisions, audit: new AuditChain(db, false) }) });
+    registerIntentRoutes(app, intents, builds, outcomes);
     await app.ready();
     caller = testOrgContext(a.orgId, 'editor', a.userId);
   });
@@ -298,6 +328,57 @@ describe('intent builds', () => {
     expect(() => db.prepare(`UPDATE intent_grant_requests SET data_ceiling = 'secret' WHERE id = ?`).run(search)).toThrow(/CHECK/);
     expect(() => db.prepare(`UPDATE intent_grant_requests SET status = 'denied', expires_at = NULL WHERE id = ?`).run(search)).toThrow(/CHECK/);
   });
+
+  describe('outcomes', () => {
+    const deliver = (id: string, inputs: unknown = { review: 'Love it' }) => post(`/api/intents/${id}/outcomes`, { inputs });
+
+    it('delivers a verified outcome from the current build, recorded as the caller\'s decision', async () => {
+      const id = plannedIntent();
+      expect((await deliver(id)).json()).toMatchObject({ error: { code: 'INTENT_NOT_BUILT' } });
+      const build = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' })).json<IntentBuildView>();
+
+      const response = await deliver(id);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ status: 'delivered', output: 'tag: praise', intentId: id, intentSeq: 1, buildId: build.id, manifestHash: build.manifestHash, missing: [] });
+      expect(stewardRuns).toEqual([{ manifestHash: build.manifestHash, memory: undefined }]);
+      expect(decisions.list(a.orgId, { subjectKind: 'intent', subjectId: id, limit: 5 })).toEqual([
+        expect.objectContaining({ actorKind: 'person', actorId: a.userId, action: 'intent.outcome.delivered', costUsd: expect.closeTo(0.0011, 10) }),
+      ]);
+    });
+
+    it('reports what is missing when the agent never meets a criterion, after revising with it', async () => {
+      const id = plannedIntent();
+      await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' });
+      agentOutput = 'I am not sure.';
+      const outcome = (await deliver(id)).json<{ status: string; missing: Array<{ id: string; evidence: string }> }>();
+      expect(outcome.status).toBe('incomplete');
+      expect(outcome.missing).toEqual([expect.objectContaining({ id: 'tag', evidence: 'no tag in the result' })]);
+      expect(stewardRuns).toHaveLength(3);
+      expect(stewardRuns[1]?.memory?.[0]).toContain('Given a review, when it is tagged, then it gets one tag');
+      expect(decisions.list(a.orgId, { subjectKind: 'intent', limit: 5 })[0]).toMatchObject({ action: 'intent.outcome.incomplete', evidence: { missing: [{ id: 'tag' }] } });
+    });
+
+    it('serves only writers of the intent\'s organization, from the current build, with a bounded task', async () => {
+      const id = plannedIntent();
+      await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' });
+      expect((await deliver(id, 'not an object')).statusCode).toBe(422);
+      expect((await deliver(id, { blob: 'x'.repeat(70 * 1024) })).statusCode).toBe(422);
+      expect((await post(`/api/intents/${id}/outcomes`, { inputs: {}, extra: true })).statusCode).toBe(422);
+
+      caller = testOrgContext(a.orgId, 'viewer', a.userId);
+      expect((await deliver(id)).statusCode).toBe(403);
+      caller = testOrgContext(b.orgId, 'editor', b.userId);
+      expect((await deliver(id)).statusCode).toBe(404);
+      expect(stewardRuns).toEqual([]);
+
+      // A later confirmed version is not built yet, so the old build no longer serves outcomes.
+      caller = testOrgContext(a.orgId, 'editor', a.userId);
+      const next = { ...spec('Tag reviews, in more detail.') };
+      repo.appendVersion(id, a.orgId, 1, { hash: hashIntentSpec(next), spec: next, restatement: 'r', questions: [], cause: 'answered', createdBy: a.userId, createdAt: AT });
+      repo.confirm(id, a.orgId, 2, AT);
+      expect((await deliver(id)).json()).toMatchObject({ error: { code: 'INTENT_NOT_BUILT' } });
+    });
+  });
 });
 
 describe('run options of an intent-built manifest', () => {
@@ -324,5 +405,25 @@ describe('run options of an intent-built manifest', () => {
     // A tool with no grant spends nothing and is refused.
     expect(await options.toolAuthorizer?.authorize('knowledge.browse', 'org', 'e1')).toBe(false);
     expect(spent).toEqual(['g-read', 'g-read']);
+  });
+
+});
+
+describe('durable steward runs', () => {
+  const options = { executionId: 'e1', inputs: { q: 1 }, organizationId: 'org-a', memory: ['revise'], maxCostUsd: 0.02 };
+  const trace = { executionId: 'e1', manifestHash: 'h', status: 'completed' as const, startedAt: AT, endedAt: AT, nodeResults: {}, totalCost: 0.01, totalLatencyMs: 1, totalTokens: 1 };
+
+  it('runs each attempt as a durable preview run that carries its memory and budget', async () => {
+    const calls: ExecutionRunOptions[] = [];
+    const runner = durableStewardRunner({ run: async (_hash, _org, runOptions) => { calls.push(runOptions); return { kind: 'success', trace, pickedReleaseId: null }; } }, 'dev');
+    expect(await runner.execute('h', options)).toBe(trace);
+    expect(calls).toEqual([expect.objectContaining({ executionId: 'e1', inputs: { q: 1 }, environment: 'dev', preview: true, memory: ['revise'], maxCostUsd: 0.02 })]);
+  });
+
+  it('charges a run that ended without a trace its whole budget, and hides internal faults', async () => {
+    const ending = (result: () => Promise<never> | Promise<{ kind: 'paused'; executionJobId: string; reason: string }>) => durableStewardRunner({ run: result }, 'dev').execute('h', options);
+    expect(await ending(async () => ({ kind: 'paused', executionJobId: 'j', reason: 'awaiting a grant' }))).toEqual({ status: 'failed', totalCost: 0.02, error: 'paused: awaiting a grant', nodeResults: {} });
+    expect(await ending(async () => { throw new ManifestRunFailedError('node tagger failed'); })).toMatchObject({ status: 'failed', error: 'node tagger failed' });
+    await expect(ending(async () => { throw new Error('SQLITE_BUSY at /var/lib/db'); })).rejects.toThrow('SQLITE_BUSY');
   });
 });

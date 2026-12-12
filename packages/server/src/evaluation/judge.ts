@@ -272,7 +272,7 @@ export function meteredClaudeModels(
   config: AppConfig,
   spend: SpendGate | undefined,
   organizationId: string,
-  options: { capabilityId: string; maxTokens: number; purpose: string },
+  options: { capabilityId: string; maxTokens: number; purpose: string; onSpent?: (costUsd: number) => void },
 ): (modelId: string) => JudgeModelFactory {
   const provider = config.llm.defaultProvider;
   if (provider !== 'anthropic') {
@@ -287,5 +287,6 @@ export function meteredClaudeModels(
     scope: { orgId: organizationId, capabilityId: options.capabilityId },
     modelId,
     maxTokens: options.maxTokens,
+    ...(options.onSpent ? { onSpent: options.onSpent } : {}),
   });
 }

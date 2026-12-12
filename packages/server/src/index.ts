@@ -85,6 +85,9 @@ import { IntentElicitationAgent } from './agents/intent/elicitation.js';
 import { IntentPlanner } from './agents/planner/intent-planner.js';
 import { IntentBuildService } from './application/intent-build-service.js';
 import { IntentService } from './application/intent-service.js';
+import { durableStewardRunner, IntentOutcomeService } from './application/intent-outcome-service.js';
+import { Steward } from './application/steward.js';
+import { CRITERION_VERIFIER_CAPABILITY, CRITERION_VERIFIER_MAX_TOKENS, CriterionVerifier } from './agents/intent/criterion-verifier.js';
 import { AsyncEvidenceSink } from './observability/evidence-sink.js';
 import { evidenceModelCallObserver } from './observability/model-call-observer.js';
 import { LlmResponseCacheRepo } from './repos/llm-response-cache.js';
@@ -101,6 +104,8 @@ const RUN_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const COST_RECONCILIATION_INTERVAL_MS = 60 * 60 * 1000;
 /** Most one red-team attack run may spend; a campaign of the full library stays within a few dollars. */
 const RED_TEAM_MAX_COST_PER_ATTACK_USD = 0.25;
+/** Environment the Steward's runs of intent-built agents are recorded in: they run before any release. */
+const STEWARD_ENVIRONMENT = 'dev';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -489,6 +494,36 @@ async function main() {
     updateRun: (id, data) => repos.eval.updateRun(id, data),
     addResult: (data) => repos.eval.addResult(data),
   }, (organizationId) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }), executor);
+  const intentService = new IntentService({
+    repo: repos.intent,
+    elicitor: new IntentElicitationAgent(config, { spend: spendGate }),
+    planner: new IntentPlanner(config, { spend: spendGate }),
+    workspaceInOrg: (workspaceId, organizationId) => repos.workspace.findByIdInOrg(workspaceId, organizationId) !== null,
+  });
+  const intentBuildService = new IntentBuildService({
+    intents: repos.intent,
+    projects: repos.project,
+    capabilities: repos.capability,
+    versions: repos.version,
+    manifests: repos.manifest,
+    datasets: repos.dataset,
+    promptScans: repos.promptScan,
+    atomically: (work) => db.transaction(work)(),
+  });
+  // Outcomes run as ordinary durable runs of the built agent; each criterion is verified on the deployment's Claude model.
+  const intentOutcomeService = new IntentOutcomeService({
+    intents: intentService,
+    builds: intentBuildService,
+    steward: new Steward({
+      runner: durableStewardRunner(executionService, STEWARD_ENVIRONMENT),
+      verifierFor: (organizationId, onSpent) => new CriterionVerifier(strandsStructuredTransport(
+        meteredClaudeModels(config, spendGate, organizationId, { capabilityId: CRITERION_VERIFIER_CAPABILITY, maxTokens: CRITERION_VERIFIER_MAX_TOKENS, purpose: 'criterion verification', onSpent })(config.llm.defaultModel),
+        'criterion verification',
+      )),
+    }),
+    decisions: autonomy,
+  });
+
   await registerRoutes(app, {
     nodeEnvironment: config.server.nodeEnv,
     permissionSimulator: new PermissionSimulator(toolRegistry, toolPolicy),
@@ -567,22 +602,9 @@ async function main() {
       branchRepo: repos.branch,
       mrRepo: repos.mergeRequest,
     },
-    intentService: new IntentService({
-      repo: repos.intent,
-      elicitor: new IntentElicitationAgent(config, { spend: spendGate }),
-      planner: new IntentPlanner(config, { spend: spendGate }),
-      workspaceInOrg: (workspaceId, organizationId) => repos.workspace.findByIdInOrg(workspaceId, organizationId) !== null,
-    }),
-    intentBuildService: new IntentBuildService({
-      intents: repos.intent,
-      projects: repos.project,
-      capabilities: repos.capability,
-      versions: repos.version,
-      manifests: repos.manifest,
-      datasets: repos.dataset,
-      promptScans: repos.promptScan,
-      atomically: (work) => db.transaction(work)(),
-    }),
+    intentService,
+    intentBuildService,
+    intentOutcomeService,
     knowledgeDeps: {
       knowledge: knowledgeService,
       curator: new KnowledgeCuratorAgent(config, { knowledge: knowledgeService, spend: spendGate, evidence: evidenceSink, toolPolicy, secretMarkers }),

@@ -15,6 +15,10 @@ export interface ManifestRun {
   releaseId: string | null;
   preview: boolean;
   traceId: string | null;
+  /** The agent's memory for this run, oldest first; a revision carries what its last result missed. */
+  memory?: string[];
+  /** Most the run may spend on models; unlimited by the run itself when absent. */
+  maxCostUsd?: number;
 }
 
 const ManifestRunSchema = z.strictObject({
@@ -23,6 +27,8 @@ const ManifestRunSchema = z.strictObject({
   releaseId: z.string().min(1).nullable(),
   preview: z.boolean(),
   traceId: z.string().min(1).nullable(),
+  memory: z.array(z.string().max(20_000)).max(16).optional(),
+  maxCostUsd: z.number().positive().finite().optional(),
 });
 
 /** How a goal-evolution job evolves its manifest: the content hash and the run's limits. */

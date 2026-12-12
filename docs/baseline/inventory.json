@@ -661,6 +661,11 @@
     },
     {
       "file": "packages/server/src/routes/intent.ts",
+      "method": "POST",
+      "path": "/api/intents/:id/outcomes"
+    },
+    {
+      "file": "packages/server/src/routes/intent.ts",
       "method": "GET",
       "path": "/api/intents"
     },
@@ -1679,6 +1684,7 @@
     "packages/server/src/application/inbox-service.ts",
     "packages/server/src/application/incoming-webhook-service.ts",
     "packages/server/src/application/intent-build-service.ts",
+    "packages/server/src/application/intent-outcome-service.ts",
     "packages/server/src/application/intent-service.ts",
     "packages/server/src/application/knowledge-retrieval-service.ts",
     "packages/server/src/application/knowledge-service.ts",
@@ -1699,6 +1705,7 @@
     "packages/server/src/application/schedule-service.ts",
     "packages/server/src/application/self-evolve-service.ts",
     "packages/server/src/application/specification-guardrails.ts",
+    "packages/server/src/application/steward.ts",
     "packages/server/src/application/suite-subject-runner.ts",
     "packages/server/src/application/trace-service.ts",
     "packages/server/src/application/workspace-service.ts"
@@ -2288,6 +2295,7 @@
     "packages/server/src/agents/executor/prompt.ts",
     "packages/server/src/agents/executor/spend-guard.ts",
     "packages/server/src/agents/executor/tool-boundary.ts",
+    "packages/server/src/agents/intent/criterion-verifier.ts",
     "packages/server/src/agents/intent/drift-reviewer.ts",
     "packages/server/src/agents/intent/elicitation.ts",
     "packages/server/src/agents/knowledge/cited-answer.ts",

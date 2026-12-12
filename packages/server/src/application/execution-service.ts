@@ -44,6 +44,10 @@ export interface ExecutionRunOptions {
   signal?: AbortSignal;
   /** Allow a saved draft to run before it has an active release. */
   preview?: boolean;
+  /** The agent's memory for this run, oldest first. */
+  memory?: string[];
+  /** Most this run may spend on models. */
+  maxCostUsd?: number;
 }
 
 /** Port for loading an organization-owned manifest. */
@@ -208,6 +212,8 @@ export class ExecutionService {
         releaseId: pickedReleaseId,
         preview: options.preview ?? false,
         traceId: options.traceId ?? null,
+        ...(options.memory && options.memory.length > 0 ? { memory: options.memory } : {}),
+        ...(options.maxCostUsd !== undefined ? { maxCostUsd: options.maxCostUsd } : {}),
       },
       inputs: options.inputs,
     });
@@ -230,7 +236,7 @@ export class ExecutionService {
    *   carries the trace, and says whether a later attempt may succeed.
    */
   async runAttempt(job: ManifestRunJob, context: ExecutionWorkContext): Promise<ExecutionTrace> {
-    const { manifestHash, environment, preview, traceId } = job.manifestRun;
+    const { manifestHash, environment, preview, traceId, memory, maxCostUsd } = job.manifestRun;
     const organizationId = job.organizationId;
     const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
     if (!manifest) throw new ExecutionWorkError('manifest not found');
@@ -269,6 +275,8 @@ export class ExecutionService {
         organizationId,
         ...(traceId === null ? {} : { traceId }),
         preview,
+        ...(memory ? { memory } : {}),
+        ...(maxCostUsd !== undefined ? { maxCostUsd } : {}),
         signal: context.signal,
         checkpoints: context.checkpoint,
         traceRunId: traceRun.id,

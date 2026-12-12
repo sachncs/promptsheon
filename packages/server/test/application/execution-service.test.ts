@@ -129,6 +129,22 @@ describe('ExecutionService', () => {
     });
   });
 
+  it('carries a run\'s memory and run budget through the durable job to the executor', async () => {
+    const deps = dependencies();
+    const result = await deps.service.run('hash-1', 'org-a', {
+      executionId: 'execution-2', inputs: { prompt: 'again' }, environment: 'prod', memory: ['Your last result missed the order number.'], maxCostUsd: 0.03,
+    });
+    expect(result.kind).toBe('success');
+    expect(deps.runner.execute).toHaveBeenCalledWith('hash-1', manifest, expect.objectContaining({ memory: ['Your last result missed the order number.'], maxCostUsd: 0.03 }));
+    expect(deps.jobs.get('org-a', 'execution-2')).toMatchObject({ manifestRun: { memory: ['Your last result missed the order number.'], maxCostUsd: 0.03 } });
+
+    // A run that asks for neither carries neither, so older jobs and ordinary runs are unchanged.
+    await deps.service.run('hash-1', 'org-a', { executionId: 'execution-3', inputs: {}, environment: 'prod' });
+    const plain = deps.runner.execute.mock.calls.at(-1)?.[2];
+    expect(plain).not.toHaveProperty('memory');
+    expect(plain).not.toHaveProperty('maxCostUsd');
+  });
+
   it('returns a failed run\'s trace and ends its job failed without retrying', async () => {
     const deps = dependencies();
     deps.runner.execute.mockResolvedValue({ ...COMPLETED_TRACE, status: 'failed', error: 'node blocked by guardrail' });

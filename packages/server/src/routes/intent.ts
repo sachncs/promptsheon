@@ -23,6 +23,7 @@ import {
   type IntentBuildService,
 } from '../application/intent-build-service.js';
 import { requireOrgMember, requireRole } from '../middleware/org-context.js';
+import { IntentNotBuiltError, type IntentOutcomeService } from '../application/intent-outcome-service.js';
 import { registerRouteDoc } from '../openapi.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 
@@ -31,6 +32,11 @@ const LIST_LIMIT_MAX = 100;
 const LIST_LIMIT_DEFAULT = 50;
 
 const IdParamsSchema = z.object({ id: z.string().uuid() });
+/** Largest task input an outcome request may carry. */
+const MAX_OUTCOME_INPUT_BYTES = 64 * 1024;
+const OutcomeSchema = z.strictObject({
+  inputs: z.record(z.string(), z.unknown()).refine((inputs) => JSON.stringify(inputs).length <= MAX_OUTCOME_INPUT_BYTES, `inputs must be at most ${MAX_OUTCOME_INPUT_BYTES} bytes as JSON`),
+});
 const ExampleParamsSchema = IdParamsSchema.extend({ exampleId: z.string().trim().min(1).max(64) });
 const ListQuerySchema = z.object({
   workspaceId: z.string().uuid(),
@@ -96,6 +102,9 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
     reply.log.error({ err: error }, 'intent planner unavailable');
     return reply.code(503).send({ error: { code: 'PLANNER_UNAVAILABLE', message: 'The planner could not reach its model; try again later.' } });
   }
+  if (error instanceof IntentNotBuiltError) {
+    return reply.code(409).send({ error: { code: 'INTENT_NOT_BUILT', message: error.message } });
+  }
   if (error instanceof IntentNotPlannedError) {
     return reply.code(409).send({ error: { code: 'INTENT_NOT_PLANNED', message: error.message } });
   }
@@ -123,7 +132,30 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
  * scoped to the caller's organization; another organization's intent or
  * workspace answers 404.
  */
-export function registerIntentRoutes(app: FastifyInstance, intents: IntentService, builds: IntentBuildService): void {
+export function registerIntentRoutes(app: FastifyInstance, intents: IntentService, builds: IntentBuildService, outcomes?: IntentOutcomeService): void {
+  if (outcomes) {
+    app.post('/api/intents/:id/outcomes', { preHandler: WRITERS }, async (request, reply) => {
+      const member = requireOrgMember(request, reply);
+      if (!member) return;
+      const params = parseParams(reply, IdParamsSchema, request.params);
+      if (!params.ok) return;
+      const parsed = parseBody(reply, OutcomeSchema, request.body);
+      if (!parsed.ok) return;
+      // A caller that goes away cancels the outcome, so no attempt runs for nobody.
+      const cancel = new AbortController();
+      request.raw.once('close', () => { if (!reply.sent) cancel.abort(); });
+      try {
+        return reply.send(await outcomes.deliver(member.orgId, params.data.id, member.userId, { inputs: parsed.data.inputs, signal: cancel.signal }));
+      } catch (error) {
+        return sendIntentError(reply, error);
+      }
+    });
+    registerRouteDoc({
+      method: 'post', path: '/api/intents/{id}/outcomes', tags: ['intents'], params: IdParamsSchema, body: OutcomeSchema,
+      summary: 'Deliver one outcome from the agent the confirmed intent was built into: run it, verify every criterion and non-goal, and revise within its budget',
+    });
+  }
+
   app.get('/api/intents', async (request, reply) => {
     const member = requireOrgMember(request, reply);
     if (!member) return;
