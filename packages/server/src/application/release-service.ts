@@ -79,7 +79,8 @@ export interface ReleaseStore {
 /** Approval lookup port required by the maker-checker gate. */
 export interface ManifestApprovalStore {
   computeManifestHash(manifestJson: string): string;
-  findApprovals(manifestHash: string, organizationId: string): Array<{ userId: string }>;
+  /** Every vote cast on the manifest, approving or not. */
+  findApprovals(manifestHash: string, organizationId: string): Array<{ userId: string; vote: string }>;
 }
 
 /** Audit port required by the release transition use case. */
@@ -110,8 +111,10 @@ export interface ReleaseSignatureGate {
 /**
  * Evaluate the maker-checker gate for a release manifest.
  *
- * Activation requires two distinct approvers of `organizationId`'s copy of
- * the manifest, and the creator may not be one of them. The rule is deliberately independent of HTTP concerns.
+ * Activation requires two distinct people approving `organizationId`'s copy
+ * of the manifest, and the creator may not be one of them. Only `approve`
+ * votes count: a rejection is a voter's objection, never an approval. The
+ * rule is deliberately independent of HTTP concerns.
  */
 export function approvalGate(
   release: Pick<Release, 'createdBy' | 'manifest'>,
@@ -119,7 +122,7 @@ export function approvalGate(
   organizationId: string,
 ): string | null {
   const manifestHash = manifestRepo.computeManifestHash(release.manifest);
-  const approvers = manifestRepo.findApprovals(manifestHash, organizationId);
+  const approvers = manifestRepo.findApprovals(manifestHash, organizationId).filter((approval) => approval.vote === 'approve');
   const distinct = new Set(approvers.map((approver) => approver.userId));
   if (distinct.has(release.createdBy)) {
     return 'creator cannot approve their own release (maker-checker)';

@@ -289,7 +289,7 @@ describe('scheduled release evaluation and rotation', () => {
       const audit = new AuditChain(db, false);
       const releaseService = new ReleaseService(
         repos.release,
-        { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [{ userId: 'u1' }, { userId: 'u2' }] },
+        { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [{ userId: 'u1', vote: 'approve' }, { userId: 'u2', vote: 'approve' }] },
         audit,
         {},
         createReleaseEvaluationGate(releaseEvaluationSource(repos)),

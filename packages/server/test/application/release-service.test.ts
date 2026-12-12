@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  approvalGate,
   InvalidReleaseTransitionError,
   ReleaseApprovalRequiredError,
   ReleaseService,
@@ -35,7 +36,7 @@ function makeService(approvers: string[] = ['reviewer-a', 'reviewer-b'], evaluat
   };
   const approvals: ManifestApprovalStore = {
     computeManifestHash: vi.fn(() => 'manifest-hash'),
-    findApprovals: vi.fn(() => approvers.map((userId) => ({ userId }))),
+    findApprovals: vi.fn(() => approvers.map((userId) => ({ userId, vote: 'approve' }))),
   };
   const audit: AuditWriter = { append: vi.fn() };
   const service = new ReleaseService(store, approvals, audit, {
@@ -110,6 +111,17 @@ describe('ReleaseService', () => {
       to: 'approved',
     })).toThrow(ReleaseApprovalRequiredError);
     expect(store.updateStatusInOrg).not.toHaveBeenCalled();
+  });
+
+  it('counts only approving votes: two rejections are never two approvals', () => {
+    const votes = (entries: Array<[string, string]>) => ({
+      computeManifestHash: () => 'hash',
+      findApprovals: () => entries.map(([userId, vote]) => ({ userId, vote })),
+    });
+    const target = { createdBy: 'maker', manifest: '{}' };
+    expect(approvalGate(target, votes([['a', 'reject'], ['b', 'reject']]), 'org-1')).toMatch(/approv/);
+    expect(approvalGate(target, votes([['a', 'approve'], ['b', 'reject']]), 'org-1')).toMatch(/approv/);
+    expect(approvalGate(target, votes([['a', 'approve'], ['b', 'approve']]), 'org-1')).toBeNull();
   });
 
   it('rejects promotion when no passing evaluation exists', () => {
