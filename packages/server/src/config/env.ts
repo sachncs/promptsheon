@@ -181,7 +181,13 @@ function loadExecutionTiming(): NonNullable<AppConfig['execution']> {
 /** Export signing settings: only the key file's path, so no key material sits in the config object. */
 function loadExportSigning(): Pick<AppConfig, 'exportSigning'> {
   const privateKeyFile = process.env['PROMPTSHEON_EXPORT_SIGNING_KEY_FILE'];
-  return privateKeyFile ? { exportSigning: { privateKeyFile } } : {};
+  const retiredPublicKeysFile = process.env['PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE'];
+  if (!privateKeyFile) {
+    // Retired keys are served beside the current one; without it they would silently go unserved.
+    if (retiredPublicKeysFile) throw new Error('PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE requires PROMPTSHEON_EXPORT_SIGNING_KEY_FILE');
+    return {};
+  }
+  return { exportSigning: { privateKeyFile, ...(retiredPublicKeysFile ? { retiredPublicKeysFile } : {}) } };
 }
 
 function loadMetrics(): Pick<AppConfig, 'metrics'> {

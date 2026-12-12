@@ -48,6 +48,58 @@ export interface EvidenceRecord {
   createdAt: string;
 }
 
+/** Largest page {@link EvidenceRepo.listByOrganization} and {@link EvidenceRepo.pageByOrganization} return. */
+export const EVIDENCE_PAGE_MAX = 500;
+const EVIDENCE_PAGE_DEFAULT = 100;
+
+/** Position after which the next page of an organization's evidence starts, in `occurred_at DESC, id DESC` order. */
+export interface EvidenceCursor {
+  occurredAt: string;
+  id: string;
+}
+
+/** Filters and paging of an organization's evidence. */
+export interface EvidenceListOptions {
+  /** Page size, capped at {@link EVIDENCE_PAGE_MAX}; defaults to 100. */
+  limit?: number;
+  /** Only records that occurred strictly before this time. */
+  before?: string;
+  /** Only records after this position, as returned in {@link EvidencePage.nextCursor}. */
+  cursor?: EvidenceCursor;
+  eventType?: EvidenceEventType;
+  agentHash?: string;
+  workspaceId?: string;
+}
+
+/** One page of evidence and the opaque cursor of the next page, or null when this is the last. */
+export interface EvidencePage {
+  items: EvidenceRecord[];
+  nextCursor: string | null;
+}
+
+function clampEvidenceLimit(limit: number | undefined): number {
+  return Math.min(limit ?? EVIDENCE_PAGE_DEFAULT, EVIDENCE_PAGE_MAX);
+}
+
+/** Encodes the position just after `record` as an opaque, URL-safe cursor. */
+export function encodeEvidenceCursor(record: Pick<EvidenceRecord, 'occurredAt' | 'id'>): string {
+  return Buffer.from(JSON.stringify([record.occurredAt, record.id]), 'utf8').toString('base64url');
+}
+
+/** Decodes a cursor from {@link encodeEvidenceCursor}, or returns null when it is not one. */
+export function decodeEvidenceCursor(cursor: string): EvidenceCursor | null {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(decoded) || decoded.length !== 2) return null;
+  const [occurredAt, id] = decoded as unknown[];
+  if (typeof occurredAt !== 'string' || typeof id !== 'string' || !occurredAt || !id) return null;
+  return { occurredAt, id };
+}
+
 /**
  * Fields needed to append an evidence event; the sensitivity decides how much of the payload is
  * redacted.
@@ -145,11 +197,33 @@ export class EvidenceRepo {
     return rowToEvidence(row);
   }
 
-  listByOrganization(organizationId: string, options: { limit?: number; before?: string; eventType?: EvidenceEventType; agentHash?: string; workspaceId?: string } = {}): EvidenceRecord[] {
-    const limit = Math.min(options.limit ?? 100, 500);
+  listByOrganization(organizationId: string, options: EvidenceListOptions = {}): EvidenceRecord[] {
+    return this.#selectByOrganization(organizationId, options, clampEvidenceLimit(options.limit));
+  }
+
+  /**
+   * One page of the organization's evidence, newest first. `nextCursor` is set
+   * only when at least one more record matches, so a caller that follows it
+   * until it is null reads every matching record exactly once, even when many
+   * records share a timestamp.
+   */
+  pageByOrganization(organizationId: string, options: EvidenceListOptions = {}): EvidencePage {
+    const limit = clampEvidenceLimit(options.limit);
+    // One extra row says whether another page exists without a second query.
+    const rows = this.#selectByOrganization(organizationId, options, limit + 1);
+    const items = rows.slice(0, limit);
+    const last = items[items.length - 1];
+    return { items, nextCursor: rows.length > limit && last ? encodeEvidenceCursor(last) : null };
+  }
+
+  #selectByOrganization(organizationId: string, options: EvidenceListOptions, limit: number): EvidenceRecord[] {
     const conditions = ['organization_id = ?'];
     const args: unknown[] = [organizationId];
     if (options.before) { conditions.push('occurred_at < ?'); args.push(options.before); }
+    if (options.cursor) {
+      conditions.push('(occurred_at < ? OR (occurred_at = ? AND id < ?))');
+      args.push(options.cursor.occurredAt, options.cursor.occurredAt, options.cursor.id);
+    }
     if (options.eventType) { conditions.push('event_type = ?'); args.push(options.eventType); }
     if (options.agentHash) { conditions.push('agent_hash = ?'); args.push(options.agentHash); }
     if (options.workspaceId) { conditions.push('workspace_id = ?'); args.push(options.workspaceId); }

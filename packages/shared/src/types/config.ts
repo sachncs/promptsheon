@@ -196,6 +196,12 @@ export interface AppConfig {
      * the key is read once at the composition root and never logged or served.
      */
     privateKeyFile: string;
+    /**
+     * Path of a file of SPKI PEM Ed25519 public keys this deployment signed
+     * with before a key rotation (`PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE`).
+     * They are served with their key ids so earlier exports still verify.
+     */
+    retiredPublicKeysFile?: string;
   };
   /**
    * Audit replication settings of a server that receives the audit chain from a primary.

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Download, FileSearch, Filter } from 'lucide-react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { evidenceApi, type EvidenceRecord, workspaceApi } from '@/lib/api';
+import { saveExportDownload } from '@/lib/export-download';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -36,28 +37,19 @@ export default function EvidencePage() {
     queryKey: ['evidence', { eventType, workspaceId }],
     queryFn: ({ pageParam }) => evidenceApi.list({
       limit: 100,
-      ...(pageParam ? { before: pageParam } : {}),
+      ...(pageParam ? { cursor: pageParam } : {}),
       ...(eventType ? { eventType } : {}),
       ...(workspaceId ? { workspaceId } : {}),
     }).then((r) => r.data),
     initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) => lastPage.items.length === 100
-      ? lastPage.items[lastPage.items.length - 1]?.occurredAt
-      : undefined,
+    // The server's cursor, not the last timestamp: records sharing a timestamp across a page break are kept.
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: Boolean(session),
     refetchInterval: 15_000,
   });
   const exportMutation = useMutation({
     mutationFn: () => evidenceApi.export({ limit: 500, ...(eventType ? { eventType } : {}), ...(workspaceId ? { workspaceId } : {}) }),
-    onSuccess: (exported) => {
-      const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = 'promptsheon-evidence.json';
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 0);
-    },
+    onSuccess: ({ download }) => saveExportDownload(download, 'promptsheon-evidence.json'),
   });
 
   if (!session) return null;
@@ -85,7 +77,9 @@ export default function EvidencePage() {
         </div>
       ) : exportMutation.isSuccess ? (
         <div role="status" className="rounded-lg border border-success/30 bg-success/5 px-4 py-3 text-sm text-success">
-          Evidence export downloaded.
+          {exportMutation.data.document.nextCursor
+            ? `Downloaded the newest ${exportMutation.data.document.items.length} records; older records remain. Run "promptsheon evidence export <file>" to save every page.`
+            : 'Evidence export downloaded.'}
         </div>
       ) : null}
 

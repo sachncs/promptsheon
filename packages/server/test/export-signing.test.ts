@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { generateKeyPairSync, verify } from 'node:crypto';
+import { generateKeyPairSync, sign, verify } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ import { applyMigrations, type MigrationSql } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXPORT_SIGNATURE_HEADERS, ExportSigner, loadExportSigner } from '../src/audit/export-signer.js';
+import { EXPORT_SIGNATURE_HEADERS, ExportSigner, loadExportSigner, parseRetiredVerificationKeys, type ExportVerificationKey } from '../src/audit/export-signer.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { EvidenceRepo } from '../src/repos/evidence.js';
 import { fingerprintSpki, generateEd25519KeyPair } from '../src/repos/signing-key.js';
@@ -94,15 +94,15 @@ describe('loadExportSigner', () => {
   it('reads the key file named by the configuration', async () => {
     const file = join(dir, 'export.pem');
     await writeFile(file, keys.privateKeyPem, { mode: 0o600 });
-    const signer = await loadExportSigner(file);
+    const signer = await loadExportSigner({ privateKeyFile: file });
     expect(signer.verificationKey.publicKeyPem).toBe(keys.publicKeyPem);
   });
 
   it('names the variable and path when the file is missing or malformed', async () => {
-    await expect(loadExportSigner(join(dir, 'missing.pem'))).rejects.toThrow(/PROMPTSHEON_EXPORT_SIGNING_KEY_FILE: cannot read .*missing\.pem \(ENOENT\)/);
+    await expect(loadExportSigner({ privateKeyFile: join(dir, 'missing.pem') })).rejects.toThrow(/PROMPTSHEON_EXPORT_SIGNING_KEY_FILE: cannot read .*missing\.pem \(ENOENT\)/);
     const bad = join(dir, 'bad.pem');
     await writeFile(bad, 'SECRETMARKER');
-    const failure = await loadExportSigner(bad).catch((error: unknown) => error);
+    const failure = await loadExportSigner({ privateKeyFile: bad }).catch((error: unknown) => error);
     expect(String(failure)).toMatch(/PROMPTSHEON_EXPORT_SIGNING_KEY_FILE: the export signing key is not a PEM private key/);
     expect(String(failure)).not.toContain('SECRETMARKER');
   });
@@ -162,6 +162,151 @@ describe('signed compliance exports', () => {
     const key = await app.inject({ method: 'GET', url: '/api/evidence/signing-key' });
     expect(key.statusCode).toBe(404);
     expect(key.json()).toEqual({ error: { code: 'EXPORT_SIGNING_DISABLED', message: 'this deployment does not sign compliance exports' } });
+    await app.close();
+    db.close();
+  });
+});
+
+describe('retired export verification keys', () => {
+  const retiredPair = generateEd25519KeyPair();
+  const olderPair = generateEd25519KeyPair();
+  let dir = '';
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'export-retired-'));
+  });
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('parses every PEM public key with its key id, ignoring text between blocks', () => {
+    const parsed = parseRetiredVerificationKeys(`# rotated 2026-11\n${retiredPair.publicKeyPem}\n# rotated 2026-06\n${olderPair.publicKeyPem}`);
+    expect(parsed.map((key) => key.keyId)).toEqual([fingerprintSpki(retiredPair.publicKeyPem), fingerprintSpki(olderPair.publicKeyPem)]);
+    expect(parsed[0]).toEqual({ algorithm: 'ed25519', keyId: fingerprintSpki(retiredPair.publicKeyPem), publicKeyPem: retiredPair.publicKeyPem });
+  });
+
+  it('refuses a private key, a non-Ed25519 key and a file with no key, without echoing key text', () => {
+    const privateBody = retiredPair.privateKeyPem.split('\n')[1] ?? '';
+    const failure = (() => {
+      try {
+        parseRetiredVerificationKeys(`${olderPair.publicKeyPem}${retiredPair.privateKeyPem}`);
+      } catch (error) {
+        return String(error);
+      }
+      return '';
+    })();
+    expect(failure).toMatch(/block 2 is a PRIVATE KEY block; only PUBLIC KEY blocks are allowed/);
+    expect(failure).not.toContain(privateBody);
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'pem', type: 'spki' }).toString();
+    expect(() => parseRetiredVerificationKeys(rsa)).toThrow(/block 1 must be an Ed25519 key, not rsa/);
+    expect(() => parseRetiredVerificationKeys('nothing here')).toThrow(/no PEM public key/);
+  });
+
+  it('serves the current key once even when the retired file also lists it', () => {
+    const signer = ExportSigner.fromPrivateKeyPem(keys.privateKeyPem, parseRetiredVerificationKeys(`${keys.publicKeyPem}${retiredPair.publicKeyPem}${retiredPair.publicKeyPem}`));
+    expect(signer.retiredVerificationKeys.map((key) => key.keyId)).toEqual([fingerprintSpki(retiredPair.publicKeyPem)]);
+  });
+
+  it('loads the retired keys file and names the variable when it is malformed', async () => {
+    const keyFile = join(dir, 'current.pem');
+    await writeFile(keyFile, keys.privateKeyPem, { mode: 0o600 });
+    const retiredFile = join(dir, 'retired.pem');
+    await writeFile(retiredFile, retiredPair.publicKeyPem);
+    const signer = await loadExportSigner({ privateKeyFile: keyFile, retiredPublicKeysFile: retiredFile });
+    expect(signer.retiredVerificationKeys).toEqual([{ algorithm: 'ed25519', keyId: fingerprintSpki(retiredPair.publicKeyPem), publicKeyPem: retiredPair.publicKeyPem }]);
+    await expect(loadExportSigner({ privateKeyFile: keyFile, retiredPublicKeysFile: join(dir, 'absent.pem') }))
+      .rejects.toThrow(/PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE: cannot read .*absent\.pem \(ENOENT\)/);
+    const bad = join(dir, 'bad-retired.pem');
+    await writeFile(bad, retiredPair.privateKeyPem);
+    const failure = await loadExportSigner({ privateKeyFile: keyFile, retiredPublicKeysFile: bad }).catch((error: unknown) => String(error));
+    expect(failure).toMatch(/PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE: .*bad-retired\.pem: block 1 is a PRIVATE KEY block/);
+    expect(failure).not.toContain(retiredPair.privateKeyPem.split('\n')[1] ?? '');
+  });
+
+  it('is configured from PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE, which requires the signing key', () => {
+    const names = ['PROMPTSHEON_EXPORT_SIGNING_KEY_FILE', 'PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE'] as const;
+    const previous = names.map((name) => process.env[name]);
+    try {
+      process.env['PROMPTSHEON_EXPORT_SIGNING_KEY_FILE'] = '/run/secrets/export.pem';
+      process.env['PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE'] = '/etc/promptsheon/retired.pem';
+      expect(loadConfig().exportSigning).toEqual({ privateKeyFile: '/run/secrets/export.pem', retiredPublicKeysFile: '/etc/promptsheon/retired.pem' });
+      delete process.env['PROMPTSHEON_EXPORT_SIGNING_KEY_FILE'];
+      expect(() => loadConfig()).toThrow(/PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE requires PROMPTSHEON_EXPORT_SIGNING_KEY_FILE/);
+    } finally {
+      names.forEach((name, index) => {
+        const value = previous[index];
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      });
+    }
+  });
+
+  it('serves every key by key id, so a file signed with a retired key verifies and an unknown key id finds no key', async () => {
+    const signer = ExportSigner.fromPrivateKeyPem(keys.privateKeyPem, parseRetiredVerificationKeys(retiredPair.publicKeyPem));
+    const { app, db } = await buildApp(signer);
+    const served = await app.inject({ method: 'GET', url: '/api/evidence/signing-keys' });
+    expect(served.statusCode).toBe(200);
+    const listing = served.json() as { currentKeyId: string; keys: Array<ExportVerificationKey & { status: string }> };
+    expect(listing.currentKeyId).toBe(fingerprintSpki(keys.publicKeyPem));
+    expect(listing.keys.map((key) => [key.keyId, key.status])).toEqual([
+      [fingerprintSpki(keys.publicKeyPem), 'current'],
+      [fingerprintSpki(retiredPair.publicKeyPem), 'retired'],
+    ]);
+    expect(served.body).not.toContain('PRIVATE KEY');
+    // The original route still serves only the current key.
+    expect((await app.inject({ method: 'GET', url: '/api/evidence/signing-key' })).json()).toEqual(signer.verificationKey);
+
+    const body = Buffer.from('{"items":[]}', 'utf8');
+    const oldSignature = sign(null, body, retiredPair.privateKeyPem).toString('base64');
+    const byKeyId = (keyId: string) => listing.keys.find((key) => key.keyId === keyId);
+    const retiredKey = byKeyId(fingerprintSpki(retiredPair.publicKeyPem));
+    expect(retiredKey && verifies(body, oldSignature, retiredKey.publicKeyPem)).toBe(true);
+    expect(byKeyId(fingerprintSpki(olderPair.publicKeyPem))).toBeUndefined();
+    await app.close();
+    db.close();
+  });
+});
+
+describe('paged evidence export', () => {
+  it('follows nextCursor through records that share a timestamp, each page signed and chained to the next', async () => {
+    const signer = ExportSigner.fromPrivateKeyPem(keys.privateKeyPem);
+    const { app, db } = await buildApp(signer);
+    const repo = new EvidenceRepo(db);
+    // Seven records at one instant: a cursor on the timestamp alone would skip the ones sharing it.
+    for (let index = 0; index < 7; index += 1) {
+      repo.append({ eventType: 'model.called', occurredAt: '2026-01-01T00:00:00.000Z', organizationId: 'org-1', correlationId: `c-${index}`, payload: { index } });
+    }
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const url: string = `/api/evidence/export?limit=3${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+      const response = await app.inject({ method: 'GET', url });
+      expect(response.statusCode).toBe(200);
+      expect(verifies(response.rawPayload, String(response.headers[EXPORT_SIGNATURE_HEADERS.signature]), keys.publicKeyPem)).toBe(true);
+      const page = response.json() as { cursor: string | null; nextCursor: string | null; items: Array<{ id: string }> };
+      expect(page.cursor).toBe(cursor);
+      seen.push(...page.items.map((item) => item.id));
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor !== null && pages < 10);
+    // 8 records (one from setup) at 3 per page: 3 pages, the last one short, and no empty trailing page.
+    expect(pages).toBe(3);
+    expect(seen).toHaveLength(8);
+    expect(new Set(seen).size).toBe(8);
+    const all = repo.listByOrganization('org-1', { limit: 500 }).map((record) => record.id);
+    expect(seen).toEqual(all);
+
+    const list = await app.inject({ method: 'GET', url: '/api/evidence?limit=8' });
+    expect(list.json()).toMatchObject({ total: 8, nextCursor: null });
+    // A page names the filters it was selected by inside the signed body.
+    const filtered = await app.inject({ method: 'GET', url: '/api/evidence/export?limit=3&eventType=model.called' });
+    const filteredPage = filtered.json() as { filters: Record<string, string>; nextCursor: string | null };
+    expect(filteredPage.filters).toEqual({ eventType: 'model.called' });
+    // A trace's export is one unfiltered page, so a cursor or filter it would ignore is refused, not signed as applied.
+    const traceWithCursor = await app.inject({ method: 'GET', url: `/api/evidence/export?traceId=t-1&cursor=${encodeURIComponent(String(filteredPage.nextCursor))}` });
+    expect(traceWithCursor.statusCode).toBe(422);
+    const bad = await app.inject({ method: 'GET', url: '/api/evidence/export?cursor=not-a-cursor' });
+    expect(bad.statusCode).toBe(422);
     await app.close();
     db.close();
   });

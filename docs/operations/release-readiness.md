@@ -173,9 +173,9 @@ Outside this repository:
 - Compliance exports are signed with the deployment's Ed25519 key when
   `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE` is set, and verify offline with the CLI
   or OpenSSL (`export-signing.test.ts`, [evidence.md](evidence.md)); issuing,
-  keeping and rotating that key is the operator's, and only the current public
-  key is served, so retired keys must be kept by hand. A browser download
-  re-serializes the JSON and cannot be verified; save with the CLI or curl.
+  keeping and rotating that key is the operator's; the current and retired
+  public keys are served by key id. Console downloads keep the
+  exact bytes and a signature sidecar, so they verify like CLI saves.
   The [migration rollback procedure](migration-rollback.md) has not been
   rehearsed on the target hosting platform.
 

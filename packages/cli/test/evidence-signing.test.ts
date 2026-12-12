@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { evidenceExportCommand, evidenceVerifyCommand } from '../src/commands.js';
+import { describeEvidenceExport, describeEvidenceVerify, evidenceExportCommand, evidenceExportPageFile, evidenceVerifyCommand, formatKeyring } from '../src/commands.js';
+import { formatSignatureSidecar, keyIdOf, parsePublicKeyring, parseSignatureSidecar } from '../src/signature.js';
 import { BadArgsError } from '../src/errors.js';
 import { makeClient, type RawApiClient } from '../src/output.js';
 import { EXIT } from '../src/version.js';
@@ -35,16 +36,17 @@ describe('evidence export and verify', () => {
 
   it('saves a signed export byte for byte with its detached signature, and the pair verifies', async () => {
     const file = join(dir, 'evidence.json');
-    const result = await evidenceExportCommand(rawClient({ 'x-promptsheon-signature': signature, 'x-promptsheon-signature-key-id': 'abc' }), file);
-    expect(result).toEqual({ file, signatureFile: `${file}.sig`, keyId: 'abc' });
+    const keyId = keyIdOf(pair.publicKey);
+    const result = await evidenceExportCommand(rawClient({ 'x-promptsheon-signature': signature, 'x-promptsheon-signature-key-id': keyId }), file);
+    expect(result).toEqual({ file, signatureFile: `${file}.sig`, keyId, items: 1, pages: [{ file, signatureFile: `${file}.sig`, keyId, items: 1 }] });
     expect((await readFile(file)).equals(body)).toBe(true);
-    expect(await readFile(`${file}.sig`, 'utf8')).toBe(`${signature}\n`);
-    expect(await evidenceVerifyCommand(file, join(dir, 'key.pem'))).toEqual({ file, signatureFile: `${file}.sig`, valid: true });
+    expect(JSON.parse(await readFile(`${file}.sig`, 'utf8'))).toEqual({ algorithm: 'ed25519', keyId, signature });
+    expect(await evidenceVerifyCommand(file, join(dir, 'key.pem'))).toEqual({ file, signatureFile: `${file}.sig`, valid: true, keyId, reason: 'verified' });
   });
 
   it('saves an unsigned export without a signature file', async () => {
     const file = join(dir, 'evidence.json');
-    expect(await evidenceExportCommand(rawClient({}), file)).toEqual({ file, signatureFile: null, keyId: null });
+    expect(await evidenceExportCommand(rawClient({}), file)).toEqual({ file, signatureFile: null, keyId: null, items: 1, pages: [{ file, signatureFile: null, keyId: null, items: 1 }] });
     await expect(readFile(`${file}.sig`)).rejects.toThrow(/ENOENT/);
   });
 
@@ -96,6 +98,138 @@ describe('evidence export and verify', () => {
     await expect(evidenceVerifyCommand(file, join(dir, 'junk.pem'))).rejects.toBeInstanceOf(BadArgsError);
     await expect(evidenceVerifyCommand(join(dir, 'absent.json'), join(dir, 'key.pem'))).rejects.toThrow(/cannot read .*absent\.json/);
     await expect(evidenceVerifyCommand(file, '')).rejects.toBeInstanceOf(BadArgsError);
+  });
+});
+
+const retiredPair = generateKeyPairSync('ed25519');
+const retiredPublicKeyPem = retiredPair.publicKey.export({ format: 'pem', type: 'spki' }).toString();
+
+describe('multi-page evidence export', () => {
+  let dir = '';
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'cli-evidence-pages-'));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /** A server with three pages chained by cursor, each signed on its own. */
+  function pagedClient(requests: string[]): RawApiClient {
+    const pages = new Map<string | null, { cursor: string | null; nextCursor: string | null; items: Array<{ id: string }> }>([
+      [null, { cursor: null, nextCursor: 'c2', items: [{ id: 'e-1' }, { id: 'e-2' }] }],
+      ['c2', { cursor: 'c2', nextCursor: 'c3', items: [{ id: 'e-3' }, { id: 'e-4' }] }],
+      ['c3', { cursor: 'c3', nextCursor: null, items: [{ id: 'e-5' }] }],
+    ]);
+    return {
+      getRaw: async (path) => {
+        requests.push(path);
+        const cursor = new URL(path, 'http://x').searchParams.get('cursor');
+        const page = pages.get(cursor);
+        if (!page) throw new Error(`no page for ${path}`);
+        const pageBody = Buffer.from(JSON.stringify({ schemaVersion: '1.0', organizationId: 'org-1', ...page }), 'utf8');
+        return { body: pageBody, headers: new Headers({ 'x-promptsheon-signature': sign(null, pageBody, pair.privateKey).toString('base64'), 'x-promptsheon-signature-key-id': keyIdOf(pair.publicKey) }) };
+      },
+    };
+  }
+
+  it('saves every page as its own file and signature, following the cursor until it ends', async () => {
+    const file = join(dir, 'evidence.json');
+    await writeFile(join(dir, 'key.pem'), publicKeyPem);
+    // Pages 4 and 5 of an earlier, longer export must not sit beside this one.
+    await writeFile(evidenceExportPageFile(file, 4), 'stale');
+    await writeFile(`${evidenceExportPageFile(file, 4)}.sig`, 'stale');
+    await writeFile(evidenceExportPageFile(file, 5), 'stale');
+    await writeFile(join(dir, 'evidence.page-x.json'), 'not a page');
+    const requests: string[] = [];
+    const result = await evidenceExportCommand(pagedClient(requests), file);
+    expect(requests).toEqual(['/evidence/export?limit=500', '/evidence/export?limit=500&cursor=c2', '/evidence/export?limit=500&cursor=c3']);
+    expect(result.items).toBe(5);
+    expect(result.pages.map((page) => [page.file, page.items])).toEqual([
+      [file, 2],
+      [join(dir, 'evidence.page-2.json'), 2],
+      [join(dir, 'evidence.page-3.json'), 1],
+    ]);
+    for (const page of result.pages) {
+      expect((await evidenceVerifyCommand(page.file, join(dir, 'key.pem'))).valid).toBe(true);
+    }
+    expect((await readdir(dir)).sort()).toEqual([
+      'evidence.json', 'evidence.json.sig', 'evidence.page-2.json', 'evidence.page-2.json.sig',
+      'evidence.page-3.json', 'evidence.page-3.json.sig', 'evidence.page-x.json', 'key.pem',
+    ]);
+    expect(describeEvidenceExport(result)).toContain('saved 5 evidence records in 3 pages');
+  });
+
+  it('stops with an error when the server repeats a cursor instead of paging forever', async () => {
+    const looping: RawApiClient = {
+      getRaw: async () => ({ body: Buffer.from('{"nextCursor":"same","items":[]}'), headers: new Headers() }),
+    };
+    await expect(evidenceExportCommand(looping, join(dir, 'evidence.json'))).rejects.toThrow(/repeated a page cursor/);
+  });
+
+  it('rejects a page that is not an export document', async () => {
+    const broken: RawApiClient = { getRaw: async () => ({ body: Buffer.from('{"items":"no"}'), headers: new Headers() }) };
+    await expect(evidenceExportCommand(broken, join(dir, 'evidence.json'))).rejects.toThrow(/no items array/);
+  });
+});
+
+describe('verifying by key id after a rotation', () => {
+  let dir = '';
+  const retiredSignature = sign(null, body, retiredPair.privateKey).toString('base64');
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'cli-evidence-keys-'));
+    await writeFile(join(dir, 'evidence.json'), body);
+    // The keyring `evidence signing-keys` prints: the current key, then the retired one.
+    await writeFile(join(dir, 'keys.pem'), formatKeyring({ keys: [
+      { keyId: keyIdOf(pair.publicKey), status: 'current', publicKeyPem },
+      { keyId: keyIdOf(retiredPair.publicKey), status: 'retired', publicKeyPem: retiredPublicKeyPem },
+    ] }));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('verifies a file signed with a retired key by the key id its signature names', async () => {
+    const file = join(dir, 'evidence.json');
+    const retiredId = keyIdOf(retiredPair.publicKey);
+    await writeFile(`${file}.sig`, formatSignatureSidecar(retiredSignature, retiredId));
+    const result = await evidenceVerifyCommand(file, join(dir, 'keys.pem'));
+    expect(result).toEqual({ file, signatureFile: `${file}.sig`, valid: true, keyId: retiredId, reason: 'verified' });
+    expect(describeEvidenceVerify(result)).toBe(`valid: ${file} (key ${retiredId})`);
+  });
+
+  it('fails a key id that is not in the key file, even when another key there would verify', async () => {
+    const file = join(dir, 'evidence.json');
+    const unknownId = 'f'.repeat(64);
+    await writeFile(`${file}.sig`, formatSignatureSidecar(retiredSignature, unknownId));
+    const result = await evidenceVerifyCommand(file, join(dir, 'keys.pem'));
+    expect(result).toEqual({ file, signatureFile: `${file}.sig`, valid: false, keyId: unknownId, reason: 'unknown-key-id' });
+    expect(describeEvidenceVerify(result)).toMatch(/^INVALID: .*not in the key file/);
+  });
+
+  it('fails a signature checked against the key its key id names when another key made it', async () => {
+    const file = join(dir, 'evidence.json');
+    await writeFile(`${file}.sig`, formatSignatureSidecar(retiredSignature, keyIdOf(pair.publicKey)));
+    expect(await evidenceVerifyCommand(file, join(dir, 'keys.pem'))).toMatchObject({ valid: false, reason: 'bad-signature' });
+  });
+
+  it('accepts a bare signature from an older CLI when any key in the file verifies it', async () => {
+    const file = join(dir, 'evidence.json');
+    await writeFile(`${file}.sig`, `${retiredSignature}\n`);
+    expect(await evidenceVerifyCommand(file, join(dir, 'keys.pem'))).toMatchObject({ valid: true, keyId: null, reason: 'verified' });
+  });
+
+  it('reports a damaged signature file as invalid', async () => {
+    const file = join(dir, 'evidence.json');
+    for (const text of ['{"algorithm":"ed25519"', '{"algorithm":"rsa","keyId":null,"signature":"x"}', '{"algorithm":"ed25519","keyId":"ABC","signature":"x"}']) {
+      await writeFile(`${file}.sig`, text);
+      expect(await evidenceVerifyCommand(file, join(dir, 'keys.pem'))).toMatchObject({ valid: false, reason: 'malformed-signature-file' });
+    }
+  });
+
+  it('refuses a key file holding a private key', async () => {
+    const privatePem = retiredPair.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
+    expect(() => parsePublicKeyring(`${publicKeyPem}${privatePem}`)).toThrow(/PRIVATE KEY block; only PUBLIC KEY blocks/);
+    expect(parseSignatureSidecar(formatSignatureSidecar('sig', null))).toEqual({ keyId: null, signature: 'sig' });
   });
 });
 

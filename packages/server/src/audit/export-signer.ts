@@ -38,11 +38,22 @@ export class ExportSigner {
   readonly #privateKey: KeyObject;
   /** The key auditors verify against. */
   readonly verificationKey: ExportVerificationKey;
+  /**
+   * Public keys this deployment signed with before a rotation, so files signed
+   * earlier still verify by their key id. Never contains the current key.
+   */
+  readonly retiredVerificationKeys: readonly ExportVerificationKey[];
 
-  private constructor(privateKey: KeyObject) {
+  private constructor(privateKey: KeyObject, retired: readonly ExportVerificationKey[]) {
     this.#privateKey = privateKey;
     const publicKeyPem = createPublicKey(privateKey).export({ format: 'pem', type: 'spki' }).toString();
     this.verificationKey = { algorithm: EXPORT_SIGNATURE_ALGORITHM, keyId: fingerprintSpki(publicKeyPem), publicKeyPem };
+    // An operator often appends the new key to the retired file during a rotation; serve it once, as current.
+    const byKeyId = new Map<string, ExportVerificationKey>();
+    for (const key of retired) {
+      if (key.keyId !== this.verificationKey.keyId && !byKeyId.has(key.keyId)) byKeyId.set(key.keyId, key);
+    }
+    this.retiredVerificationKeys = [...byKeyId.values()];
   }
 
   /**
@@ -51,7 +62,7 @@ export class ExportSigner {
    * @throws Error when the text is not a PEM private key or the key is not Ed25519.
    *   The message never echoes the key text.
    */
-  static fromPrivateKeyPem(pem: string): ExportSigner {
+  static fromPrivateKeyPem(pem: string, retired: readonly ExportVerificationKey[] = []): ExportSigner {
     let key: KeyObject;
     try {
       key = createPrivateKey({ key: pem, format: 'pem' });
@@ -61,7 +72,7 @@ export class ExportSigner {
     if (key.asymmetricKeyType !== EXPORT_SIGNATURE_ALGORITHM) {
       throw new Error(`the export signing key must be Ed25519, not ${key.asymmetricKeyType ?? 'unknown'}`);
     }
-    return new ExportSigner(key);
+    return new ExportSigner(key, retired);
   }
 
   /** Returns the base64 Ed25519 signature of `body` (UTF-8 when a string). */
@@ -71,23 +82,80 @@ export class ExportSigner {
   }
 }
 
+const PEM_BLOCK = /-----BEGIN ([A-Z0-9 ]+)-----[\s\S]*?-----END \1-----/g;
+
 /**
- * Reads the export signing key named by `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE`.
- * Called once at startup so a missing or malformed key stops the server
- * instead of leaving exports silently unsigned.
+ * Parses the retired export verification keys: one or more SPKI PEM Ed25519
+ * public keys, in any order. Text outside the PEM blocks (such as a comment
+ * naming each key) is ignored.
+ *
+ * @throws Error when the text has no public key, holds any other kind of PEM
+ *   block (a private key put there by mistake is refused, not served), or a
+ *   key is not Ed25519. The message names the block, never its text.
+ */
+export function parseRetiredVerificationKeys(text: string): ExportVerificationKey[] {
+  const keys: ExportVerificationKey[] = [];
+  let index = 0;
+  for (const match of text.matchAll(PEM_BLOCK)) {
+    index += 1;
+    if (match[1] !== 'PUBLIC KEY') {
+      throw new Error(`block ${index} is a ${match[1] ?? 'unknown'} block; only PUBLIC KEY blocks are allowed`);
+    }
+    let key: KeyObject;
+    try {
+      key = createPublicKey({ key: match[0], format: 'pem' });
+    } catch {
+      throw new Error(`block ${index} is not a valid public key`);
+    }
+    if (key.asymmetricKeyType !== EXPORT_SIGNATURE_ALGORITHM) {
+      throw new Error(`block ${index} must be an Ed25519 key, not ${key.asymmetricKeyType ?? 'unknown'}`);
+    }
+    const publicKeyPem = key.export({ format: 'pem', type: 'spki' }).toString();
+    keys.push({ algorithm: EXPORT_SIGNATURE_ALGORITHM, keyId: fingerprintSpki(publicKeyPem), publicKeyPem });
+  }
+  if (keys.length === 0) throw new Error('the file holds no PEM public key');
+  return keys;
+}
+
+async function readKeyFile(variable: string, path: string): Promise<string> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? 'read failed';
+    throw new Error(`${variable}: cannot read ${path} (${code})`, { cause: error });
+  }
+}
+
+/** Where {@link loadExportSigner} reads the signing key and the retired public keys. */
+export interface ExportSigningFiles {
+  /** `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE`: the current PKCS#8 PEM Ed25519 private key. */
+  privateKeyFile: string;
+  /** `PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE`: SPKI PEM public keys of earlier signing keys. */
+  retiredPublicKeysFile?: string;
+}
+
+/**
+ * Reads the export signing key named by `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE`
+ * and, when configured, the retired public keys named by
+ * `PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE`. Called once at startup so a
+ * missing or malformed file stops the server instead of leaving exports
+ * silently unsigned or old files unverifiable.
  *
  * @throws Error naming the variable and path, never the key text.
  */
-export async function loadExportSigner(privateKeyFile: string): Promise<ExportSigner> {
-  let pem: string;
-  try {
-    pem = await readFile(privateKeyFile, 'utf8');
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code ?? 'read failed';
-    throw new Error(`PROMPTSHEON_EXPORT_SIGNING_KEY_FILE: cannot read ${privateKeyFile} (${code})`, { cause: error });
+export async function loadExportSigner(files: ExportSigningFiles): Promise<ExportSigner> {
+  const pem = await readKeyFile('PROMPTSHEON_EXPORT_SIGNING_KEY_FILE', files.privateKeyFile);
+  let retired: ExportVerificationKey[] = [];
+  if (files.retiredPublicKeysFile !== undefined) {
+    const text = await readKeyFile('PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE', files.retiredPublicKeysFile);
+    try {
+      retired = parseRetiredVerificationKeys(text);
+    } catch (error) {
+      throw new Error(`PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE: ${files.retiredPublicKeysFile}: ${(error as Error).message}`, { cause: error });
+    }
   }
   try {
-    return ExportSigner.fromPrivateKeyPem(pem);
+    return ExportSigner.fromPrivateKeyPem(pem, retired);
   } catch (error) {
     throw new Error(`PROMPTSHEON_EXPORT_SIGNING_KEY_FILE: ${(error as Error).message}`, { cause: error });
   }

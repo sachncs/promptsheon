@@ -210,9 +210,9 @@ async function main() {
     app.log.warn('PROMPTSHEON_FIPS_MODE=true — audit chain requires a FIPS-validated Node build');
   }
   // Read once here so a missing or malformed key stops startup instead of leaving exports unsigned.
-  const exportSigner = config.exportSigning ? await loadExportSigner(config.exportSigning.privateKeyFile) : undefined;
+  const exportSigner = config.exportSigning ? await loadExportSigner(config.exportSigning) : undefined;
   if (exportSigner) {
-    app.log.info({ keyId: exportSigner.verificationKey.keyId }, 'compliance exports are signed');
+    app.log.info({ keyId: exportSigner.verificationKey.keyId, retiredKeyIds: exportSigner.retiredVerificationKeys.map((key) => key.keyId) }, 'compliance exports are signed');
   } else if (config.server.nodeEnv === 'production') {
     app.log.warn('PROMPTSHEON_EXPORT_SIGNING_KEY_FILE is not set: compliance exports are served unsigned');
   }

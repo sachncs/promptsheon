@@ -19,12 +19,16 @@
 import { PROMPTSHEON_CLI_VERSION, EXIT } from './version.js';
 import { makeClient, parseFlags, print, handleError } from './output.js';
 import {
+  describeEvidenceExport,
+  describeEvidenceVerify,
   evalGateCommand,
   evidenceExportCommand,
   evidenceListCommand,
   evidenceSigningKeyCommand,
+  evidenceSigningKeysCommand,
   evidenceTraceCommand,
   evidenceVerifyCommand,
+  formatKeyring,
   executionCancelCommand,
   executionGetCommand,
   executionMetricsCommand,
@@ -72,10 +76,13 @@ Commands:
   execution metrics                  show execution queue metrics
   evidence list                      list execution evidence
   evidence trace <id>                show evidence for one trace
-  evidence export <file>             save the evidence export, and <file>.sig when signed
-  evidence signing-key               show the public key that verifies signed exports
-  evidence verify <file> <key.pem> [sig]
-                                     verify a signed export offline; exits 10 if invalid
+  evidence export <file>             save every page of the evidence export (<file>, then
+                                     <name>.page-2<ext>, ...), each with <page>.sig when signed
+  evidence signing-key               show the public key that signs new exports
+  evidence signing-keys              show every signing public key, retired ones included
+  evidence verify <file> <keys.pem> [sig]
+                                     verify a signed export offline with the key its
+                                     signature names; exits 10 if invalid
   knowledge export <dir>             write organization knowledge as an OKF bundle
   knowledge import <dir>             import an OKF bundle (admin; all or nothing)
 
@@ -240,7 +247,8 @@ async function main(argv: string[]): Promise<number> {
             return EXIT.OK;
           }
           if (sub === 'export') {
-            print(flags.format, await evidenceExportCommand(client, positional[2] ?? ''));
+            const result = await evidenceExportCommand(client, positional[2] ?? '');
+            print(flags.format, flags.format === 'text' ? describeEvidenceExport(result) : result);
             return EXIT.OK;
           }
           if (sub === 'signing-key') {
@@ -250,9 +258,15 @@ async function main(argv: string[]): Promise<number> {
             print(flags.format, flags.format === 'text' && typeof pem === 'string' ? pem.trimEnd() : key);
             return EXIT.OK;
           }
+          if (sub === 'signing-keys') {
+            const keys = await evidenceSigningKeysCommand(client);
+            // In text mode print a keyring that `evidence verify` reads: each PEM after a comment naming its key id.
+            print(flags.format, flags.format === 'text' ? formatKeyring(keys) : keys);
+            return EXIT.OK;
+          }
           if (sub === 'verify') {
             const result = await evidenceVerifyCommand(positional[2] ?? '', positional[3] ?? '', ...(positional[4] === undefined ? [] : [positional[4]]));
-            print(flags.format, flags.format === 'text' ? `${result.valid ? 'valid' : 'INVALID'}: ${result.file}` : result);
+            print(flags.format, flags.format === 'text' ? describeEvidenceVerify(result) : result);
             return result.valid ? EXIT.OK : EXIT.SIGNATURE_INVALID;
           }
           usage();

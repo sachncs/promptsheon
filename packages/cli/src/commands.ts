@@ -1,8 +1,8 @@
-import type { ApiClient, RawApiClient } from './output.js';
+import type { ApiClient, RawApiClient, RawResponse } from './output.js';
 import { ApiError, BadArgsError, NotFoundError } from './errors.js';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
-import { EXPORT_SIGNATURE_HEADER, EXPORT_SIGNATURE_KEY_ID_HEADER, parseEd25519PublicKey, verifyDetachedSignature } from './signature.js';
+import { basename, dirname, extname, join, relative, sep } from 'node:path';
+import { EXPORT_SIGNATURE_HEADER, EXPORT_SIGNATURE_KEY_ID_HEADER, formatSignatureSidecar, parsePublicKeyring, parseSignatureSidecar, verifyDetachedSignature } from './signature.js';
 
 /** Authenticated user returned by `login`. */
 export interface LoginResult {
@@ -259,45 +259,152 @@ export async function evidenceTraceCommand(client: ApiClient, traceId: string): 
   return client.get(`/traces/${encodeURIComponent(traceId)}/evidence`);
 }
 
-/** Where `evidence export` wrote the export and its detached signature. */
-export interface EvidenceExportResult {
+/** One saved page of an evidence export. */
+export interface EvidenceExportPage {
   file: string;
   /** `<file>.sig`, or null when the deployment does not sign exports. */
   signatureFile: string | null;
   /** Fingerprint of the signing key, or null when unsigned. */
   keyId: string | null;
+  /** Evidence records in this page. */
+  items: number;
+}
+
+/** Where `evidence export` wrote the export and its detached signatures. */
+export interface EvidenceExportResult {
+  /** The first page's file, which is the export file named on the command line. */
+  file: string;
+  /** The first page's signature file, or null when unsigned. */
+  signatureFile: string | null;
+  /** The first page's signing key id, or null when unsigned. */
+  keyId: string | null;
+  /** Every page, in order; the first is {@link file}. */
+  pages: EvidenceExportPage[];
+  /** Evidence records across all pages. */
+  items: number;
+}
+
+/** Records per export request: the server's largest page. */
+export const EVIDENCE_EXPORT_PAGE_SIZE = 500;
+
+/**
+ * File of page `page` (from 1) of an export saved as `file`: the first page is
+ * `file` itself, so a single-page export is one file as before, and later pages
+ * are `<name>.page-<n><ext>` beside it.
+ */
+export function evidenceExportPageFile(file: string, page: number): string {
+  if (page === 1) return file;
+  const extension = extname(file);
+  return `${file.slice(0, file.length - extension.length)}.page-${page}${extension}`;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Removes pages (and their signatures) beyond `pageCount` that an earlier, longer export left beside `file`. */
+async function removeStalePages(file: string, pageCount: number): Promise<void> {
+  const extension = extname(file);
+  const stem = basename(file).slice(0, basename(file).length - extension.length);
+  const pattern = new RegExp(`^${escapeRegExp(stem)}\\.page-(\\d+)${escapeRegExp(extension)}(\\.sig)?$`);
+  const names = await readdir(dirname(file)).catch(() => [] as string[]);
+  await Promise.all(names
+    .filter((name) => Number(pattern.exec(name)?.[1] ?? 0) > pageCount)
+    .map((name) => rm(join(dirname(file), name), { force: true })));
+}
+
+/** Reads the paging fields of a saved export page without changing the bytes that were saved. */
+function pagingOf(body: Buffer): { nextCursor: string | null; items: number } {
+  let document: unknown;
+  try {
+    document = JSON.parse(body.toString('utf8'));
+  } catch {
+    throw new ApiError(200, 'the evidence export is not JSON', null);
+  }
+  if (typeof document !== 'object' || document === null) throw new ApiError(200, 'the evidence export is not a JSON object', null);
+  const { nextCursor, items } = document as Record<string, unknown>;
+  if (!Array.isArray(items)) throw new ApiError(200, 'the evidence export has no items array', null);
+  // A server older than cursor paging sends no nextCursor: its export is one page.
+  if (nextCursor !== undefined && nextCursor !== null && typeof nextCursor !== 'string') {
+    throw new ApiError(200, 'the evidence export has a malformed nextCursor', null);
+  }
+  return { nextCursor: nextCursor ?? null, items: items.length };
 }
 
 /**
- * Saves the organization's evidence export to `file` byte for byte and, when
- * the server signed it, the base64 signature to `<file>.sig`. An unsigned export
- * removes any `<file>.sig` left from an earlier export.
+ * Saves the organization's whole evidence export. The server signs each page
+ * on its own, so every page is saved byte for byte as its own file with its own
+ * `<page>.sig`, and each verifies independently; joining the pages into one
+ * file would leave no signature that covers it. Each signed page names its own
+ * cursor and the next page's, so the pages form a chain an auditor can check
+ * for a missing page. An unsigned page removes any `.sig` an earlier export
+ * left beside it, and pages beyond the last are removed.
  */
 export async function evidenceExportCommand(client: RawApiClient, file: string): Promise<EvidenceExportResult> {
   if (!file) throw new BadArgsError('evidence export <file> — file is required');
-  const response = await client.getRaw('/evidence/export');
+  const pages: EvidenceExportPage[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const query = new URLSearchParams({ limit: String(EVIDENCE_EXPORT_PAGE_SIZE) });
+    if (cursor !== null) query.set('cursor', cursor);
+    const response = await client.getRaw(`/evidence/export?${query.toString()}`);
+    const paging = pagingOf(response.body);
+    const pageFile = evidenceExportPageFile(file, pages.length + 1);
+    pages.push(await savePage(pageFile, response, paging.items));
+    cursor = paging.nextCursor;
+    if (cursor !== null) {
+      // A server that repeats a cursor would page forever.
+      if (seenCursors.has(cursor)) throw new ApiError(200, 'the evidence export repeated a page cursor', null);
+      seenCursors.add(cursor);
+    }
+  } while (cursor !== null);
+  await removeStalePages(file, pages.length);
+  const [first] = pages;
+  return {
+    file,
+    signatureFile: first?.signatureFile ?? null,
+    keyId: first?.keyId ?? null,
+    pages,
+    items: pages.reduce((sum, page) => sum + page.items, 0),
+  };
+}
+
+async function savePage(file: string, response: RawResponse, items: number): Promise<EvidenceExportPage> {
   const signature = response.headers.get(EXPORT_SIGNATURE_HEADER);
   const signatureFile = `${file}.sig`;
   await writeFile(file, response.body);
   if (signature === null) {
     // A signature left by an earlier signed export would sit beside an unsigned file it does not cover.
     await rm(signatureFile, { force: true });
-    return { file, signatureFile: null, keyId: null };
+    return { file, signatureFile: null, keyId: null, items };
   }
-  await writeFile(signatureFile, `${signature}\n`, 'utf8');
-  return { file, signatureFile, keyId: response.headers.get(EXPORT_SIGNATURE_KEY_ID_HEADER) };
+  const keyId = response.headers.get(EXPORT_SIGNATURE_KEY_ID_HEADER);
+  await writeFile(signatureFile, formatSignatureSidecar(signature, keyId), 'utf8');
+  return { file, signatureFile, keyId, items };
 }
 
-/** Fetches the public key that verifies this deployment's signed exports. */
+/** Fetches the public key that verifies this deployment's newly signed exports. */
 export async function evidenceSigningKeyCommand(client: ApiClient): Promise<unknown> {
   return client.get('/evidence/signing-key');
 }
+
+/** Fetches every public key this deployment has signed exports with, current and retired, with their key ids. */
+export async function evidenceSigningKeysCommand(client: ApiClient): Promise<unknown> {
+  return client.get('/evidence/signing-keys');
+}
+
+/** Why `evidence verify` accepted or rejected a file. */
+export type EvidenceVerifyReason = 'verified' | 'bad-signature' | 'unknown-key-id' | 'malformed-signature-file';
 
 /** Outcome of `evidence verify`. */
 export interface EvidenceVerifyResult {
   file: string;
   signatureFile: string;
   valid: boolean;
+  /** Key id the signature file names, or null for a bare signature from an older CLI. */
+  keyId: string | null;
+  reason: EvidenceVerifyReason;
 }
 
 async function readArgumentFile(path: string): Promise<Buffer> {
@@ -309,15 +416,62 @@ async function readArgumentFile(path: string): Promise<Buffer> {
 }
 
 /**
- * Checks, offline, that `file` is exactly what the deployment signed: the
- * signature in `signatureFile` (default `<file>.sig`) must verify under the
- * Ed25519 public key in `publicKeyFile`.
+ * Checks, offline, that `file` is exactly what the deployment signed. The
+ * signature file (default `<file>.sig`) names the signing key's id, and the
+ * key with that id is taken from `keysFile`, which holds one or more public
+ * keys (such as the output of `evidence signing-keys`, retired keys included).
+ * A key id that is not in `keysFile` fails. A bare signature from an older CLI
+ * names no key, so it is valid when any key in `keysFile` verifies it.
  */
-export async function evidenceVerifyCommand(file: string, publicKeyFile: string, signatureFile = `${file}.sig`): Promise<EvidenceVerifyResult> {
-  if (!file || !publicKeyFile) throw new BadArgsError('evidence verify <file> <public-key.pem> [signature-file] — file and public key are required');
-  const publicKey = parseEd25519PublicKey((await readArgumentFile(publicKeyFile)).toString('utf8'));
-  const [data, signature] = await Promise.all([readArgumentFile(file), readArgumentFile(signatureFile)]);
-  return { file, signatureFile, valid: verifyDetachedSignature(data, signature.toString('utf8'), publicKey) };
+export async function evidenceVerifyCommand(file: string, keysFile: string, signatureFile = `${file}.sig`): Promise<EvidenceVerifyResult> {
+  if (!file || !keysFile) throw new BadArgsError('evidence verify <file> <keys.pem> [signature-file] — file and public key are required');
+  const keyring = parsePublicKeyring((await readArgumentFile(keysFile)).toString('utf8'));
+  const [data, signatureText] = await Promise.all([readArgumentFile(file), readArgumentFile(signatureFile)]);
+  const sidecar = parseSignatureSidecar(signatureText.toString('utf8'));
+  if (sidecar === null) return { file, signatureFile, valid: false, keyId: null, reason: 'malformed-signature-file' };
+  const { keyId, signature } = sidecar;
+  const candidates = keyId === null ? keyring : keyring.filter((key) => key.keyId === keyId);
+  if (candidates.length === 0) return { file, signatureFile, valid: false, keyId, reason: 'unknown-key-id' };
+  const valid = candidates.some((candidate) => verifyDetachedSignature(data, signature, candidate.key));
+  return { file, signatureFile, valid, keyId, reason: valid ? 'verified' : 'bad-signature' };
+}
+
+/** One line per saved page, and the total, for `evidence export` in text mode. */
+export function describeEvidenceExport(result: EvidenceExportResult): string {
+  const lines = result.pages.map((page) => `${page.file}: ${page.items} records, ${page.signatureFile ? `signed by ${page.keyId ?? 'an unnamed key'} (${page.signatureFile})` : 'unsigned'}`);
+  const pages = result.pages.length === 1 ? '1 page' : `${result.pages.length} pages`;
+  lines.push(`saved ${result.items} evidence records in ${pages}; verify each page with its own .sig`);
+  return lines.join('\n');
+}
+
+/** The verdict of `evidence verify` in text mode. */
+export function describeEvidenceVerify(result: EvidenceVerifyResult): string {
+  switch (result.reason) {
+    case 'verified':
+      return `valid: ${result.file}${result.keyId ? ` (key ${result.keyId})` : ''}`;
+    case 'unknown-key-id':
+      return `INVALID: ${result.file}: signed by key ${result.keyId ?? ''}, which is not in the key file`;
+    case 'malformed-signature-file':
+      return `INVALID: ${result.file}: ${result.signatureFile} is not a signature file`;
+    case 'bad-signature':
+      return `INVALID: ${result.file}: the signature does not match the file`;
+  }
+}
+
+/**
+ * Formats the `evidence signing-keys` response as a keyring that
+ * `evidence verify` reads: each PEM after a comment naming its key id and status.
+ *
+ * @throws ApiError when the response is not a list of keys.
+ */
+export function formatKeyring(response: unknown): string {
+  const keys = typeof response === 'object' && response !== null ? (response as { keys?: unknown }).keys : undefined;
+  if (!Array.isArray(keys)) throw new ApiError(200, 'the signing keys response has no keys array', response);
+  return keys.map((key: unknown) => {
+    const { keyId, status, publicKeyPem } = (typeof key === 'object' && key !== null ? key : {}) as Record<string, unknown>;
+    if (typeof keyId !== 'string' || typeof publicKeyPem !== 'string') throw new ApiError(200, 'the signing keys response has a malformed key', response);
+    return `# ${keyId} ${typeof status === 'string' ? status : ''}`.trimEnd() + `\n${publicKeyPem.trimEnd()}`;
+  }).join('\n');
 }
 
 /** One file of an Open Knowledge Format bundle, at its `/`-separated path relative to the bundle root. */

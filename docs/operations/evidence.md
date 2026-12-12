@@ -47,33 +47,96 @@ auditor can check that a file is exactly what this deployment produced.
    `x-promptsheon-signature-key-id` is the SHA-256 fingerprint of the public
    key, and `x-promptsheon-signature-algorithm` is `ed25519`. Any change to
    the body, including reformatting the JSON, breaks the signature, so save
-   the body as served. The console's download button re-serializes the
-   document and does not keep the signature; use the CLI or `curl -D`.
-3. Any signed-in user can fetch the public key from
-   `GET /api/evidence/signing-key` (`{ algorithm, keyId, publicKeyPem }`).
-   The route returns 404 `EXPORT_SIGNING_DISABLED` when no key is
-   configured. Give the auditor the PEM through a channel they trust.
+   the body as served.
+3. Any signed-in user can fetch the current public key from
+   `GET /api/evidence/signing-key` (`{ algorithm, keyId, publicKeyPem }`), and
+   every key the deployment has signed with, retired ones included, from
+   `GET /api/evidence/signing-keys`
+   (`{ currentKeyId, keys: [{ algorithm, keyId, publicKeyPem, status }] }`,
+   where `status` is `current` or `retired`). Both return 404
+   `EXPORT_SIGNING_DISABLED` when no key is configured. Neither ever serves a
+   private key. Give the auditor the PEMs through a channel they trust.
+
+### Signature files
+
+Next to a saved export, the CLI and the console both write `<file>.sig`, a
+one-line JSON object:
+
+```json
+{"algorithm":"ed25519","keyId":"<sha-256 of the public key>","signature":"<base64>"}
+```
+
+The `keyId` lets a verifier holding several keys pick the one that signed the
+file. CLIs before this format wrote the bare base64 signature; `evidence
+verify` still reads those, and accepts them when any key in the key file
+verifies the signature.
+
+The console's **Export JSON** (Evidence) and **Download signed JSON** (Audit
+reports) buttons save the response bytes unchanged and, when the export is
+signed, the `.sig` file beside them. The browser may ask once to allow the
+second download. The console saves one page of evidence (the newest 500
+records) and says so when older records remain; use the CLI for every page.
+
+### Paged evidence exports
+
+`GET /api/evidence/export` returns at most `limit` records (default 100, at
+most 500), newest first. Each response carries `cursor` (the cursor it was
+asked for, or null) and `nextCursor` (null on the last page); pass
+`nextCursor` back as `?cursor=` for the next page. The cursor orders by time
+and then record id, so records that share a timestamp are neither skipped nor
+repeated. `GET /api/evidence` returns the same `nextCursor`.
+
+A signature covers one response, so each page is signed on its own. The CLI
+saves every page as its own file with its own `.sig`: the first page is the
+file you name, and later pages are `<name>.page-2<ext>`, `<name>.page-3<ext>`,
+and so on. Merging the pages into one file would leave nothing that signs it.
+Because each signed page names its own cursor and the next one, an auditor can
+check that the chain is complete: page 1 has `cursor: null`, each page's
+`cursor` equals the previous page's `nextCursor`, and the last page has
+`nextCursor: null`. A new export removes `.page-N` files and `.sig` files
+left beside the file by an earlier, longer or signed export.
 
 With the CLI:
 
 ```bash
-promptsheon evidence export evidence.json        # writes evidence.json and evidence.json.sig
-promptsheon evidence signing-key > export-signing.pub.pem
-promptsheon evidence verify evidence.json export-signing.pub.pem   # exits 10 if invalid
+promptsheon evidence export evidence.json        # writes evidence.json(.sig), evidence.page-2.json(.sig), ...
+promptsheon evidence signing-keys > export-signing.keys.pem   # current and retired keys
+promptsheon evidence verify evidence.json export-signing.keys.pem          # exits 10 if invalid
+promptsheon evidence verify evidence.page-2.json export-signing.keys.pem
 ```
 
-Without Promptsheon tooling (OpenSSL 3 or later):
+`evidence verify` picks the key whose id the `.sig` file names. A key id that
+is not in the key file fails (`INVALID: ... not in the key file`, exit 10),
+even when another key in the file would verify the signature.
+
+Without Promptsheon tooling (OpenSSL 3 or later and `jq`), with the one public
+key whose id the `.sig` file names saved as `export-signing.pub.pem`:
 
 ```bash
-base64 -d < evidence.json.sig > evidence.sig.bin
+jq -r .keyId evidence.json.sig                   # which key signed it
+jq -r .signature evidence.json.sig | base64 -d > evidence.sig.bin
 openssl pkeyutl -verify -pubin -inkey export-signing.pub.pem -rawin \
   -in evidence.json -sigfile evidence.sig.bin
 ```
 
-To rotate the key, generate a new one, point the variable at it and restart.
-Keep every retired public key with its key id: the server serves only the
-current one, and files signed earlier verify only against the key that
-signed them.
+### Rotating the signing key
+
+1. Generate a new key at a new path (for example
+   `/etc/promptsheon/export-signing-2026-12.pem`) as in step 1 above.
+2. Append the old public key to the retired keys file, for example
+   `openssl pkey -in /etc/promptsheon/export-signing.pem -pubout >> /etc/promptsheon/export-signing.retired.pem`,
+   and set `PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE` to that file. It
+   holds SPKI PEM Ed25519 public keys only; text between the PEM blocks (such
+   as a `# rotated 2026-12` comment) is ignored.
+3. Point `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE` at the new key and restart.
+
+The server refuses to start if the retired keys file is missing, holds no
+public key, holds any other kind of PEM block (such as a private key put there
+by mistake), or holds a key that is not Ed25519; the message names the block
+number, never its contents. The retired keys file needs
+`PROMPTSHEON_EXPORT_SIGNING_KEY_FILE`. The current key is served once, as
+`current`, even if the retired file also lists it. The startup log names the
+current and retired key ids, never a key.
 
 ## Redaction policy
 

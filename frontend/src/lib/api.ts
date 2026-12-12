@@ -3621,6 +3621,8 @@ const EvidenceRecordSchema = z.object({
 const EvidencePageSchema = z.object({
   items: z.array(EvidenceRecordSchema),
   total: z.number().int().nonnegative(),
+  /** Opaque position of the next page; null on the last. Records sharing a timestamp are never skipped. */
+  nextCursor: z.string().nullable(),
 });
 
 /** A playground completion: the answer, what it used and cost, and whether the cache served it. */
@@ -3697,28 +3699,78 @@ export const traceApi = {
   },
 };
 
+/**
+ * Detached signature of a compliance export, saved beside the export as
+ * `<file>.sig`. The same JSON the CLI writes, so `promptsheon evidence verify`
+ * checks a browser download.
+ */
+export interface ExportSignatureSidecar {
+  algorithm: 'ed25519';
+  /** Fingerprint of the signing key; picks the key among current and retired ones. */
+  keyId: string | null;
+  /** Base64 Ed25519 signature over the export's exact bytes. */
+  signature: string;
+}
+
+/**
+ * A compliance export exactly as the server sent it. The signature covers
+ * these bytes, so save them unchanged: parsing and re-serializing the JSON
+ * would break verification.
+ */
+export interface ExportDownload {
+  bytes: ArrayBuffer;
+  /** Null when the deployment does not sign exports. */
+  signature: ExportSignatureSidecar | null;
+}
+
+function headerText(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/** Keeps a compliance export's body bytes and signature headers, and parses a copy of the body for display. */
+function readExportResponse(response: { data: ArrayBuffer; headers: Record<string, unknown> }, what: string): { raw: unknown; download: ExportDownload } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(new TextDecoder().decode(response.data)) as unknown;
+  } catch {
+    throw new ApiError(`The server returned invalid ${what} JSON.`, { code: 'INVALID_RESPONSE' });
+  }
+  const signature = headerText(response.headers['x-promptsheon-signature']);
+  return {
+    raw,
+    download: {
+      bytes: response.data,
+      signature: signature === null ? null : { algorithm: 'ed25519', keyId: headerText(response.headers['x-promptsheon-signature-key-id']), signature },
+    },
+  };
+}
+
+const EvidenceExportSchema = z.object({
+  schemaVersion: z.string(),
+  organizationId: z.string(),
+  exportedAt: z.string(),
+  /** Cursor of the next page; absent from servers older than cursor paging. */
+  nextCursor: z.string().nullable().optional(),
+  items: z.array(EvidenceRecordSchema),
+});
+
 export const evidenceApi = {
-  list: async (options: { limit?: number; before?: string; eventType?: string; agentHash?: string; workspaceId?: string } = {}): Promise<{ data: z.infer<typeof EvidencePageSchema> }> => {
+  list: async (options: { limit?: number; before?: string; cursor?: string; eventType?: string; agentHash?: string; workspaceId?: string } = {}): Promise<{ data: z.infer<typeof EvidencePageSchema> }> => {
     const r = await client.get<unknown>('/evidence', { params: options });
     const parsed = EvidencePageSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid evidence data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
+  /** One page of the evidence export: the parsed document, and the bytes and signature to save. */
   export: async (options: { limit?: number; before?: string; eventType?: string; workspaceId?: string } = {}): Promise<{
-    schemaVersion: string;
-    organizationId: string;
-    exportedAt: string;
-    items: EvidenceRecord[];
+    document: z.infer<typeof EvidenceExportSchema>;
+    download: ExportDownload;
   }> => {
-    const r = await client.get<unknown>('/evidence/export', { params: options });
-    const parsed = z.object({
-      schemaVersion: z.string(),
-      organizationId: z.string(),
-      exportedAt: z.string(),
-      items: z.array(EvidenceRecordSchema),
-    }).safeParse(r.data);
+    const response = await client.get<ArrayBuffer>('/evidence/export', { params: options, responseType: 'arraybuffer' });
+    const { raw, download } = readExportResponse(response, 'evidence export');
+    const parsed = EvidenceExportSchema.safeParse(raw);
     if (!parsed.success) throw new ApiError('The server returned invalid evidence export data.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
+    return { document: parsed.data, download };
   },
 };
 
@@ -3840,7 +3892,7 @@ export const auditApi = {
     resource?: string;
     action?: string;
     limit?: number;
-  } = {}): Promise<AuditReport> => {
+  } = {}): Promise<{ report: AuditReport; download: ExportDownload }> => {
     const params: Record<string, string | number> = {};
     if (opts.fromTime) params['fromTime'] = opts.fromTime;
     if (opts.toTime) params['toTime'] = opts.toTime;
@@ -3853,15 +3905,10 @@ export const auditApi = {
         params,
         responseType: 'arraybuffer',
       });
-    let raw: unknown;
-    try {
-      raw = JSON.parse(new TextDecoder().decode(response.data)) as unknown;
-    } catch {
-      throw new ApiError('The server returned invalid audit report JSON.', { code: 'INVALID_RESPONSE' });
-    }
+    const { raw, download } = readExportResponse(response, 'audit report');
     const parsed = AuditReportSchema.safeParse(raw);
     if (!parsed.success) throw new ApiError('The server returned invalid audit report data.', { code: 'INVALID_RESPONSE' });
-    return parsed.data;
+    return { report: parsed.data, download };
   },
 };
 

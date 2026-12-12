@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, Download, FileText, ShieldCheck, XCircle } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
 import { auditApi } from '@/lib/api';
+import { saveExportDownload } from '@/lib/export-download';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { Field, FieldGroup } from '@/components/brand/field';
@@ -41,15 +42,13 @@ export default function AuditReportsPage() {
     enabled: Boolean(session && submitted !== null),
   });
 
+  const reportData = report.data?.report;
+
   const downloadJson = () => {
     if (!report.data) return;
-    const blob = new Blob([JSON.stringify(report.data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `audit-report-${report.data.organizationId}-${report.data.generatedAt.slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const { report: generated, download } = report.data;
+    // Save the bytes as served so the detached signature in the .sig file still verifies.
+    saveExportDownload(download, `audit-report-${generated.organizationId}-${generated.generatedAt.slice(0, 10)}.json`);
   };
 
   const printToPdf = () => {
@@ -74,7 +73,7 @@ export default function AuditReportsPage() {
         title="Audit reports"
         subtitle="Signed JSON document containing the audit-chain head + filtered entries. Suitable for SOC 2 evidence packs and external auditor review."
         actions={
-          report.data ? (
+          reportData ? (
             <div className="flex items-center gap-2">
               <Button size="sm" variant="ghost" onClick={printToPdf}>
                 <FileText className="mr-1.5 h-3.5 w-3.5" />
@@ -130,15 +129,15 @@ export default function AuditReportsPage() {
 
       {report.isError && submitted ? (
         <QueryError message={report.error} onRetry={() => void report.refetch()} />
-      ) : report.data ? (
+      ) : reportData ? (
         <Surface padded={false}>
           <SurfaceHeader
             className="px-5 pt-5"
-            title={`${report.data.entryCount} entries · ${report.data.organizationId}`}
-            description={`Generated ${new Date(report.data.generatedAt).toLocaleString()}${report.data.generatedBy ? ` by ${report.data.generatedBy}` : ''}`}
+            title={`${reportData.entryCount} entries · ${reportData.organizationId}`}
+            description={`Generated ${new Date(reportData.generatedAt).toLocaleString()}${reportData.generatedBy ? ` by ${reportData.generatedBy}` : ''}`}
             actions={
               <div className="flex items-center gap-2">
-                {report.data.chainValid ? (
+                {reportData.chainValid ? (
                   <StatusPill kind="active" label="chain valid" />
                 ) : (
                   <StatusPill kind="error" label="chain BROKEN" />
@@ -148,18 +147,18 @@ export default function AuditReportsPage() {
           />
           <div className="space-y-3 px-5 pb-5 text-sm">
             <div className="grid grid-cols-2 gap-3 rounded-md bg-surface-0 p-3 md:grid-cols-4">
-              <Stat label="Chain head" value={report.data.chainHead.slice(0, 12) + '…'} mono />
-              <Stat label="Algorithm" value={report.data.signature.algorithm} />
-              <Stat label="Signature" value={report.data.signature.value.slice(0, 12) + '…'} mono />
-              <Stat label="Generated" value={new Date(report.data.generatedAt).toLocaleString()} />
+              <Stat label="Chain head" value={reportData.chainHead.slice(0, 12) + '…'} mono />
+              <Stat label="Algorithm" value={reportData.signature.algorithm} />
+              <Stat label="Signature" value={reportData.signature.value.slice(0, 12) + '…'} mono />
+              <Stat label="Generated" value={new Date(reportData.generatedAt).toLocaleString()} />
             </div>
             <div className="rounded-md border border-border-subtle bg-surface-0">
               <div className="max-h-96 overflow-auto p-3 font-mono text-[11px] leading-relaxed">
-                {report.data.entries.length === 0 ? (
+                {reportData.entries.length === 0 ? (
                   <span className="text-text-muted">No entries match the filter.</span>
                 ) : (
                   <ul className="space-y-1">
-                    {report.data.entries.map((e) => (
+                    {reportData.entries.map((e) => (
                       <li key={e.id} className="flex items-baseline gap-2 border-b border-border-subtle/40 pb-1 last:border-0">
                         <span className="text-text-muted">{new Date(e.timestamp).toLocaleString()}</span>
                         <span className="text-text-default">{e.actor}</span>
@@ -172,7 +171,7 @@ export default function AuditReportsPage() {
                 )}
               </div>
             </div>
-            {report.data.chainValid ? (
+            {reportData.chainValid ? (
               <div className="flex items-start gap-2 rounded-md bg-success/5 p-3 text-xs text-text-default">
                 <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-success" aria-hidden="true" />
                 <div>

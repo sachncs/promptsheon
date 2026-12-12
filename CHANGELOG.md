@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The console's evidence and audit report downloads save the exact bytes the
+  server sent, with a `<file>.sig` sidecar, so `promptsheon evidence verify`
+  checks them. Each export page names its filters inside the signed body, and a
+  trace export refuses (422) a cursor or filter it would ignore.
 - Retention now also deletes suite runs' kept supplied trials and trial results,
   and marks a run whose results it deleted (`resultsPurgedAt`, migration 120).
   Resuming such a run answers 409 `EVAL_RUN_RESULTS_PURGED` instead of executing
@@ -109,6 +113,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Retired export-signing keys (`PROMPTSHEON_EXPORT_SIGNING_RETIRED_KEYS_FILE`)
+  are served with their key ids from `GET /api/evidence/signing-keys`, and
+  `evidence verify` picks the key by the id in the signature, so exports signed
+  before a rotation still verify; an unknown key id fails. `evidence export`
+  pages through every record, one signed file per page chained by cursor.
 - The web console, SDK and CLI retry a 503 `DATABASE_BUSY` after the server's
   `Retry-After`, a bounded number of times, when sending again cannot do
   anything twice: GET, PUT and DELETE, a POST deduplicated by idempotency key,
@@ -176,6 +185,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The evidence timeline's "Load older records" paged by timestamp and could skip
+  records sharing one across a page break; it now pages by the server's cursor.
 - Evidence and compliance events a brief database lock refused were dropped;
   they are now retried in order from a bounded queue (counted in
   `promptsheon_evidence_busy_retries_total`), and a burst of critical events at
