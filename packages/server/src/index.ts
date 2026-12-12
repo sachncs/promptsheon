@@ -29,6 +29,7 @@ import { SelfEvolveMonitor } from './scheduler/self-evolve-monitor.js';
 import { buildSelfEvolveScheduleHandler } from './scheduler/self-evolve-schedule.js';
 import { buildEvalScheduleHandler, buildRedTeamScheduleHandler, buildReleaseRotationScheduleHandler } from './scheduler/release-schedules.js';
 import { RedTeamService } from './application/red-team-service.js';
+import { AutonomyGovernor } from './application/autonomy-governor.js';
 import { RedTeamHarness } from './redteam/harness.js';
 import { ATTACKER_MAX_TOKENS, AttackerAgent, RED_TEAM_ATTACKER_CAPABILITY } from './agents/redteam/attacker.js';
 import { ReleaseEvaluationRunner } from './application/release-evaluation-runner.js';
@@ -162,6 +163,8 @@ async function main() {
   const identityService = new IdentityService(agentIdentities);
 
   const auditChain = new AuditChain(db, config.server.fipsMode);
+  // Decides what the platform may do on its own per organization, and records every decision about agents.
+  const autonomy = new AutonomyGovernor({ store: repos.decisions, audit: auditChain });
   // Red teaming starts on every release candidate; the service is built below, once the executor's parts exist.
   let redTeamCandidate: ((release: Release, organizationId: string) => void) | undefined;
   const releaseService = buildReleaseService(repos, auditChain, { onCandidate: (release, organizationId) => redTeamCandidate?.(release, organizationId) });
@@ -410,6 +413,7 @@ async function main() {
     cycles: repos.selfEvolveCycle,
     evolver: goalEvolver,
     logger: app.log,
+    governor: autonomy,
   });
   const selfEvolveMonitor = new SelfEvolveMonitor({
     config,
@@ -630,6 +634,7 @@ async function main() {
     retentionDeps: { sweeper: retention, adminOnly },
     redteamDeps: { redteamRepo: repos.redteam, adminOnly },
     redTeamDeps: { service: redTeam, store: repos.redTeam },
+    autonomyDeps: { governor: autonomy, decisions: repos.decisions },
     experimentDeps: { experimentRepo: repos.experiment },
     incidentDeps: { incidentRepo: repos.incident },
     featureFlagRepo: repos.featureFlag,
@@ -640,7 +645,7 @@ async function main() {
       mutationProposalRepo: repos.mutationProposal,
       promotionService: mutationPromotionService,
       evaluationService: mutationEvaluationService,
-      actorId: () => 'system',
+      decisions: autonomy,
     },
     autoEval,
       userAnalyticsRepo: repos.userAnalytics,

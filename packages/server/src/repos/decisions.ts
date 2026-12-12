@@ -1,0 +1,163 @@
+import type Database from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+
+/** How far an organization lets the platform act on its own, from least to most. */
+export const AUTONOMY_LEVELS = ['observe', 'propose', 'auto-canary', 'auto-promote'] as const;
+/** One of {@link AUTONOMY_LEVELS}. */
+export type AutonomyLevel = typeof AUTONOMY_LEVELS[number];
+
+/** Who made a decision: a person, or the platform acting on its own. */
+export type DecisionActorKind = 'person' | 'platform';
+
+/** One decision about what an organization's agents are or may do. */
+export interface DecisionRecord {
+  id: string;
+  actorKind: DecisionActorKind;
+  actorId: string;
+  action: string;
+  subjectKind: string;
+  subjectId: string;
+  reason: string;
+  evidence: Record<string, unknown>;
+  autonomyLevel: AutonomyLevel | null;
+  costUsd: number;
+  createdAt: string;
+}
+
+/** What a caller states to record a decision. */
+export type NewDecision = Omit<DecisionRecord, 'id' | 'createdAt' | 'autonomyLevel' | 'costUsd'> & { autonomyLevel?: AutonomyLevel | null; costUsd?: number };
+
+/** An organization's autonomy settings and brakes. */
+export interface AutonomySettings {
+  level: AutonomyLevel;
+  maxActionsPerDay: number;
+  maxSpendUsdPerDay: number;
+  halted: boolean;
+  haltReason: string | null;
+  consecutiveFailures: number;
+  backoffUntil: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+/** Settings of an organization that never changed them: observe only. */
+export const DEFAULT_AUTONOMY: AutonomySettings = {
+  level: 'observe', maxActionsPerDay: 20, maxSpendUsdPerDay: 5, halted: false, haltReason: null,
+  consecutiveFailures: 0, backoffUntil: null, updatedBy: null, updatedAt: null,
+};
+
+const DecisionRowSchema = z.object({
+  id: z.string(),
+  actorKind: z.enum(['person', 'platform']),
+  actorId: z.string(),
+  action: z.string(),
+  subjectKind: z.string(),
+  subjectId: z.string(),
+  reason: z.string(),
+  evidence: z.string().transform((text) => z.record(z.string(), z.unknown()).parse(JSON.parse(text))),
+  autonomyLevel: z.enum(AUTONOMY_LEVELS).nullable(),
+  costUsd: z.number(),
+  createdAt: z.string(),
+});
+
+const SettingsRowSchema = z.object({
+  level: z.enum(AUTONOMY_LEVELS),
+  maxActionsPerDay: z.number().int(),
+  maxSpendUsdPerDay: z.number(),
+  halted: z.number().int().transform((value) => value === 1),
+  haltReason: z.string().nullable(),
+  consecutiveFailures: z.number().int(),
+  backoffUntil: z.string().nullable(),
+  updatedBy: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+
+const DECISION_COLUMNS = `id, actor_kind AS actorKind, actor_id AS actorId, action, subject_kind AS subjectKind, subject_id AS subjectId,
+  reason, evidence, autonomy_level AS autonomyLevel, cost_usd AS costUsd, created_at AS createdAt`;
+const SETTINGS_COLUMNS = `level, max_actions_per_day AS maxActionsPerDay, max_spend_usd_per_day AS maxSpendUsdPerDay, halted,
+  halt_reason AS haltReason, consecutive_failures AS consecutiveFailures, backoff_until AS backoffUntil, updated_by AS updatedBy, updated_at AS updatedAt`;
+
+/**
+ * Persistence of decision records and autonomy settings, every read and
+ * write scoped to one organization.
+ */
+export class DecisionStore {
+  constructor(private readonly db: Database.Database, private readonly now: () => Date = () => new Date()) {}
+
+  record(organizationId: string, decision: NewDecision): DecisionRecord {
+    const id = randomUUID();
+    const createdAt = this.now().toISOString();
+    this.db.prepare(`INSERT INTO decision_records (id, organization_id, actor_kind, actor_id, action, subject_kind, subject_id, reason, evidence, autonomy_level, cost_usd, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, organizationId, decision.actorKind, decision.actorId, decision.action, decision.subjectKind, decision.subjectId, decision.reason,
+        JSON.stringify(decision.evidence), decision.autonomyLevel ?? null, decision.costUsd ?? 0, createdAt);
+    return { ...decision, id, createdAt, autonomyLevel: decision.autonomyLevel ?? null, costUsd: decision.costUsd ?? 0 };
+  }
+
+  /**
+   * Closes out a decision once its action ended: replaces the reserved cost
+   * with what was actually spent and adds the outcome to its evidence.
+   * Returns false when no such decision exists in the organization.
+   */
+  complete(organizationId: string, id: string, costUsd: number, outcome: Record<string, unknown>): boolean {
+    const row = this.db.prepare('SELECT evidence FROM decision_records WHERE id = ? AND organization_id = ?').get(id, organizationId);
+    if (row === undefined) return false;
+    const evidence = DecisionRowSchema.shape.evidence.parse(z.object({ evidence: z.string() }).parse(row).evidence);
+    this.db.prepare('UPDATE decision_records SET cost_usd = ?, evidence = ? WHERE id = ? AND organization_id = ?')
+      .run(costUsd, JSON.stringify({ ...evidence, outcome }), id, organizationId);
+    return true;
+  }
+
+  /** The organization's decisions, newest first, optionally about one subject. */
+  list(organizationId: string, options: { subjectKind?: string; subjectId?: string; limit: number }): DecisionRecord[] {
+    const filters = ['organization_id = ?'];
+    const values: unknown[] = [organizationId];
+    if (options.subjectKind !== undefined) { filters.push('subject_kind = ?'); values.push(options.subjectKind); }
+    if (options.subjectId !== undefined) { filters.push('subject_id = ?'); values.push(options.subjectId); }
+    return this.db.prepare(`SELECT ${DECISION_COLUMNS} FROM decision_records WHERE ${filters.join(' AND ')} ORDER BY created_at DESC, id LIMIT ?`)
+      .all(...values, options.limit).map((row) => DecisionRowSchema.parse(row));
+  }
+
+  /** How many actions the platform took on its own since `since`, and what they spent. */
+  platformActivitySince(organizationId: string, since: Date): { actions: number; spentUsd: number } {
+    const row = z.object({ actions: z.number(), spentUsd: z.number().nullable() }).parse(this.db.prepare(
+      `SELECT COUNT(*) AS actions, SUM(cost_usd) AS spentUsd FROM decision_records WHERE organization_id = ? AND actor_kind = 'platform' AND created_at >= ?`,
+    ).get(organizationId, since.toISOString()));
+    return { actions: row.actions, spentUsd: row.spentUsd ?? 0 };
+  }
+
+  settings(organizationId: string): AutonomySettings {
+    const row = this.db.prepare(`SELECT ${SETTINGS_COLUMNS} FROM autonomy_settings WHERE organization_id = ?`).get(organizationId);
+    return row === undefined ? DEFAULT_AUTONOMY : SettingsRowSchema.parse(row);
+  }
+
+  /** Changes the level and caps; the brakes (halt, backoff) are left as they are. */
+  configure(organizationId: string, change: { level: AutonomyLevel; maxActionsPerDay: number; maxSpendUsdPerDay: number }, userId: string): AutonomySettings {
+    this.db.prepare(`INSERT INTO autonomy_settings (organization_id, level, max_actions_per_day, max_spend_usd_per_day, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (organization_id) DO UPDATE SET level = excluded.level, max_actions_per_day = excluded.max_actions_per_day,
+        max_spend_usd_per_day = excluded.max_spend_usd_per_day, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+      .run(organizationId, change.level, change.maxActionsPerDay, change.maxSpendUsdPerDay, userId, this.now().toISOString());
+    return this.settings(organizationId);
+  }
+
+  /** Sets or clears the kill switch; clearing it also clears any backoff. */
+  setHalted(organizationId: string, halted: boolean, reason: string | null, userId: string): AutonomySettings {
+    this.db.prepare(`INSERT INTO autonomy_settings (organization_id, halted, halt_reason, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (organization_id) DO UPDATE SET halted = excluded.halted, halt_reason = excluded.halt_reason, updated_by = excluded.updated_by,
+        updated_at = excluded.updated_at, consecutive_failures = CASE WHEN excluded.halted = 0 THEN 0 ELSE consecutive_failures END,
+        backoff_until = CASE WHEN excluded.halted = 0 THEN NULL ELSE backoff_until END`)
+      .run(organizationId, halted ? 1 : 0, reason, userId, this.now().toISOString());
+    return this.settings(organizationId);
+  }
+
+  /** Records how an autonomous action ended: a failure extends the backoff, a success clears it. */
+  recordOutcome(organizationId: string, succeeded: boolean, backoffUntil: (failures: number) => Date): void {
+    const failures = succeeded ? 0 : this.settings(organizationId).consecutiveFailures + 1;
+    const until = succeeded ? null : backoffUntil(failures).toISOString();
+    this.db.prepare(`INSERT INTO autonomy_settings (organization_id, consecutive_failures, backoff_until, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (organization_id) DO UPDATE SET consecutive_failures = excluded.consecutive_failures, backoff_until = excluded.backoff_until`)
+      .run(organizationId, failures, until, this.now().toISOString());
+  }
+}

@@ -2,8 +2,12 @@ import type { Release, Schedule } from '@promptsheon/shared';
 import type { SelfEvolveRefusal, SelfEvolveStartResult } from '../application/self-evolve-service.js';
 import type { ScheduleHandler } from './scheduler.js';
 
-/** Refusals that mean "not now" rather than "misconfigured": the next slot may succeed. */
-const TRANSIENT_REFUSALS: ReadonlySet<SelfEvolveRefusal['kind']> = new Set(['cooldown', 'in_progress', 'revision_limit']);
+/**
+ * Refusals that mean "not now" rather than "misconfigured": the next slot may
+ * succeed. An autonomy refusal (level, cap, backoff, kill switch) is the
+ * organization's brake working, not a fault.
+ */
+const TRANSIENT_REFUSALS: ReadonlySet<SelfEvolveRefusal['kind']> = new Set(['cooldown', 'in_progress', 'revision_limit', 'autonomy']);
 
 /** Collaborators of {@link buildSelfEvolveScheduleHandler}. */
 export interface SelfEvolveScheduleDeps {

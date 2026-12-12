@@ -5,12 +5,12 @@ import type { MutationProposalRepo } from '../repos/mutation-proposal.js';
 import { MutationPromotionError, type MutationPromotionService } from '../application/mutation-promotion-service.js';
 import type { MutationEvaluationService } from '../application/mutation-evaluation-service.js';
 import { registerFallbackRouteDoc } from '../openapi.js';
-import { organizationIdOf } from '../middleware/org-context.js';
+import { organizationIdOf, requireOrgMember, requireRole } from '../middleware/org-context.js';
+import type { AutonomyGovernor } from '../application/autonomy-governor.js';
 
 const MutationKindSchema = z.enum(['prompt', 'guardrail', 'model', 'routing', 'context', 'tool', 'permission', 'execution', 'memory', 'budget']);
 const ProposalStatusSchema = z.enum(['proposed', 'validated', 'approved', 'rejected', 'abandoned']);
 const RiskSchema = z.enum(['low', 'medium', 'high', 'critical']);
-const AuthorTypeSchema = z.enum(['human', 'system']);
 
 const CreateSchema = z.object({
   sourceHash: z.string().trim().min(1).max(255),
@@ -19,11 +19,10 @@ const CreateSchema = z.object({
   changes: z.record(z.string(), z.unknown()),
   rationale: z.string().trim().min(1).max(10_000),
   expectedOutcome: z.string().trim().min(1).max(10_000),
-  authorType: AuthorTypeSchema.default('human'),
   risk: RiskSchema,
   confidence: z.number().min(0).max(1),
   evaluationRunId: z.string().trim().min(1).max(255).optional(),
-});
+}).strict();
 
 const ListQuerySchema = z.object({
   status: ProposalStatusSchema.optional(),
@@ -40,17 +39,18 @@ const EvaluationSchema = z.object({
   baselineRunId: z.string().trim().min(1).max(255),
 }).strict();
 
-interface OrgRequest {
-  orgContext?: { orgId?: string };
-  agentOrgId?: string;
-}
+/** Who may propose a mutation and attach its evidence. */
+const AUTHORS = requireRole(['admin', 'editor']);
+/** Who may decide on a proposal and promote it; never its own author. */
+const DECIDERS = requireRole(['admin', 'approver']);
 
 /** Collaborators injected into the mutation proposal route registration. */
 export interface MutationProposalDeps {
   mutationProposalRepo: MutationProposalRepo;
   promotionService: MutationPromotionService;
   evaluationService: MutationEvaluationService;
-  actorId: (request: OrgRequest) => string;
+  /** Records each decision on a proposal and each promotion. */
+  decisions: Pick<AutonomyGovernor, 'recordPerson'>;
 }
 
 /**
@@ -75,15 +75,17 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
     return reply.send(deps.mutationProposalRepo.listInOrg(organizationId, parsed.data));
   });
 
-  app.post('/api/mutation-proposals', async (request, reply) => {
-    const organizationId = organizationIdOf(request);
-    if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+  app.post('/api/mutation-proposals', { preHandler: AUTHORS }, async (request, reply) => {
+    const context = requireOrgMember(request, reply);
+    if (!context) return reply;
     const parsed = parseBody(reply, CreateSchema, request.body);
     if (!parsed.ok) return;
+    // A proposal filed here is a person's; only the platform's own evolver files system proposals.
     const proposal = deps.mutationProposalRepo.create({
       ...parsed.data,
-      organizationId,
-      authorId: deps.actorId(request),
+      authorType: 'human',
+      organizationId: context.orgId,
+      authorId: context.userId,
     });
     return reply.code(201).send(proposal);
   });
@@ -98,7 +100,7 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
     return reply.send(proposal);
   });
 
-  app.post('/api/mutation-proposals/:id/validate', async (request, reply) => {
+  app.post('/api/mutation-proposals/:id/validate', { preHandler: AUTHORS }, async (request, reply) => {
     const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsedParams = parseParams(reply, IdParamsSchema, request.params);
@@ -116,7 +118,7 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
     }
   });
 
-  app.post('/api/mutation-proposals/:id/evaluation', async (request, reply) => {
+  app.post('/api/mutation-proposals/:id/evaluation', { preHandler: AUTHORS }, async (request, reply) => {
     const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsedParams = parseParams(reply, IdParamsSchema, request.params);
@@ -146,15 +148,20 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
     return reply.code(error.status).send({ error: { code: error.code, message: error.message } });
   });
 
-  app.post('/api/mutation-proposals/:id/decision', async (request, reply) => {
-    const organizationId = organizationIdOf(request);
-    if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+  app.post('/api/mutation-proposals/:id/decision', { preHandler: DECIDERS }, async (request, reply) => {
+    const context = requireOrgMember(request, reply);
+    if (!context) return reply;
+    const organizationId = context.orgId;
     const parsedParams = parseParams(reply, IdParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const parsed = parseBody(reply, DecideSchema, request.body);
     if (!parsed.ok) return;
     const existing = deps.mutationProposalRepo.findInOrg(parsedParams.data.id, organizationId);
     if (!existing) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'mutation proposal not found' } });
+    // Maker-checker: whoever proposed a change cannot approve it.
+    if (parsed.data.decision === 'approve' && existing.authorId === context.userId) {
+      return reply.code(403).send({ error: { code: 'SELF_APPROVAL', message: 'a proposal cannot be approved by its own author' } });
+    }
     if (parsed.data.decision === 'approve' && existing.status !== 'validated') {
       return reply.code(422).send({
         error: { code: 'VALIDATION_REQUIRED', message: 'the immutable candidate must pass validation before approval' },
@@ -180,16 +187,21 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
       id: parsedParams.data.id,
       organizationId,
       status,
-      reviewerId: deps.actorId(request),
+      reviewerId: context.userId,
       reason: parsed.data.reason,
     });
     if (!proposal) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'mutation proposal not found or already decided' } });
+    deps.decisions.recordPerson(organizationId, context.userId, {
+      action: `mutation.${status}`, subjectKind: 'mutation-proposal', subjectId: proposal.id, reason: parsed.data.reason,
+      evidence: { candidateHash: existing.candidateHash, evaluationRunId: existing.evaluationRunId, mutationKind: existing.mutationKind },
+    });
     return reply.send(proposal);
   });
 
-  app.post('/api/mutation-proposals/:id/promote', async (request, reply) => {
-    const organizationId = organizationIdOf(request);
-    if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+  app.post('/api/mutation-proposals/:id/promote', { preHandler: DECIDERS }, async (request, reply) => {
+    const context = requireOrgMember(request, reply);
+    if (!context) return reply;
+    const organizationId = context.orgId;
     const parsedParams = parseParams(reply, IdParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const parsed = parseBody(reply, PromoteSchema, request.body);
@@ -198,8 +210,12 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
       const result = await deps.promotionService.promote({
         proposalId: parsedParams.data.id,
         organizationId,
-        actorId: deps.actorId(request),
+        actorId: context.userId,
         environment: parsed.data.environment,
+      });
+      deps.decisions.recordPerson(organizationId, context.userId, {
+        action: 'mutation.promoted', subjectKind: 'mutation-proposal', subjectId: parsedParams.data.id,
+        reason: `promoted to ${parsed.data.environment}`, evidence: { environment: parsed.data.environment },
       });
       return reply.code(201).send(result);
     } catch (error) {

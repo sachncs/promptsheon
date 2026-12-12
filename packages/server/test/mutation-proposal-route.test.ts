@@ -6,6 +6,8 @@ import type { MutationProposalRepo } from '../src/repos/mutation-proposal.js';
 import { MutationPromotionError, type MutationPromotionService } from '../src/application/mutation-promotion-service.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import type { MutationEvaluationService } from '../src/application/mutation-evaluation-service.js';
+import type { OrgRole } from '@promptsheon/shared';
+import { testOrgContext } from './helpers/org-context.js';
 
 const proposal = {
   id: 'proposal-1',
@@ -35,11 +37,11 @@ const proposal = {
   promotedAt: null,
 } satisfies MutationProposal;
 
-function buildApp(): { app: FastifyInstance; repo: MutationProposalRepo; promotion: MutationPromotionService; evaluation: MutationEvaluationService } {
+function buildApp(role: OrgRole = 'admin', userId = 'reviewer'): { app: FastifyInstance; repo: MutationProposalRepo; promotion: MutationPromotionService; evaluation: MutationEvaluationService; recordPerson: ReturnType<typeof vi.fn> } {
   const app = Fastify();
   registerErrorHandler(app);
   app.addHook('onRequest', async (request) => {
-    request.agentOrgId = 'org-1';
+    request.orgContext = testOrgContext('org-1', role, userId);
   });
   const repo = {
     findInOrg: vi.fn(() => proposal),
@@ -54,8 +56,9 @@ function buildApp(): { app: FastifyInstance; repo: MutationProposalRepo; promoti
   const evaluation = {
     attach: vi.fn(() => ({ kind: 'success' as const, proposal: { ...proposal, evaluationStatus: 'passed' as const, evaluationRunId: 'run-1' } })),
   } as unknown as MutationEvaluationService;
-  registerMutationProposalRoutes(app, { mutationProposalRepo: repo, promotionService: promotion, evaluationService: evaluation, actorId: () => 'reviewer' });
-  return { app, repo, promotion, evaluation };
+  const recordPerson = vi.fn();
+  registerMutationProposalRoutes(app, { mutationProposalRepo: repo, promotionService: promotion, evaluationService: evaluation, decisions: { recordPerson } });
+  return { app, repo, promotion, evaluation, recordPerson };
 }
 
 describe('mutation proposal routes', () => {
@@ -189,5 +192,64 @@ describe('mutation proposal routes', () => {
     expect(response.statusCode).toBe(422);
     expect(response.json()).toMatchObject({ error: { code: 'EVIDENCE_REQUIRED' } });
     expect(context.repo.decide).not.toHaveBeenCalled();
+  });
+
+  describe('who may act', () => {
+    const ready = { ...proposal, status: 'validated' as const, evaluationStatus: 'passed' as const, evaluationRunId: 'run-1' };
+    const decide = (target: FastifyInstance) =>
+      target.inject({ method: 'POST', url: '/api/mutation-proposals/proposal-1/decision', payload: { decision: 'approve', reason: 'held-out cases improved' } });
+
+    it('lets only admins and approvers decide or promote', async () => {
+      for (const role of ['editor', 'viewer'] as const) {
+        const context = buildApp(role);
+        app = context.app;
+        vi.mocked(context.repo.findInOrg).mockReturnValue(ready);
+        expect((await decide(app)).statusCode).toBe(403);
+        const promoted = await app.inject({ method: 'POST', url: '/api/mutation-proposals/proposal-1/promote', payload: { environment: 'prod' } });
+        expect(promoted.statusCode).toBe(403);
+        expect(context.repo.decide).not.toHaveBeenCalled();
+        expect(context.promotion.promote).not.toHaveBeenCalled();
+        await app.close();
+      }
+      app = undefined;
+    });
+
+    it('lets only admins and editors propose, and never as the platform', async () => {
+      const body = { sourceHash: 'source-hash', mutationKind: 'prompt', changes: {}, rationale: 'r', expectedOutcome: 'e', risk: 'low', confidence: 0.5 };
+      const approver = buildApp('approver');
+      app = approver.app;
+      expect((await app.inject({ method: 'POST', url: '/api/mutation-proposals', payload: body })).statusCode).toBe(403);
+      await app.close();
+
+      const editor = buildApp('editor', 'u-editor');
+      app = editor.app;
+      const claimed = await app.inject({ method: 'POST', url: '/api/mutation-proposals', payload: { ...body, authorType: 'system' } });
+      expect(claimed.statusCode).toBe(422);
+      vi.mocked(editor.repo.create).mockReturnValue(proposal);
+      expect((await app.inject({ method: 'POST', url: '/api/mutation-proposals', payload: body })).statusCode).toBe(201);
+      expect(editor.repo.create).toHaveBeenCalledWith(expect.objectContaining({ authorType: 'human', authorId: 'u-editor', organizationId: 'org-1' }));
+    });
+
+    it('refuses to let the author approve their own proposal', async () => {
+      const context = buildApp('admin', 'u-author');
+      app = context.app;
+      vi.mocked(context.repo.findInOrg).mockReturnValue({ ...ready, authorType: 'human', authorId: 'u-author' });
+      const response = await decide(app);
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({ error: { code: 'SELF_APPROVAL' } });
+      expect(context.repo.decide).not.toHaveBeenCalled();
+    });
+
+    it('records the decision under the person who made it', async () => {
+      const context = buildApp('approver', 'u-approver');
+      app = context.app;
+      vi.mocked(context.repo.findInOrg).mockReturnValue(ready);
+      vi.mocked(context.repo.decide).mockReturnValue({ ...ready, status: 'approved', reviewedBy: 'u-approver' });
+      expect((await decide(app)).statusCode).toBe(200);
+      expect(context.repo.decide).toHaveBeenCalledWith(expect.objectContaining({ reviewerId: 'u-approver', status: 'approved' }));
+      expect(context.recordPerson).toHaveBeenCalledWith('org-1', 'u-approver', expect.objectContaining({
+        action: 'mutation.approved', subjectKind: 'mutation-proposal', subjectId: 'proposal-1', reason: 'held-out cases improved',
+      }));
+    });
   });
 });

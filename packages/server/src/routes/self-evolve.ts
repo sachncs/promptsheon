@@ -39,6 +39,8 @@ function sendRefusal(reply: FastifyReply, refusal: SelfEvolveRefusal): FastifyRe
       return reply.code(409).send({ error: { code: 'SELF_EVOLVE_DATASET_MISSING', message: `Evaluation dataset ${refusal.datasetId} does not exist` } });
     case 'invalid_manifest':
       return reply.code(422).send({ error: { code: 'SELF_EVOLVE_INVALID_MANIFEST', message: refusal.reason } });
+    case 'autonomy':
+      return reply.code(409).send({ error: { code: 'SELF_EVOLVE_NOT_PERMITTED', message: refusal.reason } });
   }
 }
 

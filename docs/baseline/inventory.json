@@ -170,6 +170,31 @@
       "path": "/api/auth/logout"
     },
     {
+      "file": "packages/server/src/routes/autonomy.ts",
+      "method": "GET",
+      "path": "/api/autonomy"
+    },
+    {
+      "file": "packages/server/src/routes/autonomy.ts",
+      "method": "PUT",
+      "path": "/api/autonomy"
+    },
+    {
+      "file": "packages/server/src/routes/autonomy.ts",
+      "method": "POST",
+      "path": "/api/autonomy/halt"
+    },
+    {
+      "file": "packages/server/src/routes/autonomy.ts",
+      "method": "POST",
+      "path": "/api/autonomy/resume"
+    },
+    {
+      "file": "packages/server/src/routes/autonomy.ts",
+      "method": "GET",
+      "path": "/api/decisions"
+    },
+    {
       "file": "packages/server/src/routes/bootstrap.ts",
       "method": "GET",
       "path": "/api/bootstrap/status"
@@ -1635,6 +1660,7 @@
     "packages/server/src/application/agent-memory-service.ts",
     "packages/server/src/application/alert-evaluator.ts",
     "packages/server/src/application/audit-replication-service.ts",
+    "packages/server/src/application/autonomy-governor.ts",
     "packages/server/src/application/canary-rollback-service.ts",
     "packages/server/src/application/canary-rotation-service.ts",
     "packages/server/src/application/canary-routing.ts",
@@ -1693,6 +1719,7 @@
     "packages/server/src/repos/cost-ledger.ts",
     "packages/server/src/repos/cost-reconciliation.ts",
     "packages/server/src/repos/dataset.ts",
+    "packages/server/src/repos/decisions.ts",
     "packages/server/src/repos/eval-suite.ts",
     "packages/server/src/repos/eval.ts",
     "packages/server/src/repos/evidence.ts",
@@ -1849,7 +1876,8 @@
     "packages/shared/db/migrations/100_eval_run_source.up.sql",
     "packages/shared/db/migrations/101_suite_run_subject.up.sql",
     "packages/shared/db/migrations/102_knowledge_chunks.up.sql",
-    "packages/shared/db/migrations/103_red_team_campaigns.up.sql"
+    "packages/shared/db/migrations/103_red_team_campaigns.up.sql",
+    "packages/shared/db/migrations/104_decision_records.up.sql"
   ],
   "frontendRoutes": [
     {

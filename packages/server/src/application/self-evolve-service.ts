@@ -1,6 +1,7 @@
 import { ManifestSchema, type AppConfig, type Capability, type Manifest, type Release } from '@promptsheon/shared';
 import type { EvolutionOptions, EvolutionResult } from '../agents/evolution/goal-evolver.js';
 import { computeManifestHashFromJson, computeManifestHash } from '../repos/manifest.js';
+import { describeRefusal, type AutonomyGovernor } from './autonomy-governor.js';
 import {
   SelfEvolveCycleInProgressError,
   type SelfEvolveCycle,
@@ -25,7 +26,9 @@ export type SelfEvolveRefusal =
   | { kind: 'revision_limit'; limit: number }
   | { kind: 'no_active_release'; environment: string }
   | { kind: 'dataset_missing'; datasetId: string }
-  | { kind: 'invalid_manifest'; reason: string };
+  | { kind: 'invalid_manifest'; reason: string }
+  /** The organization's autonomy settings do not let the platform start this cycle on its own now. */
+  | { kind: 'autonomy'; reason: string };
 
 /** Result of asking for a cycle. */
 export type SelfEvolveStartResult =
@@ -84,6 +87,13 @@ export interface SelfEvolveServiceDeps {
   cycles: SelfEvolveCycleRepo;
   evolver: CycleEvolver;
   logger: SelfEvolveLogger;
+  /**
+   * Governs cycles the platform starts on its own (on a regression or a
+   * schedule): each needs the organization's autonomy level, caps and kill
+   * switch to allow it, and is recorded as a decision. A cycle a person
+   * starts is not the platform's action and is not governed.
+   */
+  governor?: Pick<AutonomyGovernor, 'permit' | 'recordPlatform' | 'complete'>;
   /** Clock in epoch milliseconds; injectable for deterministic tests. */
   now?: () => number;
 }
@@ -151,6 +161,13 @@ export class SelfEvolveService {
     const prepared = prepareManifest(release, capabilityId);
     if (!prepared.ok) return refuse({ kind: 'invalid_manifest', reason: prepared.reason });
 
+    const budgetUsd = this.deps.config.selfEvolve.cycleBudgetUsd ?? DEFAULT_CYCLE_BUDGET_USD;
+    const governor = trigger === 'manual' ? undefined : this.deps.governor;
+    if (governor) {
+      const permit = governor.permit(organizationId, 'evolve', budgetUsd);
+      if (!permit.ok) return refuse({ kind: 'autonomy', reason: describeRefusal(permit.refusal) });
+    }
+
     let cycle: SelfEvolveCycle;
     try {
       cycle = this.deps.cycles.start({ organizationId, capabilityId, trigger, releaseId: release.id, sourceHash: prepared.sourceHash });
@@ -159,16 +176,22 @@ export class SelfEvolveService {
       throw error;
     }
 
+    // The cycle's whole budget is reserved against the daily cap until it ends and its real cost is known.
+    const decision = governor?.recordPlatform(organizationId, {
+      actorId: 'self-evolve', action: 'self-evolve.started', subjectKind: 'capability', subjectId: capabilityId,
+      reason: trigger === 'regression' ? `the capability's judged score fell below ${capability.selfEvolveMinScore}` : 'its self-evolve schedule fired',
+      evidence: { cycleId: cycle.id, releaseId: release.id, trigger, budgetUsd }, costUsd: budgetUsd,
+    });
     const options: EvolutionOptions = {
       maxIterations: CYCLE_MAX_ITERATIONS,
       cooldownMs: 0,
-      costBudget: this.deps.config.selfEvolve.cycleBudgetUsd ?? DEFAULT_CYCLE_BUDGET_USD,
+      costBudget: budgetUsd,
       organizationId,
       passThreshold: capability.selfEvolveMinScore,
       ...(datasetId ? { datasetIds: [datasetId] } : {}),
       signal: this.stopping.signal,
     };
-    this.track(this.run(cycle, prepared.hash, prepared.manifest, options));
+    this.track(this.run(cycle, prepared.hash, prepared.manifest, options, decision?.id));
     return { ok: true, cycle };
   }
 
@@ -222,7 +245,7 @@ export class SelfEvolveService {
     void work.finally(() => this.inFlight.delete(work));
   }
 
-  private async run(cycle: SelfEvolveCycle, hash: string, manifest: Manifest, options: EvolutionOptions): Promise<void> {
+  private async run(cycle: SelfEvolveCycle, hash: string, manifest: Manifest, options: EvolutionOptions, decisionId?: string): Promise<void> {
     let outcome: SelfEvolveCycleOutcome;
     const heartbeat = setInterval(() => {
       try {
@@ -248,6 +271,16 @@ export class SelfEvolveService {
       else this.deps.logger.info(details, 'self-evolve cycle finished');
     } catch (error) {
       this.deps.logger.error({ err: error, cycleId: cycle.id }, 'self-evolve cycle outcome could not be recorded');
+    }
+    if (decisionId === undefined || !this.deps.governor) return;
+    try {
+      this.deps.governor.complete(cycle.organizationId, decisionId, {
+        succeeded: outcome.status !== 'failed',
+        costUsd: outcome.costUsd ?? 0,
+        outcome: { status: outcome.status, ...(outcome.status === 'proposed' ? { proposalId: outcome.proposalId } : {}), ...('error' in outcome && outcome.error ? { error: outcome.error } : {}) },
+      });
+    } catch (error) {
+      this.deps.logger.error({ err: error, cycleId: cycle.id, decisionId }, 'self-evolve decision could not be completed');
     }
   }
 }
