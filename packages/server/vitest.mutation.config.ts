@@ -24,6 +24,7 @@ export default defineConfig({
       'test/durable-execution-service.test.ts',
       'test/eval-suite-grading.test.ts',
       'test/eval-suite-input.test.ts',
+      'test/eval-run-lifecycle.test.ts',
       'test/eval-suite-scope.test.ts',
       'test/executor-tool-loop-spend.test.ts',
       'test/executor-trajectory.test.ts',
