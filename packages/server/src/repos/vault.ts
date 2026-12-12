@@ -28,6 +28,13 @@ export interface VaultKeyringEntry {
   rotatedAt: string | null;
 }
 
+/** Outcome of {@link VaultRepo.rotateActiveKey}: the key retired, the key now active and how many secrets moved. */
+export interface VaultKeyRotation {
+  retiredFingerprint: string;
+  key: VaultKeyringEntry;
+  reencrypted: number;
+}
+
 interface VaultRow {
   id: string;
   organization_id: string;
@@ -254,6 +261,30 @@ export class VaultRepo {
     });
     tx();
     return this.listKeyring().find((k) => k.fingerprint === next.fingerprint)!;
+  }
+
+  /**
+   * Retire the active key for a fresh one labelled `label` and, when
+   * `reencrypt` is true, move every secret the retired key encrypted onto the
+   * fresh key, all in one immediate transaction. A refused write keeps neither
+   * the new key nor any moved secret, so a client that sends the rotation
+   * again moves the secrets off the key it meant to retire; were the two
+   * committed apart, a retry after a refused re-encrypt would rotate once more
+   * and move nothing, leaving the secrets on the retired key for good. Inside a
+   * caller's transaction the whole rotation commits or rolls back with it.
+   *
+   * Returns null when no key is active.
+   *
+   * @throws Error when the KMS does not produce a usable key or cannot resolve the retired one.
+   */
+  rotateActiveKey(label: string, reencrypt: boolean): VaultKeyRotation | null {
+    return this.db.transaction((): VaultKeyRotation | null => {
+      const retired = this.listKeyring().find((k) => k.active);
+      if (!retired) return null;
+      const key = this.rotate(retired.fingerprint, label);
+      const reencrypted = reencrypt ? this.reencryptAllFromKey(retired.fingerprint, key.fingerprint) : 0;
+      return { retiredFingerprint: retired.fingerprint, key, reencrypted };
+    }).immediate();
   }
 
   /**

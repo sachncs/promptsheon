@@ -293,13 +293,27 @@ export function registerTeamRoutes(
     const { id } = parsedParams.data;
     const user = deps.userRepo.findByIdInOrg(id, orgId);
     if (!user) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'SCIM user not found' } });
-    for (const operation of parsed.data.Operations) {
-      if ((operation.path ?? '').toLowerCase() !== 'active') continue;
-      const value = typeof operation.value === 'boolean' ? operation.value : undefined;
-      if (value === false || operation.op === 'remove') deps.membershipRepo.removeOrgMember(orgId, id);
-      if (value === true) deps.membershipRepo.addOrgMember(orgId, id, 'viewer');
-    }
-    return reply.send(toScimUser(user, deps.membershipRepo.findOrgMembers(orgId).some((member) => member.userId === id)));
+    const { membershipRepo } = deps;
+    const isMember = (): boolean => membershipRepo.findOrgMembers(orgId).some((member) => member.userId === id);
+    // The membership change and its audit entry commit together, so a refused PATCH neither
+    // deactivates nor reactivates anyone unaudited. A PATCH that sets no `active` records nothing.
+    const outcome = deps.auditChain.recordChange(
+      () => {
+        const wasActive = isMember();
+        let touched = false;
+        for (const operation of parsed.data.Operations) {
+          if ((operation.path ?? '').toLowerCase() !== 'active') continue;
+          const value = typeof operation.value === 'boolean' ? operation.value : undefined;
+          if (value === false || operation.op === 'remove') { membershipRepo.removeOrgMember(orgId, id); touched = true; }
+          if (value === true) { membershipRepo.addOrgMember(orgId, id, 'viewer'); touched = true; }
+        }
+        return { touched, wasActive, active: isMember() };
+      },
+      ({ touched, wasActive, active }) => touched
+        ? { userId: id, action: 'scim.user_patch', resource: 'user', details: JSON.stringify({ organizationId: orgId, wasActive, active }), resourceKind: 'user', resourceId: id }
+        : null,
+    );
+    return reply.send(toScimUser(user, outcome.active));
   });
 
   app.delete('/api/scim/v2/Users/:id', async (request, reply) => {

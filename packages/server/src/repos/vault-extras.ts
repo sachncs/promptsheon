@@ -14,8 +14,8 @@ export interface OrgExport {
 }
 
 /**
- * Organisation export + purge. Both endpoints are admin-gated and
- * always written to the audit chain.
+ * Organisation export. A purge request is recorded by the vault routes on
+ * the audit chain itself, so it is hash-linked like every other entry.
  *
  * The export tarball is written to .promptsheon/exports/<id>.json
  * and contains row-by-row dumps of every per-org table. The SHA-256
@@ -88,30 +88,6 @@ export class OrgExportService {
         record.blobPath,
         record.createdAt,
       );
-  }
-
-  /**
-   * Soft-purge: marks the org's resources as deleted in the
-   * audit chain and queues a hard-delete that runs on the next
-   * scheduler tick. Caller should be an admin in real products.
-   */
-  schedulePurge(organizationId: string, requestedBy: string): { purgeId: string; queuedAt: string } {
-    const purgeId = randomUUID();
-    const queuedAt = new Date().toISOString();
-    this.db
-      .prepare(
-        `INSERT INTO audit_entries (id, user_id, action, resource, details, resource_kind, resource_id, created_at)
-         VALUES (?, ?, 'org.purge.queued', ?, ?, 'org', ?, ?)`,
-      )
-      .run(
-        purgeId,
-        requestedBy,
-        `org/${organizationId}`,
-        JSON.stringify({ purgeId, queuedAt }),
-        organizationId,
-        queuedAt,
-      );
-    return { purgeId, queuedAt };
   }
 }
 

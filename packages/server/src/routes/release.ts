@@ -279,13 +279,19 @@ export function registerReleaseRoutes(
       valid = false;
     }
     if (!valid) return reply.code(422).send({ error: { code: 'BAD_SIGNATURE', message: 'signature failed verification' } });
-    const updated = repo.attachSignatureInOrg({
-      releaseId: release.id,
-      organizationId,
-      signature: parsed.data.signature,
-      signedKeyId: key.id,
-      signedAt: parsed.data.signedAt,
-    });
+    // The signature and its audit entry commit together, so a refused POST leaves no unaudited signed release.
+    const updated = deps.auditChain.recordChange(
+      () => repo.attachSignatureInOrg({
+        releaseId: release.id,
+        organizationId,
+        signature: parsed.data.signature,
+        signedKeyId: key.id,
+        signedAt: parsed.data.signedAt,
+      }),
+      (signed) => signed
+        ? { userId: actorOf(request), action: 'release.sign', resource: 'release', details: JSON.stringify({ releaseId: release.id, keyId: key.id, signedAt: parsed.data.signedAt }), resourceKind: 'release', resourceId: release.id }
+        : null,
+    );
     if (!updated) return reply.code(409).send({ error: { code: 'SIGNATURE_CONFLICT', message: 'release signature could not be persisted' } });
     return reply.send(updated);
   });
@@ -304,7 +310,11 @@ export function registerReleaseRoutes(
     const parsedQuery = parseQuery(reply, EnvironmentQuerySchema, request.query);
     if (!parsedQuery.ok) return;
     const { environment: env } = parsedQuery.data;
-    const overlay = deps.overlayRepo.upsert(id, env, parsed.data.patch);
+    // The overlay and its audit entry commit together; the entry names the keys the patch sets, not their values.
+    const overlay = deps.auditChain.recordChange(
+      () => deps.overlayRepo.upsert(id, env, parsed.data.patch),
+      (saved) => ({ userId: actorOf(request), action: 'release.overlay_update', resource: 'release_overlay', details: JSON.stringify({ releaseId: id, environment: env, keys: Object.keys(parsed.data.patch).sort() }), resourceKind: 'release_overlay', resourceId: `${saved.releaseId}:${saved.environment}` }),
+    );
     return reply.send({ id: overlay.releaseId, environment: overlay.environment, patch: overlay.patch });
   });
 

@@ -7,6 +7,7 @@ import { SearchRepo } from '../src/repos/search.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { registerVaultRoutes } from '../src/routes/vault.js';
 import { buildTestDb } from './helpers/db.js';
+import { AuditChain } from '../src/audit/chain.js';
 
 const ORG = 'org-1';
 const ADMIN = 'admin-1';
@@ -35,6 +36,7 @@ describe('POST /api/vault/keys/rotate', () => {
       costRollupRepo: new CostRollupRepo(db),
       searchRepo: new SearchRepo(db),
       kms: vault.kms,
+      auditChain: new AuditChain(db),
       adminOnly: () => admin,
     });
     await app.ready();

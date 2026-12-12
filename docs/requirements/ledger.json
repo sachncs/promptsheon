@@ -6,11 +6,11 @@
     "partial": 25,
     "surfaces": 178,
     "endpoints": 360,
-    "endpointsEvidenced": 295,
+    "endpointsEvidenced": 298,
     "pages": 83,
     "pagesEvidenced": 63,
-    "gaps": 85,
-    "testFiles": 329,
+    "gaps": 82,
+    "testFiles": 330,
     "journeyFiles": 29,
     "evalReports": 8
   },
@@ -338,7 +338,7 @@
         "surfaces": 2,
         "endpoints": 10,
         "endpointsEvidenced": 9,
-        "tests": 2,
+        "tests": 3,
         "journeys": 0,
         "evals": 0,
         "gaps": 2
@@ -398,6 +398,7 @@
             "DELETE /api/scim/v2/Users/:id"
           ],
           "tests": [
+            "packages/server/test/audit-gaps-atomic.test.ts",
             "packages/server/test/auth-middleware.test.ts",
             "packages/server/test/team-routes.test.ts"
           ],
@@ -415,6 +416,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/audit-gaps-atomic.test.ts",
         "packages/server/test/auth-middleware.test.ts",
         "packages/server/test/team-routes.test.ts"
       ],
@@ -1216,15 +1218,14 @@
       "counts": {
         "surfaces": 3,
         "endpoints": 9,
-        "endpointsEvidenced": 4,
-        "tests": 1,
+        "endpointsEvidenced": 5,
+        "tests": 2,
         "journeys": 4,
         "evals": 0,
-        "gaps": 5
+        "gaps": 4
       },
       "gaps": [
         "POST /api/orgs/:id/export",
-        "POST /api/orgs/:id/purge",
         "POST /api/analytics/rollups",
         "GET /api/analytics/cost",
         "GET /api/search"
@@ -1257,7 +1258,7 @@
             },
             {
               "endpoint": "POST /api/orgs/:id/purge",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/analytics/rollups",
@@ -1274,12 +1275,12 @@
           ],
           "gaps": [
             "POST /api/orgs/:id/export",
-            "POST /api/orgs/:id/purge",
             "POST /api/analytics/rollups",
             "GET /api/analytics/cost",
             "GET /api/search"
           ],
           "tests": [
+            "packages/server/test/audit-gaps-atomic.test.ts",
             "packages/server/test/vault-route.test.ts"
           ],
           "journeys": [
@@ -1312,6 +1313,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/audit-gaps-atomic.test.ts",
         "packages/server/test/vault-route.test.ts"
       ],
       "journeys": [
@@ -1329,15 +1331,14 @@
       "counts": {
         "surfaces": 3,
         "endpoints": 3,
-        "endpointsEvidenced": 0,
-        "tests": 2,
+        "endpointsEvidenced": 1,
+        "tests": 3,
         "journeys": 2,
         "evals": 0,
-        "gaps": 3
+        "gaps": 2
       },
       "gaps": [
         "GET /api/orgs/:id/retention",
-        "PUT /api/orgs/:id/retention",
         "POST /api/orgs/:id/retention/sweep"
       ],
       "surfaces": [
@@ -1352,7 +1353,7 @@
             },
             {
               "endpoint": "PUT /api/orgs/:id/retention",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/orgs/:id/retention/sweep",
@@ -1361,10 +1362,11 @@
           ],
           "gaps": [
             "GET /api/orgs/:id/retention",
-            "PUT /api/orgs/:id/retention",
             "POST /api/orgs/:id/retention/sweep"
           ],
-          "tests": [],
+          "tests": [
+            "packages/server/test/audit-gaps-atomic.test.ts"
+          ],
           "journeys": []
         },
         {
@@ -1384,6 +1386,7 @@
           "location": "packages/server/src/scheduler/retention-sweeper.ts",
           "gaps": [],
           "tests": [
+            "packages/server/test/audit-gaps-atomic.test.ts",
             "packages/server/test/eval-run-resume.test.ts",
             "packages/server/test/retention-sweeper.test.ts"
           ],
@@ -1391,6 +1394,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/audit-gaps-atomic.test.ts",
         "packages/server/test/eval-run-resume.test.ts",
         "packages/server/test/retention-sweeper.test.ts"
       ],
@@ -4252,17 +4256,16 @@
       "counts": {
         "surfaces": 6,
         "endpoints": 14,
-        "endpointsEvidenced": 8,
-        "tests": 9,
+        "endpointsEvidenced": 9,
+        "tests": 10,
         "journeys": 4,
         "evals": 0,
-        "gaps": 7
+        "gaps": 6
       },
       "gaps": [
         "GET /api/releases/:id",
         "GET /api/releases/:id/transitions",
         "GET /api/releases/:id/notes",
-        "POST /api/releases/:id/sign",
         "PUT /api/releases/:id/canary-rule",
         "POST /api/releases/:id/auto-rollback",
         "page:/app/capabilities/:capabilityId/releases"
@@ -4299,7 +4302,7 @@
             },
             {
               "endpoint": "POST /api/releases/:id/sign",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "PUT /api/releases/:id/overlay",
@@ -4334,11 +4337,11 @@
             "GET /api/releases/:id",
             "GET /api/releases/:id/transitions",
             "GET /api/releases/:id/notes",
-            "POST /api/releases/:id/sign",
             "PUT /api/releases/:id/canary-rule",
             "POST /api/releases/:id/auto-rollback"
           ],
           "tests": [
+            "packages/server/test/audit-gaps-atomic.test.ts",
             "packages/server/test/release-approval-gate.test.ts",
             "packages/server/test/release-evaluate-route.test.ts",
             "packages/server/test/release-route.test.ts",
@@ -4406,6 +4409,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/audit-gaps-atomic.test.ts",
         "packages/server/test/canary-rollback-monitor.test.ts",
         "packages/server/test/redteam-campaigns.test.ts",
         "packages/server/test/release-approval-gate.test.ts",

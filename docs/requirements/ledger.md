@@ -12,17 +12,17 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (41 fully evidenced, 25 with known gaps)
-- Endpoints exercised: 295 of 360
+- Endpoints exercised: 298 of 360
 - Pages with a journey: 63 of 83
-- Known gaps: 85
-- Test files: 329; journey files: 29; eval reports cited: 8
+- Known gaps: 82
+- Test files: 330; journey files: 29; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
 | [REQ-BOOTSTRAP](#req-bootstrap) | evidenced | 5/5 | 3 | 29 | 0 | 0 |
 | [REQ-AUTH-SESSION](#req-auth-session) | partial | 1/2 | 0 | 27 | 0 | 1 |
 | [REQ-USERS](#req-users) | partial | 3/5 | 3 | 3 | 0 | 2 |
-| [REQ-TEAMS-AND-SSO](#req-teams-and-sso) | partial | 9/10 | 2 | 0 | 0 | 2 |
+| [REQ-TEAMS-AND-SSO](#req-teams-and-sso) | partial | 9/10 | 3 | 0 | 0 | 2 |
 | [REQ-ORGANIZATIONS](#req-organizations) | partial | 8/11 | 3 | 0 | 0 | 3 |
 | [REQ-WORKSPACES](#req-workspaces) | partial | 4/5 | 2 | 15 | 0 | 1 |
 | [REQ-PROJECTS](#req-projects) | partial | 1/5 | 0 | 12 | 0 | 4 |
@@ -33,8 +33,8 @@ and must exist.
 | [REQ-USER-QUOTAS](#req-user-quotas) | evidenced | 4/4 | 1 | 1 | 0 | 0 |
 | [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 2/4 | 2 | 0 | 0 | 3 |
-| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 4/9 | 1 | 4 | 0 | 5 |
-| [REQ-RETENTION](#req-retention) | partial | 0/3 | 2 | 2 | 0 | 3 |
+| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 5/9 | 2 | 4 | 0 | 4 |
+| [REQ-RETENTION](#req-retention) | partial | 1/3 | 3 | 2 | 0 | 2 |
 | [REQ-SIGNING](#req-signing) | partial | 3/6 | 1 | 2 | 0 | 3 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 6 | 5 | 0 | 0 |
 | [REQ-EVIDENCE](#req-evidence) | evidenced | 5/5 | 2 | 3 | 0 | 0 |
@@ -62,7 +62,7 @@ and must exist.
 | [REQ-EVAL-RUNS](#req-eval-runs) | partial | 7/9 | 4 | 3 | 1 | 4 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 4 | 0 | 6 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
-| [REQ-RELEASES](#req-releases) | partial | 8/14 | 9 | 4 | 0 | 7 |
+| [REQ-RELEASES](#req-releases) | partial | 9/14 | 10 | 4 | 0 | 6 |
 | [REQ-AUTONOMY](#req-autonomy) | partial | 4/5 | 2 | 4 | 0 | 1 |
 | [REQ-GOAL-EVOLUTION](#req-goal-evolution) | evidenced | 6/6 | 13 | 4 | 0 | 0 |
 | [REQ-SELF-EVOLVE](#req-self-evolve) | evidenced | 6/6 | 2 | 3 | 0 | 0 |
@@ -131,12 +131,12 @@ Teams and their members are managed, OIDC single sign-on is configured, and user
 
 Status: **partial**
 
-- `api:team` in `packages/server/src/routes/team.ts`: 2 tests, 0 journeys
+- `api:team` in `packages/server/src/routes/team.ts`: 3 tests, 0 journeys
   - no evidence: `DELETE /api/scim/v2/Users/:id`
 - `page:/app/admin/teams` in `frontend/src/app/app/admin/teams/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/admin/teams`
 
-Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/team-routes.test.ts`
+Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/auth-middleware.test.ts`, `packages/server/test/team-routes.test.ts`
 
 ## REQ-ORGANIZATIONS
 
@@ -280,16 +280,15 @@ Secrets are stored in the vault with key rotation, organization data is exported
 
 Status: **partial**
 
-- `api:vault` in `packages/server/src/routes/vault.ts`: 1 tests, 1 journeys
+- `api:vault` in `packages/server/src/routes/vault.ts`: 2 tests, 1 journeys
   - no evidence: `POST /api/orgs/:id/export`
-  - no evidence: `POST /api/orgs/:id/purge`
   - no evidence: `POST /api/analytics/rollups`
   - no evidence: `GET /api/analytics/cost`
   - no evidence: `GET /api/search`
 - `page:/app/vault` in `frontend/src/app/app/vault/page.tsx`: 0 tests, 4 journeys
 - `page:/app/search` in `frontend/src/app/app/search/page.tsx`: 0 tests, 2 journeys
 
-Tests: `packages/server/test/vault-route.test.ts`
+Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/vault-route.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
@@ -299,14 +298,13 @@ Each organization sets data-retention periods, and a sweeper deletes data past t
 
 Status: **partial**
 
-- `api:retention` in `packages/server/src/routes/retention.ts`: 0 tests, 0 journeys
+- `api:retention` in `packages/server/src/routes/retention.ts`: 1 tests, 0 journeys
   - no evidence: `GET /api/orgs/:id/retention`
-  - no evidence: `PUT /api/orgs/:id/retention`
   - no evidence: `POST /api/orgs/:id/retention/sweep`
 - `page:/app/settings/retention` in `frontend/src/app/app/settings/retention/page.tsx`: 0 tests, 2 journeys
-- `module:server/scheduler/retention-sweeper` in `packages/server/src/scheduler/retention-sweeper.ts`: 2 tests, 0 journeys
+- `module:server/scheduler/retention-sweeper` in `packages/server/src/scheduler/retention-sweeper.ts`: 3 tests, 0 journeys
 
-Tests: `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/retention-sweeper.test.ts`
+Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/retention-sweeper.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
@@ -712,11 +710,10 @@ Releases move through a signed, evaluated lifecycle with overlays, canaries, aut
 
 Status: **partial**
 
-- `api:release` in `packages/server/src/routes/release.ts`: 4 tests, 1 journeys
+- `api:release` in `packages/server/src/routes/release.ts`: 5 tests, 1 journeys
   - no evidence: `GET /api/releases/:id`
   - no evidence: `GET /api/releases/:id/transitions`
   - no evidence: `GET /api/releases/:id/notes`
-  - no evidence: `POST /api/releases/:id/sign`
   - no evidence: `PUT /api/releases/:id/canary-rule`
   - no evidence: `POST /api/releases/:id/auto-rollback`
 - `page:/app/releases` in `frontend/src/app/app/releases/page.tsx`: 0 tests, 3 journeys
@@ -726,7 +723,7 @@ Status: **partial**
 - `module:server/scheduler/canary-rollback-monitor` in `packages/server/src/scheduler/canary-rollback-monitor.ts`: 2 tests, 0 journeys
 - `module:server/scheduler/release-schedules` in `packages/server/src/scheduler/release-schedules.ts`: 3 tests, 0 journeys
 
-Tests: `packages/server/test/canary-rollback-monitor.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/release-approval-gate.test.ts`, `packages/server/test/release-evaluate-route.test.ts`, `packages/server/test/release-route.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/scheduler/canary-rollback-monitor.test.ts`, `packages/server/test/score-drift.test.ts`, `packages/server/test/tenancy-composition.test.ts`
+Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/canary-rollback-monitor.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/release-approval-gate.test.ts`, `packages/server/test/release-evaluate-route.test.ts`, `packages/server/test/release-route.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/scheduler/canary-rollback-monitor.test.ts`, `packages/server/test/score-drift.test.ts`, `packages/server/test/tenancy-composition.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 

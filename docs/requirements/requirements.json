@@ -170,7 +170,6 @@
       "evals": [],
       "unevidenced": [
         "POST /api/orgs/:id/export",
-        "POST /api/orgs/:id/purge",
         "POST /api/analytics/rollups",
         "GET /api/analytics/cost",
         "GET /api/search"
@@ -187,7 +186,6 @@
       "evals": [],
       "unevidenced": [
         "GET /api/orgs/:id/retention",
-        "PUT /api/orgs/:id/retention",
         "POST /api/orgs/:id/retention/sweep"
       ]
     },
@@ -531,7 +529,6 @@
         "GET /api/releases/:id",
         "GET /api/releases/:id/transitions",
         "GET /api/releases/:id/notes",
-        "POST /api/releases/:id/sign",
         "PUT /api/releases/:id/canary-rule",
         "POST /api/releases/:id/auto-rollback",
         "page:/app/capabilities/:capabilityId/releases"

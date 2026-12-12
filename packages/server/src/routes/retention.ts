@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import type { RetentionSweeper } from '../scheduler/retention-sweeper.js';
+import type { AuditChain } from '../audit/chain.js';
 import { assertOrgScope } from '../middleware/org-context.js';
 
 const RetentionSchema = z.object({
@@ -14,6 +15,8 @@ const SweepQuerySchema = z.object({ retentionClass: z.string().trim().min(1).max
 /** Collaborators injected into the retention route registration. */
 export interface RetentionRouteDeps {
   sweeper: RetentionSweeper;
+  /** Records a retention change in the same transaction as the change; must share the sweeper's connection. */
+  auditChain: AuditChain;
   adminOnly: (request: FastifyRequest) => boolean;
 }
 
@@ -49,7 +52,23 @@ export function registerRetentionRoutes(app: FastifyInstance, deps: RetentionRou
     if (parsed.data.organizationId !== id) {
       return reply.code(422).send({ error: { code: 'BAD_REQUEST', message: 'organizationId mismatch' } });
     }
-    deps.sweeper.setRetentionDaysFor(id, parsed.data.days);
+    const { days } = parsed.data;
+    // The new retention and its audit entry commit together, so a refused PUT shortens no one's retention unaudited.
+    deps.auditChain.recordChange(
+      () => {
+        const previous = deps.sweeper.retentionDaysFor(id);
+        deps.sweeper.setRetentionDaysFor(id, days);
+        return previous;
+      },
+      (previousDays) => ({
+        userId: request.userId ?? 'system',
+        action: 'org.retention_update',
+        resource: `org/${id}`,
+        details: JSON.stringify({ organizationId: id, previousDays, days }),
+        resourceKind: 'org',
+        resourceId: id,
+      }),
+    );
     return reply.send({ organizationId: id, retentionDays: parsed.data.days });
   });
 

@@ -219,6 +219,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A scheduled vault purge is recorded on the audit hash chain instead of as a
+  raw row outside it, so chain verification holds after a purge is queued.
+- SCIM user PATCH, vault key rotation, vault secret writes (by name only),
+  release signing, release overlays and organization retention changes now
+  record an audit entry, committed with the change.
+- A vault key rotation and the re-encryption of stored secrets commit
+  together, so a refused re-encrypt keeps neither the new key nor any moved
+  secret.
 - Azure OpenAI endpoints, recognised by host (`*.openai.azure.com`,
   `*.cognitiveservices.azure.com`, `*.services.ai.azure.com`) or an
   `/openai/deployments/<name>` path, get their key in the `api-key` header

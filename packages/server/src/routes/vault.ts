@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { AuditChain } from '../audit/chain.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import type { VaultKeyringEntry, VaultRepo, Kms } from '../repos/vault.js';
 import type { OrgExportService } from '../repos/vault-extras.js';
@@ -51,6 +53,8 @@ export interface VaultRouteDeps {
   costRollupRepo: CostRollupRepo;
   searchRepo: SearchRepo;
   kms: Kms;
+  /** Records every vault write, key rotation and purge request in the same transaction as the change. */
+  auditChain: AuditChain;
   adminOnly: (request: FastifyRequest) => boolean;
 }
 
@@ -101,11 +105,18 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
     const parsed = parseBody(reply, VaultSetSchema, request.body);
     if (!parsed.ok) return;
     if (!assertOrgScope(request, parsed.data.organizationId, reply)) return;
-    const created = deps.vaultRepo.set(
-      parsed.data.organizationId,
-      parsed.data.name,
-      parsed.data.value,
-      actorOf(request),
+    const { organizationId, name, value } = parsed.data;
+    // The secret and its audit entry commit together; the entry names the secret, never its value.
+    const created = deps.auditChain.recordChange(
+      () => deps.vaultRepo.set(organizationId, name, value, actorOf(request)),
+      (secret) => ({
+        userId: actorOf(request),
+        action: 'vault.secret_set',
+        resource: 'vault_secret',
+        details: JSON.stringify({ organizationId, secretId: secret.id, name, fingerprint: secret.fingerprint }),
+        resourceKind: 'vault_secret',
+        resourceId: secret.id,
+      }),
     );
     return reply.code(201).send(created);
   });
@@ -124,16 +135,26 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
     }
     const parsed = parseBody(reply, RotateKeySchema, request.body);
     if (!parsed.ok) return;
-    const current = deps.vaultRepo.listKeyring().find((k) => k.active);
-    if (!current) {
+    const { label } = parsed.data;
+    // The new key, the re-encrypted secrets and the audit entry commit together, so a refused
+    // rotation leaves every secret on the key in force and its retry moves them all.
+    const rotation = deps.auditChain.recordChange(
+      () => deps.vaultRepo.rotateActiveKey(label, parsed.data.reencrypt !== false),
+      (rotated) => rotated
+        ? {
+          userId: actorOf(request),
+          action: 'vault.key_rotate',
+          resource: 'vault_key',
+          details: JSON.stringify({ label, retiredFingerprint: rotated.retiredFingerprint, fingerprint: rotated.key.fingerprint, reencrypted: rotated.reencrypted }),
+          resourceKind: 'vault_key',
+          resourceId: rotated.key.fingerprint,
+        }
+        : null,
+    );
+    if (!rotation) {
       return reply.code(500).send({ error: { code: 'NO_ACTIVE_KEY', message: 'no active encryption key' } });
     }
-    const next = deps.vaultRepo.rotate(current.fingerprint, parsed.data.label);
-    let re = 0;
-    if (parsed.data.reencrypt !== false) {
-      re = deps.vaultRepo.reencryptAllFromKey(current.fingerprint, next.fingerprint);
-    }
-    return reply.send({ key: publicKeyringEntry(next), reencrypted: re });
+    return reply.send({ key: publicKeyringEntry(rotation.key), reencrypted: rotation.reencrypted });
   });
 
   // Export + purge
@@ -158,8 +179,17 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
     if (!assertOrgScope(request, id, reply)) return;
-    const result = deps.orgExportService.schedulePurge(id, actorOf(request));
-    return reply.send(result);
+    // The purge request is an entry on the hash chain like any other, so verifying the chain still passes.
+    const purgeId = randomUUID();
+    const entry = deps.auditChain.append({
+      userId: actorOf(request),
+      action: 'org.purge.queued',
+      resource: `org/${id}`,
+      details: JSON.stringify({ purgeId }),
+      resourceKind: 'org',
+      resourceId: id,
+    });
+    return reply.send({ purgeId, queuedAt: entry.timestamp });
   });
 
   // Cost / analytics
