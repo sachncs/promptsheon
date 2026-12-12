@@ -44,13 +44,27 @@ export class RetentionSweeper {
     private appendAudit: AuditAppender,
     private clock: () => Date = () => new Date(),
     private readonly evidence?: EvidenceRepo,
+    /** Told when a scheduled sweep fails; the next period tries again. */
+    private readonly logger?: { error(data: Record<string, unknown>, message: string): void },
   ) {}
 
+  /** Sweeps now and then every `periodMs` until {@link stop}. A failed sweep never throws out of the timer. */
   start(periodMs = 6 * 60 * 60 * 1000): void {
-    void this.sweepOnce();
-    this.interval = setInterval(() => {
-      void this.sweepOnce();
-    }, periodMs);
+    this.sweepAndLogFailure();
+    this.interval = setInterval(() => this.sweepAndLogFailure(), periodMs);
+  }
+
+  /**
+   * A sweep can fail for reasons that pass (a database lock held past the
+   * busy timeout, a full disk). Thrown from a timer, the error would end the
+   * process, so a scheduled sweep logs it and waits for the next period.
+   */
+  private sweepAndLogFailure(): void {
+    try {
+      this.sweepOnce();
+    } catch (error) {
+      this.logger?.error({ err: error }, 'retention sweep failed; retrying at the next period');
+    }
   }
 
   stop(): void {

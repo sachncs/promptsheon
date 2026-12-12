@@ -27,10 +27,15 @@ export interface ExecutionWorkerOptions {
    */
   ownershipCheckMs?: number;
   random?: () => number;
+  /** Told when a poll of the queue fails (a database lock held past the busy timeout, a full disk); the worker retries with backoff. */
+  logger?: { warn(data: Record<string, unknown>, message: string): void };
 }
 
 /** Default interval of the ownership check of a running attempt. */
 const DEFAULT_OWNERSHIP_CHECK_MS = 1_000;
+
+/** Longest wait between polls while the queue keeps failing to be read. */
+const MAX_POLL_FAILURE_BACKOFF_MS = 10_000;
 
 /**
  * Port the worker calls to run one claimed job. A thrown {@link ExecutionWorkError} decides whether
@@ -103,6 +108,7 @@ function toWorkError(error: unknown): ExecutionWorkError {
 export class DurableExecutionWorker {
   private readonly controllers = new Map<string, AbortController>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private failedPolls = 0;
   private stopping = false;
   private active = 0;
   private readonly activeByOrganization = new Map<string, number>();
@@ -137,7 +143,7 @@ export class DurableExecutionWorker {
   start(): void {
     if (this.timer || this.stopping) return;
     this.stopping = false;
-    void this.pump();
+    this.pump();
   }
 
   async stop(): Promise<void> {
@@ -155,8 +161,35 @@ export class DurableExecutionWorker {
     return job;
   }
 
-  private async pump(): Promise<void> {
+  /**
+   * Claims what it can, then schedules the next poll. It is also called each
+   * time a job finishes, so it first cancels the poll already scheduled: the
+   * worker keeps exactly one pending poll however many jobs have run. A failed
+   * poll is logged and retried with backoff instead of escaping as an
+   * unhandled rejection, which would end the process.
+   */
+  private pump(): void {
     if (this.stopping) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    try {
+      this.claimAvailableJobs();
+      this.failedPolls = 0;
+    } catch (error) {
+      this.failedPolls += 1;
+      this.options.logger?.warn({ err: error, failedPolls: this.failedPolls }, 'durable execution queue poll failed; retrying');
+    }
+    if (this.stopping) return;
+    const delayMs = this.failedPolls === 0
+      ? this.options.pollMs
+      : Math.min(MAX_POLL_FAILURE_BACKOFF_MS, this.options.pollMs * 2 ** this.failedPolls);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.pump();
+    }, delayMs);
+  }
+
+  private claimAvailableJobs(): void {
     this.jobs.requeueExpired();
     const saturatedOrganizations = new Set<string>();
     while (!this.stopping && this.active < this.options.maxConcurrency) {
@@ -176,13 +209,9 @@ export class DurableExecutionWorker {
         const remaining = (this.activeByOrganization.get(job.organizationId) ?? 1) - 1;
         if (remaining === 0) this.activeByOrganization.delete(job.organizationId);
         else this.activeByOrganization.set(job.organizationId, remaining);
-        void this.pump();
+        this.pump();
       });
     }
-    if (!this.stopping) this.timer = setTimeout(() => {
-      this.timer = undefined;
-      void this.pump();
-    }, this.options.pollMs);
   }
 
   private async run(job: ExecutionJob): Promise<void> {

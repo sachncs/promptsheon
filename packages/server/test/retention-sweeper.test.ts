@@ -42,4 +42,17 @@ describe('RetentionSweeper', () => {
     expect(auditEntries).toHaveLength(1);
     db.close();
   });
+  it('logs a scheduled sweep that fails instead of throwing it out of the timer', async () => {
+    const db = new Database(':memory:');
+    await runMigrations(db);
+    // A closed database fails every statement, as a lock held past the busy timeout or a full disk would.
+    db.close();
+    const failures: Array<Record<string, unknown>> = [];
+    const sweeper = new RetentionSweeper(db, { append: () => undefined }, () => new Date(), undefined, { error: (data) => { failures.push(data); } });
+    expect(() => sweeper.start(5)).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    sweeper.stop();
+    // The sweep at start and the ones the timer ran were each logged; none escaped.
+    expect(failures.length).toBeGreaterThan(1);
+  });
 });

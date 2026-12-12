@@ -332,6 +332,7 @@ export class DurableExecutionService {
       maxBackoffMs: options.maxBackoffMs ?? 30_000,
       maxConcurrencyPerOrganization: options.maxConcurrencyPerOrganization ?? 2,
       ...(options.random === undefined ? {} : { random: options.random }),
+      ...(this.logger === undefined ? {} : { logger: this.logger }),
     }, this.checkpoints);
     return this.worker;
   }

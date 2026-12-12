@@ -372,4 +372,53 @@ describe('DurableExecutionWorker', () => {
     await Promise.all([first.stop(), second.stop()]);
     expect(seen.size).toBe(queued.length);
   });
+  it('keeps one pending poll however many jobs have finished', async () => {
+    const queued = Array.from({ length: 30 }, (_, index) => jobs.enqueue({
+      organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: String(index).padStart(64, '0'), inputJson: '{}', idempotencyKey: `polls-${index}`,
+    }));
+    let polls = 0;
+    const requeueExpired = jobs.requeueExpired.bind(jobs);
+    jobs.requeueExpired = (now?: Date) => { polls++; return requeueExpired(now); };
+    const pollMs = 20;
+    const worker = new DurableExecutionWorker(jobs, { run: async () => ({ ok: true }) }, { workerId: 'worker-1', maxConcurrency: 4, pollMs, leaseMs: 500, maxBackoffMs: 1, random: () => 0 });
+    worker.start();
+    await waitFor(() => queued.every((job) => jobs.get('org1', job.id).state === 'completed'));
+    polls = 0;
+    const idleMs = 400;
+    await new Promise((resolve) => setTimeout(resolve, idleMs));
+    await worker.stop();
+    // Each finished job used to start a poll loop of its own, so an idle worker
+    // that had run 30 jobs polled about 31 times as often as it should.
+    expect(polls).toBeLessThanOrEqual(idleMs / pollMs + 2);
+  });
+
+  it('survives a queue poll that fails, and claims work once the queue can be read again', async () => {
+    const job = jobs.enqueue({ organizationId: 'org1', workspaceId: 'ws1', agentHash: hash('a'), inputHash: hash('locked'), inputJson: '{}', idempotencyKey: 'locked' });
+    const requeueExpired = jobs.requeueExpired.bind(jobs);
+    let failuresLeft = 2;
+    jobs.requeueExpired = (now?: Date) => {
+      if (failuresLeft > 0) {
+        failuresLeft--;
+        throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
+      }
+      return requeueExpired(now);
+    };
+    const warnings: Array<Record<string, unknown>> = [];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const worker = new DurableExecutionWorker(jobs, { run: async () => ({ ok: true }) }, {
+        workerId: 'worker-1', maxConcurrency: 1, pollMs: 2, leaseMs: 500, maxBackoffMs: 1, random: () => 0,
+        logger: { warn: (data) => { warnings.push(data); } },
+      });
+      worker.start();
+      await waitFor(() => jobs.get('org1', job.id).state === 'completed');
+      await worker.stop();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+    expect(unhandled).toEqual([]);
+    expect(warnings.map((warning) => warning['failedPolls'])).toEqual([1, 2]);
+  });
 });
