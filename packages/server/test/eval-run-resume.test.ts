@@ -604,6 +604,17 @@ describe('resuming interrupted evaluation runs', () => {
       if (reason) expect(started.freshStartReason).toMatch(reason);
       else expect(started).not.toHaveProperty('freshStartReason');
       await started.done;
+      // The reason is kept on every run of the new evaluation, so a later read still says why.
+      for (const run of started.runs) {
+        const stored = evals.findRunById(run.id)!;
+        if (reason) {
+          expect(run.freshStartReason).toBe(started.freshStartReason);
+          expect(stored.freshStartReason).toBe(started.freshStartReason);
+        } else {
+          expect(run).not.toHaveProperty('freshStartReason');
+          expect(stored).not.toHaveProperty('freshStartReason');
+        }
+      }
     });
 
     it('starts again, saying why, once retention deleted what its interrupted run scored, rather than continuing as if it had scored nothing', async () => {
@@ -623,6 +634,21 @@ describe('resuming interrupted evaluation runs', () => {
       expect(await started.done).toMatchObject({ kind: 'completed', costUsd: 4 * CASE_COST_USD });
       expect(executor.executed.sort()).toEqual(['r0', 'r1', 'r2', 's0']);
       expect(evals.findRunById(cut!.id)).not.toHaveProperty('resumedAs');
+      // Why it started afresh is read back, after it ended, from the routes that show its runs.
+      const { app } = await serverWith(new HoldingGrader(0));
+      const reason = started.freshStartReason;
+      for (const run of started.runs) {
+        const read = await app.inject({ method: 'GET', url: `/api/eval-runs/${run.id}` });
+        expect(read.json()).toMatchObject({ id: run.id, status: 'passed', freshStartReason: reason });
+      }
+      const listed = (await app.inject({ method: 'GET', url: `/api/eval-runs?releaseId=${releaseId}` })).json() as Array<{ id: string; freshStartReason?: string }>;
+      const startedIds = new Set(started.runs.map((run) => run.id));
+      expect(listed.filter((run) => startedIds.has(run.id)).map((run) => run.freshStartReason)).toEqual(started.runs.map(() => reason));
+      // The interrupted evaluation it replaced started normally, so it gives no reason.
+      expect(listed.find((run) => run.id === cut!.id)).not.toHaveProperty('freshStartReason');
+      const page = (await app.inject({ method: 'GET', url: '/api/eval-runs' })).json() as { items: Array<{ id: string; freshStartReason?: string }> };
+      expect(page.items.find((run) => run.id === started.runs[0]!.id)?.freshStartReason).toBe(reason);
+      await app.close();
       // Nor could a server that read its results before they went continue it.
       const staleBefore = new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString();
       expect(evals.resumeReleaseRuns({ releaseId, runIds: [cut!.id], startedBy: null, staleBefore }, ORG)).toBeNull();
@@ -645,6 +671,7 @@ describe('resuming interrupted evaluation runs', () => {
       if (resumed.kind !== 'started') throw new Error('evaluation did not resume');
       expect(resumed).not.toHaveProperty('freshStartReason');
       expect(resumed.runs).toEqual([expect.objectContaining({ resumedFrom: cut!.id, total: 4 })]);
+      expect(evals.findRunById(resumed.runs[0]!.id)).not.toHaveProperty('freshStartReason');
       const continuation = resumed.runs[0]!;
       expect(evals.plannedCaseIds(continuation.id)).toEqual([r0!.id, r2!.id, r3.id, r4.id]);
       await until(() => stalling.executed.includes('r4'));

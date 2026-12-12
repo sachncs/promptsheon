@@ -12,9 +12,9 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (41 fully evidenced, 25 with known gaps)
-- Endpoints exercised: 294 of 360
+- Endpoints exercised: 295 of 360
 - Pages with a journey: 63 of 83
-- Known gaps: 86
+- Known gaps: 85
 - Test files: 328; journey files: 29; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
@@ -59,7 +59,7 @@ and must exist.
 | [REQ-MODEL-RUNTIME](#req-model-runtime) | evidenced | - | 71 | 0 | 0 | 0 |
 | [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 5 | 3 | 0 | 0 |
 | [REQ-EVAL-SUITES](#req-eval-suites) | partial | 11/15 | 22 | 3 | 1 | 4 |
-| [REQ-EVAL-RUNS](#req-eval-runs) | partial | 6/9 | 4 | 3 | 1 | 5 |
+| [REQ-EVAL-RUNS](#req-eval-runs) | partial | 7/9 | 4 | 3 | 1 | 4 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 4 | 0 | 6 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
 | [REQ-RELEASES](#req-releases) | partial | 8/14 | 9 | 4 | 0 | 7 |
@@ -661,7 +661,6 @@ Evaluation runs are started, listed and inspected with their results, and output
 Status: **partial**
 
 - `api:eval` in `packages/server/src/routes/eval.ts`: 4 tests, 0 journeys
-  - no evidence: `GET /api/eval-runs`
   - no evidence: `POST /api/eval-runs`
   - no evidence: `GET /api/eval-runs/:id/results`
 - `page:/app/eval` in `frontend/src/app/app/eval/page.tsx`: 0 tests, 3 journeys

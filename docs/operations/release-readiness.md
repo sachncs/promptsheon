@@ -103,7 +103,7 @@ Product gaps:
   started before migration 118 cannot be resumed, and an external run needs
   its endpoint URL again. A continued release evaluation covers its datasets'
   current cases; one that cannot be continued starts again and says why
-  (`freshStartReason`). A run whose results retention deleted is refused, not
+  (`freshStartReason`, kept on its runs and shown in the console). A run whose results retention deleted is refused, not
   re-charged, and retention never sweeps a run still running
   (`retention-sweeper.test.ts`). Two servers racing to continue one
   evaluation answer with its actual state: ended, running, continued, or

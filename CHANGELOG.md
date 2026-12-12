@@ -130,6 +130,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- A release evaluation that started afresh keeps its `freshStartReason` on
+  its runs (migration 123); the eval run, eval list and capability eval pages
+  show it.
 - `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` (default 120000, 0 to 3600000) sets
   how long a starting server waits on another process's write lock while
   migrating.
@@ -216,6 +219,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The eval run page shows a loading state, or the purged state, while results
+  load after a resume or a retention purge, instead of "0 of N".
+- Every page of a paged audit report downloads under page 1's date, so pages
+  stepped through across midnight UTC keep one name.
 - Requests that create or change something and audit it commit the change
   and its audit entry together: outgoing and incoming webhooks (create, rotate
   secret), teams and members, OIDC configuration, SCIM provisioning, users,

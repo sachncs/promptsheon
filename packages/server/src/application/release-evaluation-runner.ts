@@ -47,6 +47,8 @@ export interface ReleaseEvaluationStore {
       staleBefore: string;
       /** Per dataset, the cases its run scores, in order, so the run can be continued once interrupted. */
       plannedCaseIds?: Readonly<Record<string, readonly string[]>>;
+      /** Why the evaluation starts afresh instead of continuing the release's interrupted one; kept on each run. */
+      freshStartReason?: string;
     },
     organizationId: string,
   ): EvalRun[] | null;
@@ -335,6 +337,7 @@ export class ReleaseEvaluationRunner {
       startedBy,
       staleBefore,
       plannedCaseIds: Object.fromEntries(plan.map(({ dataset, cases }) => [dataset.id, cases.map((testCase) => testCase.id)])),
+      ...(continuation.kind === 'fresh' && continuation.reason !== undefined ? { freshStartReason: continuation.reason } : {}),
     }, organizationId);
   }
 

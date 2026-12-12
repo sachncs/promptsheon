@@ -6,7 +6,13 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, Download, FileText, ShieldCheck, XCircle } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
 import { auditApi } from '@/lib/api';
-import { exportPageFileName, saveExportDownload } from '@/lib/export-download';
+import { saveExportDownload } from '@/lib/export-download';
+import {
+  auditReportPageFileName,
+  FIRST_AUDIT_REPORT_PAGE,
+  nextAuditReportPage,
+  type AuditReportPage,
+} from '@/lib/audit-report-pages';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { Field, FieldGroup } from '@/components/brand/field';
@@ -26,9 +32,7 @@ export default function AuditReportsPage() {
   const [fromTime, setFromTime] = useState('');
   const [toTime, setToTime] = useState('');
   const [submitted, setSubmitted] = useState<null | { actor: string; resource: string; action: string; fromTime: string; toTime: string }>(null);
-  // The page on screen: its number, and the cursor it was requested with (null for the first page).
-  // Each page is a separately signed report, downloaded on its own; pages chain by cursor.
-  const [page, setPage] = useState<{ number: number; cursor: string | null }>({ number: 1, cursor: null });
+  const [page, setPage] = useState<AuditReportPage>(FIRST_AUDIT_REPORT_PAGE);
 
   const report = useQuery({
     queryKey: ['audit-report', submitted, page.cursor],
@@ -54,7 +58,8 @@ export default function AuditReportsPage() {
     if (!report.data) return;
     const { report: generated, download } = report.data;
     // Save the bytes as served so the detached signature in the .sig file still verifies.
-    saveExportDownload(download, exportPageFileName(`audit-report-${generated.organizationId}-${generated.generatedAt.slice(0, 10)}.json`, page.number));
+    // Every page is dated by the first page, so a report read across midnight UTC saves under one name.
+    saveExportDownload(download, auditReportPageFileName(generated.organizationId, page, generated.generatedAt));
   };
 
   const printToPdf = () => {
@@ -127,7 +132,7 @@ export default function AuditReportsPage() {
           </FieldGroup>
           <div className="mt-3">
             <Button onClick={() => {
-              setPage({ number: 1, cursor: null });
+              setPage(FIRST_AUDIT_REPORT_PAGE);
               setSubmitted({ actor, resource, action, fromTime, toTime });
             }}>
               Generate report
@@ -188,12 +193,12 @@ export default function AuditReportsPage() {
                     : `This is the last page of the range (${page.number} pages).`}
                 </span>
                 {page.number > 1 ? (
-                  <Button size="sm" variant="ghost" onClick={() => setPage({ number: 1, cursor: null })}>
+                  <Button size="sm" variant="ghost" onClick={() => setPage(FIRST_AUDIT_REPORT_PAGE)}>
                     First page
                   </Button>
                 ) : null}
                 {nextCursor ? (
-                  <Button size="sm" variant="outline" onClick={() => setPage({ number: page.number + 1, cursor: nextCursor })}>
+                  <Button size="sm" variant="outline" onClick={() => setPage(nextAuditReportPage(page, reportData.generatedAt, nextCursor))}>
                     Next page
                   </Button>
                 ) : null}

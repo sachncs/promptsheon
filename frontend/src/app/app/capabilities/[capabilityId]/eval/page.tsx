@@ -12,6 +12,7 @@ import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
 import { Progress } from '@/components/ui/progress';
 import { EmptyState } from '@/components/brand/empty-state';
 import { FlaskConical } from 'lucide-react';
+import { FreshStartNote } from '@/components/eval/fresh-start-note';
 import { QueryError } from '@/components/brand/query-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -218,7 +219,10 @@ export default function EvalRunsPage() {
                 key: 'status',
                 header: 'Status',
                 render: (r) => (
-                  <StatusPill kind={statusKindOf(r.status, 'neutral')} label={r.status === 'running' ? `running · ${r.total} cases` : r.status} />
+                  <div className="space-y-1">
+                    <StatusPill kind={statusKindOf(r.status, 'neutral')} label={r.status === 'running' ? `running · ${r.total} cases` : r.status} />
+                    <FreshStartNote reason={r.freshStartReason} />
+                  </div>
                 ),
               },
               {

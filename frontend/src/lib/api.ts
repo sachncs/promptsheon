@@ -342,6 +342,8 @@ export interface EvalRun {
   resumedAs?: string | undefined;
   /** When retention deleted the run's case results; an interrupted run whose results are gone cannot be resumed. */
   resultsPurgedAt?: string | undefined;
+  /** On a run of a release evaluation that started afresh, why the interrupted evaluation before it could not be continued. */
+  freshStartReason?: string | undefined;
 }
 
 export interface EvalResult {
@@ -811,6 +813,7 @@ const EvalRunSchema = z.object({
   resumedFrom: z.string().optional(),
   resumedAs: z.string().optional(),
   resultsPurgedAt: z.string().optional(),
+  freshStartReason: z.string().optional(),
 });
 
 /** An eval run as the start and cancel routes answer it. */

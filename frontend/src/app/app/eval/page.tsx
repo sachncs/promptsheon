@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { DataTable } from '@/components/brand/data-table';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
+import { FreshStartNote } from '@/components/eval/fresh-start-note';
 import { EmptyState } from '@/components/brand/empty-state';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
@@ -61,7 +62,16 @@ export default function EvalListPage() {
               { key: 'dataset', header: 'Dataset', render: (r) => r.datasetId },
               { key: 'scorer', header: 'Scorer', render: (r) => r.scorer },
               { key: 'score', header: 'Score', render: (r) => `${(r.score * 100).toFixed(0)}%` },
-              { key: 'state', header: 'Status', render: (r) => <StatusPill kind={statusKindOf(r.status, 'pending')} /> },
+              {
+                key: 'state',
+                header: 'Status',
+                render: (r) => (
+                  <div className="space-y-1">
+                    <StatusPill kind={statusKindOf(r.status, 'pending')} />
+                    <FreshStartNote reason={r.freshStartReason} />
+                  </div>
+                ),
+              },
               { key: 'started', header: 'Started', render: (r) => new Date(r.startedAt).toLocaleString() },
             ]}
           />

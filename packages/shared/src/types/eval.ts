@@ -43,6 +43,12 @@ export interface EvalRun {
    * continued, since what it scored is no longer known.
    */
   resultsPurgedAt?: string;
+  /**
+   * On a run of a release evaluation that started afresh although the
+   * release's latest evaluation was interrupted, why that one could not be
+   * continued (so every case was executed, and charged, again).
+   */
+  freshStartReason?: string;
 }
 
 /** The outcome of one case within an eval run. */

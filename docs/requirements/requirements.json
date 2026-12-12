@@ -482,7 +482,6 @@
         "packages/server/evals/results/2026-12-10.md"
       ],
       "unevidenced": [
-        "GET /api/eval-runs",
         "POST /api/eval-runs",
         "GET /api/eval-runs/:id/results",
         "page:/app/eval/:runId",

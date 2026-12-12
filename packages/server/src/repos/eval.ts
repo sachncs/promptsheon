@@ -25,6 +25,7 @@ interface RunRow {
   resumed_from: string | null;
   resumed_as: string | null;
   results_purged_at: string | null;
+  fresh_start_reason: string | null;
 }
 
 function toRun(row: RunRow): EvalRun {
@@ -47,6 +48,7 @@ function toRun(row: RunRow): EvalRun {
     ...(row.resumed_from ? { resumedFrom: row.resumed_from } : {}),
     ...(row.resumed_as ? { resumedAs: row.resumed_as } : {}),
     ...(row.results_purged_at ? { resultsPurgedAt: row.results_purged_at } : {}),
+    ...(row.fresh_start_reason ? { freshStartReason: row.fresh_start_reason } : {}),
   };
 }
 
@@ -179,6 +181,8 @@ export class EvalRepo {
    * run whose server is still beating (newer than `staleBefore`): then
    * nothing is recorded and null is returned. `plannedCaseIds` names, per
    * dataset, the cases its run scores, so an interrupted run can continue.
+   * `freshStartReason`, recorded on every run, says why the evaluation
+   * started afresh instead of continuing the release's interrupted one.
    * The check and the inserts are one immediate transaction, so two servers
    * cannot both start evaluating a release.
    */
@@ -190,6 +194,7 @@ export class EvalRepo {
       startedBy: string | null;
       staleBefore: string;
       plannedCaseIds?: Readonly<Record<string, readonly string[]>>;
+      freshStartReason?: string;
     },
     organizationId: string,
   ): EvalRun[] | null {
@@ -201,9 +206,9 @@ export class EvalRepo {
         const created = this.createRun({ releaseId: data.releaseId, datasetId, scorer: data.scorer, source: 'release', startedBy: data.startedBy }, organizationId);
         if (!created) throw new Error(`release ${data.releaseId} or dataset ${datasetId} is not in organization ${organizationId}`);
         const planned = data.plannedCaseIds?.[datasetId];
-        this.db.prepare('UPDATE eval_runs SET evaluation_id = ?, planned_case_ids = ? WHERE id = ?')
-          .run(evaluationId, planned ? JSON.stringify(planned) : null, created.id);
-        runs.push(created);
+        this.db.prepare('UPDATE eval_runs SET evaluation_id = ?, planned_case_ids = ?, fresh_start_reason = ? WHERE id = ?')
+          .run(evaluationId, planned ? JSON.stringify(planned) : null, data.freshStartReason ?? null, created.id);
+        runs.push(data.freshStartReason === undefined ? created : { ...created, freshStartReason: data.freshStartReason });
       }
       return runs;
     }).immediate();

@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import * as React from 'react';
 import { AlertTriangle, ArrowLeft, FlaskConical, ListChecks } from 'lucide-react';
 import { evalApi, getErrorMessage, type EvalResult, type EvalRun } from '@/lib/api';
+import { evalRunResultsView, scoredCasesText, type EvalRunResultsView } from '@/lib/eval-run-results';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -68,7 +69,10 @@ export default function EvalRunPage() {
   if (results.isError) return <QueryError message={results.error} onRetry={() => void results.refetch()} />;
 
   const evalRun = run.data;
-  const rows: EvalResult[] = results.data ?? [];
+  // Until the results are read, or once retention deleted them, nothing is counted from them.
+  const resultsView = evalRunResultsView(evalRun, results.data);
+  const rows: EvalResult[] = resultsView.kind === 'loaded' ? resultsView.rows : [];
+  const scoredText = scoredCasesText(resultsView, evalRun.total);
 
   return (
     <div className="space-y-6">
@@ -93,13 +97,19 @@ export default function EvalRunPage() {
         />
       </div>
 
-      {evalRun.status === 'interrupted' ? <ResumeRun run={evalRun} scored={rows.length} /> : null}
+      {evalRun.freshStartReason ? (
+        <section aria-label="Started afresh" className="rounded-xl border border-border-subtle bg-surface-1 p-4 text-sm text-text-muted">
+          This evaluation started afresh, executing every case again, since the interrupted evaluation before it could not be continued: {evalRun.freshStartReason}.
+        </section>
+      ) : null}
+
+      {evalRun.status === 'interrupted' ? <ResumeRun run={evalRun} scoredText={scoredText} /> : null}
 
       {running || evalRun.error || cancel.isError ? (
         <section aria-label="Run progress" className="rounded-xl border border-border-subtle bg-surface-1 p-4 text-sm">
           {running ? (
             <p aria-live="polite" className="text-text-default">
-              {evalRun.total > 0 ? `${rows.length} of ${evalRun.total} cases scored` : 'Starting…'} · the run keeps going if you leave this page
+              {evalRun.total === 0 ? 'Starting…' : (scoredText ?? 'Reading scored cases…')} · the run keeps going if you leave this page
             </p>
           ) : null}
           {evalRun.error ? <p className="text-text-muted">Ended {evalRun.status}: {evalRun.error}</p> : null}
@@ -117,8 +127,11 @@ export default function EvalRunPage() {
         </div>
         <div className="rounded-xl border border-border-subtle bg-surface-1 p-5">
           <div className="text-xs uppercase tracking-wider text-text-subtle">Cases</div>
-          <div className="mt-3 text-3xl font-semibold text-text-strong">{rows.length}</div>
-          <div className="mt-1 text-sm text-text-muted">Dataset {evalRun.datasetId.slice(0, 12)}…</div>
+          <div className="mt-3 text-3xl font-semibold text-text-strong">{resultsView.kind === 'loaded' ? rows.length : '—'}</div>
+          <div className="mt-1 text-sm text-text-muted">
+            {resultsView.kind === 'purged' ? 'Results deleted by retention · ' : resultsView.kind === 'loading' ? 'Loading results… · ' : ''}
+            Dataset {evalRun.datasetId.slice(0, 12)}…
+          </div>
         </div>
         <div className="rounded-xl border border-border-subtle bg-surface-1 p-5">
           <div className="text-xs uppercase tracking-wider text-text-subtle">Failed cases</div>
@@ -147,16 +160,31 @@ export default function EvalRunPage() {
             { key: 'latency', header: 'Latency', render: (row) => `${row.latencyMs.toLocaleString()}ms` },
             { key: 'decision', header: 'Decision', render: (row) => <StatusPill kind={row.passed ? 'approved' : 'rejected'} label={row.passed ? 'pass' : 'fail'} /> },
           ]}
-          empty={
-            <EmptyState
-              icon={FlaskConical}
-              title="No results yet"
-              description="The scorer is still running. Results stream in as cases complete."
-            />
-          }
+          empty={<ResultsEmpty view={resultsView} running={running} />}
         />
       </Surface>
     </div>
+  );
+}
+
+/** What the per-case table says when it has no rows: why it has none. */
+function ResultsEmpty({ view, running }: { view: EvalRunResultsView; running: boolean }) {
+  if (view.kind === 'loading') {
+    return <div role="status" className="p-6 text-sm text-text-muted">Loading results…</div>;
+  }
+  if (view.kind === 'purged') {
+    return (
+      <EmptyState
+        icon={FlaskConical}
+        title="Results deleted"
+        description={`Retention deleted this run's per-case results on ${new Date(view.purgedAt).toLocaleString()}. Its score and counts are kept.`}
+      />
+    );
+  }
+  return running ? (
+    <EmptyState icon={FlaskConical} title="No results yet" description="The scorer is still running. Results stream in as cases complete." />
+  ) : (
+    <EmptyState icon={FlaskConical} title="No results" description="This run ended without scoring any case." />
   );
 }
 
@@ -166,7 +194,7 @@ export default function EvalRunPage() {
  * A release run continues when its release is evaluated again; a run continued already, or whose
  * results retention deleted, is not resumed.
  */
-function ResumeRun({ run, scored }: { run: EvalRun; scored: number }) {
+function ResumeRun({ run, scoredText }: { run: EvalRun; scoredText: string | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [actualUrl, setActualUrl] = React.useState('');
@@ -202,7 +230,7 @@ function ResumeRun({ run, scored }: { run: EvalRun; scored: number }) {
       >
         <div className="flex-1 space-y-1.5">
           <p id={`${urlId}-hint`} className="text-text-default">
-            Its server stopped after {scored} of {run.total} cases were scored. Resuming scores, and charges, only the cases it had left, against the endpoint you give again.
+            {scoredText ? `Its server stopped after ${scoredText}.` : `Its server stopped before all ${run.total} cases were scored.`} Resuming scores, and charges, only the cases it had left, against the endpoint you give again.
           </p>
           <Label htmlFor={urlId}>Agent endpoint URL</Label>
           <Input
