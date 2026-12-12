@@ -64,10 +64,6 @@ export async function registerIncomingWebhookRoutes(
     resourceKind: 'incoming_webhook',
     resourceId: id,
   });
-  const audit = (request: FastifyRequest, action: string, id: string, details: Record<string, unknown> = {}): void => {
-    auditChain.append(auditEntry(request, action, id, details));
-  };
-
   app.get('/api/incoming-webhooks', { preHandler: requireAdmin() }, async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
@@ -80,8 +76,10 @@ export async function registerIncomingWebhookRoutes(
     const parsed = parseBody(reply, CreateIncomingWebhookSchema, request.body);
     if (!parsed.ok) return;
     try {
-      const { webhook, secret } = await service.create(organizationId, request.userId ?? 'system', parsed.data);
-      audit(request, 'create', webhook.id, { workspaceId: webhook.workspaceId, agentHash: webhook.agentHash, events: webhook.events });
+      // The webhook, its secret and the audit entry commit together, so a refused POST leaves no unaudited webhook.
+      const { webhook, secret } = await service.create(organizationId, request.userId ?? 'system', parsed.data, (write) =>
+        auditChain.recordChange(write, ({ webhook: created }) =>
+          auditEntry(request, 'create', created.id, { workspaceId: created.workspaceId, agentHash: created.agentHash, events: created.events })));
       return reply.code(201).send({ webhook, secret, url: `${INCOMING_WEBHOOK_RECEIVE_PREFIX}${webhook.id}` });
     } catch (error) {
       if (error instanceof IncomingWebhookTargetError) return reply.code(422).send({ error: { code: 'INVALID_TARGET', message: error.message } });
@@ -127,9 +125,10 @@ export async function registerIncomingWebhookRoutes(
     if (!organizationId) return;
     const params = parseParams(reply, IdParamsSchema, request.params);
     if (!params.ok) return;
-    const secret = service.rotateSecret(organizationId, params.data.id, request.userId ?? 'system');
+    // The new secret and its audit entry commit together, so a refused rotation leaves the old secret in force.
+    const secret = service.rotateSecret(organizationId, params.data.id, request.userId ?? 'system', (write) =>
+      auditChain.recordChange(write, (rotated) => (rotated === null ? null : auditEntry(request, 'rotate_secret', params.data.id))));
     if (secret === null) return notFound(reply);
-    audit(request, 'rotate_secret', params.data.id);
     return reply.send({ secret });
   });
 

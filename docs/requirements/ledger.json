@@ -10,7 +10,7 @@
     "pages": 83,
     "pagesEvidenced": 63,
     "gaps": 86,
-    "testFiles": 327,
+    "testFiles": 328,
     "journeyFiles": 29,
     "evalReports": 8
   },
@@ -23,7 +23,7 @@
         "surfaces": 2,
         "endpoints": 5,
         "endpointsEvidenced": 5,
-        "tests": 2,
+        "tests": 3,
         "journeys": 29,
         "evals": 0,
         "gaps": 0
@@ -59,7 +59,8 @@
           "gaps": [],
           "tests": [
             "packages/server/test/auth-middleware.test.ts",
-            "packages/server/test/bootstrap-routes.test.ts"
+            "packages/server/test/bootstrap-routes.test.ts",
+            "packages/server/test/busy-atomic-writes.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/smoke.spec.ts",
@@ -115,7 +116,8 @@
       ],
       "tests": [
         "packages/server/test/auth-middleware.test.ts",
-        "packages/server/test/bootstrap-routes.test.ts"
+        "packages/server/test/bootstrap-routes.test.ts",
+        "packages/server/test/busy-atomic-writes.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/smoke.spec.ts",
@@ -256,7 +258,7 @@
         "surfaces": 2,
         "endpoints": 5,
         "endpointsEvidenced": 3,
-        "tests": 2,
+        "tests": 3,
         "journeys": 3,
         "evals": 0,
         "gaps": 2
@@ -298,6 +300,7 @@
           ],
           "tests": [
             "packages/server/test/admin-gating.test.ts",
+            "packages/server/test/busy-atomic-writes.test.ts",
             "packages/server/test/users-routes.test.ts"
           ],
           "journeys": []
@@ -317,6 +320,7 @@
       ],
       "tests": [
         "packages/server/test/admin-gating.test.ts",
+        "packages/server/test/busy-atomic-writes.test.ts",
         "packages/server/test/users-routes.test.ts"
       ],
       "journeys": [
@@ -3234,7 +3238,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 94,
+        "tests": 95,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3282,6 +3286,7 @@
             "packages/server/test/auto-eval.test.ts",
             "packages/server/test/bootstrap-routes.test.ts",
             "packages/server/test/builtin-tools.test.ts",
+            "packages/server/test/busy-atomic-writes.test.ts",
             "packages/server/test/chaos.test.ts",
             "packages/server/test/claude-replay.test.ts",
             "packages/server/test/compiler-llm.test.ts",
@@ -3380,6 +3385,7 @@
         "packages/server/test/auto-eval.test.ts",
         "packages/server/test/bootstrap-routes.test.ts",
         "packages/server/test/builtin-tools.test.ts",
+        "packages/server/test/busy-atomic-writes.test.ts",
         "packages/server/test/chaos.test.ts",
         "packages/server/test/claude-replay.test.ts",
         "packages/server/test/compiler-llm.test.ts",
@@ -5832,7 +5838,7 @@
         "surfaces": 2,
         "endpoints": 4,
         "endpointsEvidenced": 4,
-        "tests": 2,
+        "tests": 3,
         "journeys": 5,
         "evals": 0,
         "gaps": 0
@@ -5864,6 +5870,7 @@
           "gaps": [],
           "tests": [
             "packages/server/test/admin-gating.test.ts",
+            "packages/server/test/busy-atomic-writes.test.ts",
             "packages/server/test/webhooks-crud.test.ts"
           ],
           "journeys": [
@@ -5887,6 +5894,7 @@
       ],
       "tests": [
         "packages/server/test/admin-gating.test.ts",
+        "packages/server/test/busy-atomic-writes.test.ts",
         "packages/server/test/webhooks-crud.test.ts"
       ],
       "journeys": [
@@ -5906,7 +5914,7 @@
         "surfaces": 1,
         "endpoints": 6,
         "endpointsEvidenced": 6,
-        "tests": 1,
+        "tests": 2,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -5945,12 +5953,14 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/busy-atomic-writes.test.ts",
             "packages/server/test/incoming-webhooks.test.ts"
           ],
           "journeys": []
         }
       ],
       "tests": [
+        "packages/server/test/busy-atomic-writes.test.ts",
         "packages/server/test/incoming-webhooks.test.ts"
       ],
       "journeys": [],

@@ -119,15 +119,11 @@ export function registerWebhookCrudRoutes(
     if (parsed.data.organizationId !== orgId) {
       return reply.code(403).send({ error: { code: 'ORG_MISMATCH', message: 'organization does not match request context' } });
     }
-    const item = store.create({ ...parsed.data, active: true, createdBy: actorOf(request) });
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'webhook.create',
-      resource: 'webhook',
-      details: JSON.stringify({ id: item.id, url: item.url, events: item.events }),
-      resourceKind: 'webhook',
-      resourceId: item.id,
-    });
+    // The webhook and its audit entry commit together, so a refused POST leaves no unaudited webhook behind its retry.
+    const item = deps.auditChain.recordChange(
+      () => store.create({ ...parsed.data, active: true, createdBy: actorOf(request) }),
+      (created) => ({ userId: actorOf(request), action: 'webhook.create', resource: 'webhook', details: JSON.stringify({ id: created.id, url: created.url, events: created.events }), resourceKind: 'webhook', resourceId: created.id }),
+    );
     return reply.code(201).send(item);
   });
 

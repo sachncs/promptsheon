@@ -55,6 +55,12 @@ export interface IncomingDelivery {
 
 type Configuration = Pick<IncomingWebhookRecord, 'label' | 'agentHash' | 'events' | 'inputMapping'>;
 
+/** A webhook just created, with the signing secret shown only this once. */
+export interface CreatedIncomingWebhook {
+  webhook: IncomingWebhookRecord;
+  secret: string;
+}
+
 /** Dependencies of {@link IncomingWebhookService}. */
 export interface IncomingWebhookServiceDeps {
   repo: IncomingWebhookRepo;
@@ -118,8 +124,12 @@ export class IncomingWebhookService {
   }
 
   /**
-   * Creates a webhook and its signing secret. The secret is returned only here
-   * and by {@link rotateSecret}; afterwards it is readable only in the vault.
+   * Creates a webhook and its signing secret once the workspace and agent are
+   * confirmed runnable. The secret is returned only here and by
+   * {@link rotateSecret}; afterwards it is readable only in the vault. The
+   * webhook and its secret are written inside `commit`, which a caller uses to
+   * record the creation in the same transaction, such as with
+   * `AuditChain.recordChange`; by default it simply runs.
    *
    * @throws IncomingWebhookTargetError when the workspace or agent is not the organization's.
    */
@@ -127,17 +137,21 @@ export class IncomingWebhookService {
     organizationId: string,
     actorId: string,
     input: Configuration & { workspaceId: string },
-  ): Promise<{ webhook: IncomingWebhookRecord; secret: string }> {
+    commit: (write: () => CreatedIncomingWebhook) => CreatedIncomingWebhook = (write) => write(),
+  ): Promise<CreatedIncomingWebhook> {
     await this.assertRunnable(organizationId, input.workspaceId, input.agentHash);
-    const webhook = this.deps.repo.create({ ...input, organizationId, active: true, createdBy: actorId });
-    const secret = newSecret();
-    try {
-      this.deps.vault.set(organizationId, incomingWebhookSecretName(webhook.id), secret, actorId);
-    } catch (error) {
-      this.deps.repo.delete(webhook.id, organizationId);
-      throw error;
-    }
-    return { webhook, secret };
+    return commit(() => {
+      const webhook = this.deps.repo.create({ ...input, organizationId, active: true, createdBy: actorId });
+      const secret = newSecret();
+      try {
+        this.deps.vault.set(organizationId, incomingWebhookSecretName(webhook.id), secret, actorId);
+      } catch (error) {
+        // Outside a transaction nothing else would remove a webhook that has no secret to verify with.
+        this.deps.repo.delete(webhook.id, organizationId);
+        throw error;
+      }
+      return { webhook, secret };
+    });
   }
 
   /**
@@ -169,12 +183,23 @@ export class IncomingWebhookService {
     return removed;
   }
 
-  /** Replaces a webhook's signing secret; deliveries signed with the old one are refused. */
-  rotateSecret(organizationId: string, id: string, actorId: string): string | null {
-    if (!this.deps.repo.get(id, organizationId)) return null;
-    const secret = newSecret();
-    this.deps.vault.set(organizationId, incomingWebhookSecretName(id), secret, actorId);
-    return secret;
+  /**
+   * Replaces a webhook's signing secret; deliveries signed with the old one are
+   * refused. Returns null when the organization has no such webhook. The read
+   * and the write run inside `commit`, as in {@link create}.
+   */
+  rotateSecret(
+    organizationId: string,
+    id: string,
+    actorId: string,
+    commit: (write: () => string | null) => string | null = (write) => write(),
+  ): string | null {
+    return commit(() => {
+      if (!this.deps.repo.get(id, organizationId)) return null;
+      const secret = newSecret();
+      this.deps.vault.set(organizationId, incomingWebhookSecretName(id), secret, actorId);
+      return secret;
+    });
   }
 
   deliveries(organizationId: string, id: string, limit: number): IncomingWebhookDelivery[] | null {

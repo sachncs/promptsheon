@@ -185,41 +185,42 @@ export function registerReleaseRoutes(
     } catch {
       return reply.code(422).send({ error: { code: 'INVALID_MANIFEST', message: 'release manifest must be a valid JSON object' } });
     }
-    const item = repo.createInOrg(parsed.data, organizationId);
+    // The release, its manifest, its first transition and the audit entry commit together,
+    // so a refused POST leaves no unaudited draft behind its retry.
+    const item = deps.auditChain.recordChange(
+      () => {
+        const created = repo.createInOrg(parsed.data, organizationId);
+        if (!created) return null;
+        // Register the release manifest under its content-addressed identity so
+        // maker-checker approvals, activation, and signing use the same hash.
+        try {
+          deps.manifestRepo.registerFromRaw({
+            organizationId,
+            capabilityId: parsed.data.capabilityId,
+            version: parsed.data.capabilityVersion,
+            manifestHash,
+            manifestJson: parsed.data.manifest,
+            createdBy: parsed.data.createdBy,
+          });
+        } catch (err) {
+          app.log.error({ err }, 'release manifest_dag upsert failed (non-fatal)');
+        }
+        repo.appendTransition({
+          id: randomUUID(),
+          releaseId: created.id,
+          fromStatus: null,
+          toStatus: 'draft',
+          actorId: actorOf(request),
+          reason: 'release created',
+          createdAt: new Date().toISOString(),
+        });
+        return created;
+      },
+      (created) => created
+        ? { userId: actorOf(request), action: 'release.create', resource: 'release', details: JSON.stringify({ releaseId: created.id, capabilityId: created.capabilityId, environment: created.environment }), resourceKind: 'release', resourceId: created.id }
+        : null,
+    );
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'capability not found' } });
-
-    // Register the release manifest under its content-addressed identity so
-    // maker-checker approvals, activation, and signing use the same hash.
-    try {
-      deps.manifestRepo.registerFromRaw({
-        organizationId,
-        capabilityId: parsed.data.capabilityId,
-        version: parsed.data.capabilityVersion,
-        manifestHash,
-        manifestJson: parsed.data.manifest,
-        createdBy: parsed.data.createdBy,
-      });
-    } catch (err) {
-      app.log.error({ err }, 'release manifest_dag upsert failed (non-fatal)');
-    }
-
-    repo.appendTransition({
-      id: randomUUID(),
-      releaseId: item.id,
-      fromStatus: null,
-      toStatus: 'draft',
-      actorId: actorOf(request),
-      reason: 'release created',
-      createdAt: new Date().toISOString(),
-    });
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'release.create',
-      resource: 'release',
-      details: JSON.stringify({ releaseId: item.id, capabilityId: item.capabilityId, environment: item.environment }),
-      resourceKind: 'release',
-      resourceId: item.id,
-    });
     return reply.code(201).send(item);
   });
 
@@ -394,21 +395,19 @@ export function registerReleaseRoutes(
       return reply.code(409).send({ error: { code: 'INVALID_ROLLBACK_TARGET', message: 'Rollback target must belong to the same capability and environment' } });
     }
 
-    const result = repo.rollbackAtomicallyInOrg(current.id, target.id, organizationId, {
-      actorId: actorOf(request),
-      reason: `manual rollback to ${target.id}`,
-    });
+    // The rollback and its audit entry commit together, so a refused POST rolled nothing back and its retry finds the release live.
+    const result = deps.auditChain.recordChange(
+      () => repo.rollbackAtomicallyInOrg(current.id, target.id, organizationId, {
+        actorId: actorOf(request),
+        reason: `manual rollback to ${target.id}`,
+      }),
+      (rolledBack) => rolledBack
+        ? { userId: actorOf(request), action: 'release.rollback', resource: 'release', details: JSON.stringify({ from: current.id, to: target.id, environment: current.environment }), resourceKind: 'release', resourceId: current.id }
+        : null,
+    );
     if (!result) {
       return reply.code(500).send({ error: { code: 'ROLLBACK_FAILED', message: 'Atomic rollback failed' } });
     }
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'release.rollback',
-      resource: 'release',
-      details: JSON.stringify({ from: current.id, to: target.id, environment: current.environment }),
-      resourceKind: 'release',
-      resourceId: current.id,
-    });
     return reply.send(result);
   });
 

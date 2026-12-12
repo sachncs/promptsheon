@@ -149,14 +149,17 @@ export class AutonomyGovernor {
    * organization's own autonomous actions.
    */
   settle(organizationId: string, decisionId: string, result: { succeeded: boolean; costUsd: number; outcome: Record<string, unknown> }): void {
-    this.deps.store.complete(organizationId, decisionId, result.costUsd, result.outcome);
-    this.deps.audit.append({
-      userId: 'system',
-      action: 'decision.completed',
-      resource: 'decision',
-      details: JSON.stringify({ organizationId, decisionId, succeeded: result.succeeded, costUsd: result.costUsd }),
-      resourceKind: 'decision',
-      resourceId: decisionId,
+    // The outcome and its audit entry commit together, so spend counted toward the caps is never unaudited.
+    this.atomically(() => {
+      this.deps.store.complete(organizationId, decisionId, result.costUsd, result.outcome);
+      this.deps.audit.append({
+        userId: 'system',
+        action: 'decision.completed',
+        resource: 'decision',
+        details: JSON.stringify({ organizationId, decisionId, succeeded: result.succeeded, costUsd: result.costUsd }),
+        resourceKind: 'decision',
+        resourceId: decisionId,
+      });
     });
   }
 

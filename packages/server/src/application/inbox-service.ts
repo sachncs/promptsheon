@@ -1,3 +1,4 @@
+import type { AuditChain } from '../audit/chain.js';
 import type { ExecutionJob } from '../repos/execution-job.js';
 import type { RedTeamFinding } from '../repos/red-team.js';
 
@@ -50,10 +51,8 @@ export interface PausedRunQueue {
   decidePaused(organizationId: string, id: string, decision: PausedRunDecision): ExecutionJob;
 }
 
-/** Where the inbox records who decided what. */
-export interface DecisionAudit {
-  append(entry: { userId: string; action: string; resource: string; details: string; resourceKind: string; resourceId: string }): unknown;
-}
+/** Where the inbox records who decided what: a decision and its audit entry commit together. */
+export type DecisionAudit = Pick<AuditChain, 'recordChange'>;
 
 /**
  * What waits on a person in an organization: runs a watchdog paused, and
@@ -77,15 +76,13 @@ export class InboxService {
    * @throws FindingNotOpenError when the organization has no open finding of that id.
    */
   acknowledgeFinding(organizationId: string, id: string, userId: string): void {
-    if (!this.findings?.acknowledge(organizationId, id, userId)) throw new FindingNotOpenError(id);
-    this.audit.append({
-      userId,
-      action: 'red-team.finding.acknowledged',
-      resource: 'red-team finding',
-      details: JSON.stringify({ organizationId }),
-      resourceKind: 'red-team-finding',
-      resourceId: id,
-    });
+    const acknowledged = this.audit.recordChange(
+      () => this.findings?.acknowledge(organizationId, id, userId) ?? false,
+      (done) => (done
+        ? { userId, action: 'red-team.finding.acknowledged', resource: 'red-team finding', details: JSON.stringify({ organizationId }), resourceKind: 'red-team-finding', resourceId: id }
+        : null),
+    );
+    if (!acknowledged) throw new FindingNotOpenError(id);
   }
 
   private pausedRuns(organizationId: string): PausedRunItem[] {
@@ -109,15 +106,18 @@ export class InboxService {
    * @throws ExecutionNotPausedError (409) when the run is no longer paused.
    */
   decide(organizationId: string, id: string, decision: PausedRunDecision, userId: string): ExecutionJob {
-    const job = this.queue.decidePaused(organizationId, id, decision);
-    this.audit.append({
-      userId,
-      action: decision === 'resume' ? 'execution.resumed' : 'execution.cancelled',
-      resource: 'execution job',
-      details: JSON.stringify({ organizationId, decision, state: job.state }),
-      resourceKind: 'execution-job',
-      resourceId: id,
-    });
-    return job;
+    // A paused run has no work in flight, so settling it only writes rows; the
+    // decision and its audit entry commit together, and a refused one leaves the run paused.
+    return this.audit.recordChange(
+      () => this.queue.decidePaused(organizationId, id, decision),
+      (job) => ({
+        userId,
+        action: decision === 'resume' ? 'execution.resumed' : 'execution.cancelled',
+        resource: 'execution job',
+        details: JSON.stringify({ organizationId, decision, state: job.state }),
+        resourceKind: 'execution-job',
+        resourceId: id,
+      }),
+    );
   }
 }

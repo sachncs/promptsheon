@@ -150,44 +150,46 @@ export function registerBootstrapRoutes(
     const parsed = parseBody(reply, CreateAdminSchema, request.body);
     if (!parsed.ok) return;
 
-    const existingAdmin = deps.userRepo.list().find((u) => u.role === 'admin');
-    if (existingAdmin) {
+    const slug = parsed.data.orgSlug ?? slugify(parsed.data.orgName) + '-' + randomBytes(2).toString('hex');
+    const browserApiKey = deps.apiKeyRepo
+      ? `pk_${randomBytes(24).toString('hex')}`
+      : undefined;
+    // Null when an admin already exists. With an audit chain the check, the
+    // organization, its admin, the session key and the audit entry commit
+    // together, so a refused POST leaves no half-made install and two
+    // concurrent bootstraps cannot both create an admin.
+    const createAdmin = () => {
+      if (deps.userRepo.list().some((u) => u.role === 'admin')) return null;
+      const org = deps.orgRepo.create({ name: parsed.data.orgName, slug });
+      const user = deps.userRepo.createInOrg({
+        email: parsed.data.adminEmail,
+        name: parsed.data.adminName,
+        role: 'admin',
+      }, org.id);
+      deps.membershipRepo.addOrgMember(org.id, user.id, 'admin');
+      if (browserApiKey && deps.apiKeyRepo) {
+        deps.apiKeyRepo.create({
+          userId: user.id,
+          organizationId: org.id,
+          name: 'browser-session',
+          keyHash: createHash('sha256').update(browserApiKey).digest('hex'),
+          keyPrefix: browserApiKey.slice(0, 12),
+          role: 'admin',
+        });
+      }
+      return { org, user };
+    };
+    const created = deps.auditChain
+      ? deps.auditChain.recordChange(createAdmin, (made) => made
+        ? { userId: made.user.id, action: 'bootstrap.admin.created', resource: 'organization', details: JSON.stringify({ organizationId: made.org.id, organizationSlug: made.org.slug }), resourceKind: 'organization', resourceId: made.org.id }
+        : null)
+      : createAdmin();
+    if (!created) {
       return reply.code(409).send({
         error: { code: 'ADMIN_EXISTS', message: 'An admin already exists; onboarding is complete.' },
       });
     }
-
-    const slug = parsed.data.orgSlug ?? slugify(parsed.data.orgName) + '-' + randomBytes(2).toString('hex');
-    const org = deps.orgRepo.create({ name: parsed.data.orgName, slug });
-    const user = deps.userRepo.createInOrg({
-      email: parsed.data.adminEmail,
-      name: parsed.data.adminName,
-      role: 'admin',
-    }, org.id);
-    deps.membershipRepo.addOrgMember(org.id, user.id, 'admin');
-
-    const browserApiKey = deps.apiKeyRepo
-      ? `pk_${randomBytes(24).toString('hex')}`
-      : undefined;
-    if (browserApiKey && deps.apiKeyRepo) {
-      deps.apiKeyRepo.create({
-        userId: user.id,
-        organizationId: org.id,
-        name: 'browser-session',
-        keyHash: createHash('sha256').update(browserApiKey).digest('hex'),
-        keyPrefix: browserApiKey.slice(0, 12),
-        role: 'admin',
-      });
-    }
-
-    deps.auditChain?.append({
-      userId: user.id,
-      action: 'bootstrap.admin.created',
-      resource: 'organization',
-      details: JSON.stringify({ organizationId: org.id, organizationSlug: org.slug }),
-      resourceKind: 'organization',
-      resourceId: org.id,
-    });
+    const { org, user } = created;
 
     if (browserApiKey) reply.header('Set-Cookie', serializeBrowserSessionCookie(browserApiKey, deps.secureCookies ?? false));
     return reply.code(201).send({

@@ -9,7 +9,7 @@ import { SqliteCostLedger } from './repos/cost-ledger.js';
 import { LlmRouter } from './llm/router.js';
 import { DEFAULT_RETRY_POLICY } from './llm/provider-error.js';
 import type { Repos } from './repos/factory.js';
-import { ReleaseService, type AuditWriter, type ReleaseServiceDependencies } from './application/release-service.js';
+import { ReleaseService, type ReleaseAudit, type ReleaseServiceDependencies } from './application/release-service.js';
 import { createReleaseEvaluationGate, type ReleaseEvaluationSource } from './application/release-evaluation.js';
 import { verifyReleaseSignature } from './application/release-signing.js';
 
@@ -70,7 +70,7 @@ export function releaseEvaluationSource(repos: Pick<Repos, 'release' | 'eval' | 
  */
 export function buildReleaseService(
   repos: Pick<Repos, 'release' | 'manifest' | 'eval' | 'signingKey' | 'dataset'>,
-  auditChain: AuditWriter,
+  auditChain: ReleaseAudit,
   dependencies: ReleaseServiceDependencies = {},
 ): ReleaseService {
   return new ReleaseService(repos.release, repos.manifest, auditChain, dependencies, createReleaseEvaluationGate(releaseEvaluationSource(repos)), {

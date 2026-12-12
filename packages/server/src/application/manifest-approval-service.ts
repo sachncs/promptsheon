@@ -1,4 +1,5 @@
 import type { Manifest } from '@promptsheon/shared';
+import type { AuditChain } from '../audit/chain.js';
 
 /** A persisted maker-checker vote returned by the approval workflow. */
 interface ManifestApproval {
@@ -16,17 +17,8 @@ export interface ManifestApprovalStore {
   countDistinctApprovers(hash: string, organizationId: string): number;
 }
 
-/** Audit boundary required by state-changing approval use cases. */
-export interface ManifestApprovalAudit {
-  append(entry: {
-    userId: string;
-    action: string;
-    resource: string;
-    details: string;
-    resourceKind: string;
-    resourceId: string;
-  }): unknown;
-}
+/** Audit boundary required by state-changing approval use cases: a vote and its audit entry commit together. */
+export type ManifestApprovalAudit = Pick<AuditChain, 'recordChange'>;
 
 /** Result of reading or recording a manifest approval decision. */
 export interface ManifestApprovalSummary {
@@ -52,15 +44,11 @@ export class ManifestApprovalService {
   vote(hash: string, organizationId: string, userId: string, vote: 'approve' | 'reject', comment: string): ManifestApprovalSummary | null {
     if (!this.store.findByHashInOrg(hash, organizationId)) return null;
 
-    this.store.upsertApproval(hash, organizationId, userId, vote, comment);
-    this.audit.append({
-      userId,
-      action: `manifest.${vote}`,
-      resource: 'manifest',
-      details: JSON.stringify({ manifestHash: hash, comment }),
-      resourceKind: 'manifest',
-      resourceId: hash,
-    });
+    // The vote and its audit entry commit together, so a refused vote counts toward no approval.
+    this.audit.recordChange(
+      () => this.store.upsertApproval(hash, organizationId, userId, vote, comment),
+      () => ({ userId, action: `manifest.${vote}`, resource: 'manifest', details: JSON.stringify({ manifestHash: hash, comment }), resourceKind: 'manifest', resourceId: hash }),
+    );
     return this.summary(hash, organizationId);
   }
 

@@ -262,31 +262,33 @@ export class VaultRepo {
    * recorded fingerprint names no key (one stored before the key was
    * recorded) moves too when `fromFingerprint`'s key decrypts it.
    *
+   * The secrets are read and rewritten in one immediate transaction, which
+   * holds the write lock from the read on: a secret another connection or
+   * process sets meanwhile is either written before the read, and moved, or
+   * waits for the rewrite, and is never overwritten with the value it replaced.
+   *
    * @throws Error when the KMS cannot resolve either key.
    */
   reencryptAllFromKey(fromFingerprint: string, toFingerprint: string): number {
     const fromKey = this.kms.resolve(fromFingerprint);
     const toKey = this.kms.resolve(toFingerprint);
     if (!fromKey || !toKey) throw new Error('KMS cannot resolve one of the fingerprints');
-    const rows = this.db
-      .prepare('SELECT id, ciphertext, fingerprint FROM vault_secrets')
-      .all() as Array<{ id: string; ciphertext: string; fingerprint: string }>;
-    let n = 0;
-    const tx = this.db.transaction(() => {
+    return this.db.transaction(() => {
+      const rows = this.db
+        .prepare('SELECT id, ciphertext, fingerprint FROM vault_secrets')
+        .all() as Array<{ id: string; ciphertext: string; fingerprint: string }>;
+      const rewrite = this.db.prepare(`UPDATE vault_secrets SET ciphertext = ?, fingerprint = ?, rotated_at = ${SQL_NOW} WHERE id = ?`);
+      let moved = 0;
       for (const r of rows) {
         const plain = r.fingerprint === fromFingerprint
           ? decrypt(r.ciphertext, fromKey)
           : this.kms.resolve(r.fingerprint) === null ? tryDecrypt(r.ciphertext, fromKey) : null;
         if (plain === null) continue;
-        const reEnc = encrypt(plain, toKey);
-        this.db
-          .prepare(`UPDATE vault_secrets SET ciphertext = ?, fingerprint = ?, rotated_at = ${SQL_NOW} WHERE id = ?`)
-          .run(reEnc, toFingerprint, r.id);
-        n++;
+        rewrite.run(encrypt(plain, toKey), toFingerprint, r.id);
+        moved++;
       }
-    });
-    tx();
-    return n;
+      return moved;
+    }).immediate();
   }
 
   /**

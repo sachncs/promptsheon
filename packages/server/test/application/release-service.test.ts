@@ -4,13 +4,14 @@ import {
   InvalidReleaseTransitionError,
   ReleaseApprovalRequiredError,
   ReleaseService,
-  type AuditWriter,
+  type ReleaseAudit,
   type ManifestApprovalStore,
   type ReleaseEvaluationGate,
   type ReleaseSignatureGate,
   type ReleaseStore,
 } from '../../src/application/release-service.js';
 import type { Release } from '@promptsheon/shared';
+import type { AuditEntryInput } from '../../src/audit/chain.js';
 
 const release: Release = {
   id: 'release-1',
@@ -38,7 +39,16 @@ function makeService(approvers: string[] = ['reviewer-a', 'reviewer-b'], evaluat
     computeManifestHash: vi.fn(() => 'manifest-hash'),
     findApprovals: vi.fn(() => approvers.map((userId) => ({ userId, vote: 'approve' }))),
   };
-  const audit: AuditWriter = { append: vi.fn() };
+  const append = vi.fn<(entry: AuditEntryInput) => void>();
+  const audit: ReleaseAudit & { append: typeof append } = {
+    append,
+    recordChange: (change, entryOf) => {
+      const result = change();
+      const entry = entryOf(result);
+      if (entry) append(entry);
+      return result;
+    },
+  };
   const service = new ReleaseService(store, approvals, audit, {
     createId: () => 'transition-1',
     now: () => '2026-01-01T00:01:00.000Z',

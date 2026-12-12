@@ -216,6 +216,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Requests that create or change something and audit it commit the change
+  and its audit entry together: outgoing and incoming webhooks (create, rotate
+  secret), teams and members, OIDC configuration, SCIM provisioning, users,
+  admin bootstrap, releases (create, transition, rollback), manifest votes,
+  inbox decisions, red-team acknowledgements, manual retention sweeps and
+  settled autonomy decisions. A refused secret rotation leaves the old secret
+  in force, and two concurrent bootstraps can no longer both create an admin.
+- Re-encrypting the vault after a key rotation reads and rewrites the secrets
+  in one immediate transaction, so a secret another server process sets
+  meanwhile is no longer overwritten with the value it replaced.
 - A drift review running when its run halts, is cancelled or times out is
   aborted with the run, and a verdict arriving afterwards never pauses a run
   that already stopped. Of two nodes objecting at once, the one whose

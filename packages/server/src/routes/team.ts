@@ -100,15 +100,11 @@ export function registerTeamRoutes(
     if (actorRole(request) !== 'admin') return reply.code(403).send({ error: { code: 'INSUFFICIENT_ROLE' } });
     const parsed = parseBody(reply, CreateTeamSchema, request.body);
     if (!parsed.ok) return;
-    const team = deps.teamRepo.create({ organizationId: orgId, ...parsed.data });
-    deps.auditChain.append({
-      userId: request.userId ?? 'system',
-      action: 'team.create',
-      resource: 'team',
-      details: JSON.stringify({ teamId: team.id, slug: team.slug }),
-      resourceKind: 'team',
-      resourceId: team.id,
-    });
+    // The team and its audit entry commit together, so a refused POST leaves no unaudited team behind its retry.
+    const team = deps.auditChain.recordChange(
+      () => deps.teamRepo.create({ organizationId: orgId, ...parsed.data }),
+      (created) => ({ userId: request.userId ?? 'system', action: 'team.create', resource: 'team', details: JSON.stringify({ teamId: created.id, slug: created.slug }), resourceKind: 'team', resourceId: created.id }),
+    );
     return reply.code(201).send(team);
   });
 
@@ -121,16 +117,13 @@ export function registerTeamRoutes(
     const parsed = parseBody(reply, AddMemberSchema, request.body);
     if (!parsed.ok) return;
     if (actorRole(request) !== 'admin') return reply.code(403).send({ error: { code: 'INSUFFICIENT_ROLE' } });
-    const member = deps.teamRepo.addMemberInOrg(id, orgId, parsed.data.userId, parsed.data.role);
+    const member = deps.auditChain.recordChange(
+      () => deps.teamRepo.addMemberInOrg(id, orgId, parsed.data.userId, parsed.data.role),
+      (added) => added
+        ? { userId: request.userId ?? 'system', action: 'team.add_member', resource: 'team_member', details: JSON.stringify({ teamId: id, userId: parsed.data.userId, role: parsed.data.role }), resourceKind: 'team_member', resourceId: `${id}:${parsed.data.userId}` }
+        : null,
+    );
     if (!member) return reply.code(404).send({ error: { code: 'NOT_FOUND' } });
-    deps.auditChain.append({
-      userId: request.userId ?? 'system',
-      action: 'team.add_member',
-      resource: 'team_member',
-      details: JSON.stringify({ teamId: id, userId: parsed.data.userId, role: parsed.data.role }),
-      resourceKind: 'team_member',
-      resourceId: `${id}:${parsed.data.userId}`,
-    });
     return reply.code(201).send(member);
   });
 
@@ -174,32 +167,27 @@ export function registerTeamRoutes(
         error: { code: 'OIDC_NOT_CONFIGURED', message: 'OIDC secret storage is not configured' },
       });
     }
-    deps.vaultRepo.set(
-      orgId,
-      'oidc-client-secret',
-      parsed.data.clientSecret,
-      request.userId ?? 'system',
+    const { vaultRepo } = deps;
+    // The client secret, the configuration that names it and the audit entry commit together,
+    // so a refused POST neither swaps the secret under the old configuration nor goes unaudited.
+    deps.auditChain.recordChange(
+      () => {
+        vaultRepo.set(orgId, 'oidc-client-secret', parsed.data.clientSecret, request.userId ?? 'system');
+        deps.ssoConfigRepo.upsert({
+          organizationId: orgId,
+          provider: parsed.data.provider,
+          issuer: parsed.data.issuer,
+          clientId: parsed.data.clientId,
+          clientSecretEncrypted: `vault://${orgId}/oidc-client-secret`,
+          scopes: parsed.data.scopes,
+          audience: parsed.data.audience,
+          groupsClaim: parsed.data.groupsClaim,
+          emailClaim: parsed.data.emailClaim,
+          nameClaim: parsed.data.nameClaim,
+        });
+      },
+      () => ({ userId: request.userId ?? 'system', action: 'sso.config_update', resource: 'sso_config', details: JSON.stringify({ provider: parsed.data.provider, issuer: parsed.data.issuer }), resourceKind: 'sso_config', resourceId: orgId }),
     );
-    deps.ssoConfigRepo.upsert({
-      organizationId: orgId,
-      provider: parsed.data.provider,
-      issuer: parsed.data.issuer,
-      clientId: parsed.data.clientId,
-      clientSecretEncrypted: `vault://${orgId}/oidc-client-secret`,
-      scopes: parsed.data.scopes,
-      audience: parsed.data.audience,
-      groupsClaim: parsed.data.groupsClaim,
-      emailClaim: parsed.data.emailClaim,
-      nameClaim: parsed.data.nameClaim,
-    });
-    deps.auditChain.append({
-      userId: request.userId ?? 'system',
-      action: 'sso.config_update',
-      resource: 'sso_config',
-      details: JSON.stringify({ provider: parsed.data.provider, issuer: parsed.data.issuer }),
-      resourceKind: 'sso_config',
-      resourceId: orgId,
-    });
     return reply.send({ status: 'ok', provider: parsed.data.provider });
   });
 
@@ -276,19 +264,19 @@ export function registerTeamRoutes(
     if (!email) {
       return reply.code(400).send({ error: { code: 'MISSING_EMAIL', message: 'at least one email required' } });
     }
-    const existing = deps.userRepo.findByEmail(email);
-    const user = existing ?? deps.userRepo.create({ email, name: parsed.data.displayName ?? parsed.data.userName, role: 'reader' });
+    const { userRepo, membershipRepo } = deps;
     const memberRole = parsed.data.roles.some((role) => role.toLowerCase() === 'admin') ? 'admin' : 'viewer';
-    deps.membershipRepo.addOrgMember(orgId, user.id, memberRole);
-    deps.auditChain.append({
-      userId: user.id,
-      action: 'scim.user_create',
-      resource: 'user',
-      details: JSON.stringify({ userName: parsed.data.userName, email }),
-      resourceKind: 'user',
-      resourceId: user.id,
-    });
-    return reply.code(existing ? 200 : 201).send(toScimUser(user));
+    // The user, the membership and the audit entry commit together, so a refused POST provisions no one unaudited.
+    const { user, existed } = deps.auditChain.recordChange(
+      () => {
+        const existing = userRepo.findByEmail(email);
+        const provisioned = existing ?? userRepo.create({ email, name: parsed.data.displayName ?? parsed.data.userName, role: 'reader' });
+        membershipRepo.addOrgMember(orgId, provisioned.id, memberRole);
+        return { user: provisioned, existed: existing !== null };
+      },
+      ({ user: provisioned }) => ({ userId: provisioned.id, action: 'scim.user_create', resource: 'user', details: JSON.stringify({ userName: parsed.data.userName, email }), resourceKind: 'user', resourceId: provisioned.id }),
+    );
+    return reply.code(existed ? 200 : 201).send(toScimUser(user));
   });
 
   app.patch('/api/scim/v2/Users/:id', async (request, reply) => {

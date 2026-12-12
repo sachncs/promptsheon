@@ -69,23 +69,22 @@ export function registerUserRoutes(
     if (!orgId) return;
     const parsed = parseBody(reply, CreateUserSchema, request.body);
     if (!parsed.ok) return;
-    const user = deps.userRepo.createInOrg(parsed.data, orgId);
-    if (deps.membershipRepo) {
-      const role = parsed.data.role === 'admin'
-        ? 'admin'
-        : parsed.data.role === 'editor'
-          ? 'editor'
-          : 'viewer';
-      deps.membershipRepo.addOrgMember(orgId, user.id, role);
-    }
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'user.create',
-      resource: 'user',
-      details: JSON.stringify({ userId: user.id, email: user.email, role: user.role }),
-      resourceKind: 'user',
-      resourceId: user.id,
-    });
+    // The user, the membership and the audit entry commit together, so a refused POST leaves no unaudited user.
+    const user = deps.auditChain.recordChange(
+      () => {
+        const created = deps.userRepo.createInOrg(parsed.data, orgId);
+        if (deps.membershipRepo) {
+          const role = parsed.data.role === 'admin'
+            ? 'admin'
+            : parsed.data.role === 'editor'
+              ? 'editor'
+              : 'viewer';
+          deps.membershipRepo.addOrgMember(orgId, created.id, role);
+        }
+        return created;
+      },
+      (created) => ({ userId: actorOf(request), action: 'user.create', resource: 'user', details: JSON.stringify({ userId: created.id, email: created.email, role: created.role }), resourceKind: 'user', resourceId: created.id }),
+    );
     return reply.code(201).send(user);
   });
 

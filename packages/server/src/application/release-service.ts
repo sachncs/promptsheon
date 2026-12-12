@@ -4,6 +4,7 @@ import {
   type ReleaseStatus,
 } from '@promptsheon/shared';
 import { randomUUID } from 'node:crypto';
+import type { AuditChain } from '../audit/chain.js';
 
 const MIN_APPROVERS = 2;
 
@@ -95,6 +96,12 @@ export interface AuditWriter {
   }): void;
 }
 
+/**
+ * Audit port of the release transition use case: a transition, its history
+ * and its audit entry are committed together.
+ */
+export type ReleaseAudit = Pick<AuditChain, 'recordChange'>;
+
 /** Evaluation gate used before a release can become approvable or active. */
 export interface ReleaseEvaluationGate {
   hasPassingEvaluation(releaseId: string, organizationId: string): boolean;
@@ -143,7 +150,7 @@ export class ReleaseService {
   constructor(
     private readonly repo: ReleaseStore,
     private readonly manifestRepo: ManifestApprovalStore,
-    private readonly auditChain: AuditWriter,
+    private readonly auditChain: ReleaseAudit,
     dependencies: ReleaseServiceDependencies = {},
     private readonly evaluationGate?: ReleaseEvaluationGate,
     private readonly signatureGate?: ReleaseSignatureGate,
@@ -179,7 +186,11 @@ export class ReleaseService {
     return null;
   }
 
-  /** Transition a release and record its history and audit event. */
+  /**
+   * Transition a release and record its history and audit event. The status
+   * change, its history and the audit entry commit together, so a refused
+   * write moved nothing and its retry makes the transition afresh.
+   */
   transition(input: TransitionReleaseInput): Release {
     const existing = this.repo.findByIdInOrg(input.releaseId, input.organizationId);
     if (!existing) throw new ReleaseNotFoundError(input.releaseId);
@@ -195,42 +206,44 @@ export class ReleaseService {
       if (gateFailure) throw new ReleaseApprovalRequiredError(gateFailure);
     }
 
-    const shouldPromoteCanary = input.to === 'active'
-      && existing.status === 'canary'
-      && this.repo.promoteCanaryAtomicallyInOrg !== undefined;
-    const canaryPromotion = shouldPromoteCanary
-      ? this.repo.promoteCanaryAtomicallyInOrg!(input.releaseId, input.organizationId)
-      : undefined;
-    if (shouldPromoteCanary && !canaryPromotion) throw new ReleasePromotionConflictError(input.releaseId);
-    const updated = canaryPromotion
-      ? canaryPromotion.activated
-      : this.repo.updateStatusInOrgIfCurrent
-        ? this.repo.updateStatusInOrgIfCurrent(input.releaseId, input.organizationId, existing.status, input.to)
-        : this.repo.updateStatusInOrg(input.releaseId, input.organizationId, input.to);
-    if (!updated) throw new ReleaseNotFoundError(input.releaseId);
+    const updated = this.auditChain.recordChange(() => {
+      const shouldPromoteCanary = input.to === 'active'
+        && existing.status === 'canary'
+        && this.repo.promoteCanaryAtomicallyInOrg !== undefined;
+      const canaryPromotion = shouldPromoteCanary
+        ? this.repo.promoteCanaryAtomicallyInOrg!(input.releaseId, input.organizationId)
+        : undefined;
+      if (shouldPromoteCanary && !canaryPromotion) throw new ReleasePromotionConflictError(input.releaseId);
+      const changed = canaryPromotion
+        ? canaryPromotion.activated
+        : this.repo.updateStatusInOrgIfCurrent
+          ? this.repo.updateStatusInOrgIfCurrent(input.releaseId, input.organizationId, existing.status, input.to)
+          : this.repo.updateStatusInOrg(input.releaseId, input.organizationId, input.to);
+      if (!changed) throw new ReleaseNotFoundError(input.releaseId);
 
-    if (canaryPromotion?.retired) {
+      if (canaryPromotion?.retired) {
+        this.repo.appendTransition({
+          id: this.createId(),
+          releaseId: canaryPromotion.retired.id,
+          fromStatus: 'active',
+          toStatus: 'rolled_back',
+          actorId: input.actorId,
+          reason: `retired for canary promotion of ${input.releaseId}`,
+          createdAt: this.now(),
+        });
+      }
+
       this.repo.appendTransition({
         id: this.createId(),
-        releaseId: canaryPromotion.retired.id,
-        fromStatus: 'active',
-        toStatus: 'rolled_back',
+        releaseId: input.releaseId,
+        fromStatus: existing.status,
+        toStatus: input.to,
         actorId: input.actorId,
-        reason: `retired for canary promotion of ${input.releaseId}`,
+        reason: input.reason ?? null,
         createdAt: this.now(),
       });
-    }
-
-    this.repo.appendTransition({
-      id: this.createId(),
-      releaseId: input.releaseId,
-      fromStatus: existing.status,
-      toStatus: input.to,
-      actorId: input.actorId,
-      reason: input.reason ?? null,
-      createdAt: this.now(),
-    });
-    this.auditChain.append({
+      return changed;
+    }, () => ({
       userId: input.actorId,
       action: `release.${input.to}`,
       resource: 'release',
@@ -242,7 +255,8 @@ export class ReleaseService {
       }),
       resourceKind: 'release',
       resourceId: input.releaseId,
-    });
+    }));
+    // Starting a red-team review is not a database write, so it follows the commit.
     if (input.to === 'review') this.onCandidate?.(updated, input.organizationId);
     return updated;
   }

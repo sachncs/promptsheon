@@ -80,6 +80,7 @@ export class RetentionSweeper {
 
   constructor(
     private db: Database.Database,
+    /** Records each sweep; must write to `db` so an entry and its deletions commit together. */
     private appendAudit: AuditAppender,
     private clock: () => Date = () => new Date(),
     private readonly evidence?: EvidenceRepo,
@@ -228,17 +229,18 @@ export class RetentionSweeper {
         if (recordDecisions && swept.length > 0) this.recordSweep(currentOrgId, retentionDays, cutoff, swept);
         out.push(...swept);
       }
+      // The deletions and their audit entry commit together, so a refused entry deleted nothing.
+      if (out.length > 0) {
+        this.appendAudit.append({
+          userId: 'system',
+          action: 'org.retention.swept',
+          resource: 'platform',
+          details: JSON.stringify({ organizationId: orgId ?? null, swept: out }),
+          resourceKind: 'platform',
+          resourceId: 'retention-sweeper',
+        });
+      }
     })();
-    if (out.length > 0) {
-      this.appendAudit.append({
-        userId: 'system',
-        action: 'org.retention.swept',
-        resource: 'platform',
-        details: JSON.stringify({ organizationId: orgId ?? null, swept: out }),
-        resourceKind: 'platform',
-        resourceId: 'retention-sweeper',
-      });
-    }
     return out;
   }
 

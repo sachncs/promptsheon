@@ -361,7 +361,14 @@ describe('red-team and inbox routes', () => {
     });
     registerRedTeamRoutes(app, { service: redTeam, store: repos.redTeam });
     const pausedRuns = { listPaused: () => [], decidePaused: () => { throw new Error('no paused runs here'); } };
-    registerInboxRoutes(app, new InboxService(pausedRuns, { append: (entry) => audited.push(`${entry.action}:${entry.resourceId}`) }, repos.redTeam));
+    registerInboxRoutes(app, new InboxService(pausedRuns, {
+      recordChange: (change, entryOf) => {
+        const result = change();
+        const entry = entryOf(result);
+        if (entry) audited.push(`${entry.action}:${entry.resourceId}`);
+        return result;
+      },
+    }, repos.redTeam));
     await app.ready();
   });
   afterEach(async () => {

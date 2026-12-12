@@ -184,3 +184,18 @@ describe('RetentionSweeper', () => {
     expect(failures.length).toBeGreaterThan(1);
   });
 });
+
+describe('RetentionSweeper under a refused audit write', () => {
+  it('deletes nothing when the entry recording the sweep cannot be written, so a retried sweep is audited', async () => {
+    const { db, evidence } = await seededDb();
+    const refusing = { append: () => { throw new Database.SqliteError('database is locked', 'SQLITE_BUSY'); } };
+    expect(() => new RetentionSweeper(db, refusing, () => NOW, evidence).sweepOnce('org-a')).toThrow('database is locked');
+    expect(remaining(db)).toEqual([1, 1, 1]);
+
+    const audit = new AuditChain(db);
+    expect(new RetentionSweeper(db, audit, () => NOW, evidence).sweepOnce('org-a')).toHaveLength(3);
+    expect(remaining(db)).toEqual([0, 0, 0]);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM audit_entries WHERE action = 'org.retention.swept'").get()).toEqual({ count: 1 });
+    db.close();
+  });
+});

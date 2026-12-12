@@ -157,9 +157,11 @@ Operations:
   request that paid for a model call is never marked `nothingKept`, and every
   PUT and DELETE commits its change with its audit entry, so a retry neither
   pays twice nor answers 404 for a change already made
-  (`busy-atomic-writes.test.ts`). Still open: some POSTs (webhook create,
-  secret rotation) append their audit entry in a second transaction; clients
-  do not retry them, but a refusal there can leave an unaudited change.
+  (`busy-atomic-writes.test.ts`). POSTs that create or change something and
+  audit it commit both together too; the canary auto-rollback alone commits
+  even if its audit write fails, so the brake always holds. Still open: the
+  vault's scheduled purge writes its audit row outside the hash chain, and
+  SCIM PATCH and vault secret writes record no audit entry.
 - After kill -9, another worker takes the job within about one lease (30 s by
   default, renewed every 10 s). A live job is never taken, and one failed
   renewal does not give it up (`execution-lease-heartbeat.test.ts`).
