@@ -70,6 +70,11 @@ export class AutonomyGovernor {
     return this.deps.store.settings(organizationId);
   }
 
+  /** What the platform did on its own in the caps' window: the actions and spend the daily caps count. */
+  usage(organizationId: string): { actions: number; spentUsd: number; windowHours: number } {
+    return { ...this.deps.store.platformActivitySince(organizationId, new Date(this.now().getTime() - CAP_WINDOW_MS)), windowHours: CAP_WINDOW_MS / 3_600_000 };
+  }
+
   /** Whether the platform may take `action` now, expecting to spend `estimatedCostUsd`. */
   permit(organizationId: string, action: AutonomousAction, estimatedCostUsd = 0): AutonomyPermit {
     const settings = this.deps.store.settings(organizationId);

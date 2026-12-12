@@ -1952,6 +1952,10 @@
       "route": "/app/audit/reports"
     },
     {
+      "file": "frontend/src/app/app/autonomy/page.tsx",
+      "route": "/app/autonomy"
+    },
+    {
       "file": "frontend/src/app/app/capabilities/[capabilityId]/datasets/page.tsx",
       "route": "/app/capabilities/:capabilityId/datasets"
     },

@@ -177,11 +177,22 @@ describe('autonomy', () => {
       expect(listed.json().items.map((item: { action: string; actorId: string }) => `${item.action}:${item.actorId}`)).toEqual(['autonomy.halted:u-admin', 'autonomy.configured:u-admin']);
     });
 
+    it("reports what the platform did on its own in the caps' window, never a person's decisions", async () => {
+      allowEvolving();
+      platformAction(0.25);
+      platformAction(0.5);
+      const instance = await appAs('viewer');
+      expect((await instance.inject({ method: 'GET', url: '/api/autonomy' })).json()).toMatchObject({ level: 'propose', usage: { actions: 2, spentUsd: 0.75, windowHours: 24 } });
+      now += 24 * 60 * 60 * 1000 + 1;
+      expect((await instance.inject({ method: 'GET', url: '/api/autonomy' })).json()).toMatchObject({ usage: { actions: 0, spentUsd: 0 } });
+    });
+
     it('shows an organization only its own decisions and settings', async () => {
       allowEvolving();
+      platformAction(0.25);
       const instance = await appAs('viewer', OTHER);
       expect((await instance.inject({ method: 'GET', url: '/api/decisions' })).json()).toEqual({ items: [] });
-      expect((await instance.inject({ method: 'GET', url: '/api/autonomy' })).json()).toMatchObject({ level: 'observe' });
+      expect((await instance.inject({ method: 'GET', url: '/api/autonomy' })).json()).toMatchObject({ level: 'observe', usage: { actions: 0, spentUsd: 0 } });
     });
   });
 

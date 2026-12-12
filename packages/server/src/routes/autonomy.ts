@@ -42,9 +42,9 @@ export function registerAutonomyRoutes(app: FastifyInstance, deps: AutonomyRoute
   app.get('/api/autonomy', async (request, reply) => {
     const context = requireOrgMember(request, reply);
     if (!context) return reply;
-    return reply.send(governor.settings(context.orgId));
+    return reply.send({ ...governor.settings(context.orgId), usage: governor.usage(context.orgId) });
   });
-  registerRouteDoc({ method: 'get', path: '/api/autonomy', summary: 'How far the platform may act on its own for this organization, and its brakes', tags: ['autonomy'] });
+  registerRouteDoc({ method: 'get', path: '/api/autonomy', summary: 'How far the platform may act on its own for this organization, its brakes, and what it did in the last day', tags: ['autonomy'] });
 
   app.put('/api/autonomy', { preHandler: ADMINS }, async (request, reply) => {
     const context = requireOrgMember(request, reply);

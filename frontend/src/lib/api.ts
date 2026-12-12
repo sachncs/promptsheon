@@ -2249,6 +2249,68 @@ export const redTeamApi = {
   },
 };
 
+/** How far an organization lets the platform act on its own, from least to most. */
+export const AUTONOMY_LEVELS = ['observe', 'propose', 'auto-canary', 'auto-promote'] as const;
+/** One of {@link AUTONOMY_LEVELS}. */
+export type AutonomyLevel = typeof AUTONOMY_LEVELS[number];
+
+const AutonomySettingsSchema = z.object({
+  level: z.enum(AUTONOMY_LEVELS),
+  maxActionsPerDay: z.number().int(),
+  maxSpendUsdPerDay: z.number(),
+  halted: z.boolean(),
+  haltReason: z.string().nullable(),
+  consecutiveFailures: z.number().int(),
+  backoffUntil: z.string().nullable(),
+  updatedBy: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+  /** What the platform did on its own in the caps' window; present on reads, not on changes. */
+  usage: z.object({ actions: z.number().int(), spentUsd: z.number(), windowHours: z.number() }).optional(),
+});
+
+/** An organization's autonomy level, daily caps, kill switch, backoff and recent platform usage. */
+export type AutonomySettings = z.infer<typeof AutonomySettingsSchema>;
+
+const DecisionRecordSchema = z.object({
+  id: z.string(),
+  actorKind: z.enum(['person', 'platform']),
+  actorId: z.string(),
+  action: z.string(),
+  subjectKind: z.string(),
+  subjectId: z.string(),
+  reason: z.string(),
+  evidence: z.record(z.string(), z.unknown()),
+  autonomyLevel: z.enum(AUTONOMY_LEVELS).nullable(),
+  costUsd: z.number(),
+  createdAt: z.string(),
+});
+
+/** One decision about an organization's agents, by a person or by the platform on its own. */
+export type DecisionRecord = z.infer<typeof DecisionRecordSchema>;
+
+/** Which decisions to list: about one subject kind or subject, newest first, at most `limit` (the server allows 1–200). */
+export interface DecisionQuery {
+  subjectKind?: string;
+  subjectId?: string;
+  limit?: number;
+}
+
+/** Bounded autonomy: the level, caps and kill switch, and the record of every decision. Changing them is for admins. */
+export const autonomyApi = {
+  settings: async (): Promise<AutonomySettings> =>
+    parseResponse(AutonomySettingsSchema, (await client.get<unknown>('/autonomy')).data, 'autonomy settings'),
+  configure: async (change: { level: AutonomyLevel; maxActionsPerDay: number; maxSpendUsdPerDay: number }): Promise<AutonomySettings> =>
+    parseResponse(AutonomySettingsSchema, (await client.put<unknown>('/autonomy', change)).data, 'autonomy settings'),
+  /** Kill switch: stops every action the platform takes on its own. */
+  halt: async (reason: string): Promise<AutonomySettings> =>
+    parseResponse(AutonomySettingsSchema, (await client.post<unknown>('/autonomy/halt', { reason })).data, 'autonomy settings'),
+  /** Releases the kill switch and clears any backoff. */
+  resume: async (reason: string): Promise<AutonomySettings> =>
+    parseResponse(AutonomySettingsSchema, (await client.post<unknown>('/autonomy/resume', { reason })).data, 'autonomy settings'),
+  decisions: async (query: DecisionQuery = {}): Promise<DecisionRecord[]> =>
+    parseResponse(z.object({ items: z.array(DecisionRecordSchema) }), (await client.get<unknown>('/decisions', { params: query })).data, 'decisions').items,
+};
+
 const ReachSchema = z.object({
   network: z.enum(['none', 'restricted', 'unrestricted']),
   filesystem: z.enum(['none', 'restricted', 'workspace']),
@@ -4062,6 +4124,53 @@ export type IntentGap = z.infer<typeof IntentGapSchema>;
 /** How the user judged one example. */
 export type IntentExampleReview = { decision: 'accept' } | { decision: 'reject' } | { decision: 'correct'; correction: string };
 
+const CheckVerdictSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['criterion', 'non-goal']),
+  statement: z.string(),
+  met: z.boolean(),
+  evidence: z.string(),
+});
+const OutcomeAttemptSchema = z.object({
+  attempt: z.number().int(),
+  executionId: z.string(),
+  runStatus: z.string(),
+  output: z.string(),
+  runCostUsd: z.number(),
+  verifyCostUsd: z.number(),
+  verdicts: z.array(CheckVerdictSchema),
+});
+const IntentOutcomeSchema = z.object({
+  status: z.enum(['delivered', 'incomplete', 'failed']),
+  output: z.string().nullable(),
+  attempts: z.array(OutcomeAttemptSchema),
+  missing: z.array(CheckVerdictSchema),
+  costUsd: z.number(),
+  budgetUsd: z.number(),
+  reason: z.string(),
+  intentId: z.string(),
+  intentSeq: z.number().int(),
+  buildId: z.string(),
+  manifestHash: z.string(),
+});
+
+/** What a verifier decided about one acceptance criterion or non-goal, and the evidence it rests on. */
+export type CheckVerdict = z.infer<typeof CheckVerdictSchema>;
+/** One run of an intent-built agent and its verification. */
+export type OutcomeAttempt = z.infer<typeof OutcomeAttemptSchema>;
+/**
+ * One outcome delivered from an intent's confirmed build. `delivered`: every
+ * check verified met. `incomplete`: budget or attempts ran out, with the
+ * unmet checks in `missing`. `failed`: a run did not complete.
+ */
+export type IntentOutcome = z.infer<typeof IntentOutcomeSchema>;
+
+/**
+ * Longest wait for one outcome: up to three runs of the agent and their
+ * verification happen within one request, so it outlasts a single model call.
+ */
+const OUTCOME_TIMEOUT_MS = 600_000;
+
 function parseIntent<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.infer<S> {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new ApiError('The server returned invalid intent data.', { code: 'INVALID_RESPONSE' });
@@ -4092,6 +4201,13 @@ export const intentApi = {
     parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.get<unknown>(`/intents/${encodeURIComponent(id)}/builds`)).data).items,
   build: async (id: string, target: IntentBuildTarget): Promise<IntentBuildView> =>
     parseIntent(IntentBuildSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/builds`, target)).data),
+  /**
+   * Delivers one outcome from the confirmed build: runs it on `inputs`, verifies
+   * every criterion and non-goal, and revises within the intent's budget.
+   * Aborting `signal` drops the request, and the server cancels the outcome.
+   */
+  deliverOutcome: async (id: string, inputs: Record<string, unknown>, signal: AbortSignal): Promise<IntentOutcome> =>
+    parseIntent(IntentOutcomeSchema, (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/outcomes`, { inputs }, { timeout: OUTCOME_TIMEOUT_MS, signal })).data),
   /** Grants access on `terms`, or denies it. */
   decideGrant: async (id: string, grantId: string, decision: 'granted' | 'denied', terms: GrantTerms): Promise<IntentBuildView[]> =>
     parseIntent(z.object({ items: z.array(IntentBuildSchema) }), (await client.post<unknown>(`/intents/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { decision, ...terms })).data).items,

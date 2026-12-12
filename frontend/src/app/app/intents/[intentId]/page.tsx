@@ -16,6 +16,7 @@ import { IntentExamples } from '@/components/intent/intent-examples';
 import { intentStatusOf } from '@/components/intent/intent-status';
 import { IntentPlan } from '@/components/intent/intent-plan';
 import { IntentBuilds } from '@/components/intent/intent-builds';
+import { IntentOutcomeRunner } from '@/components/intent/intent-outcome';
 
 function describeGap(gap: IntentGap): string {
   switch (gap.kind) {
@@ -173,6 +174,13 @@ export default function IntentPage() {
         <Surface>
           <SurfaceHeader title="Builds" description="Capability versions built from this intent. A build of an older version is out of date and must be rebuilt." />
           <IntentBuilds intentId={intentId} workspaceId={view.workspaceId} confirmedSeq={confirmedSeq} canBuild={planIsCurrent} />
+        </Surface>
+      ) : null}
+
+      {confirmedSeq !== null ? (
+        <Surface>
+          <SurfaceHeader title="Run a task" description="Deliver one outcome from the confirmed build: it is run, every criterion and non-goal is verified, and it is revised until they are met or the budget runs out." />
+          <IntentOutcomeRunner intentId={intentId} confirmedSeq={confirmedSeq} />
         </Surface>
       ) : null}
     </div>
