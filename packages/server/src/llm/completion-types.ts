@@ -11,6 +11,16 @@ export type LlmStopReason =
   | 'pause_turn'
   | 'other';
 
+/**
+ * One turn of a conversation sent to a model. System instructions travel
+ * separately (see `LlmCompleteRequest.system`), so a turn is only ever the
+ * user's or the model's.
+ */
+export interface ChatTurn {
+  readonly role: 'user' | 'assistant';
+  readonly content: string;
+}
+
 /** True when the model finished on its own, so the output is complete and cacheable. */
 export function isNormalStop(reason: LlmStopReason): boolean {
   return reason === 'end_turn' || reason === 'stop_sequence';

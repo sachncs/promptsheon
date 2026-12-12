@@ -1,0 +1,12 @@
+data: {"id":"chatcmpl-fixture0002","object":"chat.completion.chunk","created":1765497600,"model":"fixture-model","system_fingerprint":"fp_fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"","refusal":null},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-fixture0002","object":"chat.completion.chunk","created":1765497600,"model":"fixture-model","system_fingerprint":"fp_fixture","choices":[{"index":0,"delta":{"content":"Protocol "},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-fixture0002","object":"chat.completion.chunk","created":1765497600,"model":"fixture-model","system_fingerprint":"fp_fixture","choices":[{"index":0,"delta":{"content":"fixture."},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"id":"chatcmpl-fixture0002","object":"chat.completion.chunk","created":1765497600,"model":"fixture-model","system_fingerprint":"fp_fixture","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}],"usage":null}
+
+data: {"id":"chatcmpl-fixture0002","object":"chat.completion.chunk","created":1765497600,"model":"fixture-model","system_fingerprint":"fp_fixture","choices":[],"usage":{"prompt_tokens":2000,"completion_tokens":3,"total_tokens":2003,"prompt_tokens_details":{"cached_tokens":1536,"audio_tokens":0},"completion_tokens_details":{"reasoning_tokens":0,"audio_tokens":0,"accepted_prediction_tokens":0,"rejected_prediction_tokens":0}}}
+
+data: [DONE]
+

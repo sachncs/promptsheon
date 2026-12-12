@@ -34,7 +34,7 @@ describe('model routes without an organization', () => {
   it.each([false, true])('answers 401 NO_ORG_CONTEXT on /v1/chat/completions (stream: %s) without calling the gateway', async (stream) => {
     const gateway = untouchedGateway();
     const app = Fastify();
-    registerOpenAiGatewayRoutes(app, { gateway: asGateway(gateway) });
+    registerOpenAiGatewayRoutes(app, { gateway: asGateway(gateway), defaultProvider: () => 'anthropic' });
 
     const response = await app.inject({
       method: 'POST',

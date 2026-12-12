@@ -1,7 +1,7 @@
 import { computeCostUsd } from './pricing.js';
 import { createHash } from 'node:crypto';
 import { DEFAULT_MAX_TOKENS, LlmRouter, type LlmCompleteRequest } from '../llm/router.js';
-import { isNormalStop, type LlmStopReason, type LlmStreamChunk } from './completion-types.js';
+import { isNormalStop, type ChatTurn, type LlmStopReason, type LlmStreamChunk } from './completion-types.js';
 import { ProviderError, countsAgainstCircuit, isRequestFault } from './provider-error.js';
 import { CircuitBreaker } from '../application/execution-resilience.js';
 import { admitModelCall, promptUsageOfCompletion, type PromptTokenUsage, type SpendGate, type SpendHold } from '../hardening/cost-caps.js';
@@ -36,6 +36,10 @@ export interface CacheEntry {
  */
 export interface CacheLookup {
   prompt: string;
+  /** System instructions; part of the key because they change the answer. */
+  system?: string;
+  /** Conversation sent instead of `prompt` as one user turn; part of the key. */
+  turns?: readonly ChatTurn[];
   model: string;
   temperature: number;
   provider: string;
@@ -67,6 +71,9 @@ function cacheKey(input: CacheLookup): string {
   const payload = JSON.stringify({
     model: input.model,
     prompt: input.prompt,
+    // Absent for single-prompt callers, so their keys are unchanged.
+    system: input.system,
+    turns: input.turns,
     temperature: input.temperature,
     maxTokens: input.maxTokens ?? null,
     provider: input.provider,
@@ -627,6 +634,8 @@ export class Gateway {
       temperature: request.temperature,
       provider: target.provider,
       signal: request.signal,
+      ...(request.system === undefined ? {} : { system: request.system }),
+      ...(request.turns === undefined ? {} : { turns: request.turns }),
       ...(request.maxTokens === undefined ? {} : { maxTokens: request.maxTokens }),
       ...(request.baseUrl ? { baseUrl: request.baseUrl } : {}),
       ...(request.apiKey ? { apiKey: request.apiKey } : {}),

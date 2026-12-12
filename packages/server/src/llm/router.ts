@@ -12,6 +12,7 @@ import {
   mapBedrockStopReason,
   mapOpenAiFinishReason,
   rejectsSamplingParameters,
+  type ChatTurn,
   type LlmStopReason,
   type LlmStreamChunk,
 } from './completion-types.js';
@@ -27,7 +28,7 @@ import type { Dispatcher } from 'undici';
 import { pinnedDispatcher, validateOutboundUrl, type OutboundUrlPolicy } from '../security/outbound-url.js';
 import { parseAnthropicStream, parseOpenAiStream } from './streams.js';
 
-export type { LlmStopReason, LlmStreamChunk } from './completion-types.js';
+export type { ChatTurn, LlmStopReason, LlmStreamChunk } from './completion-types.js';
 
 /** Zod schema for a provider probe request; a key is required for every provider except Bedrock. */
 export const LlmProbeRequestSchema = z.object({
@@ -77,7 +78,15 @@ const PROBE_TIMEOUT_MS = 8_000;
  * and optional per-request base URL and key.
  */
 export interface LlmCompleteRequest {
+  /**
+   * The input as one text. Sent as the single user turn unless `turns` is
+   * given; either way it is what token estimates are made from.
+   */
   prompt: string;
+  /** System instructions, sent in the provider's own system slot. */
+  system?: string;
+  /** The conversation to send instead of `prompt` as one user turn. */
+  turns?: readonly ChatTurn[];
   model: string;
   /** Sampling temperature; omitted from the wire request for models that reject it. */
   temperature: number;
@@ -191,6 +200,11 @@ interface WireTarget {
   headers: Record<string, string>;
   /** Set for a request-supplied base URL under an outbound policy. */
   dispatcher?: Dispatcher;
+}
+
+/** The turns a request sends: its conversation, or its prompt as the one user turn. */
+function conversationOf(req: LlmCompleteRequest): readonly ChatTurn[] {
+  return req.turns ?? [{ role: 'user', content: req.prompt }];
 }
 
 /** Custom endpoints that speak the Anthropic Messages protocol are recognised by host name. */
@@ -521,16 +535,23 @@ export class LlmRouter {
 
   private requestBody(req: LlmCompleteRequest, format: WireFormat, stream: boolean): Record<string, unknown> {
     const sampling = rejectsSamplingParameters(req.model) ? {} : { temperature: req.temperature };
-    const messages = [{ role: 'user', content: req.prompt }];
+    const messages = conversationOf(req).map((turn) => ({ role: turn.role, content: turn.content }));
     if (format === 'anthropic') {
-      return { model: req.model, max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS, ...sampling, ...(stream ? { stream: true } : {}), messages };
+      return {
+        model: req.model,
+        max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
+        ...sampling,
+        ...(stream ? { stream: true } : {}),
+        ...(req.system ? { system: req.system } : {}),
+        messages,
+      };
     }
     return {
       model: req.model,
       ...sampling,
       ...(req.maxTokens === undefined ? {} : { max_tokens: req.maxTokens }),
       ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
-      messages,
+      messages: req.system ? [{ role: 'system', content: req.system }, ...messages] : messages,
     };
   }
 
@@ -589,7 +610,8 @@ export class LlmRouter {
       response = await client.send(
         new ConverseCommand({
           modelId: req.model,
-          messages: [{ role: 'user', content: [{ text: req.prompt }] }],
+          messages: conversationOf(req).map((turn) => ({ role: turn.role, content: [{ text: turn.content }] })),
+          ...(req.system ? { system: [{ text: req.system }] } : {}),
           inferenceConfig: {
             maxTokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
             ...(rejectsSamplingParameters(req.model) ? {} : { temperature: req.temperature }),

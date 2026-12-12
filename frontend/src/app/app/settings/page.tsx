@@ -17,6 +17,7 @@ import { getErrorMessage } from '@/lib/errors';
 const KNOWN_KEYS: Array<{ key: string; label: string; description: string; placeholder: string }> = [
   { key: 'llm.provider', label: 'LLM provider', description: 'anthropic, openai, bedrock or custom.', placeholder: 'anthropic' },
   { key: 'llm.model', label: 'LLM model', description: 'Model identifier passed to the provider.', placeholder: 'claude-haiku-5-5' },
+  { key: 'llm.baseUrl', label: 'LLM base URL', description: 'Endpoint of the custom provider: any OpenAI- or Anthropic-compatible API. The provider key is sent to it, so it must pass the outbound URL policy.', placeholder: 'https://llm.example.com/v1' },
   { key: 'audit.retentionDays', label: 'Audit retention (days)', description: 'How long to keep audit rows. The chain itself is never swept.', placeholder: '365' },
   { key: 'release.canaryDefaultPercent', label: 'Canary default (%)', description: 'Initial traffic split for new canary releases.', placeholder: '5' },
   { key: 'release.canaryMaxPercent', label: 'Canary cap (%)', description: 'Maximum canary percent before activation is required.', placeholder: '50' },
@@ -71,7 +72,7 @@ export default function SettingsPage() {
         <SurfaceHeader
           className="px-5 pt-5"
           title="Configuration"
-          description="Each setting flows through the same Zod-validated API; changes take effect on the next request."
+          description="Each setting flows through the same Zod-validated API; changes, the LLM provider, model and base URL included, take effect on the next request."
         />
         <div className="divide-y divide-border-subtle">
           {known.map((k) => {
@@ -99,6 +100,7 @@ export default function SettingsPage() {
                       });
                     }}
                     placeholder={k.placeholder}
+                    aria-label={k.label}
                     className="font-mono text-sm"
                   />
                   <p className="mt-1 text-xs text-text-muted">{k.description}</p>

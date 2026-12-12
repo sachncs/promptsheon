@@ -1,303 +1,287 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { withPromptsheon, type VercelLanguageModel } from '../src/integrations/vercel-ai-sdk.js';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { withPromptsheon, type VercelLanguageModel, type VercelStreamPart } from '../src/integrations/vercel-ai-sdk.js';
 import { PromptsheonLLM } from '../src/integrations/llamaindex.js';
 import { PromptsheonGenerator } from '../src/integrations/haystack.js';
+import { PromptsheonGatewayError } from '../src/integrations/internal/gateway-client.js';
 
 /**
- * Tiny in-process server that records every request the adapter
- * sends and returns a canned OpenAI-shaped response. Stands in
- * for a real promptsheon gateway so the adapters' wire format is
- * testable without spinning up the Fastify stack.
+ * Gateway responses recorded from the server's real /v1/chat/completions
+ * route (Claude replayed); packages/server/test/sdk-gateway-fixtures.test.ts
+ * proves they still match what the route answers.
  */
-async function startGateway(handler: (req: { body: unknown; auth?: string }) => unknown): Promise<{
-  url: string;
-  close: () => Promise<void>;
-  requests: Array<{ body: unknown; auth?: string }>;
-}> {
-  const http = await import('node:http');
-  const requests: Array<{ body: unknown; auth?: string }> = [];
-  const srv = http.createServer((req, res) => {
-    let chunks = '';
-    req.on('data', (c) => (chunks += c.toString('utf8')));
+const FIXTURES = new URL('./fixtures/gateway/', import.meta.url);
+
+function fixture(name: string): string {
+  return readFileSync(new URL(name, FIXTURES), 'utf8');
+}
+
+/** How the local gateway answers the next request. */
+interface Answer {
+  fixture: string;
+  status?: number;
+  /** Send only the first `bytes` of the fixture, as a connection cut short would. */
+  bytes?: number;
+}
+
+interface RecordedRequest {
+  path: string;
+  body: Record<string, unknown>;
+  auth: string | undefined;
+  headers: Record<string, string | string[] | undefined>;
+}
+
+/**
+ * A local HTTP endpoint that records every request the adapters send and
+ * answers with a recorded gateway response, so the adapters' wire format and
+ * parsing are tested without the Fastify stack or any model.
+ */
+async function startGateway(): Promise<{ url: string; requests: RecordedRequest[]; answer: (answer: Answer) => void; close: () => Promise<void> }> {
+  const requests: RecordedRequest[] = [];
+  const answers: Answer[] = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (piece: Buffer) => { raw += piece.toString('utf8'); });
     req.on('end', () => {
-      const body = chunks ? JSON.parse(chunks) : null;
-      requests.push({ body, auth: req.headers['authorization'] as string | undefined });
-      const responseBody = handler({ body, auth: req.headers['authorization'] as string | undefined });
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(responseBody));
+      requests.push({ path: req.url ?? '', body: raw ? JSON.parse(raw) as Record<string, unknown> : {}, auth: req.headers['authorization'], headers: req.headers });
+      const answer = answers.shift() ?? { fixture: 'chat-completion.json' };
+      const body = fixture(answer.fixture);
+      res.writeHead(answer.status ?? 200, { 'content-type': answer.fixture.endsWith('.sse') ? 'text/event-stream' : 'application/json' });
+      res.end(answer.bytes === undefined ? body : body.slice(0, answer.bytes));
     });
   });
-  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
-  const address = srv.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,
     requests,
-    close: () =>
-      new Promise<void>((resolve, reject) =>
-        srv.close((err) => (err ? reject(err) : resolve())),
-      ),
+    answer: (answer) => { answers.push(answer); },
+    close: () => new Promise<void>((resolve, reject) => {
+      server.closeAllConnections();
+      server.close((err) => (err ? reject(err) : resolve()));
+    }),
   };
 }
 
+let gw: Awaited<ReturnType<typeof startGateway>>;
+
+beforeEach(async () => { gw = await startGateway(); });
+afterEach(async () => { await gw.close(); });
+
+const MODEL = 'claude-haiku-5-5';
+
+function innerModel(provider = 'anthropic.messages', modelId = MODEL): VercelLanguageModel {
+  return {
+    specificationVersion: 'v1',
+    provider,
+    modelId,
+    async doGenerate() { throw new Error('the inner model must not be called'); },
+    async doStream() { throw new Error('the inner model must not be called'); },
+  };
+}
+
+async function readParts(stream: ReadableStream<VercelStreamPart>): Promise<VercelStreamPart[]> {
+  const parts: VercelStreamPart[] = [];
+  const reader = stream.getReader();
+  for (let next = await reader.read(); !next.done; next = await reader.read()) parts.push(next.value);
+  return parts;
+}
+
+async function drain<T>(source: AsyncIterable<T>): Promise<T[]> {
+  const items: T[] = [];
+  for await (const item of source) items.push(item);
+  return items;
+}
+
 describe('Vercel AI SDK adapter', () => {
-  let gw: Awaited<ReturnType<typeof startGateway>>;
+  it('sends doGenerate to the gateway and reads the recorded completion', async () => {
+    const wrapped = withPromptsheon(innerModel(), { gatewayUrl: `${gw.url}/`, apiKey: 'tk', headers: { 'x-trace-id': 't-1' } });
 
-  beforeEach(async () => {
-    gw = await startGateway(() => ({
-      id: 'chatcmpl-1',
-      model: 'gpt-4',
-      created: 1_700_000_000,
-      choices: [{ message: { role: 'assistant', content: 'hello back' }, finish_reason: 'stop' }],
-      usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
-    }));
-  });
+    const result = await wrapped.doGenerate({ inputFormat: 'prompt', prompt: 'hi', maxTokens: 1024 });
 
-  afterEach(async () => {
-    await gw.close();
-  });
-
-  it('wraps a model and forwards doGenerate to the gateway', async () => {
-    const inner: VercelLanguageModel = {
-      specificationVersion: 'v1',
-      provider: 'openai',
-      modelId: 'gpt-4',
-      async doGenerate() {
-        throw new Error('should not be called');
-      },
-      async doStream() {
-        throw new Error('should not be called');
-      },
-    };
-    const wrapped = withPromptsheon(inner, { gatewayUrl: gw.url, apiKey: 'tk' });
-    const result = await wrapped.doGenerate({
-      inputFormat: 'prompt',
-      prompt: 'hi',
+    expect(result).toMatchObject({
+      text: 'ready',
+      finishReason: 'stop',
+      usage: { promptTokens: 18, completionTokens: 4, totalTokens: 22 },
+      response: { id: 'chatcmpl-recorded', modelId: MODEL, timestamp: new Date(1765497600 * 1000) },
     });
-    expect(result.text).toBe('hello back');
-    expect(result.finishReason).toBe('stop');
-    expect(result.usage.totalTokens).toBe(6);
-    expect(gw.requests[0]!.auth).toBe('Bearer tk');
-    const body = gw.requests[0]!.body as { model: string; messages: unknown[] };
-    expect(body.model).toBe('gpt-4');
-    expect(body.messages).toEqual([{ role: 'user', content: 'hi' }]);
+    expect(gw.requests[0]).toMatchObject({ path: '/v1/chat/completions', auth: 'Bearer tk' });
+    expect(gw.requests[0]?.headers['x-trace-id']).toBe('t-1');
+    expect(gw.requests[0]?.body).toEqual({ model: MODEL, provider: 'anthropic', messages: [{ role: 'user', content: 'hi' }], max_tokens: 1024, stream: false });
   });
 
-  it('passes through provider + modelId overrides', async () => {
-    const inner: VercelLanguageModel = {
-      specificationVersion: 'v1',
-      provider: 'openai',
-      modelId: 'gpt-4',
-      async doGenerate() {
-        throw new Error('unused');
-      },
-      async doStream() {
-        throw new Error('unused');
-      },
-    };
-    const wrapped = withPromptsheon(inner, {
-      gatewayUrl: gw.url,
-      apiKey: 'tk',
-      provider: 'promptsheon',
-      modelId: 'gpt-4-turbo',
-    });
+  it('streams the recorded completion as text deltas and one finish part with usage', async () => {
+    gw.answer({ fixture: 'chat-completion-stream.sse' });
+    const wrapped = withPromptsheon(innerModel(), { gatewayUrl: gw.url, apiKey: 'tk' });
+
+    const result = await wrapped.doStream({ inputFormat: 'prompt', prompt: 'ping' });
+    const parts = await readParts(result.stream);
+
+    expect(parts).toEqual([
+      { type: 'text-delta', textDelta: 'ready' },
+      { type: 'finish', finishReason: 'stop', usage: { promptTokens: 18, completionTokens: 4, totalTokens: 22 } },
+    ]);
+    expect(gw.requests[0]?.body).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+  });
+
+  it('turns a stream that fails after it started into an error part', async () => {
+    gw.answer({ fixture: 'chat-completion-stream-error.sse' });
+    const wrapped = withPromptsheon(innerModel(), { gatewayUrl: gw.url, apiKey: 'tk' });
+
+    const parts = await readParts((await wrapped.doStream({ inputFormat: 'prompt', prompt: 'ping' })).stream);
+
+    expect(parts[0]).toEqual({ type: 'text-delta', textDelta: 'rea' });
+    expect(parts[1]?.type).toBe('error');
+    expect(parts[1]?.error).toMatchObject({ name: 'PromptsheonGatewayError', status: 200, code: 'PROVIDER_ERROR', type: 'api_error' });
+    expect(parts).toHaveLength(2);
+  });
+
+  it('reports a stream cut off before [DONE] as an error, not a finish', async () => {
+    const recorded = fixture('chat-completion-stream.sse');
+    gw.answer({ fixture: 'chat-completion-stream.sse', bytes: recorded.indexOf('data: [DONE]') });
+    const wrapped = withPromptsheon(innerModel(), { gatewayUrl: gw.url, apiKey: 'tk' });
+
+    const parts = await readParts((await wrapped.doStream({ inputFormat: 'prompt', prompt: 'ping' })).stream);
+
+    expect(parts.at(-1)).toMatchObject({ type: 'error', error: { code: 'STREAM_TRUNCATED' } });
+    expect(parts.some((part) => part.type === 'finish')).toBe(false);
+  });
+
+  it('rejects doGenerate with the gateway error when the gateway refuses the call', async () => {
+    gw.answer({ fixture: 'error-cost-cap.json', status: 402 });
+    const wrapped = withPromptsheon(innerModel(), { gatewayUrl: gw.url, apiKey: 'tk' });
+
+    const error = await wrapped.doGenerate({ inputFormat: 'prompt', prompt: 'hi' }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(PromptsheonGatewayError);
+    expect(error).toMatchObject({ status: 402, code: 'COST_CAP_EXCEEDED', type: 'insufficient_quota' });
+  });
+
+  it('passes through provider + modelId overrides', () => {
+    const wrapped = withPromptsheon(innerModel('openai', 'gpt-4'), { gatewayUrl: gw.url, apiKey: 'tk', provider: 'promptsheon', modelId: MODEL });
     expect(wrapped.provider).toBe('promptsheon');
-    expect(wrapped.modelId).toBe('gpt-4-turbo');
+    expect(wrapped.modelId).toBe(MODEL);
   });
 
-  it('normalizes framework provider identifiers before sending them to the gateway', async () => {
-    const inner: VercelLanguageModel = {
-      specificationVersion: 'v1',
-      provider: 'openai.chat',
-      modelId: 'gpt-4',
-      async doGenerate() { throw new Error('unused'); },
-      async doStream() { throw new Error('unused'); },
-    };
-    const wrapped = withPromptsheon(inner, { gatewayUrl: gw.url, apiKey: 'tk', provider: 'openai.chat' });
+  it.each([
+    ['openai.chat', 'openai'],
+    ['anthropic.messages', 'anthropic'],
+    ['promptsheon', undefined],
+    ['simulated', undefined],
+  ])('sends framework provider %s to the gateway as %s', async (provider, expected) => {
+    const wrapped = withPromptsheon(innerModel(provider), { gatewayUrl: gw.url, apiKey: 'tk' });
     await wrapped.doGenerate({ inputFormat: 'prompt', prompt: 'hello' });
-    expect((gw.requests[0]!.body as { provider?: string }).provider).toBe('openai');
+    expect(gw.requests[0]?.body['provider']).toBe(expected);
   });
 
-  it('omits provider overrides the gateway does not understand', async () => {
-    const inner: VercelLanguageModel = {
-      specificationVersion: 'v1',
-      provider: 'promptsheon',
-      modelId: 'gpt-4',
-      async doGenerate() { throw new Error('unused'); },
-      async doStream() { throw new Error('unused'); },
-    };
-    const wrapped = withPromptsheon(inner, { gatewayUrl: gw.url, apiKey: 'tk', provider: 'promptsheon' });
-    await wrapped.doGenerate({ inputFormat: 'prompt', prompt: 'hello' });
-    expect((gw.requests[0]!.body as { provider?: string }).provider).toBeUndefined();
-  });
-
-  it('omits the retired simulated provider, which the gateway refuses', async () => {
-    const inner: VercelLanguageModel = {
-      specificationVersion: 'v1',
-      provider: 'simulated',
-      modelId: 'promptsheon-simulator',
-      async doGenerate() { throw new Error('unused'); },
-      async doStream() { throw new Error('unused'); },
-    };
-    const wrapped = withPromptsheon(inner, { gatewayUrl: gw.url, apiKey: 'tk', provider: 'simulated' });
-    await wrapped.doGenerate({ inputFormat: 'prompt', prompt: 'hello' });
-    expect((gw.requests[0]!.body as { provider?: string }).provider).toBeUndefined();
-  });
-
-  it('infers the canonical provider from the wrapped model', async () => {
-    const inner: VercelLanguageModel = {
-      specificationVersion: 'v1',
-      provider: 'anthropic.messages',
-      modelId: 'claude-sonnet',
-      async doGenerate() { throw new Error('unused'); },
-      async doStream() { throw new Error('unused'); },
-    };
-    const wrapped = withPromptsheon(inner, { gatewayUrl: gw.url, apiKey: 'tk' });
-    await wrapped.doGenerate({ inputFormat: 'prompt', prompt: 'hello' });
-    expect((gw.requests[0]!.body as { provider?: string }).provider).toBe('anthropic');
-  });
-
-  it('maps messages to OpenAI shape when inputFormat is messages', async () => {
-    const inner: VercelLanguageModel = {
-      specificationVersion: 'v1',
-      provider: 'openai',
-      modelId: 'gpt-4',
-      async doGenerate() {
-        throw new Error('unused');
-      },
-      async doStream() {
-        throw new Error('unused');
-      },
-    };
-    const wrapped = withPromptsheon(inner, { gatewayUrl: gw.url, apiKey: 'tk' });
+  it('maps messages to the OpenAI shape and refuses tool messages', async () => {
+    const wrapped = withPromptsheon(innerModel(), { gatewayUrl: gw.url, apiKey: 'tk' });
     await wrapped.doGenerate({
       inputFormat: 'messages',
-      messages: [
-        { role: 'system', content: 'be terse' },
-        { role: 'user', content: 'go' },
-      ],
+      messages: [{ role: 'system', content: 'be terse' }, { role: 'user', content: [{ type: 'text', text: 'go' }] }],
     });
-    const body = gw.requests[0]!.body as { messages: Array<{ role: string; content: string }> };
-    expect(body.messages).toEqual([
+    expect(gw.requests[0]?.body['messages']).toEqual([
       { role: 'system', content: 'be terse' },
-      { role: 'user', content: 'go' },
+      { role: 'user', content: [{ type: 'text', text: 'go' }] },
     ]);
-  });
 
-  it('doStream requests stream=true on the gateway', async () => {
-    const inner: VercelLanguageModel = {
-      specificationVersion: 'v1',
-      provider: 'openai',
-      modelId: 'gpt-4',
-      async doGenerate() {
-        throw new Error('unused');
-      },
-      async doStream() {
-        throw new Error('unused');
-      },
-    };
-    const wrapped = withPromptsheon(inner, { gatewayUrl: gw.url, apiKey: 'tk' });
-    const stream = await wrapped.doStream({
-      inputFormat: 'prompt',
-      prompt: 'ping',
-    });
-    // The body must request stream=true even though our test
-    // gateway doesn't actually stream — that contract is between
-    // the adapter and the gateway.
-    const body = stream.rawCall.rawPrompt as { stream: boolean };
-    expect(body.stream).toBe(true);
+    await expect(wrapped.doGenerate({ inputFormat: 'messages', messages: [{ role: 'tool', content: 'x' }] })).rejects.toThrow('no tools');
+    expect(gw.requests).toHaveLength(1);
   });
 });
 
 describe('LlamaIndex adapter', () => {
-  let gw: Awaited<ReturnType<typeof startGateway>>;
+  it('complete() sends the prompt and reads the recorded completion', async () => {
+    const llm = new PromptsheonLLM({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL });
 
-  beforeEach(async () => {
-    gw = await startGateway(() => ({
-      choices: [{ message: { role: 'assistant', content: 'idx reply' }, finish_reason: 'stop' }],
-    }));
-  });
-  afterEach(async () => {
-    await gw.close();
-  });
+    const response = await llm.complete({ prompt: 'summarize this' });
 
-  it('exposes a complete() that hits the gateway', async () => {
-    const llm = new PromptsheonLLM({ gatewayUrl: gw.url, apiKey: 'k', model: 'gpt-4' });
-    const r = await llm.complete({ prompt: 'summarize this' });
-    expect(r.text).toBe('idx reply');
-    expect(r.message).toEqual({ role: 'assistant', content: 'idx reply' });
-    const body = gw.requests[0]!.body as { model: string; messages: Array<{ role: string; content: string }> };
-    expect(body.model).toBe('gpt-4');
-    expect(body.messages).toEqual([{ role: 'user', content: 'summarize this' }]);
+    expect(response.text).toBe('ready');
+    expect(response.message).toEqual({ role: 'assistant', content: 'ready' });
+    expect(gw.requests[0]).toMatchObject({ auth: 'Bearer k' });
+    expect(gw.requests[0]?.body).toMatchObject({ model: MODEL, messages: [{ role: 'user', content: 'summarize this' }], stream: false });
   });
 
-  it('chat() forwards the message list as-is', async () => {
-    const llm = new PromptsheonLLM({ gatewayUrl: gw.url, apiKey: 'k', model: 'gpt-4' });
-    await llm.chat({
-      messages: [
-        { role: 'system', content: 'sys' },
-        { role: 'user', content: 'usr' },
-      ],
-    });
-    const body = gw.requests[0]!.body as { messages: Array<{ role: string; content: string }> };
-    expect(body.messages).toEqual([
-      { role: 'system', content: 'sys' },
-      { role: 'user', content: 'usr' },
-    ]);
-  });
+  it('chat() forwards the message list and threads temperature + maxTokens', async () => {
+    const llm = new PromptsheonLLM({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL, temperature: 0.3, maxTokens: 256 });
 
-  it('threads the configured temperature + maxTokens', async () => {
-    const llm = new PromptsheonLLM({
-      gatewayUrl: gw.url,
-      apiKey: 'k',
-      model: 'gpt-4',
+    await llm.chat({ messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'usr' }] });
+
+    expect(gw.requests[0]?.body).toMatchObject({
+      messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'usr' }],
       temperature: 0.3,
-      maxTokens: 256,
+      max_tokens: 256,
     });
-    await llm.complete({ prompt: 'x' });
-    const body = gw.requests[0]!.body as { temperature: number; max_tokens: number };
-    expect(body.temperature).toBe(0.3);
-    expect(body.max_tokens).toBe(256);
+  });
+
+  it('complete({ stream: true }) yields the recorded deltas', async () => {
+    gw.answer({ fixture: 'chat-completion-stream.sse' });
+    const llm = new PromptsheonLLM({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL });
+
+    const parts = await drain(await llm.complete({ prompt: 'x', stream: true }));
+
+    expect(parts.map((part) => part.text)).toEqual(['ready']);
+    expect(gw.requests[0]?.body).toMatchObject({ stream: true });
+  });
+
+  it('chat({ stream: true }) yields deltas and raises a mid-stream failure', async () => {
+    gw.answer({ fixture: 'chat-completion-stream-error.sse' });
+    const llm = new PromptsheonLLM({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL });
+    const deltas: string[] = [];
+
+    const error = await (async () => {
+      for await (const chunk of await llm.chat({ messages: [{ role: 'user', content: 'x' }], stream: true })) deltas.push(chunk.delta);
+    })().catch((caught: unknown) => caught);
+
+    expect(deltas).toEqual(['rea']);
+    expect(error).toMatchObject({ name: 'PromptsheonGatewayError', code: 'PROVIDER_ERROR' });
+  });
+
+  it('raises the gateway error when the gateway refuses the call', async () => {
+    gw.answer({ fixture: 'error-cost-cap.json', status: 402 });
+    const llm = new PromptsheonLLM({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL });
+    await expect(llm.complete({ prompt: 'x' })).rejects.toMatchObject({ status: 402, code: 'COST_CAP_EXCEEDED' });
+  });
+
+  it('refuses tool messages instead of dropping them', async () => {
+    const llm = new PromptsheonLLM({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL });
+    await expect(llm.chat({ messages: [{ role: 'tool', content: 'x' }] })).rejects.toThrow('no tools');
+    expect(gw.requests).toHaveLength(0);
   });
 });
 
 describe('Haystack adapter', () => {
-  let gw: Awaited<ReturnType<typeof startGateway>>;
+  it('run() returns a Haystack-shaped answer from the recorded completion', async () => {
+    const generator = new PromptsheonGenerator({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL, systemPrompt: 'be brief', maxTokens: 1024 });
 
-  beforeEach(async () => {
-    gw = await startGateway(() => ({
-      choices: [{ message: { role: 'assistant', content: 'hay reply' }, finish_reason: 'stop' }],
-      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
-    }));
-  });
-  afterEach(async () => {
-    await gw.close();
-  });
+    const result = await generator.run({ prompt: 'hi' });
 
-  it('run() returns a Haystack-shaped answer', async () => {
-    const g = new PromptsheonGenerator({
-      gatewayUrl: gw.url,
-      apiKey: 'k',
-      model: 'gpt-4',
-      systemPrompt: 'be brief',
+    expect(result.replies).toEqual([{ text: 'ready', meta: { model: MODEL, finish_reason: 'stop' } }]);
+    expect(result.meta).toEqual({ model: MODEL, usage: { prompt_tokens: 18, completion_tokens: 4, total_tokens: 22 } });
+    expect(gw.requests[0]?.body).toMatchObject({
+      messages: [{ role: 'system', content: 'be brief' }, { role: 'user', content: 'hi' }],
+      max_tokens: 1024,
     });
-    const r = await g.run({ prompt: 'hi' });
-    expect(r.replies).toHaveLength(1);
-    expect(r.replies[0]!.text).toBe('hay reply');
-    expect(r.meta.usage).toEqual({ prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 });
-    const body = gw.requests[0]!.body as { messages: Array<{ role: string; content: string }> };
-    expect(body.messages).toEqual([
-      { role: 'system', content: 'be brief' },
-      { role: 'user', content: 'hi' },
-    ]);
   });
 
-  it('stream() yields word-level chunks', async () => {
-    const g = new PromptsheonGenerator({ gatewayUrl: gw.url, apiKey: 'k', model: 'gpt-4' });
-    const chunks: string[] = [];
-    for await (const c of g.stream({ prompt: 'x' })) chunks.push(c.content);
-    // 'hay reply' splits into ['hay', ' ', 'reply']
-    expect(chunks).toContain('hay');
-    expect(chunks).toContain('reply');
+  it('stream() yields the gateway deltas, then the finish reason and usage', async () => {
+    gw.answer({ fixture: 'chat-completion-stream.sse' });
+    const generator = new PromptsheonGenerator({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL });
+
+    const chunks = await drain(generator.stream({ prompt: 'x' }));
+
+    expect(chunks).toEqual([
+      { content: 'ready', meta: { model: MODEL } },
+      { content: '', meta: { model: MODEL, finish_reason: 'stop', usage: { prompt_tokens: 18, completion_tokens: 4, total_tokens: 22 } } },
+    ]);
+    expect(gw.requests[0]?.body).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+  });
+
+  it('stream() raises a refusal before any chunk', async () => {
+    gw.answer({ fixture: 'error-cost-cap.json', status: 402 });
+    const generator = new PromptsheonGenerator({ gatewayUrl: gw.url, apiKey: 'k', model: MODEL });
+    await expect(drain(generator.stream({ prompt: 'x' }))).rejects.toMatchObject({ code: 'COST_CAP_EXCEEDED' });
   });
 });

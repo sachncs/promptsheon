@@ -8,6 +8,9 @@
  * the inner model and intercepts `doGenerate` / `doStream` to
  * rewrite the request to the gateway URL.
  *
+ * Streams end with one `finish` part carrying the finish reason and
+ * usage the gateway reported; a failure becomes an `error` part.
+ *
  * The Vercel AI SDK types are declared structurally here rather
  * than imported from `ai` so the SDK package stays
  * framework-optional. Consumers install `@ai-sdk/provider` as
@@ -15,10 +18,10 @@
  * must satisfy the structural shape below.
  *
  * Usage:
- *   import { openai } from '@ai-sdk/openai';
+ *   import { anthropic } from '@ai-sdk/anthropic';
  *   import { withPromptsheon } from '@promptsheon/sdk/integrations/vercel-ai-sdk';
  *
- *   const base = openai('gpt-4');
+ *   const base = anthropic('claude-haiku-5-5');
  *   const model = withPromptsheon(base, {
  *     gatewayUrl: 'https://promptsheon.example.com',
  *     apiKey: process.env.PROMPTSHEON_API_KEY!,
@@ -27,6 +30,17 @@
  */
 
 import type { LlmProvider } from '@promptsheon/shared';
+import {
+  createChatCompletion,
+  streamChatCompletion,
+  type GatewayChatMessage,
+  type GatewayChatRequest,
+  type GatewayConnection,
+  type GatewayStreamEvent,
+  type GatewayUsage,
+} from './internal/gateway-client.js';
+
+export { PromptsheonGatewayError } from './internal/gateway-client.js';
 
 export interface PromptsheonVercelOptions {
   /** Base URL of the promptsheon server (e.g. https://promptsheon.example.com). */
@@ -71,6 +85,8 @@ export interface VercelGenerateOptions {
   stopSequences?: string[];
   tools?: unknown;
   toolChoice?: unknown;
+  /** Cancels the gateway call. */
+  abortSignal?: AbortSignal | undefined;
 }
 
 /** Generation result in the Vercel AI SDK's shape. */
@@ -113,91 +129,92 @@ export interface VercelLanguageModel {
   doStream(options: VercelGenerateOptions): Promise<VercelStreamResult>;
 }
 
+/** Vercel AI SDK v1 finish reasons. */
+type VercelFinishReason = 'stop' | 'length' | 'content-filter' | 'tool-calls' | 'error' | 'other' | 'unknown';
+
+/** Maps an OpenAI `finish_reason` onto the Vercel AI SDK vocabulary. */
+function vercelFinishReason(finishReason: string | undefined): VercelFinishReason {
+  switch (finishReason) {
+    case 'stop':
+      return 'stop';
+    case 'length':
+      return 'length';
+    case 'content_filter':
+      return 'content-filter';
+    case 'tool_calls':
+      return 'tool-calls';
+    case undefined:
+      return 'unknown';
+    default:
+      return 'other';
+  }
+}
+
+function vercelUsage(usage: GatewayUsage | undefined): VercelGenerateResult['usage'] {
+  return {
+    promptTokens: usage?.prompt_tokens ?? 0,
+    completionTokens: usage?.completion_tokens ?? 0,
+    totalTokens: usage?.total_tokens ?? 0,
+  };
+}
+
 /**
  * Wrap a Vercel AI SDK model so its calls flow through promptsheon's
  * OpenAI-compatible gateway. The wrapper preserves the inner
  * model's metadata (provider, modelId) so downstream code that
- * introspects the model still works.
+ * introspects the model still works. Gateway failures reject
+ * `doGenerate`; in `doStream` they arrive as an `error` part.
  */
 export function withPromptsheon(
   inner: VercelLanguageModel,
   opts: PromptsheonVercelOptions,
 ): VercelLanguageModel {
+  const connection: GatewayConnection = { gatewayUrl: opts.gatewayUrl, apiKey: opts.apiKey, headers: opts.headers };
   return {
     specificationVersion: 'v1',
     provider: opts.provider ?? inner.provider,
     modelId: opts.modelId ?? inner.modelId,
     defaultObjectGenerationMode: inner.defaultObjectGenerationMode,
     async doGenerate(options): Promise<VercelGenerateResult> {
-      const body = toOpenAiBody(inner, opts, options);
-      const res = await fetch(`${opts.gatewayUrl.replace(/\/$/, '')}/v1/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${opts.apiKey}`,
-          ...(opts.headers ?? {}),
-        },
-        body: JSON.stringify(body),
-      });
-      const json = (await res.json().catch(() => ({}))) as OpenAiResponse;
-      if (!res.ok) {
-        throw new Error(`promptsheon gateway ${res.status}: ${JSON.stringify(json)}`);
-      }
-      const choice = json.choices?.[0];
+      const body = toGatewayRequest(inner, opts, options);
+      const completion = await createChatCompletion(connection, body, options.abortSignal);
       return {
-        text: choice?.message?.content ?? '',
-        finishReason: choice?.finish_reason ?? 'stop',
-        usage: {
-          promptTokens: json.usage?.prompt_tokens ?? 0,
-          completionTokens: json.usage?.completion_tokens ?? 0,
-          totalTokens: json.usage?.total_tokens ?? 0,
-        },
+        text: completion.text,
+        finishReason: vercelFinishReason(completion.finishReason),
+        usage: vercelUsage(completion.usage),
         rawCall: { rawPrompt: body, rawSettings: {} },
         response: {
-          id: json.id ?? '',
-          modelId: json.model ?? '',
-          timestamp: json.created ? new Date(json.created * 1000) : new Date(),
+          id: completion.id,
+          modelId: completion.model,
+          timestamp: new Date(completion.created * 1000),
         },
       };
     },
     async doStream(options): Promise<VercelStreamResult> {
-      const body = { ...toOpenAiBody(inner, opts, options), stream: true };
-      const res = await fetch(`${opts.gatewayUrl.replace(/\/$/, '')}/v1/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${opts.apiKey}`,
-          ...(opts.headers ?? {}),
-        },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok || !res.body) {
-        throw new Error(`promptsheon gateway stream ${res.status}`);
-      }
+      const body = toGatewayRequest(inner, opts, options);
+      const events = streamChatCompletion(connection, body, options.abortSignal);
       return {
-        stream: parseOpenAiSseStream(res.body),
-        rawCall: { rawPrompt: body, rawSettings: {} },
+        stream: streamParts(events),
+        rawCall: { rawPrompt: { ...body, stream: true }, rawSettings: {} },
       };
     },
   };
 }
 
-function toOpenAiBody(
+function toGatewayRequest(
   inner: VercelLanguageModel,
   opts: PromptsheonVercelOptions,
   options: VercelGenerateOptions,
-): Record<string, unknown> {
-  const messages = options.messages
-    ? options.messages.map((m) => ({ role: m.role, content: m.content }))
+): GatewayChatRequest {
+  const messages: GatewayChatMessage[] = options.messages
+    ? options.messages.map(toGatewayMessage)
     : options.prompt !== undefined
-      ? [{ role: 'user' as const, content: options.prompt }]
+      ? [{ role: 'user', content: options.prompt }]
       : [];
+  const provider = normalizeGatewayProvider(opts.provider) ?? normalizeGatewayProvider(inner.provider);
   return {
     model: opts.modelId ?? inner.modelId,
-    ...(() => {
-      const provider = normalizeGatewayProvider(opts.provider) ?? normalizeGatewayProvider(inner.provider);
-      return provider ? { provider } : {};
-    })(),
+    ...(provider ? { provider } : {}),
     messages,
     max_tokens: options.maxTokens,
     temperature: options.temperature,
@@ -205,80 +222,54 @@ function toOpenAiBody(
     frequency_penalty: options.frequencyPenalty,
     presence_penalty: options.presencePenalty,
     stop: options.stopSequences,
-    stream: false,
   };
 }
 
-interface OpenAiChoice {
-  message?: { role: string; content: string };
-  finish_reason?: string;
-  index?: number;
+/**
+ * The gateway message for a Vercel message. Tool messages are refused rather
+ * than dropped: the gateway offers no tools, so the conversation could not be
+ * sent as written.
+ */
+function toGatewayMessage(message: VercelMessage): GatewayChatMessage {
+  if (message.role === 'tool') throw new Error('the promptsheon gateway offers no tools, so tool messages cannot be sent');
+  return {
+    role: message.role,
+    content: typeof message.content === 'string'
+      ? message.content
+      : message.content.map((part) => ({ type: 'text' as const, text: part.text ?? '' })),
+  };
 }
 
-interface OpenAiUsage {
-  prompt_tokens: number;
-  completion_tokens: number;
-  total_tokens: number;
-}
-
-interface OpenAiResponse {
-  id?: string;
-  model?: string;
-  created?: number;
-  choices?: OpenAiChoice[];
-  usage?: OpenAiUsage;
-}
-
-function parseOpenAiSseStream(body: ReadableStream<Uint8Array>): ReadableStream<VercelStreamPart> {
-  const decoder = new TextDecoder();
-  let buffer = '';
+/** Adapts gateway stream events to Vercel stream parts: text deltas, one finish part with usage, or an error part. */
+function streamParts(events: AsyncGenerator<GatewayStreamEvent>): ReadableStream<VercelStreamPart> {
+  let finishReason: string | undefined;
+  let usage: GatewayUsage | undefined;
   return new ReadableStream<VercelStreamPart>({
+    // Reads events until one becomes a part: a pull that enqueues nothing is not called again.
     async pull(controller) {
-      const reader = body.getReader();
-      // Single-shot drain: in practice the AI SDK iterates the stream
-      // until done, so we forward chunks as they arrive.
-      const { value, done } = await reader.read();
-      if (done) {
+      try {
+        while (true) {
+          const next = await events.next();
+          if (next.done) {
+            controller.enqueue({ type: 'finish', finishReason: vercelFinishReason(finishReason), usage: vercelUsage(usage) });
+            controller.close();
+            return;
+          }
+          const event = next.value;
+          if (event.type === 'text') {
+            controller.enqueue({ type: 'text-delta', textDelta: event.text });
+            return;
+          }
+          if (event.type === 'finish') finishReason = event.finishReason;
+          else usage = event.usage;
+        }
+      } catch (error) {
+        controller.enqueue({ type: 'error', error });
         controller.close();
-        return;
-      }
-      buffer += decoder.decode(value, { stream: true });
-      let idx: number;
-      while ((idx = buffer.indexOf('\n\n')) !== -1) {
-        const block = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-        const part = parseSseBlock(block);
-        if (part) controller.enqueue(part);
       }
     },
-    cancel() {
-      body.cancel();
+    async cancel() {
+      await events.return(undefined);
     },
   });
-}
-
-function parseSseBlock(block: string): VercelStreamPart | null {
-  const lines = block.split('\n');
-  let data = '';
-  for (const line of lines) {
-    if (line.startsWith('data: ')) data += line.slice(6);
-  }
-  if (!data) return null;
-  if (data.trim() === '[DONE]') {
-    return { type: 'finish', finishReason: 'stop' };
-  }
-  let parsed: { choices?: Array<{ delta?: { content?: string }; finish_reason?: string }> };
-  try {
-    parsed = JSON.parse(data) as typeof parsed;
-  } catch {
-    return null;
-  }
-  const delta = parsed.choices?.[0]?.delta;
-  if (delta?.content) {
-    return { type: 'text-delta', textDelta: delta.content };
-  }
-  if (parsed.choices?.[0]?.finish_reason) {
-    return { type: 'finish', finishReason: parsed.choices[0].finish_reason };
-  }
-  return null;
 }

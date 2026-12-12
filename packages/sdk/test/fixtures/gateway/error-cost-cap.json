@@ -1,0 +1,1 @@
+{"error":{"code":"COST_CAP_EXCEEDED","message":"model call refused by the cost caps: per-invocation $0.000001 exceeded","type":"insufficient_quota","param":null}}

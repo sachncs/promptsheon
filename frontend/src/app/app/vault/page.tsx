@@ -35,7 +35,7 @@ export default function VaultPage() {
     onError: (err) => toast({ title: 'Rotate failed', variant: 'destructive', description: getErrorMessage(err) }),
   });
 
-  const [name, setName] = useState('OPENAI_API_KEY');
+  const [name, setName] = useState('');
   const [value, setValue] = useState('');
 
   const write = useMutation({

@@ -3,17 +3,28 @@
  *
  * `PromptsheonGenerator` implements the structural subset of
  * Haystack's `OpenAIGenerator` interface so existing Haystack
- * pipelines can drop in promptsheon without code changes.
+ * pipelines can drop in promptsheon without code changes. Calls go
+ * to the promptsheon OpenAI-compatible gateway.
  *
  * Usage:
  *   import { PromptsheonGenerator } from '@promptsheon/sdk/integrations/haystack';
  *   const generator = new PromptsheonGenerator({
  *     gatewayUrl: 'https://promptsheon.example.com',
  *     apiKey: process.env.PROMPTSHEON_API_KEY!,
- *     model: 'gpt-4',
+ *     model: 'claude-haiku-5-5',
  *   });
  *   const result = await generator.run({ prompt: 'Hello' });
  */
+
+import {
+  createChatCompletion,
+  streamChatCompletion,
+  type GatewayChatMessage,
+  type GatewayChatRequest,
+  type GatewayConnection,
+} from './internal/gateway-client.js';
+
+export { PromptsheonGatewayError } from './internal/gateway-client.js';
 
 export interface PromptsheonHaystackOptions {
   gatewayUrl: string;
@@ -31,7 +42,7 @@ export interface HaystackPrompt {
   prompt: string;
 }
 
-/** One streamed chunk in Haystack's shape. */
+/** One streamed chunk in Haystack's shape. The last carries `finish_reason` and `usage` in `meta`. */
 export interface HaystackStreamChunk {
   content: string;
   meta: Record<string, unknown>;
@@ -43,71 +54,61 @@ export interface HaystackAnswer {
   meta: Record<string, unknown>;
 }
 
-interface OpenAiChoice {
-  message?: { role: string; content: string };
-  finish_reason?: string;
-}
-
-interface OpenAiResponse {
-  choices?: OpenAiChoice[];
-  usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
-}
-
 /**
  * Structural subset of Haystack's `OpenAIGenerator`. We don't
  * import from `@haystack/core` so this package stays
  * framework-optional.
  */
 export class PromptsheonGenerator {
-  constructor(private readonly opts: PromptsheonHaystackOptions) {}
+  private readonly connection: GatewayConnection;
+
+  constructor(private readonly opts: PromptsheonHaystackOptions) {
+    this.connection = { gatewayUrl: opts.gatewayUrl, apiKey: opts.apiKey, headers: opts.headers };
+  }
 
   /**
    * Run a single prompt through the promptsheon gateway and
    * return a Haystack-shaped reply.
+   *
+   * @throws PromptsheonGatewayError when the gateway refuses or fails the call.
    */
   async run(input: HaystackPrompt): Promise<HaystackAnswer> {
-    const messages: Array<{ role: string; content: string }> = [];
-    if (this.opts.systemPrompt) messages.push({ role: 'system', content: this.opts.systemPrompt });
-    messages.push({ role: 'user', content: input.prompt });
-
-    const res = await fetch(`${this.opts.gatewayUrl.replace(/\/$/, '')}/v1/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${this.opts.apiKey}`,
-        ...(this.opts.headers ?? {}),
-      },
-      body: JSON.stringify({
-        model: this.opts.model,
-        messages,
-        temperature: this.opts.temperature,
-        max_tokens: this.opts.maxTokens,
-      }),
-    });
-    const json = (await res.json().catch(() => ({}))) as OpenAiResponse;
-    if (!res.ok) {
-      throw new Error(`promptsheon gateway ${res.status}: ${JSON.stringify(json)}`);
-    }
-    const text = json.choices?.[0]?.message?.content ?? '';
+    const completion = await createChatCompletion(this.connection, this.requestOf(input));
     return {
-      replies: [{ text, meta: { model: this.opts.model } }],
+      replies: [{ text: completion.text, meta: { model: completion.model, finish_reason: completion.finishReason } }],
       meta: {
-        model: this.opts.model,
-        usage: json.usage ?? null,
+        model: completion.model,
+        usage: completion.usage,
       },
     };
   }
 
   /**
-   * Stream helper for Haystack pipelines that need an async
-   * iterator. Splits the final answer into one chunk per word
-   * so the downstream pipeline sees incremental progress.
+   * Streams the answer as the gateway produces it: one chunk per delta,
+   * then a final empty chunk whose `meta` carries the finish reason and
+   * usage.
+   *
+   * @throws PromptsheonGatewayError when the gateway refuses the call or the stream fails.
    */
   async *stream(input: HaystackPrompt): AsyncIterableIterator<HaystackStreamChunk> {
-    const answer = await this.run(input);
-    for (const word of answer.replies[0]!.text.split(/(\s+)/)) {
-      if (!word) continue;
-      yield { content: word, meta: { model: this.opts.model } };
+    const meta: Record<string, unknown> = { model: this.opts.model };
+    for await (const event of streamChatCompletion(this.connection, this.requestOf(input))) {
+      if (event.type === 'text') yield { content: event.text, meta: { model: this.opts.model } };
+      else if (event.type === 'finish') meta['finish_reason'] = event.finishReason;
+      else meta['usage'] = event.usage;
     }
+    yield { content: '', meta };
+  }
+
+  private requestOf(input: HaystackPrompt): GatewayChatRequest {
+    const messages: GatewayChatMessage[] = [];
+    if (this.opts.systemPrompt) messages.push({ role: 'system', content: this.opts.systemPrompt });
+    messages.push({ role: 'user', content: input.prompt });
+    return {
+      model: this.opts.model,
+      messages,
+      temperature: this.opts.temperature,
+      max_tokens: this.opts.maxTokens,
+    };
   }
 }

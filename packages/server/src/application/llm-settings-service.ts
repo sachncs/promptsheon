@@ -1,4 +1,4 @@
-import { isLlmProvider, type AppConfig, type LlmCredentials, type LlmProvider } from '@promptsheon/shared';
+import { DEFAULT_LLM_PROVIDER, isLlmProvider, type AppConfig, type LlmCredentials, type LlmProvider } from '@promptsheon/shared';
 import type { MembershipRepo } from '../repos/org.js';
 import type { UserRepo } from '../repos/user.js';
 import type { VaultRepo } from '../repos/vault.js';
@@ -59,7 +59,7 @@ export class LlmSettingsService {
       await this.saveSecret('llm.bedrockSecretAccessKey', input.bedrock.secretAccessKey, orgId, actorId);
       await this.settings.set('llm.bedrockRegion', input.bedrock.region, actorId);
     }
-    if (this.runtimeConfig) await this.hydrateConfig(this.runtimeConfig);
+    await this.refresh();
   }
 
   /**
@@ -79,6 +79,25 @@ export class LlmSettingsService {
     if (!(await this.provider())) return undefined;
     const stored = await this.settings.get<unknown>('llm.model');
     return typeof stored === 'string' && stored ? stored : undefined;
+  }
+
+  /**
+   * The provider model calls go to when the caller names none: the one the
+   * running configuration holds (settings over environment), or
+   * {@link DEFAULT_LLM_PROVIDER} before any configuration was loaded.
+   */
+  effectiveProvider(): LlmProvider {
+    const configured = this.runtimeConfig?.llm.defaultProvider;
+    return isLlmProvider(configured) ? configured : DEFAULT_LLM_PROVIDER;
+  }
+
+  /**
+   * Re-reads the stored provider settings into the running configuration, so
+   * a provider, model or base URL changed through the settings API applies
+   * to the next call without a restart. A no-op before {@link hydrateConfig}.
+   */
+  async refresh(): Promise<void> {
+    if (this.runtimeConfig) await this.hydrateConfig(this.runtimeConfig);
   }
 
   async hydrateConfig(config: AppConfig): Promise<void> {

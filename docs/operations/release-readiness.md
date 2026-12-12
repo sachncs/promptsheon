@@ -102,8 +102,19 @@ Operations:
 Evaluation:
 - The rubric judge has not been calibrated against human verdicts: the labelling
   file in `packages/server/evals/labels` has none, so agreement is unmeasured.
-- Only Claude is exercised. The OpenAI-compatible client code still in the
-  server is untested.
+- Only Claude is called, and only from recordings. The OpenAI-compatible
+  surface is tested without any OpenAI model: the gateway's
+  `/v1/chat/completions` (buffered and streamed) runs through the real gateway
+  and router against replayed Claude exchanges; the OpenAI-compatible upstream
+  client (`openai` and OpenAI-style `custom` providers) is tested at the
+  transport level against a local endpoint serving documented OpenAI
+  wire-format protocol fixtures (`packages/server/test/fixtures/openai`):
+  request shape, buffered and streamed parsing, error mapping, the outbound
+  URL policy, timeouts and cancellation, with vault-held keys from the
+  provider settings. The SDK's Vercel AI SDK, LlamaIndex and Haystack
+  adapters are tested against gateway responses recorded from the route, and
+  browser tier 22 drives the provider settings and the playground's custom
+  endpoint. Behaviour against a live OpenAI model is unverified.
 
 Outside this repository:
 - External penetration test, formal compliance evidence (SOC 2, ISO 27001,

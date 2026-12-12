@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { registerSettingsRoutes } from '../src/routes/settings.js';
@@ -11,13 +11,15 @@ describe('settings routes', () => {
   let db: Database.Database;
   let app: FastifyInstance;
   let resolver: SettingsResolver;
+  let refreshed: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
   beforeEach(async () => {
     db = buildTestDb();
     resolver = new SettingsResolver({}, {}, new SystemConfigRepo(db));
     app = Fastify({ logger: false });
     app.addHook('preHandler', async (request) => { request.orgContext = testOrgContext('org-1', 'admin'); });
-    registerSettingsRoutes(app, resolver);
+    refreshed = vi.fn<() => Promise<void>>(async () => undefined);
+    registerSettingsRoutes(app, resolver, { outboundPolicy: { allowPrivateNetworks: false }, onLlmSettingChanged: refreshed });
     await app.ready();
   });
 
@@ -51,5 +53,32 @@ describe('settings routes', () => {
 
     expect(response.statusCode).toBe(200);
     expect(await resolver.get('otl.sample_ratio')).toBe(0.5);
+  });
+
+  it('applies a saved provider setting to the running configuration', async () => {
+    expect((await put('llm.provider', 'openai')).statusCode).toBe(200);
+    expect((await put('llm.model', 'claude-haiku-5-5')).statusCode).toBe(200);
+    expect(refreshed).toHaveBeenCalledTimes(2);
+
+    await put('otl.sample_ratio', 0.5);
+    expect(refreshed).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a private address', 'http://127.0.0.1:8080/v1'],
+    ['a cloud metadata address', 'http://169.254.169.254/latest'],
+    ['localhost', 'http://localhost:11434/v1'],
+  ])('refuses %s as the provider base URL, which the provider key is sent to', async (_label, url) => {
+    const response = await put('llm.baseUrl', url);
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: { code: 'OUTBOUND_URL_BLOCKED' } });
+    expect(await resolver.get('llm.baseUrl')).toBeUndefined();
+    expect(refreshed).not.toHaveBeenCalled();
+  });
+
+  it('refuses a provider base URL that is not a URL, and an empty model', async () => {
+    expect((await put('llm.baseUrl', 'not a url')).statusCode).toBe(422);
+    expect((await put('llm.model', '')).statusCode).toBe(422);
   });
 });

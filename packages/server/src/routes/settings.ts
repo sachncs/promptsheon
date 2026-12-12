@@ -2,8 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { LlmProviderSchema } from '@promptsheon/shared';
 import type { SettingsResolver } from '../settings/resolver.js';
-import { parseBody, parseParams } from './validate.js';
+import { allowCallerUrl, parseBody, parseParams } from './validate.js';
 import { requireAdmin } from '../middleware/admin.js';
+import type { OutboundUrlPolicy } from '../security/outbound-url.js';
 
 const SetSettingSchema = z.object({
   value: z.unknown(),
@@ -17,13 +18,31 @@ const SettingParamsSchema = z.object({ key: z.string().trim().min(1).max(255) })
  */
 const TYPED_SETTING_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   'llm.provider': LlmProviderSchema,
+  'llm.model': z.string().trim().min(1).max(120),
+  'llm.baseUrl': z.string().url(),
 };
+
+/** Prefix of the settings the running provider configuration is read from. */
+const LLM_SETTING_PREFIX = 'llm.';
+
+/** The provider endpoint setting; the server sends the provider key to it, so it must pass the outbound policy. */
+const LLM_BASE_URL_KEY = 'llm.baseUrl';
+
+/** Optional collaborators of {@link registerSettingsRoutes}. */
+export interface SettingsRouteOptions {
+  /** Policy `llm.baseUrl` must pass; without it the value is only checked to be a URL. */
+  outboundPolicy?: OutboundUrlPolicy;
+  /** Called after an `llm.*` setting is saved, so the running provider configuration follows it. */
+  onLlmSettingChanged?: () => Promise<void>;
+}
 
 /**
  * Registers the settings HTTP routes on the Fastify app. Serves `GET /api/settings`, `GET
- * /api/settings/:key`, `PUT /api/settings/:key`.
+ * /api/settings/:key`, `PUT /api/settings/:key`. Saving an `llm.*` setting
+ * takes effect on the next model call; `llm.baseUrl` must pass the outbound
+ * URL policy, as it does when set through onboarding.
  */
-export function registerSettingsRoutes(app: FastifyInstance, resolver: SettingsResolver) {
+export function registerSettingsRoutes(app: FastifyInstance, resolver: SettingsResolver, options: SettingsRouteOptions = {}) {
   app.get('/api/settings', { preHandler: requireAdmin() }, async (_request, reply) => {
     return reply.send(await resolver.list());
   });
@@ -44,7 +63,12 @@ export function registerSettingsRoutes(app: FastifyInstance, resolver: SettingsR
     const valueSchema = TYPED_SETTING_SCHEMAS[key];
     const parsed = parseBody(reply, valueSchema ? z.object({ value: valueSchema }) : SetSettingSchema, request.body);
     if (!parsed.ok) return;
+    if (key === LLM_BASE_URL_KEY && options.outboundPolicy) {
+      const url = z.string().parse(parsed.data.value);
+      if (!(await allowCallerUrl(reply, url, options.outboundPolicy))) return;
+    }
     await resolver.set(key, parsed.data.value);
+    if (key.startsWith(LLM_SETTING_PREFIX)) await options.onLlmSettingChanged?.();
     return reply.send({ key, value: parsed.data.value });
   });
 }

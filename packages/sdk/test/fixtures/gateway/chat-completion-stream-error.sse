@@ -1,0 +1,4 @@
+data: {"id":"chatcmpl-recorded","object":"chat.completion.chunk","created":1765497600,"model":"claude-haiku-5-5","choices":[{"index":0,"delta":{"role":"assistant","content":"rea"},"logprobs":null,"finish_reason":null}]}
+
+data: {"error":{"code":"PROVIDER_ERROR","message":"The provider request failed.","type":"api_error","param":null}}
+

@@ -65,12 +65,32 @@ Authorization: Bearer <promptsheon-api-key>
 Content-Type: application/json
 ```
 
-The request accepts `model`, `messages`, `temperature`, optional `provider`,
-and optional `stream`. Provider credentials remain server-side; the endpoint
-does not accept upstream API keys from browser or framework callers. The
-`stream: true` contract forwards native provider chunks as they arrive, while
-providers without native streaming support explicitly fall back to one
-completion chunk.
+The request follows the OpenAI Chat Completions format: `model`, `messages`
+(`system`, `developer`, `user` and `assistant`, as text or text parts),
+`temperature`, `max_tokens` or `max_completion_tokens`, `stream` with
+`stream_options.include_usage`, and the Promptsheon extension `provider`
+(the server's configured provider when omitted). System and developer messages
+travel in the provider's system slot; the other messages are sent as the
+conversation. Parameters the gateway cannot honour (`tools`, `stop`, `n` above
+1, `top_p` other than 1, non-zero penalties, `logprobs`, non-text content) are
+refused with a 422 naming the parameter rather than ignored. `GET /v1/models`
+lists the models the gateway serves (those with a verified price).
+
+Answers use the `chat.completion` shape with `usage` and `finish_reason`
+(`stop`, `length`, `content_filter`); a refusal is an empty `content_filter`
+completion. A stream sends a role chunk, content deltas, a `finish_reason`
+chunk, a usage chunk when asked for, then `data: [DONE]`; a failure after the
+stream started is sent as an `error` event and the stream ends without
+`[DONE]`. A client that disconnects cancels the provider call. Errors keep
+`{ error: { code, message } }` and add OpenAI's `type` and `param`; an
+upstream provider's 401 is the server's credential problem and answers 502
+`PROVIDER_AUTH_FAILED`. Spend is capped and booked to the caller's
+organization under the `openai-gateway` capability.
+
+Provider credentials remain server-side, in the vault; the endpoint does not
+accept upstream API keys or base URLs from callers. A provider, model or base
+URL saved through `PUT /api/settings/llm.*` applies to the next call, and
+`llm.baseUrl` must pass the outbound URL policy.
 
 ### Credential-free built-in tools
 

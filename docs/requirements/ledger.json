@@ -5,13 +5,13 @@
     "evidenced": 41,
     "partial": 25,
     "surfaces": 177,
-    "endpoints": 346,
-    "endpointsEvidenced": 276,
+    "endpoints": 347,
+    "endpointsEvidenced": 277,
     "pages": 83,
     "pagesEvidenced": 63,
     "gaps": 90,
-    "testFiles": 303,
-    "journeyFiles": 25,
+    "testFiles": 305,
+    "journeyFiles": 26,
     "evalReports": 8
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 2,
-        "journeys": 25,
+        "journeys": 26,
         "evals": 0,
         "gaps": 0
       },
@@ -78,6 +78,7 @@
             "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
             "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
+            "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -131,6 +132,7 @@
         "frontend/tests/e2e/tier-2-marketing.spec.ts",
         "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
         "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
+        "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -151,7 +153,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 1,
         "tests": 0,
-        "journeys": 23,
+        "journeys": 24,
         "evals": 0,
         "gaps": 1
       },
@@ -194,6 +196,7 @@
             "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
             "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
+            "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -222,6 +225,7 @@
         "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
         "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
         "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
+        "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -798,7 +802,7 @@
         "endpoints": 3,
         "endpointsEvidenced": 3,
         "tests": 2,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 0,
         "gaps": 0
       },
@@ -828,6 +832,7 @@
             "packages/server/test/settings-route.test.ts"
           ],
           "journeys": [
+            "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
         },
@@ -840,6 +845,7 @@
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
             "frontend/tests/e2e/tier-16-axe.spec.ts",
+            "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
         }
@@ -851,6 +857,7 @@
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",
+        "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
       "evals": []
@@ -3078,7 +3085,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 2,
         "tests": 2,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 0
       },
@@ -3112,7 +3119,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-11-ui-execution.spec.ts"
+            "frontend/tests/e2e/tier-11-ui-execution.spec.ts",
+            "frontend/tests/e2e/tier-22-openai-gateway.spec.ts"
           ]
         }
       ],
@@ -3121,7 +3129,8 @@
         "packages/server/test/playground-route.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-11-ui-execution.spec.ts"
+        "frontend/tests/e2e/tier-11-ui-execution.spec.ts",
+        "frontend/tests/e2e/tier-22-openai-gateway.spec.ts"
       ],
       "evals": []
     },
@@ -3131,10 +3140,10 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 2,
-        "endpoints": 1,
-        "endpointsEvidenced": 1,
-        "tests": 86,
-        "journeys": 0,
+        "endpoints": 2,
+        "endpointsEvidenced": 2,
+        "tests": 88,
+        "journeys": 1,
         "evals": 0,
         "gaps": 0
       },
@@ -3148,6 +3157,10 @@
             {
               "endpoint": "POST /v1/chat/completions",
               "evidenced": true
+            },
+            {
+              "endpoint": "GET /v1/models",
+              "evidenced": true
             }
           ],
           "gaps": [],
@@ -3156,9 +3169,13 @@
             "packages/server/test/cost-route-org.test.ts",
             "packages/server/test/cost-usage-estimate.test.ts",
             "packages/server/test/firewall/middleware.test.ts",
-            "packages/server/test/openai-gateway-route.test.ts"
+            "packages/server/test/openai-gateway-route.test.ts",
+            "packages/server/test/openai-upstream.test.ts",
+            "packages/server/test/sdk-gateway-fixtures.test.ts"
           ],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-22-openai-gateway.spec.ts"
+          ]
         },
         {
           "id": "module:server/llm",
@@ -3232,6 +3249,7 @@
             "packages/server/test/node-context.test.ts",
             "packages/server/test/observability.test.ts",
             "packages/server/test/openai-gateway-route.test.ts",
+            "packages/server/test/openai-upstream.test.ts",
             "packages/server/test/outcome-benchmark-claude.test.ts",
             "packages/server/test/permissions-route.test.ts",
             "packages/server/test/planner.test.ts",
@@ -3244,6 +3262,7 @@
             "packages/server/test/redteam-engine.test.ts",
             "packages/server/test/release-schedules.test.ts",
             "packages/server/test/rubric-judge.test.ts",
+            "packages/server/test/sdk-gateway-fixtures.test.ts",
             "packages/server/test/self-evolve-governance.test.ts",
             "packages/server/test/suite-runner.test.ts",
             "packages/server/test/tenancy-execution-events.test.ts",
@@ -3323,6 +3342,7 @@
         "packages/server/test/node-context.test.ts",
         "packages/server/test/observability.test.ts",
         "packages/server/test/openai-gateway-route.test.ts",
+        "packages/server/test/openai-upstream.test.ts",
         "packages/server/test/outcome-benchmark-claude.test.ts",
         "packages/server/test/permissions-route.test.ts",
         "packages/server/test/planner.test.ts",
@@ -3335,6 +3355,7 @@
         "packages/server/test/redteam-engine.test.ts",
         "packages/server/test/release-schedules.test.ts",
         "packages/server/test/rubric-judge.test.ts",
+        "packages/server/test/sdk-gateway-fixtures.test.ts",
         "packages/server/test/self-evolve-governance.test.ts",
         "packages/server/test/suite-runner.test.ts",
         "packages/server/test/tenancy-execution-events.test.ts",
@@ -3343,7 +3364,9 @@
         "packages/server/test/wiring-otel.test.ts",
         "packages/server/test/worker-crash.test.ts"
       ],
-      "journeys": [],
+      "journeys": [
+        "frontend/tests/e2e/tier-22-openai-gateway.spec.ts"
+      ],
       "evals": []
     },
     {
@@ -3354,7 +3377,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 65,
+        "tests": 67,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -3415,6 +3438,7 @@
             "packages/server/test/node-context.test.ts",
             "packages/server/test/observability.test.ts",
             "packages/server/test/openai-gateway-route.test.ts",
+            "packages/server/test/openai-upstream.test.ts",
             "packages/server/test/outcome-benchmark-claude.test.ts",
             "packages/server/test/permissions-route.test.ts",
             "packages/server/test/planner.test.ts",
@@ -3425,6 +3449,7 @@
             "packages/server/test/redteam-engine.test.ts",
             "packages/server/test/release-schedules.test.ts",
             "packages/server/test/rubric-judge.test.ts",
+            "packages/server/test/sdk-gateway-fixtures.test.ts",
             "packages/server/test/self-evolve-governance.test.ts",
             "packages/server/test/suite-runner.test.ts",
             "packages/server/test/tenancy-execution-events.test.ts",
@@ -3485,6 +3510,7 @@
         "packages/server/test/node-context.test.ts",
         "packages/server/test/observability.test.ts",
         "packages/server/test/openai-gateway-route.test.ts",
+        "packages/server/test/openai-upstream.test.ts",
         "packages/server/test/outcome-benchmark-claude.test.ts",
         "packages/server/test/permissions-route.test.ts",
         "packages/server/test/planner.test.ts",
@@ -3495,6 +3521,7 @@
         "packages/server/test/redteam-engine.test.ts",
         "packages/server/test/release-schedules.test.ts",
         "packages/server/test/rubric-judge.test.ts",
+        "packages/server/test/sdk-gateway-fixtures.test.ts",
         "packages/server/test/self-evolve-governance.test.ts",
         "packages/server/test/suite-runner.test.ts",
         "packages/server/test/tenancy-execution-events.test.ts",
@@ -5844,7 +5871,7 @@
         "endpoints": 0,
         "endpointsEvidenced": 0,
         "tests": 0,
-        "journeys": 20,
+        "journeys": 21,
         "evals": 0,
         "gaps": 10
       },
@@ -5883,6 +5910,7 @@
             "frontend/tests/e2e/tier-2-marketing.spec.ts",
             "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
             "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
+            "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -6031,6 +6059,7 @@
         "frontend/tests/e2e/tier-2-marketing.spec.ts",
         "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
         "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
+        "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",

@@ -87,7 +87,7 @@ describe('gateway usage estimation flag', () => {
   it('reports the flag in the OpenAI-compatible response', async () => {
     const app = Fastify();
     app.addHook('preHandler', async (request) => { request.orgContext = testOrgContext('org-1'); });
-    registerOpenAiGatewayRoutes(app, { gateway: gatewayOver(bedrockRouter()) });
+    registerOpenAiGatewayRoutes(app, { gateway: gatewayOver(bedrockRouter()), defaultProvider: () => 'bedrock' });
 
     const response = await app.inject({ method: 'POST', url: '/v1/chat/completions', payload: { model: BEDROCK_MODEL, provider: 'bedrock', messages: [{ role: 'user', content: 'hi' }] } });
 

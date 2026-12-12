@@ -1,0 +1,4 @@
+data: {"id":"chatcmpl-fixture0006","object":"chat.completion.chunk","created":1765497600,"model":"fixture-model","system_fingerprint":"fp_fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"Protocol "},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"error":{"message":"The server had an error while processing your request. Sorry about that!","type":"server_error","param":null,"code":null}}
+

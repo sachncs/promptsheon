@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `/v1/chat/completions` now follows the OpenAI Chat Completions format
+  faithfully: system and developer messages go to the provider's system slot
+  and multi-turn conversations are sent as turns (no longer flattened into
+  one `role: text` prompt); `max_tokens` / `max_completion_tokens` set the
+  output budget; requests that name no `provider` go to the server's
+  configured provider instead of OpenAI; and parameters the gateway cannot
+  honour are refused with a 422 naming them. Streams carry a separate
+  `finish_reason` chunk, the usage chunk when `stream_options.include_usage`
+  is set, and end with `data: [DONE]` only on success; a mid-stream failure
+  is an `error` event. A client disconnect cancels the provider call. Error
+  bodies add OpenAI's `type` and `param`; an upstream 401 answers 502
+  `PROVIDER_AUTH_FAILED` and a missing provider key 400
+  `PROVIDER_NOT_CONFIGURED`; a refusal is an empty `content_filter`
+  completion.
+- The SDK's Vercel AI SDK, LlamaIndex and Haystack adapters share one gateway
+  client: real SSE streaming everywhere (Haystack no longer splits a buffered
+  answer into words; LlamaIndex `complete`/`chat` accept `stream: true`), a
+  Vercel `finish` part with usage and mapped finish reasons, and typed
+  `PromptsheonGatewayError`s. Tool messages are refused instead of dropped.
+- Saving `llm.provider`, `llm.model` or `llm.baseUrl` through the settings API
+  applies to the next model call without a restart.
 - An intent outcome a shutdown interrupts now continues from the attempts it
   saved instead of starting over: attempts that ended are not run again, the
   attempt under way is redone (rejoining its durable run when one is still
@@ -23,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- `GET /v1/models` lists the models the OpenAI-compatible gateway serves.
 - An interrupted suite run that executed a dataset's cases can be resumed
   from the trials it graded: `POST /api/eval-suites/:id/runs/:runId/resume`
   (the member who started it, or an admin) executes and grades only the cases
@@ -35,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- `PUT /api/settings/llm.baseUrl` checks the URL against the outbound URL
+  policy, as onboarding does: the provider key is sent there.
+- The Vercel AI SDK adapter's stream no longer fails on its second read.
 - An Architect run or intent outcome that hits the worker's time limit is now
   recorded as a decision, once, by the server whose attempt ended it, with
   what it spent: `intent.outcome.timed-out`, or the Architect step under way

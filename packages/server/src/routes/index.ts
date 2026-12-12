@@ -331,7 +331,10 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerPreconditionRoutes(app, deps.preconditionRepo);
   registerAlertRoutes(app, deps.alertRepo);
   registerScheduleRoutes(app, new ScheduleService(deps.scheduleRepo), deps.scheduleRepo);
-  registerSettingsRoutes(app, deps.settingsResolver);
+  registerSettingsRoutes(app, deps.settingsResolver, {
+    outboundPolicy: providerUrlPolicy,
+    onLlmSettingChanged: () => deps.llmSettings.refresh(),
+  });
   registerSseRoutes(app, deps.sseHub);
   registerSelfEvolveRoutes(app, deps.selfEvolve);
   registerApprovalRoutes(app, { releaseRepo: deps.releaseRepo, manifestRepo: deps.manifestRepo });
@@ -456,7 +459,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerAgentMemoryRoutes(app, deps.agentMemoryService, deps.auditChain);
   registerMutationProposalRoutes(app, deps.mutationProposalDeps);
   registerPlaygroundRoutes(app, { gateway: deps.gateway, outboundPolicy: providerUrlPolicy });
-  registerOpenAiGatewayRoutes(app, { gateway: deps.gateway });
+  registerOpenAiGatewayRoutes(app, { gateway: deps.gateway, defaultProvider: () => deps.llmSettings.effectiveProvider() });
   registerAnalyticsRoutes(app, { repo: deps.userAnalyticsRepo, promptCache: deps.promptCacheUsage });
   registerUserQuotaRoutes(app, { quotaRepo: deps.userQuotaRepo });
   registerTeamRoutes(app, {

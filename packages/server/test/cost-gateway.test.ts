@@ -169,7 +169,7 @@ describe('gateway routes under a spent cap', () => {
     const { gateway, calls } = cappedGateway();
     const app = Fastify();
     withOrg(app);
-    registerOpenAiGatewayRoutes(app, { gateway });
+    registerOpenAiGatewayRoutes(app, { gateway, defaultProvider: () => 'anthropic' });
 
     const response = await app.inject({
       method: 'POST',

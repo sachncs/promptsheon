@@ -985,6 +985,11 @@
       "path": "/v1/chat/completions"
     },
     {
+      "file": "packages/server/src/routes/openai-gateway.ts",
+      "method": "GET",
+      "path": "/v1/models"
+    },
+    {
       "file": "packages/server/src/routes/org-settings.ts",
       "method": "GET",
       "path": "/api/orgs/:id/settings"
