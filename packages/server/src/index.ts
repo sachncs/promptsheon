@@ -50,6 +50,7 @@ import { serverSecretMarkers } from './security/secret-markers.js';
 import { AgentMemoryService } from './application/agent-memory-service.js';
 import { AutoEval } from './observability/auto-eval.js';
 import { SpendGate } from './hardening/cost-caps.js';
+import { SpendAdmissionScopes } from './hardening/spend-admissions.js';
 import { EVAL_JUDGE_CAPABILITY } from './routes/eval.js';
 import { CostForecastService } from './analysis/forecast.js';
 import { CasStore, type AppConfig, type Release } from '@promptsheon/shared';
@@ -189,7 +190,7 @@ async function main() {
 
   const auditChain = new AuditChain(db, config.server.fipsMode);
   // Decides what the platform may do on its own per organization, and records every decision about agents.
-  const autonomy = new AutonomyGovernor({ store: repos.decisions, audit: auditChain });
+  const autonomy = new AutonomyGovernor({ store: repos.decisions, audit: auditChain, atomically: (work) => db.transaction(work).immediate() });
   // Red teaming starts on every release candidate; the service is built below, once the executor's parts exist.
   let redTeamCandidate: ((release: Release, organizationId: string) => void) | undefined;
   const releaseService = buildReleaseService(repos, auditChain, { onCandidate: (release, organizationId) => redTeamCandidate?.(release, organizationId) });
@@ -295,8 +296,11 @@ async function main() {
     const { queued } = evidenceSink.metrics();
     if (queued > 0) app.log.error({ event: 'evidence.unwritten_at_shutdown', queued }, 'evidence.unwritten_at_shutdown');
   });
+  // Counts each request's admitted model calls, so a refused request that already paid is not called harmless.
+  const spendAdmissions = new SpendAdmissionScopes();
   const spendGate = new SpendGate(buildCostCap(config, db), {
     allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
+    onAdmitted: spendAdmissions.noteAdmission,
     // Calls outside an execution are recorded here; the executor records its own.
     observer: evidenceModelCallObserver(evidenceSink),
   });
@@ -571,7 +575,7 @@ async function main() {
   app.addHook('preHandler', viewerReadOnly());
   app.addHook('preHandler', createPrincipalRateLimitHook(app, rateLimitPerMinute));
 
-  registerErrorHandler(app, { rowChanges: rowChangeCounter(db) });
+  registerErrorHandler(app, { rowChanges: rowChangeCounter(db), spendAdmissions });
 
   const { RetentionSweeper } = await import('./scheduler/retention-sweeper.js');
   const retention = new RetentionSweeper(

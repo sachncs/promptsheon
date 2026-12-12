@@ -139,18 +139,15 @@ export function registerWebhookCrudRoutes(
     const { id } = parsedParams.data;
     const parsed = parseBody(reply, UpdateWebhookSchema, request.body);
     if (!parsed.ok) return;
-    const updated = store.update(id, orgId, parsed.data);
+    const updated = deps.auditChain.recordChange(
+      () => store.update(id, orgId, parsed.data),
+      (webhook) => webhook
+        ? { userId: actorOf(request), action: 'webhook.update', resource: 'webhook', details: JSON.stringify({ id, ...parsed.data }), resourceKind: 'webhook', resourceId: id }
+        : null,
+    );
     if (!updated) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'webhook not found' } });
     }
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'webhook.update',
-      resource: 'webhook',
-      details: JSON.stringify({ id, ...parsed.data }),
-      resourceKind: 'webhook',
-      resourceId: id,
-    });
     return reply.send(updated);
   });
 
@@ -160,18 +157,16 @@ export function registerWebhookCrudRoutes(
     const parsedParams = parseParams(reply, WebhookParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    const removed = store.delete(id, orgId);
+    // The delete and its audit entry commit together, so a refused DELETE deleted nothing and its retry is not a 404.
+    const removed = deps.auditChain.recordChange(
+      () => store.delete(id, orgId),
+      (deleted) => deleted
+        ? { userId: actorOf(request), action: 'webhook.delete', resource: 'webhook', details: JSON.stringify({ id }), resourceKind: 'webhook', resourceId: id }
+        : null,
+    );
     if (!removed) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'webhook not found' } });
     }
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'webhook.delete',
-      resource: 'webhook',
-      details: JSON.stringify({ id }),
-      resourceKind: 'webhook',
-      resourceId: id,
-    });
     return reply.code(204).send();
   });
 

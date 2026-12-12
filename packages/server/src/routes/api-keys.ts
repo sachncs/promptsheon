@@ -47,15 +47,18 @@ export function registerApiKeyRoutes(
     const raw = `pk_${randomBytes(24).toString('hex')}`;
     const keyHash = createHash('sha256').update(raw).digest('hex');
     const keyPrefix = raw.slice(0, 12);
-    const created = deps.apiKeyRepo.create({ name, userId, organizationId: ctx.orgId, keyHash, keyPrefix, role: targetRole });
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'api-key.create',
-      resource: 'api_key',
-      details: JSON.stringify({ keyId: created.id, name, userId, role: targetRole, escalated: role !== targetRole }),
-      resourceKind: 'api_key',
-      resourceId: created.id,
-    });
+    // The key and its audit entry commit together: a refused write leaves no unaudited key behind.
+    const created = deps.auditChain.recordChange(
+      () => deps.apiKeyRepo.create({ name, userId, organizationId: ctx.orgId, keyHash, keyPrefix, role: targetRole }),
+      (key) => ({
+        userId: actorOf(request),
+        action: 'api-key.create',
+        resource: 'api_key',
+        details: JSON.stringify({ keyId: key.id, name, userId, role: targetRole, escalated: role !== targetRole }),
+        resourceKind: 'api_key',
+        resourceId: key.id,
+      }),
+    );
     return reply.code(201).send({ ...created, key: raw });
   });
 
@@ -65,18 +68,17 @@ export function registerApiKeyRoutes(
     const { id } = parsedParams.data;
     const orgId = requireOrganizationId(request, reply);
     if (!orgId) return;
-    const ok = deps.apiKeyRepo.revokeInOrg(id, orgId);
+    // The revoke and its audit entry commit together, so a DELETE refused on a
+    // locked database revoked nothing and its retry revokes the key afresh.
+    const ok = deps.auditChain.recordChange(
+      () => deps.apiKeyRepo.revokeInOrg(id, orgId),
+      (revoked) => revoked
+        ? { userId: actorOf(request), action: 'api-key.revoke', resource: 'api_key', details: JSON.stringify({ keyId: id }), resourceKind: 'api_key', resourceId: id }
+        : null,
+    );
     if (!ok) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'API key not found' } });
     }
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'api-key.revoke',
-      resource: 'api_key',
-      details: JSON.stringify({ keyId: id }),
-      resourceKind: 'api_key',
-      resourceId: id,
-    });
     return reply.code(204).send();
   });
 }

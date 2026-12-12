@@ -2,6 +2,7 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 import { DATABASE_BUSY_ERROR_CODE } from '@promptsheon/shared/http-retry';
 import type { ServerStoppingError } from '../application/durable-execution-service.js';
 import { isDatabaseBusy } from '../db/busy.js';
+import type { SpendAdmissionScopes } from '../hardening/spend-admissions.js';
 
 const CLIENT_ERROR_STATUS = 400;
 const SERVER_ERROR_STATUS = 500;
@@ -29,6 +30,12 @@ export interface ErrorHandlerOptions {
    * that nothing was kept.
    */
   rowChanges?: () => number;
+  /**
+   * The scopes the spend gate counts its admitted model calls in. Without
+   * them a database-busy refusal never claims that nothing was kept, since a
+   * request may have paid for a model call before its write was refused.
+   */
+  spendAdmissions?: SpendAdmissionScopes;
 }
 
 /**
@@ -42,30 +49,42 @@ export interface ErrorHandlerOptions {
  * A request whose statement found the database locked past the busy timeout
  * is a 503 `DATABASE_BUSY` with Retry-After. The statement's transaction
  * rolled back, but writes the request committed earlier, in separate
- * transactions, were kept. So the refusal says `nothingKept: true` only when
- * the connection changed no row at all while the request was in flight: a
- * handler that writes in one transaction always qualifies. A row changed by
- * the request's own earlier transaction, or by another request or background
- * job sharing the connection meanwhile, makes it `nothingKept: false`; the
- * two cannot be told apart, so the answer errs towards not repeating a write.
- * Effects outside the database, such as a model call already paid for, are
- * not covered by either answer.
+ * transactions, were kept, and a model call it made was paid for. So the
+ * refusal says `nothingKept: true` only when the connection changed no row at
+ * all while the request was in flight and the spend gate admitted no model
+ * call for the request: a handler that writes in one transaction and calls no
+ * model always qualifies. A row changed by the request's own earlier
+ * transaction, or by another request or background job sharing the
+ * connection meanwhile, makes it `nothingKept: false`; the two cannot be told
+ * apart, so the answer errs towards not repeating a write. Model calls are
+ * counted per request, including work the request started without awaiting.
  */
 export function registerErrorHandler(app: FastifyInstance, options: ErrorHandlerOptions = {}): void {
-  const { rowChanges } = options;
+  const { rowChanges, spendAdmissions } = options;
   const rowChangesAtStart = new WeakMap<FastifyRequest, number>();
+  const admittedCalls = new WeakMap<FastifyRequest, () => number>();
   if (rowChanges) {
     app.addHook('onRequest', async (request) => {
       rowChangesAtStart.set(request, rowChanges());
     });
   }
+  if (spendAdmissions) {
+    // The rest of the request's lifecycle runs inside the scope `done` is called in.
+    app.addHook('onRequest', (request, _reply, done) => {
+      admittedCalls.set(request, spendAdmissions.track(done));
+    });
+  }
+  const keptNothing = (request: FastifyRequest): boolean => {
+    const atStart = rowChangesAtStart.get(request);
+    const admitted = admittedCalls.get(request);
+    return rowChanges !== undefined && atStart !== undefined && rowChanges() === atStart && admitted !== undefined && admitted() === 0;
+  };
   // The requested path is not echoed back: a reflected URL is attacker-controlled text.
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'route not found' } }));
   app.setErrorHandler((error: FastifyError, request, reply) => {
     const status = error.statusCode;
     if (isDatabaseBusy(error)) {
-      const atStart = rowChangesAtStart.get(request);
-      const nothingKept = rowChanges !== undefined && atStart !== undefined && rowChanges() === atStart;
+      const nothingKept = keptNothing(request);
       app.log.warn({ code: error.code, nothingKept }, 'request refused: the database stayed locked past the busy timeout');
       return reply
         .code(SERVICE_UNAVAILABLE_STATUS)

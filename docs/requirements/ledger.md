@@ -15,7 +15,7 @@ and must exist.
 - Endpoints exercised: 294 of 360
 - Pages with a journey: 63 of 83
 - Known gaps: 86
-- Test files: 320; journey files: 29; eval reports cited: 8
+- Test files: 321; journey files: 29; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -26,7 +26,7 @@ and must exist.
 | [REQ-ORGANIZATIONS](#req-organizations) | partial | 8/11 | 3 | 0 | 0 | 3 |
 | [REQ-WORKSPACES](#req-workspaces) | partial | 4/5 | 2 | 15 | 0 | 1 |
 | [REQ-PROJECTS](#req-projects) | partial | 1/5 | 0 | 12 | 0 | 4 |
-| [REQ-API-KEYS](#req-api-keys) | evidenced | 3/3 | 1 | 4 | 0 | 0 |
+| [REQ-API-KEYS](#req-api-keys) | evidenced | 3/3 | 2 | 4 | 0 | 0 |
 | [REQ-SETTINGS](#req-settings) | evidenced | 3/3 | 2 | 4 | 0 | 0 |
 | [REQ-PERMISSIONS](#req-permissions) | evidenced | 2/2 | 2 | 3 | 0 | 0 |
 | [REQ-WORKLOAD-IDENTITY](#req-workload-identity) | evidenced | 3/3 | 2 | 0 | 0 | 0 |
@@ -189,10 +189,10 @@ API keys are issued with a role, listed by prefix only and revoked; the secret i
 
 Status: **evidenced**
 
-- `api:api-keys` in `packages/server/src/routes/api-keys.ts`: 1 tests, 1 journeys
+- `api:api-keys` in `packages/server/src/routes/api-keys.ts`: 2 tests, 1 journeys
 - `page:/app/api-keys` in `frontend/src/app/app/api-keys/page.tsx`: 0 tests, 4 journeys
 
-Tests: `packages/server/test/api-keys-routes.test.ts`
+Tests: `packages/server/test/api-keys-routes.test.ts`, `packages/server/test/busy-atomic-writes.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 

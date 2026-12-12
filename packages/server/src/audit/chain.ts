@@ -25,6 +25,16 @@ export function computeHash(data: string, fipsMode: boolean): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
+/** What a caller supplies for one audit entry; the chain adds its id, time and hashes. */
+export interface AuditEntryInput {
+  userId: string;
+  action: string;
+  resource: string;
+  details: string;
+  resourceKind: string;
+  resourceId: string;
+}
+
 /** The hashed fields of an audit entry: everything an entry's hash commits to. */
 interface HashedAuditFields {
   userId: string;
@@ -140,14 +150,34 @@ export class AuditChain {
     return 'api';
   }
 
-  append(entry: {
-    userId: string;
-    action: string;
-    resource: string;
-    details: string;
-    resourceKind: string;
-    resourceId: string;
-  }): AuditEntry {
+  /**
+   * Appends one entry. The entry and the chain head that points at it are
+   * written in one transaction, so a refused write keeps neither; inside a
+   * caller's transaction they commit or roll back with it.
+   */
+  append(entry: AuditEntryInput): AuditEntry {
+    return this.db.transaction(() => this.appendInTransaction(entry)).immediate();
+  }
+
+  /**
+   * Makes a change and appends the audit entry that records it in one
+   * transaction, so both are kept or neither is: a write refused on a locked
+   * database leaves no change without its entry, and a client that sends the
+   * request again makes the change afresh rather than finding it done.
+   * `change` must write through this chain's connection and must be
+   * synchronous. `entryOf` returns null when the change did nothing worth
+   * recording, such as a delete that found no row; then no entry is appended.
+   */
+  recordChange<T>(change: () => T, entryOf: (result: T) => AuditEntryInput | null): T {
+    return this.db.transaction(() => {
+      const result = change();
+      const entry = entryOf(result);
+      if (entry) this.appendInTransaction(entry);
+      return result;
+    }).immediate();
+  }
+
+  private appendInTransaction(entry: AuditEntryInput): AuditEntry {
     const chainState = this.db.prepare(
       'SELECT last_hash FROM audit_chain_state WHERE id = 0'
     ).get() as { last_hash: string } | undefined;

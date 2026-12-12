@@ -101,18 +101,15 @@ export function registerUserRoutes(
     if (!existing) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'User not found' } });
     }
-    const user = deps.userRepo.updateRoleInOrg(id, orgId, parsed.data.role);
+    const user = deps.auditChain.recordChange(
+      () => deps.userRepo.updateRoleInOrg(id, orgId, parsed.data.role),
+      (updated) => updated
+        ? { userId: actorOf(request), action: 'user.update_role', resource: 'user', details: JSON.stringify({ userId: id, newRole: parsed.data.role }), resourceKind: 'user', resourceId: id }
+        : null,
+    );
     if (!user) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'User not found' } });
     }
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'user.update_role',
-      resource: 'user',
-      details: JSON.stringify({ userId: id, newRole: parsed.data.role }),
-      resourceKind: 'user',
-      resourceId: id,
-    });
     return reply.send(user);
   });
 }

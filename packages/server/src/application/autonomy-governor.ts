@@ -49,6 +49,12 @@ export interface AutonomyGovernorDeps {
   store: DecisionStore;
   audit: AuditWriter;
   now?: () => Date;
+  /**
+   * Runs `work` in one database transaction, so a settings change, its
+   * decision record and its audit entry are kept together or not at all.
+   * Without it each write commits on its own.
+   */
+  atomically?: <T>(work: () => T) => T;
 }
 
 /**
@@ -156,19 +162,31 @@ export class AutonomyGovernor {
 
   /** Changes the level and daily caps; recorded as the person's decision. */
   configure(organizationId: string, userId: string, change: AutonomyChange): AutonomySettings {
-    const settings = this.deps.store.configure(organizationId, change, userId);
-    this.recordPerson(organizationId, userId, { action: 'autonomy.configured', subjectKind: 'organization', subjectId: organizationId, reason: `level ${change.level}`, evidence: { ...change } });
-    return settings;
+    return this.atomically(() => {
+      const settings = this.deps.store.configure(organizationId, change, userId);
+      this.recordPerson(organizationId, userId, { action: 'autonomy.configured', subjectKind: 'organization', subjectId: organizationId, reason: `level ${change.level}`, evidence: { ...change } });
+      return settings;
+    });
   }
 
   /** Sets or clears the kill switch; recorded as the person's decision. */
   setHalted(organizationId: string, userId: string, halted: boolean, reason: string): AutonomySettings {
-    const settings = this.deps.store.setHalted(organizationId, halted, halted ? reason : null, userId);
-    this.recordPerson(organizationId, userId, { action: halted ? 'autonomy.halted' : 'autonomy.resumed', subjectKind: 'organization', subjectId: organizationId, reason, evidence: {} });
-    return settings;
+    return this.atomically(() => {
+      const settings = this.deps.store.setHalted(organizationId, halted, halted ? reason : null, userId);
+      this.recordPerson(organizationId, userId, { action: halted ? 'autonomy.halted' : 'autonomy.resumed', subjectKind: 'organization', subjectId: organizationId, reason, evidence: {} });
+      return settings;
+    });
+  }
+
+  private atomically<T>(work: () => T): T {
+    return this.deps.atomically ? this.deps.atomically(work) : work();
   }
 
   private record(organizationId: string, decision: NewDecision): DecisionRecord {
+    return this.atomically(() => this.recordAndAudit(organizationId, decision));
+  }
+
+  private recordAndAudit(organizationId: string, decision: NewDecision): DecisionRecord {
     const record = this.deps.store.record(organizationId, decision);
     this.deps.audit.append({
       userId: decision.actorKind === 'person' ? decision.actorId : 'system',

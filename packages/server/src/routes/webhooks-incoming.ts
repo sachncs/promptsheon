@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { CreateIncomingWebhookSchema, UpdateIncomingWebhookSchema } from '@promptsheon/shared';
-import type { AuditChain } from '../audit/chain.js';
+import type { AuditChain, AuditEntryInput } from '../audit/chain.js';
 import {
   IncomingWebhookTargetError,
   type DeliveryRefusal,
@@ -56,15 +56,16 @@ export async function registerIncomingWebhookRoutes(
   deps: { service: IncomingWebhookService; auditChain: AuditChain },
 ): Promise<void> {
   const { service, auditChain } = deps;
+  const auditEntry = (request: FastifyRequest, action: string, id: string, details: Record<string, unknown> = {}): AuditEntryInput => ({
+    userId: request.userId ?? 'system',
+    action: `incoming_webhook.${action}`,
+    resource: 'incoming_webhook',
+    details: JSON.stringify({ id, ...details }),
+    resourceKind: 'incoming_webhook',
+    resourceId: id,
+  });
   const audit = (request: FastifyRequest, action: string, id: string, details: Record<string, unknown> = {}): void => {
-    auditChain.append({
-      userId: request.userId ?? 'system',
-      action: `incoming_webhook.${action}`,
-      resource: 'incoming_webhook',
-      details: JSON.stringify({ id, ...details }),
-      resourceKind: 'incoming_webhook',
-      resourceId: id,
-    });
+    auditChain.append(auditEntry(request, action, id, details));
   };
 
   app.get('/api/incoming-webhooks', { preHandler: requireAdmin() }, async (request, reply) => {
@@ -96,9 +97,10 @@ export async function registerIncomingWebhookRoutes(
     const parsed = parseBody(reply, UpdateIncomingWebhookSchema, request.body);
     if (!parsed.ok) return;
     try {
-      const updated = await service.update(organizationId, params.data.id, parsed.data);
+      // The change and its audit entry commit together, so a refused PUT changed nothing.
+      const updated = await service.update(organizationId, params.data.id, parsed.data, (write) =>
+        auditChain.recordChange(write, (record) => (record ? auditEntry(request, 'update', record.id, parsed.data) : null)));
       if (!updated) return notFound(reply);
-      audit(request, 'update', updated.id, parsed.data);
       return reply.send(updated);
     } catch (error) {
       if (error instanceof IncomingWebhookTargetError) return reply.code(422).send({ error: { code: 'INVALID_TARGET', message: error.message } });
@@ -111,8 +113,12 @@ export async function registerIncomingWebhookRoutes(
     if (!organizationId) return;
     const params = parseParams(reply, IdParamsSchema, request.params);
     if (!params.ok) return;
-    if (!service.delete(organizationId, params.data.id)) return notFound(reply);
-    audit(request, 'delete', params.data.id);
+    // The webhook, its secret and the audit entry go together, so a refused DELETE deleted nothing and its retry is not a 404.
+    const removed = auditChain.recordChange(
+      () => service.delete(organizationId, params.data.id),
+      (deleted) => (deleted ? auditEntry(request, 'delete', params.data.id) : null),
+    );
+    if (!removed) return notFound(reply);
     return reply.code(204).send();
   });
 

@@ -228,6 +228,41 @@ Increasing the buffer should be preceded by measuring memory and write
 throughput; it is not a substitute for fixing a slow database or retention
 backlog.
 
+## A locked database: `503 DATABASE_BUSY`
+
+When another process (a second server, a backup, a migration) holds the
+SQLite write lock past the busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`,
+250 ms by default), a request whose write meets the lock is refused with
+`503`, `Retry-After: 1` and
+`{ error: { code: 'DATABASE_BUSY', message, nothingKept } }`. The refused
+statement's transaction rolled back. The contract a client may rely on:
+
+- `nothingKept: true` means the request changed no row and paid for no model
+  call: the server's connection changed no row while the request was in
+  flight, and the spend gate admitted no model call on the request's behalf,
+  counting calls the request started without awaiting them. Sending it again
+  cannot do anything twice. A row changed by another request or a background
+  job meanwhile also makes it `false`, so the answer errs towards not
+  repeating; a model call made by a background job does not count against a
+  request.
+- `nothingKept: false` means the request may have kept a write or spent money
+  before it was refused. A POST is not sent again unless the caller marks it
+  idempotent (execution submit, which carries an idempotency key).
+- A GET, PUT or DELETE is sent again whatever `nothingKept` says. Every PUT
+  and DELETE handler keeps its change, any rows that go with it and its audit
+  entry in one transaction, so a refusal kept none of them and the retry makes
+  the change afresh: a revoked API key is revoked and audited once, not left
+  revoked without an entry or answered 404. `AuditChain.recordChange` is how a
+  handler does this; `AuditChain.append` itself writes the entry and the chain
+  head together.
+
+The frontend API client, the SDK and the CLI send a refused request again after
+`Retry-After`, at most 3 times, and only when the rules above allow it
+(`databaseBusyRetryDelayMs` in `packages/shared/src/http-retry.ts`). Tests:
+`database-busy.test.ts` (row and model-spend accounting) and
+`busy-atomic-writes.test.ts` (API key revoke and create, the audit chain head,
+autonomy settings).
+
 ## Alerting baseline
 
 Alert rules are created on **Alerts → Rules** (or `POST /api/alert-rules`) and

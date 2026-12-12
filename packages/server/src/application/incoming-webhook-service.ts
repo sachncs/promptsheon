@@ -140,18 +140,26 @@ export class IncomingWebhookService {
     return { webhook, secret };
   }
 
-  /** @throws IncomingWebhookTargetError when a new agent is not in the webhook's workspace. */
+  /**
+   * Changes a webhook's configuration once any new agent is confirmed
+   * runnable. The write runs inside `commit`, which a caller uses to record
+   * the change in the same transaction, such as with
+   * `AuditChain.recordChange`; by default it simply runs.
+   *
+   * @throws IncomingWebhookTargetError when a new agent is not in the webhook's workspace.
+   */
   async update(
     organizationId: string,
     id: string,
     input: Partial<Configuration & { active: boolean }>,
+    commit: (write: () => IncomingWebhookRecord | null) => IncomingWebhookRecord | null = (write) => write(),
   ): Promise<IncomingWebhookRecord | null> {
     const existing = this.deps.repo.get(id, organizationId);
     if (!existing) return null;
     if (input.agentHash !== undefined && input.agentHash !== existing.agentHash) {
       await this.assertRunnable(organizationId, existing.workspaceId, input.agentHash);
     }
-    return this.deps.repo.update(id, organizationId, input);
+    return commit(() => this.deps.repo.update(id, organizationId, input));
   }
 
   /** Deletes a webhook, its deliveries and its signing secret. */

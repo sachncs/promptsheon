@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AgentMemoryService } from '../application/agent-memory-service.js';
-import type { AuditWriter } from '../application/release-service.js';
+import type { AuditChain } from '../audit/chain.js';
 import { requireOrgMember, requireRole } from '../middleware/org-context.js';
 import { registerRouteDoc } from '../openapi.js';
 import { parseParams } from './validate.js';
@@ -20,13 +20,13 @@ export const AGENT_MEMORY_REMOVED_ACTION = 'agent-memory.removed';
  * Routes for inspecting what an agent version remembers in a workspace (each
  * memory with the run and person that wrote it, when, until when it is kept,
  * and whether runs read it back) and for removing one memory so no run reads
- * it back again. Every removal is written to the audit chain; its content is
- * not, since it is a run's output.
+ * it back again. Every removal is written to the audit chain in the same
+ * transaction as the removal; its content is not, since it is a run's output.
  */
 export function registerAgentMemoryRoutes(
   app: FastifyInstance,
   memory: Pick<AgentMemoryService, 'inspect' | 'remove'>,
-  audit: AuditWriter,
+  audit: Pick<AuditChain, 'recordChange'>,
 ): void {
   app.get('/api/workspaces/:workspaceId/agent-specifications/:hash/memories', { preHandler: ADMINS }, async (request, reply) => {
     const member = requireOrgMember(request, reply);
@@ -46,16 +46,20 @@ export function registerAgentMemoryRoutes(
     const params = parseParams(reply, MemoryParamsSchema, request.params);
     if (!params.ok) return;
     const { workspaceId, hash, memoryId } = params.data;
-    const removed = memory.remove(member.orgId, workspaceId, hash, memoryId);
+    const removed = audit.recordChange(
+      () => memory.remove(member.orgId, workspaceId, hash, memoryId),
+      (gone) => gone
+        ? {
+          userId: member.userId,
+          action: AGENT_MEMORY_REMOVED_ACTION,
+          resource: 'agent-memory',
+          details: JSON.stringify({ organizationId: member.orgId, workspaceId, agentHash: hash, memoryId, executionId: gone.executionId, outputHash: gone.outputHash, status: gone.status }),
+          resourceKind: 'agent-memory',
+          resourceId: memoryId,
+        }
+        : null,
+    );
     if (!removed) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'memory not found' } });
-    audit.append({
-      userId: member.userId,
-      action: AGENT_MEMORY_REMOVED_ACTION,
-      resource: 'agent-memory',
-      details: JSON.stringify({ organizationId: member.orgId, workspaceId, agentHash: hash, memoryId, executionId: removed.executionId, outputHash: removed.outputHash, status: removed.status }),
-      resourceKind: 'agent-memory',
-      resourceId: memoryId,
-    });
     return reply.code(204).send();
   });
   registerRouteDoc({

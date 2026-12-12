@@ -151,14 +151,20 @@ export class SpendGate {
    * @param options.allowUnpricedModels admit models without a verified price,
    *   counting their spend as zero; off by default because such spend cannot be capped.
    * @param options.observer told of every call {@link admitModelCall} refuses or settles.
+   * @param options.onAdmitted called once for every call admitted, before it is
+   *   made, so a request can tell whether it has spent money (see `SpendAdmissionScopes`).
    */
-  constructor(readonly config: CostLimitConfig, readonly options: { allowUnpricedModels?: boolean; observer?: ModelCallObserver } = {}) {}
+  constructor(
+    readonly config: CostLimitConfig,
+    readonly options: { allowUnpricedModels?: boolean; observer?: ModelCallObserver; onAdmitted?: () => void } = {},
+  ) {}
 
   /** Holds `estimateUsd` for `scope`, or returns which cap refused it. */
   reserve(scope: SpendScope, estimateUsd: number): SpendReservation {
     const verdict = this.checkHeadroom(scope, estimateUsd);
     if (!verdict.allowed) return { ok: false, reason: verdict.reason ?? 'cost cap exceeded' };
     this.adjust(scope.orgId, estimateUsd);
+    this.options.onAdmitted?.();
     let held = estimateUsd;
     let settled = false;
     return {

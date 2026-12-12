@@ -337,17 +337,12 @@ export function registerReleaseRoutes(
     if (current.status !== 'canary' && current.status !== 'active') {
       return reply.code(409).send({ error: { code: 'INVALID_CANARY_STATE', message: 'only canary or active releases can receive traffic' } });
     }
-    const updated = repo.updateCanaryPercentInOrg(id, organizationId, parsed.data.percent);
-    if (updated) {
-      deps.auditChain.append({
-        userId: actorOf(request),
-        action: 'release.canary_rule',
-        resource: 'release',
-        details: JSON.stringify({ releaseId: id, rule: parsed.data }),
-        resourceKind: 'release',
-        resourceId: id,
-      });
-    }
+    const updated = deps.auditChain.recordChange(
+      () => repo.updateCanaryPercentInOrg(id, organizationId, parsed.data.percent),
+      (release) => release
+        ? { userId: actorOf(request), action: 'release.canary_rule', resource: 'release', details: JSON.stringify({ releaseId: id, rule: parsed.data }), resourceKind: 'release', resourceId: id }
+        : null,
+    );
     return reply.send(updated);
   });
 
@@ -364,17 +359,12 @@ export function registerReleaseRoutes(
     if (item.status !== 'canary' && item.status !== 'active') {
       return reply.code(409).send({ error: { code: 'INVALID_CANARY_STATE', message: 'only canary or active releases can receive traffic' } });
     }
-    const updated = repo.updateCanaryPercentInOrg(id, organizationId, parsed.data.percent);
-    if (updated) {
-      deps.auditChain.append({
-        userId: actorOf(request),
-        action: 'release.canary',
-        resource: 'release',
-        details: JSON.stringify({ releaseId: id, canaryPercent: parsed.data.percent }),
-        resourceKind: 'release',
-        resourceId: id,
-      });
-    }
+    const updated = deps.auditChain.recordChange(
+      () => repo.updateCanaryPercentInOrg(id, organizationId, parsed.data.percent),
+      (release) => release
+        ? { userId: actorOf(request), action: 'release.canary', resource: 'release', details: JSON.stringify({ releaseId: id, canaryPercent: parsed.data.percent }), resourceKind: 'release', resourceId: id }
+        : null,
+    );
     return reply.send(updated);
   });
 

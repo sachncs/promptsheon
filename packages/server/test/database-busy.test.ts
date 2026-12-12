@@ -8,12 +8,20 @@ import type { AppConfig } from '@promptsheon/shared';
 import { createConnection } from '../src/db/connection.js';
 import { isDatabaseBusy, retryWhileBusy, rowChangeCounter } from '../src/db/busy.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { SpendGate, admitModelCall, type CostLedger } from '../src/hardening/cost-caps.js';
+import { SpendAdmissionScopes } from '../src/hardening/spend-admissions.js';
 
 /** The busy timeout under test: short, so a locked database costs a request this long and no longer. */
 const BUSY_TIMEOUT_MS = 100;
 
 /** What the server waited on a locked database before: every request on the process stalled this long. */
 const PREVIOUS_BUSY_TIMEOUT_MS = 5_000;
+
+/** A priced model, so the gate admits it without the unpriced-model escape hatch. */
+const PRICED_MODEL = 'claude-haiku-5-5';
+
+/** A ledger that books nothing to the database, so admitting a call changes no row. */
+const memoryLedger: CostLedger = { record: () => undefined, todayUsed: () => 0 };
 
 function configFor(dbPath: string): AppConfig {
   return {
@@ -32,6 +40,12 @@ describe('a locked database', () => {
   let db: Database.Database;
   let other: Database.Database;
   let app: FastifyInstance;
+  let gate: SpendGate;
+
+  /** Pays for one model call: the gate admits it and it settles at a cost. */
+  const payForModelCall = (): void => {
+    admitModelCall(gate, { orgId: 'org-busy', capabilityId: 'busy-test' }, { modelId: PRICED_MODEL, promptChars: 100, maxOutputTokens: 100 }).settle(0.001);
+  };
 
   /** Another process (a second server, a backup) takes the write lock and keeps it. */
   const holdWriteLock = (): void => {
@@ -46,7 +60,9 @@ describe('a locked database', () => {
     db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)');
     other = new Database(dbPath);
     app = Fastify({ logger: false });
-    registerErrorHandler(app, { rowChanges: rowChangeCounter(db) });
+    const spendAdmissions = new SpendAdmissionScopes();
+    gate = new SpendGate({ perInvocationUsd: 1, orgDailyUsd: 10, capabilityDailyUsd: 10, ledger: memoryLedger }, { onAdmitted: spendAdmissions.noteAdmission });
+    registerErrorHandler(app, { rowChanges: rowChangeCounter(db), spendAdmissions });
     app.get('/notes', async () => ({ count: (db.prepare('SELECT count(*) AS count FROM notes').get() as { count: number }).count }));
     app.post('/notes', async (_request, reply) => {
       db.prepare("INSERT INTO notes (body) VALUES ('from a request')").run();
@@ -66,6 +82,25 @@ describe('a locked database', () => {
       await Promise.resolve();
       holdWriteLock();
       db.prepare("INSERT INTO notes (body) VALUES ('second step')").run();
+      return reply.code(201).send({ ok: true });
+    });
+    // Pays for a model call, then writes its answer in one transaction.
+    app.post('/notes/answer', async (_request, reply) => {
+      payForModelCall();
+      db.prepare("INSERT INTO notes (body) VALUES ('a paid answer')").run();
+      return reply.code(201).send({ ok: true });
+    });
+    // Starts a model call it does not await, then writes.
+    app.post('/notes/answer-later', async (_request, reply) => {
+      void Promise.resolve().then(payForModelCall);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      db.prepare("INSERT INTO notes (body) VALUES ('an answer started earlier')").run();
+      return reply.code(201).send({ ok: true });
+    });
+    // Waits a while before it writes, while other work runs.
+    app.post('/notes/slow', async (_request, reply) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      db.prepare("INSERT INTO notes (body) VALUES ('slow')").run();
       return reply.code(201).send({ ok: true });
     });
     await app.ready();
@@ -180,6 +215,44 @@ describe('a locked database', () => {
     other.exec('ROLLBACK');
     // The first step was kept: sending the request again would write it twice.
     expect(db.prepare('SELECT body FROM notes ORDER BY id').all()).toEqual([{ body: 'first step' }]);
+  });
+
+  it('does not say nothing was kept when the request paid for a model call before its write was refused', async () => {
+    holdWriteLock();
+    const refused = await app.inject({ method: 'POST', url: '/notes/answer', payload: { question: 'a body the server parses first' } });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toMatchObject({ error: { code: 'DATABASE_BUSY', nothingKept: false } });
+    other.exec('ROLLBACK');
+    // No row was written: only the model call tells this refusal from a harmless one.
+    expect(db.prepare('SELECT count(*) AS count FROM notes').get()).toEqual({ count: 0 });
+  });
+
+  it('counts a model call the request started without awaiting it', async () => {
+    holdWriteLock();
+    const refused = await app.inject({ method: 'POST', url: '/notes/answer-later' });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toMatchObject({ error: { code: 'DATABASE_BUSY', nothingKept: false } });
+  });
+
+  it('does not count a model call made outside the request against it', async () => {
+    holdWriteLock();
+    let backgroundPaid = false;
+    // A background job pays for a call while the request waits; the timer is set outside any request.
+    setTimeout(() => { payForModelCall(); backgroundPaid = true; }, 5);
+    const refused = await app.inject({ method: 'POST', url: '/notes/slow' });
+    expect(backgroundPaid).toBe(true);
+    expect(refused.json()).toMatchObject({ error: { code: 'DATABASE_BUSY', nothingKept: true } });
+  });
+
+  it('never says nothing was kept when it cannot count the request\'s model calls', async () => {
+    const unmetered = Fastify({ logger: false });
+    registerErrorHandler(unmetered, { rowChanges: rowChangeCounter(db) });
+    unmetered.post('/notes', async () => db.prepare("INSERT INTO notes (body) VALUES ('blocked')").run());
+    await unmetered.ready();
+    holdWriteLock();
+    const refused = await unmetered.inject({ method: 'POST', url: '/notes' });
+    await unmetered.close();
+    expect(refused.json()).toMatchObject({ error: { code: 'DATABASE_BUSY', nothingKept: false } });
   });
 
   it('never says nothing was kept when it cannot count the connection\'s writes', async () => {

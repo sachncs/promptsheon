@@ -55,22 +55,25 @@ export class RepoStore {
   putFile(repositoryId: string, ref: string, path: string, content: Buffer | string): RepoEntry {
     const buf = typeof content === 'string' ? Buffer.from(content, 'utf-8') : content;
     const oid = sha256(buf);
-    this.db
-      .prepare(
-        `INSERT INTO repo_blobs (oid, size, content) VALUES (?, ?, ?)
-         ON CONFLICT(oid) DO NOTHING`,
-      )
-      .run(oid, buf.byteLength, buf);
+    // The blob and the tree entry naming it commit together: no stray blob from a refused write.
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO repo_blobs (oid, size, content) VALUES (?, ?, ?)
+           ON CONFLICT(oid) DO NOTHING`,
+        )
+        .run(oid, buf.byteLength, buf);
 
-    this.db
-      .prepare(
-        `INSERT INTO repo_trees (repository_id, ref, path, blob_oid, updated_at)
-         VALUES (?, ?, ?, ?, ${SQL_NOW})
-         ON CONFLICT (repository_id, ref, path) DO UPDATE SET
-           blob_oid = excluded.blob_oid,
-           updated_at = ${SQL_NOW}`,
-      )
-      .run(repositoryId, ref, path, oid);
+      this.db
+        .prepare(
+          `INSERT INTO repo_trees (repository_id, ref, path, blob_oid, updated_at)
+           VALUES (?, ?, ?, ?, ${SQL_NOW})
+           ON CONFLICT (repository_id, ref, path) DO UPDATE SET
+             blob_oid = excluded.blob_oid,
+             updated_at = ${SQL_NOW}`,
+        )
+        .run(repositoryId, ref, path, oid);
+    }).immediate();
 
     return { path, blobOid: oid, size: buf.byteLength };
   }

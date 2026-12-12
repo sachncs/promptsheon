@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `docs/operations/evidence.md` documents the `503 DATABASE_BUSY` retry
+  contract.
 - The console's evidence Export JSON saves every page in turn, one click a
   page, each with its own `.sig`, continuing with the export's original
   filters; a failed page can be retried without losing those already saved.
@@ -200,6 +202,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A request refused with `503 DATABASE_BUSY` after paying for a model call no
+  longer says `nothingKept: true`, so a client does not pay for the call
+  twice; model calls are counted per request, including ones started without
+  being awaited.
+- Every PUT and DELETE keeps its change and its audit entry in one
+  transaction: API keys, webhooks, incoming webhooks and their secrets, team
+  and SCIM members, feature flags, agent memories, user roles, release canary
+  changes, and autonomy settings with their decisions. A refused write keeps
+  neither, so a client's retry makes the change and audits it once, instead
+  of answering 404 for a change already made.
+- An audit entry and the chain head that points at it are written together,
+  so a refused append cannot break chain verification.
 - A multi-page `promptsheon evidence export` that fails partway no longer
   leaves new pages beside an earlier, longer export's later pages: pages are
   written to a temporary folder beside the file and moved into place only

@@ -45,16 +45,17 @@ export function registerFeatureFlagRoutes(
     if (!parsed.success) {
       return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'Request body validation failed' } });
     }
-    const before = deps.repo.find(name);
-    const flag = deps.repo.upsert(parsed.data);
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: before ? 'feature_flag.update' : 'feature_flag.create',
-      resource: 'feature_flag',
-      details: JSON.stringify({ name, enabled: parsed.data.enabled }),
-      resourceKind: 'feature_flag',
-      resourceId: name,
-    });
+    const flag = deps.auditChain.recordChange(
+      () => ({ existed: deps.repo.find(name) !== null, saved: deps.repo.upsert(parsed.data) }),
+      ({ existed }) => ({
+        userId: actorOf(request),
+        action: existed ? 'feature_flag.update' : 'feature_flag.create',
+        resource: 'feature_flag',
+        details: JSON.stringify({ name, enabled: parsed.data.enabled }),
+        resourceKind: 'feature_flag',
+        resourceId: name,
+      }),
+    ).saved;
     return reply.send(flag);
   });
 
@@ -62,18 +63,15 @@ export function registerFeatureFlagRoutes(
     const parsedParams = parseParams(reply, FeatureFlagNameParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { name } = parsedParams.data;
-    const removed = deps.repo.delete(name);
+    const removed = deps.auditChain.recordChange(
+      () => deps.repo.delete(name),
+      (deleted) => deleted
+        ? { userId: actorOf(request), action: 'feature_flag.delete', resource: 'feature_flag', details: JSON.stringify({ name }), resourceKind: 'feature_flag', resourceId: name }
+        : null,
+    );
     if (!removed) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'feature flag not found' } });
     }
-    deps.auditChain.append({
-      userId: actorOf(request),
-      action: 'feature_flag.delete',
-      resource: 'feature_flag',
-      details: JSON.stringify({ name }),
-      resourceKind: 'feature_flag',
-      resourceId: name,
-    });
     return reply.code(204).send();
   });
 }

@@ -10,7 +10,7 @@
     "pages": 83,
     "pagesEvidenced": 63,
     "gaps": 86,
-    "testFiles": 320,
+    "testFiles": 321,
     "journeyFiles": 29,
     "evalReports": 8
   },
@@ -747,7 +747,7 @@
         "surfaces": 2,
         "endpoints": 3,
         "endpointsEvidenced": 3,
-        "tests": 1,
+        "tests": 2,
         "journeys": 4,
         "evals": 0,
         "gaps": 0
@@ -774,7 +774,8 @@
           ],
           "gaps": [],
           "tests": [
-            "packages/server/test/api-keys-routes.test.ts"
+            "packages/server/test/api-keys-routes.test.ts",
+            "packages/server/test/busy-atomic-writes.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
@@ -795,7 +796,8 @@
         }
       ],
       "tests": [
-        "packages/server/test/api-keys-routes.test.ts"
+        "packages/server/test/api-keys-routes.test.ts",
+        "packages/server/test/busy-atomic-writes.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",

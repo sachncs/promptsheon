@@ -141,16 +141,13 @@ export function registerTeamRoutes(
     const orgId = organizationIdOf(request);
     if (!orgId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT' } });
     if (actorRole(request) !== 'admin') return reply.code(403).send({ error: { code: 'INSUFFICIENT_ROLE' } });
-    const ok = deps.teamRepo.removeMemberInOrg(teamId, orgId, userId);
+    const ok = deps.auditChain.recordChange(
+      () => deps.teamRepo.removeMemberInOrg(teamId, orgId, userId),
+      (removed) => removed
+        ? { userId: request.userId ?? 'system', action: 'team.remove_member', resource: 'team_member', details: JSON.stringify({ teamId, userId }), resourceKind: 'team_member', resourceId: `${teamId}:${userId}` }
+        : null,
+    );
     if (!ok) return reply.code(404).send({ error: { code: 'NOT_FOUND' } });
-    deps.auditChain.append({
-      userId: request.userId ?? 'system',
-      action: 'team.remove_member',
-      resource: 'team_member',
-      details: JSON.stringify({ teamId, userId }),
-      resourceKind: 'team_member',
-      resourceId: `${teamId}:${userId}`,
-    });
     return reply.code(204).send();
   });
 
@@ -327,17 +324,16 @@ export function registerTeamRoutes(
     const parsedParams = parseParams(reply, TeamParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    if (!deps.membershipRepo.removeOrgMember(orgId, id)) {
+    const { membershipRepo } = deps;
+    const removed = deps.auditChain.recordChange(
+      () => membershipRepo.removeOrgMember(orgId, id),
+      (deactivated) => deactivated
+        ? { userId: id, action: 'scim.user_deactivate', resource: 'user', details: JSON.stringify({}), resourceKind: 'user', resourceId: id }
+        : null,
+    );
+    if (!removed) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'SCIM user not found' } });
     }
-    deps.auditChain.append({
-      userId: id,
-      action: 'scim.user_deactivate',
-      resource: 'user',
-      details: JSON.stringify({}),
-      resourceKind: 'user',
-      resourceId: id,
-    });
     return reply.code(204).send();
   });
 }
