@@ -5,7 +5,10 @@ import { EVOLUTION_CAPACITY_JOB_ERROR, EVOLUTION_IN_PROGRESS_JOB_ERROR } from '.
 import { ExclusiveJobConflictError, ExecutionQueueCapacityError, type ExecutionJob, type GoalEvolutionJob, type GoalEvolutionRun } from '../repos/execution-job.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import { parseBody, parseParams } from './validate.js';
-import { requireOrganizationId } from '../middleware/org-context.js';
+import { requireOrganizationId, requireRole } from '../middleware/org-context.js';
+
+/** Starting an evolution spends the organization's money, so it is for admins and editors. */
+const SPENDERS = requireRole(['admin', 'editor']);
 
 const EvolveSchema = z.object({
   maxIterations: z.number().int().min(1).max(20).optional().default(5),
@@ -51,7 +54,7 @@ export function registerGoalEvolveRoutes(
   app: FastifyInstance,
   deps: { evolutions: GoalEvolutionQueue; manifestRepo: ManifestRepo },
 ) {
-  app.post('/api/manifests/:hash/evolve', async (request, reply) => {
+  app.post('/api/manifests/:hash/evolve', { preHandler: SPENDERS }, async (request, reply) => {
     const parsedParams = parseParams(reply, ManifestHashParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { hash } = parsedParams.data;

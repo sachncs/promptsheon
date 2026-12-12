@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
-import type { AppConfig, Manifest, MutationProposal } from '@promptsheon/shared';
+import type { AppConfig, Manifest, MutationProposal, OrgRole } from '@promptsheon/shared';
 import { EVOLUTION_CANCELLED_ERROR, type EvolutionOptions, type EvolutionResult } from '../src/agents/evolution/goal-evolver.js';
 import { SELF_EVOLVE_STALE_AFTER_MS, SELF_EVOLVE_STOPPED_ERROR, SelfEvolveService, type CycleEvolver } from '../src/application/self-evolve-service.js';
 import { CapabilityRepo } from '../src/repos/capability.js';
@@ -18,6 +18,7 @@ import { WorkspaceRepo } from '../src/repos/workspace.js';
 import type { Schedule } from '@promptsheon/shared';
 import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest } from './helpers/manifest.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 const ORG = 'org-a';
 const CAP = 'cap-a';
@@ -346,13 +347,28 @@ describe('self-evolve', () => {
     beforeEach(async () => {
       app = Fastify({ logger: false });
       app.addHook('onRequest', async (request) => {
-        (request as unknown as { agentOrgId: string }).agentOrgId = ORG;
+        request.orgContext = testOrgContext(ORG, 'editor');
       });
       registerSelfEvolveRoutes(app, service);
       await app.ready();
     });
 
     afterEach(() => app.close());
+
+    it('lets only admins and editors start a cycle, which spends money', async () => {
+      const restricted = Fastify({ logger: false });
+      let role: OrgRole = 'approver';
+      restricted.addHook('onRequest', async (request) => { request.orgContext = testOrgContext(ORG, role); });
+      registerSelfEvolveRoutes(restricted, service);
+      await restricted.ready();
+      for (const next of ['approver', 'viewer'] as const) {
+        role = next;
+        expect((await restricted.inject({ method: 'POST', url: `/api/capabilities/${CAP}/self-evolve/run`, payload: {} })).statusCode).toBe(403);
+        expect((await restricted.inject({ method: 'POST', url: '/api/self-evolve/run', payload: { capabilityId: CAP } })).statusCode).toBe(403);
+      }
+      await restricted.close();
+      expect(evolver.calls).toHaveLength(0);
+    });
 
     it('accepts a run with 202 and reports its outcome on both state paths and in history', async () => {
       evolver.result = evolution({ passed: false, scores: [0.5, 0.7], proposal: { id: 'prop-1', candidateHash: 'cand-1' } });

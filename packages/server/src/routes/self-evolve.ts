@@ -2,7 +2,10 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { SelfEvolveRefusal, SelfEvolveService } from '../application/self-evolve-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
-import { requireOrganizationId } from '../middleware/org-context.js';
+import { requireOrganizationId, requireRole } from '../middleware/org-context.js';
+
+/** Starting an evolution spends the organization's money, so it is for admins and editors. */
+const SPENDERS = requireRole(['admin', 'editor']);
 
 const RunCycleSchema = z.object({
   capabilityId: z.string().trim().min(1).max(255),
@@ -56,7 +59,7 @@ export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvol
     return current ? reply.send(current) : notFound(reply);
   };
 
-  app.post('/api/self-evolve/run', async (request, reply) => {
+  app.post('/api/self-evolve/run', { preHandler: SPENDERS }, async (request, reply) => {
     const parsed = parseBody(reply, RunCycleSchema, request.body);
     if (!parsed.ok) return;
     const organizationId = requireOrganizationId(request, reply);
@@ -91,7 +94,7 @@ export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvol
     return cycles ? reply.send({ cycles }) : notFound(reply);
   });
 
-  app.post('/api/capabilities/:capabilityId/self-evolve/run', async (request, reply) => {
+  app.post('/api/capabilities/:capabilityId/self-evolve/run', { preHandler: SPENDERS }, async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
     const params = parseParams(reply, CapabilityParamsSchema, request.params);

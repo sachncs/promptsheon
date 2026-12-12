@@ -1,3 +1,4 @@
+import type { OrgRole } from '@promptsheon/shared';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
@@ -12,6 +13,7 @@ import { ManifestRepo } from '../src/repos/manifest.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { testOrgContext } from './helpers/org-context.js';
 
 class StubGoalEvolver {
   calls: Array<{ manifestHash: string; options: EvolutionOptions }> = [];
@@ -46,6 +48,7 @@ describe('POST /api/manifests/:hash/evolve', () => {
   let db: Database.Database;
   let orgAHash: string;
   let callerOrg: string | undefined;
+  let callerRole: OrgRole;
   let worker: DurableExecutionWorker;
 
   beforeEach(async () => {
@@ -54,6 +57,7 @@ describe('POST /api/manifests/:hash/evolve', () => {
     orgAHash = seedManifest(db, manifestRepo, 'org-a', 'cap-a');
     seedManifest(db, manifestRepo, 'org-b', 'cap-b');
     callerOrg = 'org-a';
+    callerRole = 'editor';
     evolver = new StubGoalEvolver();
     const evolutions = new DurableExecutionService(
       new ExecutionJobRepo(db),
@@ -65,7 +69,7 @@ describe('POST /api/manifests/:hash/evolve', () => {
     worker.start();
     app = Fastify();
     app.addHook('onRequest', async (request) => {
-      if (callerOrg) (request as unknown as { agentOrgId: string }).agentOrgId = callerOrg;
+      if (callerOrg) request.orgContext = testOrgContext(callerOrg, callerRole);
     });
     registerErrorHandler(app);
     registerGoalEvolveRoutes(app, { evolutions, manifestRepo });
@@ -76,6 +80,15 @@ describe('POST /api/manifests/:hash/evolve', () => {
     await app.close();
     await worker.stop();
     db.close();
+  });
+
+  it('lets only admins and editors start an evolution, which spends money', async () => {
+    for (const role of ['approver', 'viewer'] as const) {
+      callerRole = role;
+      const response = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
+      expect(response.statusCode).toBe(403);
+    }
+    expect(evolver.calls).toHaveLength(0);
   });
 
   it('returns 422 when the body is missing', async () => {
