@@ -1,0 +1,316 @@
+{
+  "environment": {
+    "capturedAt": "2026-12-12T05:20:39.074Z",
+    "commit": "96994ef1",
+    "workingTreeClean": false,
+    "node": "v26.11.0",
+    "pnpm": "11.23.0",
+    "os": "darwin 25.6.0 arm64",
+    "cpu": "Apple M3 Pro × 12",
+    "memoryGb": 18
+  },
+  "command": "pnpm -s fault",
+  "description": "Eight fault scenarios on freshly booted servers, 5.7 minutes in total (most of it the SIGKILL scenario waiting out the durable lease).",
+  "scenarios": [
+    {
+      "title": "Malformed and oversized requests",
+      "description": "Each request is malformed, oversized, unauthenticated or aimed at a route that does not exist. Each must be refused with the expected 4xx and the error envelope, and the server must stay healthy.",
+      "checks": [
+        {
+          "name": "Every malformed request gets its expected 4xx",
+          "passed": true,
+          "measured": "19 of 19",
+          "threshold": "expected status for each"
+        },
+        {
+          "name": "No 5xx for malformed input",
+          "passed": true,
+          "measured": 0,
+          "threshold": "0"
+        },
+        {
+          "name": "Server healthy afterwards",
+          "passed": true,
+          "measured": 200,
+          "threshold": "200"
+        }
+      ]
+    },
+    {
+      "title": "Client aborts mid-request and mid-stream",
+      "description": "50 event streams closed by the client after 300 ms, 50 streamed manifest runs abandoned after 20 ms, and 50 1.5 MB uploads cut after 64 KiB. Server sockets, handles and heap must return to their baseline, and abandoned runs must not stay queued or running.",
+      "checks": [
+        {
+          "name": "Server sockets back to baseline",
+          "passed": true,
+          "measured": "2 → 2",
+          "threshold": "<= 2"
+        },
+        {
+          "name": "Active handles back to baseline",
+          "passed": true,
+          "measured": "9 → 9",
+          "threshold": "baseline + 2"
+        },
+        {
+          "name": "Heap after GC within 16 MB of baseline",
+          "passed": true,
+          "measured": "0.43 MB",
+          "threshold": "< 16 MB"
+        },
+        {
+          "name": "Abandoned runs are not left queued or running",
+          "passed": true,
+          "measured": 0,
+          "threshold": "0"
+        },
+        {
+          "name": "Server healthy afterwards",
+          "passed": true,
+          "measured": 200,
+          "threshold": "200"
+        }
+      ]
+    },
+    {
+      "title": "Database write lock held by another process",
+      "description": "Another process holds an exclusive SQLite lock for longer than the server's 5 s busy timeout. A write must fail with a 5xx error envelope that names no SQLite internals, and writes must succeed once the lock is released. better-sqlite3 is synchronous, so while a write waits on the lock the event loop is blocked; the read and health latencies below measure that.",
+      "checks": [
+        {
+          "name": "Write before the lock succeeds",
+          "passed": true,
+          "measured": 201,
+          "threshold": "201"
+        },
+        {
+          "name": "Write under the lock fails with a 5xx envelope",
+          "passed": true,
+          "measured": "500 INTERNAL_ERROR after 5484.98 ms",
+          "threshold": "5xx with { error: { code, message } }"
+        },
+        {
+          "name": "Write under the lock gives up within the busy timeout",
+          "passed": true,
+          "measured": "5484.98 ms",
+          "threshold": "< 7000 ms"
+        },
+        {
+          "name": "Reads still answer under the lock",
+          "passed": true,
+          "measured": "200 in 10797.88 ms",
+          "threshold": "200"
+        },
+        {
+          "name": "Health still answers under the lock",
+          "passed": true,
+          "measured": "200 in 10600.79 ms",
+          "threshold": "200"
+        },
+        {
+          "name": "Write after the lock is released succeeds",
+          "passed": true,
+          "measured": 201,
+          "threshold": "201"
+        }
+      ]
+    },
+    {
+      "title": "Disk full",
+      "description": "The database and content store live on a 32 MiB RAM disk that is then filled to the last byte. Writes must fail with a 5xx error envelope naming no paths or SQLite internals, reads must keep answering, the server must stay up, and writes must succeed again once space is freed.",
+      "checks": [
+        {
+          "name": "Writes on a full disk fail with a 5xx envelope",
+          "passed": true,
+          "measured": "201×45 500×5",
+          "threshold": "some 5xx, every one an envelope"
+        },
+        {
+          "name": "No write on a full disk reports success it did not make",
+          "passed": true,
+          "measured": 0,
+          "threshold": "0"
+        },
+        {
+          "name": "Reads still answer on a full disk",
+          "passed": true,
+          "measured": 200,
+          "threshold": "200"
+        },
+        {
+          "name": "Health answers on a full disk",
+          "passed": true,
+          "measured": 200,
+          "threshold": "200 or 503"
+        },
+        {
+          "name": "Server stays up on a full disk",
+          "passed": true,
+          "measured": "up",
+          "threshold": "up"
+        },
+        {
+          "name": "Writes succeed once space is freed",
+          "passed": true,
+          "measured": 201,
+          "threshold": "201"
+        }
+      ]
+    },
+    {
+      "title": "Read-only database at startup",
+      "description": "The database files and their directory are made read-only and the server is restarted on them. It must refuse to start (fail fast with a non-zero exit) rather than serve traffic it cannot persist, and its output must carry no secret.",
+      "checks": [
+        {
+          "name": "Server refuses to start on a read-only database",
+          "passed": true,
+          "measured": "exit undefined",
+          "threshold": "non-zero exit before ready"
+        },
+        {
+          "name": "Startup failure output carries no secret",
+          "passed": true,
+          "measured": 0,
+          "threshold": "0"
+        }
+      ]
+    },
+    {
+      "title": "SIGTERM under load",
+      "description": "32 clients read and write while 5 event streams are open; SIGTERM arrives mid-load. The shutdown must complete (in-flight requests answered, streams ended) and exit 0 within the grace period. Requests that reach the server after it stopped listening are refused at connect, which a load balancer retries elsewhere.",
+      "checks": [
+        {
+          "name": "Shutdown completes and exits 0",
+          "passed": true,
+          "measured": "exit 0, shutdown completed",
+          "threshold": "exit 0 after server.stopped"
+        },
+        {
+          "name": "Shutdown within the grace period",
+          "passed": true,
+          "measured": "49.45 ms",
+          "threshold": "< 30000 ms"
+        },
+        {
+          "name": "No 5xx other than 503 during shutdown",
+          "passed": true,
+          "measured": 0,
+          "threshold": "0"
+        },
+        {
+          "name": "No accepted request cut mid-flight",
+          "passed": true,
+          "measured": "905 answered, 0 answered 503, 2692 refused at connect, 0 cut",
+          "threshold": "0 cut"
+        },
+        {
+          "name": "Open event streams are ended, not left hanging",
+          "passed": true,
+          "measured": "ended",
+          "threshold": "ended"
+        }
+      ]
+    },
+    {
+      "title": "SIGTERM with a durable job running and a caller waiting on it",
+      "description": "A manifest run is held in its node by a 3 s chaos delay while its caller waits for the result; SIGTERM arrives. The shutdown must hand the job back to the queue (it resumes on the next start), answer or close the waiting caller, and exit 0 within the grace period.",
+      "checks": [
+        {
+          "name": "Shutdown completes and exits 0",
+          "passed": true,
+          "measured": "exit 0, shutdown completed",
+          "threshold": "exit 0 after server.stopped"
+        },
+        {
+          "name": "Shutdown within the grace period",
+          "passed": true,
+          "measured": "2999.8 ms",
+          "threshold": "< 30000 ms"
+        },
+        {
+          "name": "Running job handed back to the queue",
+          "passed": true,
+          "measured": "queued, lease released",
+          "threshold": "queued, lease released"
+        },
+        {
+          "name": "Waiting caller is answered or closed",
+          "passed": true,
+          "measured": "503",
+          "threshold": "not left hanging"
+        },
+        {
+          "name": "Waiting caller gets no 5xx other than 503",
+          "passed": true,
+          "measured": "503",
+          "threshold": "not 500"
+        }
+      ]
+    },
+    {
+      "title": "SIGKILL in the middle of a durable job, then restart",
+      "description": "A manifest run is held in its node; the server is killed with SIGKILL and restarted on the same database. The job must still be leased to the dead worker, then be recovered once its 5-minute lease expires: the interrupted attempt is recorded as lease-expired and the job runs again to a terminal state (here it fails closed for want of a model key). It must not be lost, run twice at once or record its execution twice.",
+      "checks": [
+        {
+          "name": "Process was killed",
+          "passed": true,
+          "measured": "SIGKILL",
+          "threshold": "SIGKILL"
+        },
+        {
+          "name": "Job still leased to the dead worker after the kill",
+          "passed": true,
+          "measured": "running, leased: true",
+          "threshold": "running, leased"
+        },
+        {
+          "name": "Job recovered to a terminal state after restart",
+          "passed": true,
+          "measured": "failed after 300.1 s",
+          "threshold": "terminal within lease + 60 s"
+        },
+        {
+          "name": "Interrupted attempt recorded as lease-expired",
+          "passed": true,
+          "measured": "1:lease-expired, 2:failed",
+          "threshold": "1:lease-expired, then one more attempt"
+        },
+        {
+          "name": "Execution recorded at most once",
+          "passed": true,
+          "measured": 0,
+          "threshold": "<= 1"
+        },
+        {
+          "name": "Recovered job error leaks nothing",
+          "passed": true,
+          "measured": "none",
+          "threshold": "none"
+        }
+      ]
+    },
+    {
+      "title": "Leakage across every fault",
+      "description": "Every response of every scenario is audited for stack traces, file paths, SQL or SQLite internals and credentials, and every API error must be the error envelope. Server logs must never contain a run secret, and no scenario may reach a model.",
+      "checks": [
+        {
+          "name": "No leak or non-envelope error in any response",
+          "passed": true,
+          "measured": "0 of 1084 responses",
+          "threshold": "0"
+        },
+        {
+          "name": "No run secret in server logs",
+          "passed": true,
+          "measured": 0,
+          "threshold": "0"
+        },
+        {
+          "name": "No model call",
+          "passed": true,
+          "measured": 0,
+          "threshold": "0"
+        }
+      ]
+    }
+  ]
+}

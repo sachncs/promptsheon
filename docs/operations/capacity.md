@@ -23,6 +23,13 @@ These values become accepted SLOs only after a representative load/soak run is
 attached to the release review. Provider latency and network distance are
 outside the local deterministic benchmark.
 
+`pnpm -s load`, `pnpm -s soak` and `pnpm -s fault` check these objectives,
+leak and drift over a 10-minute steady load, and failure handling (kill -9,
+SIGTERM, a locked, full or read-only database, malformed requests, client
+aborts) against a real server without a model key. They are local, manual
+runs; the latest results and findings are in
+[load, soak and fault results](load-soak-fault.md).
+
 ## Bounded controls
 
 The default controls below prevent unbounded growth. Change them only with a

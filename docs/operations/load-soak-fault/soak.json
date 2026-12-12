@@ -1,0 +1,700 @@
+{
+  "environment": {
+    "capturedAt": "2026-12-12T05:31:42.051Z",
+    "commit": "9ba60e36",
+    "workingTreeClean": false,
+    "node": "v26.11.0",
+    "pnpm": "11.23.0",
+    "os": "darwin 25.6.0 arm64",
+    "cpu": "Apple M3 Pro × 12",
+    "memoryGb": 18
+  },
+  "command": "pnpm -s soak",
+  "description": "10 minutes at a steady 100 requests per second from 8 clients, on the load run's request mix (seed 1) with fewer writes, sampled every 60 s. Cases go to one dataset until it holds 200, then to a new one, so the data each request reads stays the same size and growth means a leak or drift in the server rather than a longer list. 60000 requests in total; 1661 durable jobs admitted. Heap is read after a forced GC at the end of each window.",
+  "totals": {
+    "elapsedMs": 600731.67,
+    "requests": 60000,
+    "throughputPerSecond": 99.88,
+    "errorRate": 0,
+    "serverErrors": 0,
+    "networkErrors": 0,
+    "latencyMs": {
+      "count": 60000,
+      "p50": 1.71,
+      "p95": 3.28,
+      "p99": 7.06,
+      "max": 22.9
+    },
+    "readLatencyMs": {
+      "count": 54148,
+      "p50": 1.68,
+      "p95": 2.97,
+      "p99": 6.83,
+      "max": 22.9
+    },
+    "writeLatencyMs": {
+      "count": 5852,
+      "p50": 2.55,
+      "p95": 4.26,
+      "p99": 9.94,
+      "max": 22.86
+    },
+    "operations": {
+      "GET /api/autonomy": {
+        "kind": "read",
+        "requests": 4152,
+        "statuses": {
+          "200": 4152
+        },
+        "latencyMs": {
+          "count": 4152,
+          "p50": 1.91,
+          "p95": 3.06,
+          "p99": 7.79,
+          "max": 18.5
+        }
+      },
+      "GET /api/capabilities": {
+        "kind": "read",
+        "requests": 3374,
+        "statuses": {
+          "200": 3374
+        },
+        "latencyMs": {
+          "count": 3374,
+          "p50": 1.87,
+          "p95": 3.06,
+          "p99": 7.35,
+          "max": 21.44
+        }
+      },
+      "GET /api/datasets": {
+        "kind": "read",
+        "requests": 5102,
+        "statuses": {
+          "200": 5102
+        },
+        "latencyMs": {
+          "count": 5102,
+          "p50": 1.7,
+          "p95": 2.88,
+          "p99": 7.27,
+          "max": 20.11
+        }
+      },
+      "GET /api/datasets/:id": {
+        "kind": "read",
+        "requests": 4233,
+        "statuses": {
+          "200": 4233
+        },
+        "latencyMs": {
+          "count": 4233,
+          "p50": 1.63,
+          "p95": 2.74,
+          "p99": 6.74,
+          "max": 19.47
+        }
+      },
+      "GET /api/datasets/:id/cases": {
+        "kind": "read",
+        "requests": 4958,
+        "statuses": {
+          "200": 4958
+        },
+        "latencyMs": {
+          "count": 4958,
+          "p50": 2.1,
+          "p95": 3.56,
+          "p99": 6.33,
+          "max": 22.9
+        }
+      },
+      "GET /api/decisions": {
+        "kind": "read",
+        "requests": 4205,
+        "statuses": {
+          "200": 4205
+        },
+        "latencyMs": {
+          "count": 4205,
+          "p50": 1.61,
+          "p95": 2.69,
+          "p99": 6.98,
+          "max": 20.13
+        }
+      },
+      "GET /api/execution-jobs/metrics": {
+        "kind": "read",
+        "requests": 2611,
+        "statuses": {
+          "200": 2611
+        },
+        "latencyMs": {
+          "count": 2611,
+          "p50": 1.78,
+          "p95": 2.99,
+          "p99": 6.59,
+          "max": 17.52
+        }
+      },
+      "GET /api/executions": {
+        "kind": "read",
+        "requests": 2647,
+        "statuses": {
+          "200": 2647
+        },
+        "latencyMs": {
+          "count": 2647,
+          "p50": 1.88,
+          "p95": 3.14,
+          "p99": 7.58,
+          "max": 17.27
+        }
+      },
+      "GET /api/health": {
+        "kind": "read",
+        "requests": 3321,
+        "statuses": {
+          "200": 3321
+        },
+        "latencyMs": {
+          "count": 3321,
+          "p50": 1.27,
+          "p95": 2.27,
+          "p99": 6.54,
+          "max": 19.78
+        }
+      },
+      "GET /api/inbox": {
+        "kind": "read",
+        "requests": 2517,
+        "statuses": {
+          "200": 2517
+        },
+        "latencyMs": {
+          "count": 2517,
+          "p50": 1.86,
+          "p95": 2.99,
+          "p99": 7.03,
+          "max": 16.71
+        }
+      },
+      "GET /api/manifests/:hash": {
+        "kind": "read",
+        "requests": 3483,
+        "statuses": {
+          "200": 3483
+        },
+        "latencyMs": {
+          "count": 3483,
+          "p50": 1.69,
+          "p95": 2.78,
+          "p99": 6,
+          "max": 19.72
+        }
+      },
+      "GET /api/ready": {
+        "kind": "read",
+        "requests": 1749,
+        "statuses": {
+          "200": 1749
+        },
+        "latencyMs": {
+          "count": 1749,
+          "p50": 1.46,
+          "p95": 2.46,
+          "p99": 6.86,
+          "max": 18.34
+        }
+      },
+      "GET /api/workspaces": {
+        "kind": "read",
+        "requests": 5120,
+        "statuses": {
+          "200": 5120
+        },
+        "latencyMs": {
+          "count": 5120,
+          "p50": 1.66,
+          "p95": 2.75,
+          "p99": 6.07,
+          "max": 19.39
+        }
+      },
+      "GET /api/workspaces/:id": {
+        "kind": "read",
+        "requests": 4180,
+        "statuses": {
+          "200": 4180
+        },
+        "latencyMs": {
+          "count": 4180,
+          "p50": 1.56,
+          "p95": 2.63,
+          "p99": 6.74,
+          "max": 18.76
+        }
+      },
+      "GET agent-specifications": {
+        "kind": "read",
+        "requests": 2496,
+        "statuses": {
+          "200": 2496
+        },
+        "latencyMs": {
+          "count": 2496,
+          "p50": 1.82,
+          "p95": 3.03,
+          "p99": 7.8,
+          "max": 16.57
+        }
+      },
+      "POST /api/datasets/:id/cases": {
+        "kind": "write",
+        "requests": 4191,
+        "statuses": {
+          "201": 4191
+        },
+        "latencyMs": {
+          "count": 4191,
+          "p50": 2.46,
+          "p95": 3.9,
+          "p99": 9.2,
+          "max": 22.86
+        }
+      },
+      "POST execution-jobs": {
+        "kind": "write",
+        "requests": 1661,
+        "statuses": {
+          "202": 1661
+        },
+        "latencyMs": {
+          "count": 1661,
+          "p50": 3.15,
+          "p95": 4.85,
+          "p99": 11.86,
+          "max": 18.27
+        }
+      }
+    }
+  },
+  "queue": {
+    "admitted": 1661,
+    "settled": 1661,
+    "pending": 0,
+    "states": {
+      "failed": 1661
+    },
+    "multipleAttempts": 0,
+    "duplicateKeys": 0,
+    "settleLatencyMs": {
+      "count": 1661,
+      "p50": 61,
+      "p95": 110,
+      "p99": 123,
+      "max": 198
+    },
+    "queueWaitMs": {
+      "count": 1661,
+      "p50": 51,
+      "p95": 99,
+      "p99": 104,
+      "max": 189
+    },
+    "runMs": {
+      "count": 1661,
+      "p50": 10,
+      "p95": 19,
+      "p99": 24,
+      "max": 27
+    },
+    "drainPerSecond": 2.77,
+    "errors": {
+      "node root failed: Anthropic API key missing": 1661
+    },
+    "errorLeaks": []
+  },
+  "windows": [
+    {
+      "index": 1,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.83,
+        "p95": 3.37,
+        "p99": 5.77,
+        "max": 14.12
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 264.7,
+      "heapUsedMb": 74.5,
+      "handles": 9,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 2,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 3.6,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 18.5,
+      "eventLoopUtilization": 0.213
+    },
+    {
+      "index": 2,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.87,
+        "p95": 3.29,
+        "p99": 6.29,
+        "max": 18.27
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 267.5,
+      "heapUsedMb": 70.8,
+      "handles": 10,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 3,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 5.6,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 15.82,
+      "eventLoopUtilization": 0.223
+    },
+    {
+      "index": 3,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.82,
+        "p95": 3.31,
+        "p99": 6.93,
+        "max": 16.71
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 270.7,
+      "heapUsedMb": 71.2,
+      "handles": 10,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 3,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 7.7,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 16.88,
+      "eventLoopUtilization": 0.223
+    },
+    {
+      "index": 4,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.57,
+        "p95": 3.2,
+        "p99": 5.62,
+        "max": 19.78
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 273.7,
+      "heapUsedMb": 71.4,
+      "handles": 9,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 2,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 9.6,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 18.46,
+      "eventLoopUtilization": 0.185
+    },
+    {
+      "index": 5,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.01,
+        "p95": 2.89,
+        "p99": 4.06,
+        "max": 17.1
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 271,
+      "heapUsedMb": 71.3,
+      "handles": 9,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 2,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 11.4,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 16.36,
+      "eventLoopUtilization": 0.154
+    },
+    {
+      "index": 6,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.83,
+        "p95": 3.48,
+        "p99": 9.35,
+        "max": 22.9
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 274,
+      "heapUsedMb": 71.6,
+      "handles": 10,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 3,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 13.4,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 19.66,
+      "eventLoopUtilization": 0.227
+    },
+    {
+      "index": 7,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.85,
+        "p95": 3.6,
+        "p99": 9.16,
+        "max": 18.76
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 250.5,
+      "heapUsedMb": 71.5,
+      "handles": 9,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 2,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 15.8,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 20.22,
+      "eventLoopUtilization": 0.23
+    },
+    {
+      "index": 8,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.08,
+        "p95": 3.08,
+        "p99": 6.75,
+        "max": 19.56
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 251.4,
+      "heapUsedMb": 71.5,
+      "handles": 11,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 4,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 17.9,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 19.17,
+      "eventLoopUtilization": 0.168
+    },
+    {
+      "index": 9,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.5,
+        "p95": 3.27,
+        "p99": 7.68,
+        "max": 21.44
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 251.9,
+      "heapUsedMb": 71.7,
+      "handles": 10,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 3,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 19.9,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 23.77,
+      "eventLoopUtilization": 0.187
+    },
+    {
+      "index": 10,
+      "requests": 6000,
+      "throughputPerSecond": 100.01,
+      "latencyMs": {
+        "count": 6000,
+        "p50": 1.73,
+        "p95": 3.35,
+        "p99": 9.61,
+        "max": 22.86
+      },
+      "serverErrors": 0,
+      "networkErrors": 0,
+      "nonSuccess": 0,
+      "rssMb": 252,
+      "heapUsedMb": 71.5,
+      "handles": 10,
+      "handleTypes": {
+        "TCPServerWrap": 1,
+        "TCPSocketWrap": 3,
+        "Timeout": 5,
+        "Immediate": 1
+      },
+      "dbMb": 22,
+      "walMb": 4,
+      "eventLoopDelayP99Ms": 22.36,
+      "eventLoopUtilization": 0.209
+    }
+  ],
+  "thresholdRationale": "The first window is warm-up (JIT, caches, connection pool) and is excluded; the second is the baseline. Heap after a forced GC may grow by at most 20% of the baseline (and 8 MB, whichever is larger), RSS by 25% (or 32 MB), and active handles by 10; growth beyond that over a steady load is treated as a leak. Latency must not rise: the last window's p95 may be at most 1.5× the baseline p95 (or baseline + 5 ms, which absorbs sub-millisecond noise). The WAL must stay under 64 MB (SQLite checkpoints it every ~4 MB of writes), event-loop delay p99 under 100 ms in every window, and durable-job queue wait p95 under 2 s, the queue-wait objective of the reliability baseline, since this run admits jobs within capacity. The database file grows with the cases written and is reported, not bounded.",
+  "checks": [
+    {
+      "name": "Heap after GC does not grow (leak)",
+      "passed": true,
+      "measured": "70.8 → 71.5 MB",
+      "threshold": "<= 85 MB"
+    },
+    {
+      "name": "RSS does not grow (leak)",
+      "passed": true,
+      "measured": "267.5 → 252 MB",
+      "threshold": "<= 334.4 MB"
+    },
+    {
+      "name": "Active handles do not grow (leak)",
+      "passed": true,
+      "measured": "10 → 10",
+      "threshold": "<= 20"
+    },
+    {
+      "name": "Latency does not rise",
+      "passed": true,
+      "measured": "p95 3.29 → 3.35 ms",
+      "threshold": "<= 8.29 ms"
+    },
+    {
+      "name": "WAL stays bounded",
+      "passed": true,
+      "measured": "4 MB at most",
+      "threshold": "<= 64 MB"
+    },
+    {
+      "name": "Event-loop delay p99 in every window",
+      "passed": true,
+      "measured": "23.77 ms at worst",
+      "threshold": "<= 100 ms"
+    },
+    {
+      "name": "5xx responses",
+      "passed": true,
+      "measured": 0,
+      "threshold": "0"
+    },
+    {
+      "name": "Network errors",
+      "passed": true,
+      "measured": 0,
+      "threshold": "0"
+    },
+    {
+      "name": "Non-2xx rate",
+      "passed": true,
+      "measured": 0,
+      "threshold": "< 0.01"
+    },
+    {
+      "name": "Sustained the target rate",
+      "passed": true,
+      "measured": "99.88 req/s",
+      "threshold": ">= 95 req/s"
+    },
+    {
+      "name": "Durable-job queue wait p95 within capacity",
+      "passed": true,
+      "measured": "99 ms over 1661 jobs",
+      "threshold": "< 2000 ms"
+    },
+    {
+      "name": "Every admitted job settled, each once",
+      "passed": true,
+      "measured": "1661/1661 settled, 0 re-run",
+      "threshold": "all settled, 0 re-run"
+    },
+    {
+      "name": "Graceful stop after the soak (SIGTERM)",
+      "passed": true,
+      "measured": "exit 0 in 14.49 ms",
+      "threshold": "shutdown completes, exit 0"
+    },
+    {
+      "name": "No leak or non-envelope error in any response",
+      "passed": true,
+      "measured": "0 of 60047 responses",
+      "threshold": "0"
+    },
+    {
+      "name": "No run secret in server logs",
+      "passed": true,
+      "measured": 0,
+      "threshold": "0"
+    },
+    {
+      "name": "No model call",
+      "passed": true,
+      "measured": 0,
+      "threshold": "0"
+    }
+  ]
+}

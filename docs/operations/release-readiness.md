@@ -51,7 +51,8 @@ open before an enterprise GA declaration:
    and database-restart reports from the target deployment, and the restore
    drill run on its storage. The worker-crash, queue-load and restore checks
    above are local; they show the mechanisms work, not the deployment's
-   numbers.
+   numbers. The same holds for the local
+   [load, soak and fault runs](load-soak-fault.md).
 4. LLM-judge calibration against human labels: the labelling file in
    `packages/server/evals/labels` has no human verdicts yet, so judge
    agreement (TPR, TNR, Cohen's kappa) is unmeasured.
