@@ -10,11 +10,13 @@ import type { Dataset, DatasetCase } from '@promptsheon/shared';
 import type { AlertRule, Precondition } from '@promptsheon/shared';
 import type { User, UserRole } from '@promptsheon/shared';
 import type { FeatureFlag } from '@promptsheon/shared';
+import type { Org } from '@promptsheon/shared';
 
 export type { Dataset, DatasetCase };
 export type { AlertRule, Precondition };
 export type { User, UserRole };
 export type { FeatureFlag };
+export type { Org };
 import { clearSession } from './session';
 import { arrayBufferDownload, retryWhenDatabaseBusy } from './busy-retry';
 
@@ -2804,6 +2806,44 @@ export const userApi = {
     const parsed = UserSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid current-user data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
+  },
+};
+
+const OrgSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  slug: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+/** The most organizations `GET /api/orgs` returns in one page. */
+const ORG_LIST_LIMIT = 100;
+
+/** Organizations the signed-in user belongs to. */
+export const orgApi = {
+  /** The organizations the caller is a member of, the active one among them. */
+  list: async (): Promise<Org[]> => {
+    const r = await client.get<unknown>('/orgs', { params: { limit: ORG_LIST_LIMIT } });
+    const parsed = z.object({ orgs: z.array(OrgSchema) }).safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid organization data.', { code: 'INVALID_RESPONSE' });
+    return parsed.data.orgs;
+  },
+  /**
+   * One organization, or null when the server answers 404. The server answers
+   * only for the organization the caller's credential is scoped to, so null
+   * also means "not your active organization".
+   */
+  find: async (id: string): Promise<Org | null> => {
+    try {
+      const r = await client.get<unknown>(`/orgs/${encodeURIComponent(id)}`);
+      const parsed = OrgSchema.safeParse(r.data);
+      if (!parsed.success) throw new ApiError('The server returned invalid organization data.', { code: 'INVALID_RESPONSE' });
+      return parsed.data;
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
   },
 };
 

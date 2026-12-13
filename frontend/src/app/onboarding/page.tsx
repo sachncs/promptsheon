@@ -9,9 +9,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StepIndicator } from '@/components/brand/step-indicator';
-import { bootstrapApi, toSession, type CreateAdminResponse } from '@/lib/bootstrap';
-import { clearSession, getSession, getSessionStorageState, setSession } from '@/lib/session';
-import { authApi, userApi } from '@/lib/api';
+import { bootstrapApi, toSession } from '@/lib/bootstrap';
+import { resolveCallerSession, type CallerIdentitySource } from '@/lib/caller-session';
+import { clearSession, getSessionStorageState, setSession } from '@/lib/session';
+import { authApi, orgApi, userApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
@@ -38,27 +39,92 @@ const providerLabels: Record<LlmProvider, { title: string; hint: string }> = {
   custom:    { title: 'Custom endpoint', hint: 'Any OpenAI- or Anthropic-compatible URL' },
 };
 
+/** Reads who the browser's credential belongs to from authenticated endpoints only. */
+const callerIdentity: CallerIdentitySource = {
+  currentUser: async () => (await userApi.me()).data,
+  organizations: orgApi.list,
+  organization: orgApi.find,
+};
+
+const API_KEY_REQUIRED_MESSAGE = 'This installation requires an API key. Enter an existing administrator API key to verify and restore this browser session.';
+
 export default function OnboardingPage() {
   const router = useRouter();
   const status = useQuery({ queryKey: ['bootstrap', 'status'], queryFn: () => bootstrapApi.status() });
   const [index, setIndex] = React.useState(0);
   const [restoreError, setRestoreError] = React.useState<string | null>(null);
-  const [restoreCandidate, setRestoreCandidate] = React.useState<CreateAdminResponse | null>(null);
+  const [restoreRequired, setRestoreRequired] = React.useState(false);
   const [restoreApiKey, setRestoreApiKey] = React.useState('');
   const [restorePending, setRestorePending] = React.useState(false);
   const restoreAttempted = React.useRef(false);
   const resumedSetup = React.useRef(false);
 
-  const completeLocalBootstrap = React.useCallback(async (data: CreateAdminResponse): Promise<void> => {
-    if (data.apiKey) await authApi.establish(data.apiKey);
-    setSession(toSession(data, status.data?.provider ?? null));
+  // The session identity always comes from the credential the server
+  // authenticated, never from the installation's first administrator, so a
+  // member of another organization is never stored as that administrator.
+  // The status is re-read with the credential because the server withholds
+  // the configured provider from anonymous callers.
+  const restoreFromCredential = React.useCallback(async (): Promise<void> => {
+    const current = await bootstrapApi.status();
+    const session = await resolveCallerSession(callerIdentity, current.provider);
+    setSession(session);
     resumedSetup.current = true;
-    if (!status.data?.needsLlm) {
+    if (!current.needsLlm) {
       router.replace('/app');
     } else {
       setIndex(2);
     }
-  }, [router, status.data?.needsLlm, status.data?.provider]);
+  }, [router]);
+
+  const requireApiKey = React.useCallback((message: string): void => {
+    setRestoreRequired(true);
+    setRestoreError(message);
+  }, []);
+
+  /**
+   * Signs this browser back in to an installation that already has an
+   * administrator, or asks for an API key when no credential is available.
+   */
+  const restoreBrowserSession = React.useCallback(async (authEnabled: boolean): Promise<void> => {
+    if (!authEnabled) {
+      // Without authentication the server acts as its local administrator.
+      try {
+        await restoreFromCredential();
+      } catch (error: unknown) {
+        setRestoreError(getErrorMessage(error, 'We could not restore the local administrator session.'));
+      }
+      return;
+    }
+    const storageState = getSessionStorageState();
+    if (storageState !== 'missing') {
+      // A saved session, even a malformed one, is only a hint: the session
+      // cookie is the credential, so verify it and rebuild the identity from it.
+      try {
+        await restoreFromCredential();
+      } catch {
+        clearSession();
+        requireApiKey(storageState === 'invalid'
+          ? 'The saved browser session is invalid. Enter an existing administrator API key to restore this browser session.'
+          : 'The saved browser session could not be verified. This installation requires an API key; enter an existing administrator API key to restore it.');
+      }
+      return;
+    }
+    // Only the dedicated E2E harness issues a session key here; a production
+    // installation omits the key (or refuses the request), which correctly
+    // falls back to explicit administrator recovery.
+    const issuedKey = await bootstrapApi.admin().then((data) => data.apiKey, () => undefined);
+    if (!issuedKey) {
+      requireApiKey(API_KEY_REQUIRED_MESSAGE);
+      return;
+    }
+    try {
+      await authApi.establish(issuedKey);
+      await restoreFromCredential();
+    } catch {
+      clearSession();
+      requireApiKey('The recovered browser session could not be verified. This installation requires an API key; enter an existing administrator API key to restore it.');
+    }
+  }, [requireApiKey, restoreFromCredential]);
 
   React.useEffect(() => {
     if (!status.data) return;
@@ -66,100 +132,13 @@ export default function OnboardingPage() {
     // already exists but the provider is still missing, resume at provider
     // setup instead of submitting the admin form a second time (which returns
     // ADMIN_EXISTS and leaves the user stranded on onboarding).
-    if (!status.data.needsAdmin && !resumedSetup.current) {
-      const existing = getSession();
-      if (getSessionStorageState() === 'invalid') {
-        restoreAttempted.current = true;
-        bootstrapApi.admin()
-          .then((data) => {
-            if (!status.data?.authEnabled) {
-              completeLocalBootstrap(data);
-              return;
-            }
-            setRestoreCandidate(data);
-            setRestoreError('The saved browser session is invalid. Enter an existing administrator API key to restore this browser session.');
-          })
-          .catch((adminError: unknown) => {
-            setRestoreError(getErrorMessage(adminError, 'We could not prepare browser-session recovery.'));
-          });
-        return;
-      }
-      if (existing) {
-        restoreAttempted.current = true;
-        if (!status.data.authEnabled) {
-          bootstrapApi.admin()
-            .then(completeLocalBootstrap)
-            .catch((error: unknown) => {
-              setRestoreError(getErrorMessage(error, 'We could not restore the local administrator session.'));
-            });
-          return;
-        }
-        userApi.me()
-          .then(() => {
-            resumedSetup.current = true;
-            if (!status.data?.needsLlm) {
-              router.replace('/app');
-            } else {
-              setIndex(2);
-            }
-          })
-          .catch(() => {
-            clearSession();
-            bootstrapApi.admin()
-              .then((data) => {
-                setRestoreCandidate(data);
-                setRestoreError('The saved browser session could not be verified. This installation requires an API key; enter an existing administrator API key to restore it.');
-              })
-              .catch((adminError: unknown) => {
-            setRestoreError(getErrorMessage(adminError, 'We could not restore the administrator session.'));
-              });
-          });
-        return;
-      }
-      if (restoreAttempted.current) return;
-      restoreAttempted.current = true;
-      bootstrapApi.admin()
-        .then((data) => {
-          const restored = toSession(data, status.data?.provider ?? null);
-          // A configured provider does not make a recovery key unsafe. The
-          // dedicated E2E bootstrap endpoint may still issue one, while a
-          // production installation omits it and correctly falls back to
-          // explicit administrator recovery.
-          if (status.data.authEnabled && !data.apiKey) {
-            setRestoreCandidate(data);
-            setRestoreError('This installation requires an API key. Enter an existing administrator API key to verify and restore this browser session.');
-            return;
-          }
-          if (!status.data.authEnabled) {
-            completeLocalBootstrap(data);
-            return;
-          }
-          setRestoreError(null);
-          setRestoreCandidate(null);
-          setSession(restored);
-          return userApi.me()
-            .then(() => {
-              resumedSetup.current = true;
-              if (!status.data?.needsLlm) {
-                router.replace('/app');
-              } else {
-                setIndex(2);
-              }
-            })
-            .catch(() => {
-              clearSession();
-              setRestoreCandidate(data);
-              setRestoreError('The recovered browser session could not be verified. This installation requires an API key; enter an existing administrator API key to restore it.');
-            });
-        })
-        .catch((error: unknown) => {
-          setRestoreError(getErrorMessage(error, 'We could not restore the administrator session.'));
-        });
-    }
-  }, [completeLocalBootstrap, status.data, router]);
+    if (status.data.needsAdmin || resumedSetup.current || restoreAttempted.current) return;
+    restoreAttempted.current = true;
+    void restoreBrowserSession(status.data.authEnabled);
+  }, [restoreBrowserSession, status.data]);
 
   async function restoreWithApiKey(): Promise<void> {
-    if (!restoreCandidate || !restoreApiKey.trim()) {
+    if (!restoreApiKey.trim()) {
       setRestoreError('Enter an existing Promptsheon API key to restore this browser session.');
       return;
     }
@@ -167,17 +146,9 @@ export default function OnboardingPage() {
     setRestoreError(null);
     try {
       await authApi.establish(restoreApiKey.trim());
-      const restored = toSession(restoreCandidate, status.data?.provider ?? null);
-      setSession(restored);
-      await userApi.me();
+      await restoreFromCredential();
       setRestoreApiKey('');
-      setRestoreCandidate(null);
-      resumedSetup.current = true;
-      if (!status.data?.needsLlm) {
-        router.replace('/app');
-      } else {
-        setIndex(2);
-      }
+      setRestoreRequired(false);
     } catch (error: unknown) {
       setRestoreError(getErrorMessage(error, 'That API key could not be verified.'));
     } finally {
@@ -204,7 +175,7 @@ export default function OnboardingPage() {
           {restoreError}
         </div>
       ) : null}
-      {restoreCandidate ? (
+      {restoreRequired ? (
         <div className="mb-4 rounded-xl border border-border-subtle bg-surface-1 p-4">
           <h1 className="text-sm font-semibold text-text-strong">Restore your browser session</h1>
           <p className="mt-1 text-xs leading-relaxed text-text-muted">
@@ -229,7 +200,7 @@ export default function OnboardingPage() {
       ) : null}
       {/* An installation that already has an admin is signed into, not set
           up again: while a key is required, the first-run steps stay hidden. */}
-      {restoreCandidate ? null : (
+      {restoreRequired ? null : (
         <>
           <div className="ps-aurora-bg pointer-events-none absolute -inset-x-12 -top-12 -bottom-12 -z-10 rounded-[3rem]" aria-hidden />
           <div className="rounded-2xl border border-border-subtle bg-surface-1 p-8 shadow-2 sm:p-10">

@@ -6,6 +6,7 @@ import { ThemeProvider } from '@/components/theme/theme-provider';
 import { ToastProvider } from '@/components/brand/toast';
 import { DATABASE_BUSY_ERROR_CODE } from '@promptsheon/shared/http-retry';
 import { ApiError } from '@/lib/api';
+import { onSessionIdentityChange } from '@/lib/session';
 
 /** The code the API client gives an answer it refused to accept. */
 const INVALID_RESPONSE_ERROR_CODE = 'INVALID_RESPONSE';
@@ -30,6 +31,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
         },
       }),
   );
+
+  // Many query keys leave out the organization, so cached rows belong to
+  // whoever was signed in when they were read. Drop them all the moment the
+  // identity changes, before the next user's pages can render them.
+  React.useEffect(() => onSessionIdentityChange(() => queryClient.clear()), [queryClient]);
 
   return (
     <ThemeProvider>

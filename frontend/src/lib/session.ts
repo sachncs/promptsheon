@@ -89,3 +89,35 @@ export function clearSession(): void {
   window.localStorage.removeItem(KEY);
   window.dispatchEvent(new Event(SESSION_CHANGED_EVENT));
 }
+
+/** Who a session acts as: the user and the organization the server scopes them to. */
+function identityOf(session: Session | null): string | null {
+  return session ? JSON.stringify([session.orgId, session.userId]) : null;
+}
+
+/**
+ * Calls `listener` whenever the signed-in identity changes: sign-out, a 401
+ * that clears the session, a sign-in, a restore that stores a different
+ * user or organization, or any of these in another tab. Rewriting the same
+ * identity (a provider update, a re-dispatched change event) is not a
+ * change, so the listener only fires when data read for one identity could
+ * be shown to another.
+ *
+ * Returns the unsubscribe function. A no-op outside the browser.
+ */
+export function onSessionIdentityChange(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  let current = identityOf(readSessionSnapshot());
+  const check = () => {
+    const next = identityOf(readSessionSnapshot());
+    if (next === current) return;
+    current = next;
+    listener();
+  };
+  window.addEventListener(SESSION_CHANGED_EVENT, check);
+  window.addEventListener('storage', check);
+  return () => {
+    window.removeEventListener(SESSION_CHANGED_EVENT, check);
+    window.removeEventListener('storage', check);
+  };
+}
