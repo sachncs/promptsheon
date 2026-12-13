@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import type Database from 'better-sqlite3';
 import type { Release } from '@promptsheon/shared';
@@ -90,6 +90,7 @@ describe('release read, canary-rule and auto-rollback routes', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await app.close();
     db.close();
   });
@@ -253,6 +254,24 @@ describe('release read, canary-rule and auto-rollback routes', () => {
       expect(auditEntries('release.canary_rule')).toEqual([]);
     });
 
+    it.each([
+      ['canary-rule', 'release.canary_rule'],
+      ['canary', 'release.canary'],
+    ])('answers PUT /%s with the state refusal when the release stops serving between the lookup and the write', async (route, action) => {
+      const canary = seedRelease(db, CAP, 2, 'canary');
+      // The route's lookup sees the canary; by the time the write runs it has been rolled back.
+      const seen = stored(canary.id);
+      db.prepare(`UPDATE releases SET status = 'rolled_back' WHERE id = ?`).run(canary.id);
+      vi.spyOn(releases, 'findByIdInOrg').mockReturnValueOnce(seen);
+
+      const res = await inject({ method: 'PUT', url: `/api/releases/${canary.id}/${route}`, payload: { percent: 60 } });
+
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({ error: { code: 'INVALID_CANARY_STATE', message: 'only canary or active releases can receive traffic' } });
+      expect(stored(canary.id)).toMatchObject({ status: 'rolled_back', canaryPercent: 10 });
+      expect(auditEntries(action)).toEqual([]);
+    });
+
     it('leaves the traffic share to approvers and admins', async () => {
       const canary = seedRelease(db, CAP, 2, 'canary');
       for (const role of ['viewer', 'editor'] as const) {
@@ -359,9 +378,12 @@ describe('release read, canary-rule and auto-rollback routes', () => {
 
       const res = await assess(foreign.id);
 
-      // The route answers 200 with the service's verdict rather than 404; nothing changes either way.
-      expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ action: 'no_action', reason: 'release not found', releaseId: foreign.id });
+      // Answered exactly as an unknown release, so the route does not reveal that it exists.
+      const unknown = await assess(UNKNOWN_RELEASE);
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'release not found' } });
+      expect(unknown.statusCode).toBe(404);
+      expect(unknown.json()).toEqual(res.json());
       expect(stored(foreign.id, OTHER_ORG).status).toBe('canary');
       expect(auditEntries('release.auto_rollback')).toEqual([]);
     });
@@ -383,10 +405,13 @@ describe('release read, canary-rule and auto-rollback routes', () => {
       expect(auditEntries('release.auto_rollback').map((entry) => entry.userId)).toEqual([ADMIN]);
     });
 
-    it('refuses a malformed id', async () => {
+    it('refuses a malformed id and answers 404 for an unknown release', async () => {
       const res = await assess('not-a-uuid');
       expect(res.statusCode).toBe(422);
       expect(res.json().error.code).toBe('VALIDATION_ERROR');
+      const unknown = await assess(UNKNOWN_RELEASE);
+      expect(unknown.statusCode).toBe(404);
+      expect(unknown.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'release not found' } });
     });
 
     it('answers 503 when automatic rollback is not configured', async () => {

@@ -79,6 +79,9 @@ const CanaryRuleSchema = z.object({
 
 const ReleaseParamsSchema = z.object({ id: z.string().uuid() });
 
+/** The refusal for a traffic change to a release that is not canary or active, at the time of the write. */
+const INVALID_CANARY_STATE = { error: { code: 'INVALID_CANARY_STATE', message: 'only canary or active releases can receive traffic' } } as const;
+
 function actorOf(request: FastifyRequest): string {
   // Auth-disabled local development uses a synthetic principal. Transition
   // rows still require a real users.id, so use the seeded system actor for
@@ -321,19 +324,17 @@ export function registerReleaseRoutes(
     const { id } = parsedParams.data;
     const parsed = parseBody(reply, CanaryRuleSchema, request.body);
     if (!parsed.ok) return;
-    const current = repo.findByIdInOrg(id, organizationId);
-    if (!current) {
+    if (!repo.findByIdInOrg(id, organizationId)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
     }
-    if (current.status !== 'canary' && current.status !== 'active') {
-      return reply.code(409).send({ error: { code: 'INVALID_CANARY_STATE', message: 'only canary or active releases can receive traffic' } });
-    }
+    // The write re-checks the state inside its transaction, so a release that stopped serving is refused here too.
     const updated = deps.auditChain.recordChange(
       () => repo.updateCanaryPercentInOrg(id, organizationId, parsed.data.percent),
       (release) => release
         ? { userId: actorOf(request), action: 'release.canary_rule', resource: 'release', details: JSON.stringify({ releaseId: id, rule: parsed.data }), resourceKind: 'release', resourceId: id, organizationId }
         : null,
     );
+    if (!updated) return reply.code(409).send(INVALID_CANARY_STATE);
     return reply.send(updated);
   });
 
@@ -345,17 +346,15 @@ export function registerReleaseRoutes(
     const { id } = parsedParams.data;
     const parsed = parseBody(reply, CanaryBodySchema, request.body);
     if (!parsed.ok) return;
-    const item = repo.findByIdInOrg(id, organizationId);
-    if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
-    if (item.status !== 'canary' && item.status !== 'active') {
-      return reply.code(409).send({ error: { code: 'INVALID_CANARY_STATE', message: 'only canary or active releases can receive traffic' } });
-    }
+    if (!repo.findByIdInOrg(id, organizationId)) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+    // As for the canary rule, the transactional write is the state check, so a race answers 409 rather than a null body.
     const updated = deps.auditChain.recordChange(
       () => repo.updateCanaryPercentInOrg(id, organizationId, parsed.data.percent),
       (release) => release
         ? { userId: actorOf(request), action: 'release.canary', resource: 'release', details: JSON.stringify({ releaseId: id, canaryPercent: parsed.data.percent }), resourceKind: 'release', resourceId: id, organizationId }
         : null,
     );
+    if (!updated) return reply.code(409).send(INVALID_CANARY_STATE);
     return reply.send(updated);
   });
 
@@ -460,7 +459,12 @@ export function registerReleaseRoutes(
     if (!organizationId) return;
     const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
     if (!parsedParams.ok) return;
+    const { id } = parsedParams.data;
+    // Another organization's release answers exactly as an unknown one, as on every other release route.
+    if (!repo.findByIdInOrg(id, organizationId)) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
+    }
     if (!deps.canaryRollbackService) return reply.code(503).send({ error: { code: 'UNAVAILABLE', message: 'automatic rollback is not configured' } });
-    return reply.send(deps.canaryRollbackService.assess(parsedParams.data.id, organizationId, actorOf(request)));
+    return reply.send(deps.canaryRollbackService.assess(id, organizationId, actorOf(request)));
   });
 }

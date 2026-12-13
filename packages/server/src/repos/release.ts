@@ -445,6 +445,10 @@ export class ReleaseRepo {
     return result;
   }
 
+  /**
+   * Sets the traffic share of the organization's release, or returns null and changes nothing when
+   * the release is not the organization's or is not canary or active at the time of the write.
+   */
   updateCanaryPercentInOrg(id: string, organizationId: string, percent: number): Release | null {
     const existing = this.findByIdInOrg(id, organizationId);
     if (!existing || (existing.status !== 'canary' && existing.status !== 'active')) return null;

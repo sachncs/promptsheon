@@ -279,6 +279,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- `POST /api/releases/:id/auto-rollback` answered 200 `no_action` for an
+  unknown release or another organization's; it now answers 404 `NOT_FOUND`
+  for both. `PUT /api/releases/:id/canary-rule` and `PUT .../canary` answered
+  200 with a `null` body when the release stopped serving between lookup and
+  write; they now answer 409 `INVALID_CANARY_STATE`.
 - A merge-request comment could be only whitespace and name a path of any
   length. Bodies are stored trimmed, a blank one is refused (422), and review
   paths are limited to 1024 characters.
