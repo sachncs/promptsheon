@@ -137,6 +137,10 @@ export function validateConfig(config: AppConfig): void {
   if (config.auth.enabled && config.auth.scimOrganizationId && !config.auth.scimBearerToken) {
     throw new Error('PROMPTSHEON_SCIM_TOKEN is required when PROMPTSHEON_SCIM_ORG_ID is set and auth is enabled');
   }
+  // The token alone authorizes provisioning admins, so it must be as hard to guess as the JWT secret.
+  if (config.auth.scimBearerToken && config.auth.scimBearerToken.length < MIN_SECRET_LENGTH) {
+    throw new Error(`PROMPTSHEON_SCIM_TOKEN must be at least ${MIN_SECRET_LENGTH} characters`);
+  }
   if (isProduction && config.auth.scimBearerToken && !config.auth.scimOrganizationId) {
     throw new Error('PROMPTSHEON_SCIM_ORG_ID is required when SCIM is configured in production');
   }

@@ -220,7 +220,8 @@ CI also builds the public site so documentation regressions cannot merge unnotic
 ## Production
 
 Production requires explicit authentication, CORS, webhook and SCIM secrets,
-the organization bound to the SCIM token, a vault master key
+the organization bound to the SCIM token (the JWT secret and the SCIM token
+are each at least 32 characters), a vault master key
 (`openssl rand -hex 32`, kept apart from the database and its backups), persistent SQLite/CAS storage, and
 readiness gating. Configure `.env.example`
 through your deployment secret manager; never commit credentials or bake them

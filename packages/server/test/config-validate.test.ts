@@ -62,11 +62,23 @@ describe('validateConfig (issue #47 — boot-time validation gate)', () => {
       expect(() => validateConfig({
         ...baseConfig,
         server,
-        auth: { enabled: true, jwtSecret, scimOrganizationId: 'org-scim', scimBearerToken: 'an-explicit-scim-token' },
+        auth: { enabled: true, jwtSecret, scimOrganizationId: 'org-scim', scimBearerToken: 'an-explicit-scim-token-of-32-chars' },
       })).not.toThrow();
       // Without SCIM configured, or with authentication off, no token is needed.
       expect(() => validateConfig({ ...baseConfig, server, auth: { enabled: true, jwtSecret } })).not.toThrow();
       expect(() => validateConfig({ ...baseConfig, server, auth: { enabled: false, jwtSecret: '', scimOrganizationId: 'org-scim' } })).not.toThrow();
+    }
+  });
+
+  it('rejects a SCIM token shorter than 32 characters whenever one is set', () => {
+    const jwtSecret = 'a-real-secret-with-at-least-32-characters';
+    for (const auth of [
+      { enabled: true, jwtSecret, scimOrganizationId: 'org-scim' },
+      { enabled: false, jwtSecret: '' },
+    ]) {
+      expect(() => validateConfig({ ...baseConfig, auth: { ...auth, scimBearerToken: 'x'.repeat(31) } }))
+        .toThrow('PROMPTSHEON_SCIM_TOKEN must be at least 32 characters');
+      expect(() => validateConfig({ ...baseConfig, auth: { ...auth, scimBearerToken: 'x'.repeat(32) } })).not.toThrow();
     }
   });
 

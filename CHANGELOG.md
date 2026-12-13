@@ -714,6 +714,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- `PROMPTSHEON_SCIM_TOKEN` accepted any length although it alone can
+  provision admins. **The server now refuses to start with a SCIM token
+  shorter than 32 characters**; generate one with `openssl rand -hex 32`.
 - The vault's keys were stored unencrypted in the same database as the
   secrets they protect, and every install began sealing secrets with a key
   derived from a constant in the source, so the database file or any backup
