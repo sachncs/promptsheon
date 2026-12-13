@@ -41,4 +41,16 @@ describe('validateRegexPattern', () => {
     expect(validateRegexPattern('a+b+c+d+')).toMatch(/unbounded/);
     expect(validateRegexPattern('[(]+x')).toBeNull();
   });
+
+  it('refuses adjacent unbounded terms next to a wildcard, which backtrack polynomially', () => {
+    for (const pattern of ['.*.*.*z', '.+.*', '.*?.*?z', '(.*)(.*)z', '[^x]*.*', '\\S+\\S+', '.*\\b.*', '[\\s\\S]*a*']) {
+      expect(validateRegexPattern(pattern), pattern).toMatch(/adjacent unbounded/);
+    }
+  });
+
+  it('accepts wildcards separated by a literal, lookarounds and group modifiers', () => {
+    for (const pattern of ['a.*b.*c', '^.*$', '(?=.*a)(?=.*b)', '(?:abc)+', '(?<n>a)b', 'x{2,5}y', '\\b\\w+\\b']) {
+      expect(validateRegexPattern(pattern), pattern).toBeNull();
+    }
+  });
 });

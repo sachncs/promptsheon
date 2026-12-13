@@ -1,5 +1,6 @@
 import { validateRegexPattern, type GuardrailSpec, type Manifest, type SseEvent } from '@promptsheon/shared';
 import { z } from 'zod';
+import { BoundedRegexMatcher, REGEX_MATCH_TIMEOUT_MS, undecidedMatchReason } from '../../security/bounded-regex.js';
 
 /** Inputs a guardrail inspects: the node's values plus identifying context. */
 export interface GuardrailContext {
@@ -8,10 +9,30 @@ export interface GuardrailContext {
   executionId: string;
   values: unknown[];
   phase: 'pre' | 'post';
+  /**
+   * Bounds the time regex guardrails spend matching. Pass one matcher for a
+   * whole execution to bound every node's checks together; when omitted, each
+   * check gets its own matcher with {@link GUARDRAIL_REGEX_BUDGET_MS}.
+   */
+  regexMatcher?: BoundedRegexMatcher;
 }
 
 /** Largest single value a manifest regex is run against; larger values fail closed. */
 export const MAX_REGEX_INPUT_LENGTH = 100_000;
+
+/** Total regex matching time one guardrail check may spend when the caller supplies no matcher, in milliseconds. */
+const GUARDRAIL_REGEX_BUDGET_MS = 500;
+
+/**
+ * Total regex matching time every guardrail check of one execution may spend together, in
+ * milliseconds. Without a shared budget a run's cost grows with nodes × checks.
+ */
+const EXECUTION_REGEX_BUDGET_MS = 2_000;
+
+/** A matcher to share across every guardrail check of one execution; see {@link GuardrailContext.regexMatcher}. */
+export function executionRegexMatcher(): BoundedRegexMatcher {
+  return new BoundedRegexMatcher({ perMatchMs: REGEX_MATCH_TIMEOUT_MS, totalMs: EXECUTION_REGEX_BUDGET_MS });
+}
 
 const RegexConfigSchema = z.object({ pattern: z.string().min(1) });
 const BlocklistConfigSchema = z.object({ terms: z.array(z.string()) });
@@ -59,7 +80,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return describeJsonType(candidate) === 'object' ? (candidate as Record<string, unknown>) : null;
 }
 
-function evaluateRegex(config: Record<string, unknown>, values: unknown[]): GuardrailOutcome {
+function evaluateRegex(config: Record<string, unknown>, values: unknown[], matcher: BoundedRegexMatcher): GuardrailOutcome {
   const parsed = RegexConfigSchema.safeParse(config);
   if (!parsed.success) return misconfigured('regex requires a non-empty string pattern');
   const rejection = validateRegexPattern(parsed.data.pattern);
@@ -68,7 +89,11 @@ function evaluateRegex(config: Record<string, unknown>, values: unknown[]): Guar
   for (const value of values) {
     if (typeof value !== 'string') continue;
     if (value.length > MAX_REGEX_INPUT_LENGTH) return fail(`regex guardrail value too large to scan (${value.length} characters)`);
-    if (regex.test(value)) return fail(`regex match: ${parsed.data.pattern}`);
+    const outcome = matcher.test(regex, value);
+    // A match that could not finish may have hidden a hit, so it fails like one: block mode blocks, warn mode warns.
+    const undecided = undecidedMatchReason(outcome);
+    if (undecided) return fail(`${undecided}: ${parsed.data.pattern}`);
+    if (outcome.kind === 'match') return fail(`regex match: ${parsed.data.pattern}`);
   }
   return PASS;
 }
@@ -111,11 +136,11 @@ function evaluateSchema(config: Record<string, unknown>, values: unknown[]): Gua
   return PASS;
 }
 
-function evaluateGuardrail(spec: GuardrailSpec, values: unknown[]): GuardrailOutcome {
+function evaluateGuardrail(spec: GuardrailSpec, values: unknown[], matcher: BoundedRegexMatcher): GuardrailOutcome {
   if (!spec.enabled) return PASS;
   switch (spec.type) {
     case 'regex':
-      return evaluateRegex(spec.config, values);
+      return evaluateRegex(spec.config, values, matcher);
     case 'blocklist':
       return evaluateBlocklist(spec.config, values);
     case 'schema':
@@ -140,15 +165,20 @@ function evaluateGuardrail(spec: GuardrailSpec, values: unknown[]): GuardrailOut
  * A broken configuration is reported as a failure too (fail closed).
  *
  * Supported types:
- * - regex: tests each string value against a screened, length-bounded pattern
+ * - regex: tests each string value against a screened, length-bounded pattern;
+ *   a match that times out or exceeds the regex budget fails the guardrail
  * - blocklist: tests each string value against any of the blocklist terms
  * - schema: checks keys, required keys and JSON types of object (or JSON text) values
  * - pii-redaction: applies redaction; always passes but mutates values
  * - llm-judge: not implemented; always fails closed when enabled
  */
 export function runGuardrail(spec: GuardrailSpec, context: GuardrailContext): string | null {
-  const outcome = evaluateGuardrail(spec, context.values);
+  const outcome = evaluateGuardrail(spec, context.values, regexMatcherFor(context));
   return outcome.kind === 'pass' ? null : outcome.reason;
+}
+
+function regexMatcherFor(context: GuardrailContext): BoundedRegexMatcher {
+  return context.regexMatcher ?? new BoundedRegexMatcher({ perMatchMs: REGEX_MATCH_TIMEOUT_MS, totalMs: GUARDRAIL_REGEX_BUDGET_MS });
 }
 
 function redactPii(input: string): string {
@@ -171,9 +201,10 @@ export function runAllGuardrails(
   broadcast: GuardrailBroadcast,
 ): { allowed: boolean; redactedValues: unknown[] } {
   const values = [...context.values];
+  const matcher = regexMatcherFor(context);
 
   for (const spec of specs) {
-    const outcome = evaluateGuardrail(spec, values);
+    const outcome = evaluateGuardrail(spec, values, matcher);
     if (outcome.kind === 'pass') continue;
     // A broken guardrail must never degrade into a warning.
     if (spec.onFailure === 'block' || outcome.kind === 'misconfigured') {

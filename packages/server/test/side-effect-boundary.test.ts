@@ -41,10 +41,12 @@ const SIDE_EFFECT_KINDS = {
       'snapshots/store.ts': 'agent snapshot files',
     },
   },
-  /** Child processes, threads and code evaluation: never allowed. */
+  /** Child processes, threads and code evaluation: allowed only where nothing caller-supplied is evaluated. */
   process: {
     pattern: /from 'node:(?:child_process|worker_threads|cluster|vm)'|\beval\(|new Function\(/,
-    allowed: {},
+    allowed: {
+      'security/bounded-regex.ts': 'node:vm only for its watchdog timeout around one fixed script, regex.test(input); caller-supplied patterns are data, never evaluated as code',
+    },
   },
   /** Provider model construction: models are built in one place and billed through the spend gate or the executor. */
   model: {

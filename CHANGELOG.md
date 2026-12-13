@@ -670,6 +670,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Any editor could freeze the server for every tenant with a regular
+  expression in an eval grader or a manifest guardrail: a pattern such as
+  `.*.*.*z` passed the safety screen and took minutes on a 1,000-character
+  answer, on the event loop. Every user-supplied pattern now runs with a
+  100 ms limit per match and a total budget per eval run (2 s), guardrail
+  check (500 ms) and execution (2 s); a timed-out grader fails the trial with
+  the reason, and a timed-out guardrail blocks or warns as configured. The
+  screen also refuses adjacent unbounded wildcards.
 - Repository methods that read or changed a tenant's rows by id alone, with
   no production caller, are deleted, along with the generic `BaseRepo` lookups
   every repository inherited; the remaining unscoped statements are each

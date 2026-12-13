@@ -14,7 +14,7 @@ import { ProviderError, countsAgainstCircuit } from '../../llm/provider-error.js
 import { isTransientProviderError } from './error-classification.js';
 import { buildNodePrompt, buildNodeUserMessage, describeNodeContext, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
 import { orderingEdges, validateDag } from './dag-validator.js';
-import { runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
+import { executionRegexMatcher, runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
 import { NotFoundError } from '@promptsheon/shared';
 import type { ManifestRepo } from '../../repos/manifest.js';
 import { ChaosConfig, ChaosFailureError } from '../../hardening/chaos.js';
@@ -547,6 +547,8 @@ export class ManifestGraphExecutor {
     }
 
     const executionStartedAtMs = Date.now();
+    // One regex time budget covers every guardrail check of this run.
+    const regexMatcher = executionRegexMatcher();
     const metricsHookCtx = this.deps.manifestRepo
       ? {
           executionId: options.executionId,
@@ -818,6 +820,7 @@ export class ManifestGraphExecutor {
           executionId: options.executionId,
           values: [JSON.stringify(options.inputs), ...upstreamRaw.map((entry) => entry.text)],
           phase: 'pre',
+          regexMatcher,
         }, broadcast);
         const upstream = upstreamRaw.map((entry, index) => {
           const redacted = preCheck.redactedValues[index + 1];
@@ -1098,6 +1101,7 @@ export class ManifestGraphExecutor {
           executionId: options.executionId,
           values: [outputText],
           phase: 'post',
+          regexMatcher,
         }, broadcast);
         this.recordEvidence(options, manifestHash, node.id, 'guardrail.decided', {
           phase: 'post',

@@ -12,6 +12,7 @@ import { scoreTrajectory, validateRegexPattern } from '@promptsheon/shared';
 import { z } from 'zod';
 import type { ToolCallRecord } from '../../evaluation/evaluators.js';
 import type { RubricGrader } from '../../evaluation/rubric-judge.js';
+import { BoundedRegexMatcher, REGEX_MATCH_TIMEOUT_MS, undecidedMatchReason } from '../../security/bounded-regex.js';
 
 /** Trial data a grader set is applied to. */
 export interface GraderRunInput {
@@ -46,6 +47,14 @@ export type GraderRunResult = {
 const PASS_SCORE = 0.5;
 
 /**
+ * Total regex matching time one runner (one eval run or gate check) may
+ * spend. A run grades many trials with many graders; without a total, each
+ * pathological match costing its own timeout would still add up to minutes of
+ * a blocked event loop.
+ */
+const REGEX_RUN_BUDGET_MS = 2_000;
+
+/**
  * Graders that encode a requirement rather than a quality preference: a
  * missing tool call or a wrong final state cannot be offset by other graders
  * scoring well, so a failure vetoes the trial.
@@ -70,6 +79,9 @@ type GraderOutcome = { passed: boolean; score: number; reason: string; evaluated
  * inflate the result.
  */
 export class GraderRunner {
+  // One per runner, so the regex budget covers every trial the runner grades.
+  private readonly regexMatcher = new BoundedRegexMatcher({ perMatchMs: REGEX_MATCH_TIMEOUT_MS, totalMs: REGEX_RUN_BUDGET_MS });
+
   constructor(private readonly specs: GraderSpec[], private readonly rubrics?: RubricGrader) {}
 
   /** Grades one trial. */
@@ -123,7 +135,7 @@ export class GraderRunner {
     }
   }
 
-  private regexMatch(name: string, cfg: RegexMatchConfig, input: GraderRunInput) {
+  private regexMatch(name: string, cfg: RegexMatchConfig, input: GraderRunInput): GraderOutcome {
     const haystack = (cfg.field === 'output' ? input.output : cfg.field === 'transcript' ? input.transcript : undefined) ?? '';
     let re: RegExp;
     try {
@@ -134,7 +146,11 @@ export class GraderRunner {
     // Suites stored before patterns were screened at write time may still hold unsafe ones.
     const rejection = validateRegexPattern(cfg.pattern);
     if (rejection) return { passed: false, score: 0, reason: `${name}: unsafe regex (${rejection})` };
-    const passed = re.test(haystack);
+    const outcome = this.regexMatcher.test(re, haystack);
+    const undecided = undecidedMatchReason(outcome);
+    // An interrupted match proves nothing either way, so it is unscored and can never pass the trial.
+    if (undecided) return { passed: false, score: 0, evaluated: false, reason: `${name}: ${undecided}` };
+    const passed = outcome.kind === 'match';
     return {
       passed,
       score: passed ? 1 : 0,
