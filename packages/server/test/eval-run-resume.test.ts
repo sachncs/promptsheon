@@ -284,15 +284,19 @@ describe('resuming interrupted evaluation runs', () => {
     /** How many more requests the endpoint answers at once; later ones wait until their caller gives up. */
     let answerable: number;
     let answered: string[];
+    /** Requests the endpoint has read in full, answered or held. */
+    let received: number;
     let releaseId: string;
 
     beforeEach(async () => {
       answerable = 1;
       answered = [];
+      received = 0;
       endpoint = createServer((request, response) => {
         let body = '';
         request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
         request.on('end', () => {
+          received += 1;
           if (answerable <= 0) return;
           answerable -= 1;
           answered.push(String((JSON.parse(body) as { review: unknown }).review));
@@ -318,6 +322,9 @@ describe('resuming interrupted evaluation runs', () => {
       const started = await first.app.inject({ method: 'POST', url: '/api/eval/run', headers: ASYNC, payload: { evalRunId: run.id, getActualUrl: url } });
       expect(started.statusCode).toBe(202);
       await until(() => evals.findResultsByRunId(run.id).length === 1);
+      // Stop only once the endpoint holds the request for the second case: read later, after a
+      // test lets the endpoint answer, it would be answered for a server that has already stopped.
+      await until(() => received === 2);
       await first.background.stop();
       await first.app.close();
       expect(evals.findRunById(run.id)).toMatchObject({ status: 'interrupted', error: EVAL_RUN_STOPPED_ERROR });
