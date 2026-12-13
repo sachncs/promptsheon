@@ -7,34 +7,34 @@ production-capacity claim for any particular deployment.
 
 ## Verified on 2026-12-12
 
-CI run `49012971606` on commit `539c2b88` passed every job:
+CI run `49050740654` on commit `f29af07c` passed every job:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `49012971606`, TypeScript Type-Check job |
-| Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 41 fully evidenced, 287/357 endpoints and 63/83 pages evidenced, 90 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
-| Server and shared tests, recorded Claude replays included | Pass: 2,672 server tests in 273 files, plus the shared and SDK packages | CI `49012971606`, Server Tests job |
-| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 92.55% (gate 85%) | CI `49012971606`, Server Tests job |
-| Production build and smoke test of the built server | Pass | CI `49012971606`, Build and Built Server Smoke jobs |
-| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 229 on each of Chromium, Firefox and WebKit | CI `49012971606`, three Browser Tests jobs |
-| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `49012971606`, Visual Baselines job |
-| Container build and readiness check | Pass | CI `49012971606`, Docker Build job |
-| Credential-free reliability baselines | Pass | CI `49012971606` |
+| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `49050740654`, TypeScript Type-Check job |
+| Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 41 fully evidenced, 301/360 endpoints and 65/83 pages evidenced, 77 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
+| Server and shared tests, recorded Claude replays included | Pass: 3,099 server tests in 295 files, plus 195 shared, 60 CLI and 37 SDK tests | CI `49050740654`, Server Tests job |
+| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 91.43% (gate 85%) | CI `49050740654`, Mutation Testing job |
+| Production build and smoke test of the built server | Pass | CI `49050740654`, Build and Built Server Smoke jobs |
+| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 245 on each of Chromium, Firefox and WebKit | CI `49050740654`, three Browser Tests jobs |
+| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `49050740654`, Visual Baselines job |
+| Container build and readiness check | Pass | CI `49050740654`, Docker Build job |
+| Credential-free reliability baselines | Pass | CI `49050740654` |
 | No model credential in CI | Holds | Every model call in CI replays an exchange recorded from the real Claude API; a request with no recording fails. Live evals run only when dispatched by hand ([testing policy](../TESTING-POLICY.md)) |
 
 ## Local runs against a real server
 
 | Run | Result | Evidence |
 | --- | --- | --- |
-| Load: 32 clients for 60 s over 18 operations | 18/18 checks: 709 req/s, no non-2xx, p95 106 ms reads and 110 ms writes, every durable job settled | [load, soak and fault](load-soak-fault.md) |
-| Soak: 10 minutes of steady load | 16/16 checks: no leak or drift | [load, soak and fault](load-soak-fault.md) |
+| Load: 32 clients for 60 s over 18 operations | 18/18 checks at `fea62af7`: 2,306 req/s, no non-2xx, p95 26 ms reads and writes, every durable job settled | [load, soak and fault](load-soak-fault.md) |
+| Soak: 10 minutes of steady load | 16/16 checks at `4bfb5261`: no heap, RSS or handle growth, p95 2.9 to 3.2 ms, every job settled once | [load, soak and fault](load-soak-fault.md) |
 | Fault: kill -9, SIGTERM, a locked, full or read-only database, malformed requests, client aborts | 44/44 checks at `6b567579`: 0 model calls, a locked write refused with 503 `DATABASE_BUSY` in 329 ms, SIGKILL recovery in 30 s on the 30 s lease | [load, soak and fault](load-soak-fault.md) |
 | Queue load at 100,000 jobs across 64 organizations | Exactly once, 11,321 claims/s | [capacity](capacity.md) |
 | Backup and restore at 1.4 million rows (2026-12-10) | Integrity `ok`; every table, migration and the audit chain identical | [incident response](incident-response.md#restore-drill) |
 
 Each run boots the server in production mode with no model key, and a tripwire
-fails the run if any model endpoint is called. The load, soak and fault runs
-were captured at server commit `96994ef1`, before the harness was committed.
+fails the run if any model endpoint is called. Each run was captured on a clean
+committed tree at the commit its row names.
 These are one laptop's numbers (Apple M3 Pro): they show the mechanisms work,
 not what a given deployment will sustain.
 
