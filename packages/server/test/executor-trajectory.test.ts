@@ -187,6 +187,33 @@ describe('ManifestGraphExecutor tool policy', () => {
     expect(refused.status).toBe('completed');
   });
 
+  it('cancels a node in flight, not fails it, when a tool call awaiting access pauses the run', async () => {
+    const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
+    const { registry } = buildToolRegistry([tool]);
+    // The sibling answers only when the pause aborts its call.
+    const sibling: ModelAdapter = {
+      provider: 'anthropic',
+      invoke: (request) => new Promise((_resolve, reject) => {
+        request.signal?.addEventListener('abort', () => reject(new Error('This operation was aborted')), { once: true });
+      }),
+    };
+    const { executor, kinds } = buildExecutorHarness({ ...claudeDeps(replay), modelAdapter: sibling });
+    const noGrants = { tools: [], ...NO_REACH, delegation: false };
+    const manifest = buildManifest([lookupNode('n1', LOOKUP_ONCE), claudeNode('slow', 'slow')], [], {
+      runtime: { ...buildLeafManifest().runtime, concurrencyLimit: 2 },
+    });
+
+    const trace = await executor.execute('hash', manifest, {
+      executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, permissions: noGrants, awaitingAccess: ['lookup'],
+    });
+
+    expect({ status: trace.status, pausedFor: trace.pausedFor }).toEqual({ status: 'cancelled', pausedFor: 'waiting for access to lookup' });
+    expect(trace.nodeResults['slow']).toMatchObject({ status: 'cancelled', error: 'execution paused' });
+    expect(kinds()).toContain('node_cancelled');
+    expect(kinds()).not.toContain('node_failed');
+    expect(trace.retryable).toBeUndefined();
+  });
+
   it('refuses every tool call when no tool policy is configured', async () => {
     const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
     const { registry } = buildToolRegistry([tool]);

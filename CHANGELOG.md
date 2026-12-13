@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- A drift objection to a step a run has just completed no longer stops the
+  whole run. Steps that depend on the objected step are held; independent
+  steps finish and are kept, and the run then pauses with the objection as
+  its reason and raises the drift alert. A resume replays the finished steps
+  instead of running them again, so each step is paid for once; before,
+  independent steps in flight were cancelled and paid for again on resume.
+  If the run ends another way first (cancelled, out of time, failed), the
+  alert is still raised for each held objection. A tool call waiting for an
+  access decision still pauses the run at once.
 - A replayed node completed before the run had a reviewer is reviewed on its
   output alone: the review is told its tool calls were not kept, and the run
   records `context.lost` (`review-tool-calls`). A reviewed node that made no

@@ -171,7 +171,7 @@ describe('ManifestGraphExecutor node review', () => {
     ]);
   });
 
-  it('pauses the run at a node its review objects to: no later node starts, and the trip is recorded', async () => {
+  it('pauses the run at a node its review objects to: nothing downstream of it starts, and the trip is recorded', async () => {
     const { adapter, finished } = recordingAdapter('none');
     const { recorded, evidence } = recorder();
     const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter, evidence });
@@ -185,7 +185,7 @@ describe('ManifestGraphExecutor node review', () => {
     expect({ status: trace.status, pausedFor: trace.pausedFor, error: trace.error })
       .toEqual({ status: 'cancelled', pausedFor: 'wrote to customers, which a non-goal rules out', error: 'paused: wrote to customers, which a non-goal rules out' });
     expect(trace.nodeResults['b']?.status).toBe('completed');
-    expect(trace.nodeResults['c']).toBeUndefined();
+    expect(trace.nodeResults['c']).toMatchObject({ status: 'skipped', error: 'skipped: upstream node b is held for review' });
     expect(kinds()).toContain('drift_detected');
     const trips = recorded.filter((entry) => entry.eventType === 'watchdog.tripped');
     expect(trips).toHaveLength(1);
@@ -268,51 +268,147 @@ describe('ManifestGraphExecutor node review', () => {
   });
 });
 
-describe('ManifestGraphExecutor pause with a node in flight', () => {
+describe('ManifestGraphExecutor objection with an independent node in flight', () => {
   const runtime = { timeoutMs: 1000, nodeTimeoutMs: 5000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 2 };
-  const manifest = () => buildManifest([claudeNode('fast', 'fast'), claudeNode('slow', 'slow')], [], { runtime });
+  /** fast -> after, and slow on a branch of its own. */
+  const manifest = () => buildManifest(
+    [claudeNode('fast', 'fast'), claudeNode('after', 'after', { node: { dependsOn: ['fast'] } }), claudeNode('slow', 'slow')],
+    [],
+    { runtime },
+  );
 
-  it('records a node the pause interrupted as cancelled, not failed, and re-runs it when the run resumes', async () => {
+  it('lets the independent node finish and keeps it, starts nothing downstream of the objected node, and pays for each node once', async () => {
     const calls: string[] = [];
-    let paused = true;
+    let releaseSlow!: () => void;
+    const slowReleased = new Promise<void>((resolve) => { releaseSlow = resolve; });
     const adapter: ModelAdapter = {
       provider: 'anthropic',
-      invoke(request: ModelRequest) {
+      async invoke(request: ModelRequest) {
         const node = request.input.split('\n')[0] ?? '';
         calls.push(node);
-        // While the run is paused for the first time, slow is in flight until the pause stops it.
-        if (node === 'slow' && paused) {
-          return new Promise((_resolve, reject) => {
-            request.signal?.addEventListener('abort', () => reject(new Error('This operation was aborted')), { once: true });
-          });
-        }
-        return Promise.resolve({ text: `${node} done`, promptTokens: 1, completionTokens: 1, costUsd: 0 });
+        // slow is in flight when fast's review objects, and answers only after the objection.
+        if (node === 'slow') await slowReleased;
+        return { text: `${node} done`, promptTokens: 1, completionTokens: 1, costUsd: 0.01 };
       },
     };
-    const { executor, kinds } = buildExecutorHarness({ modelAdapter: adapter });
+    const recorded: AppendEvidenceInput[] = [];
+    const evidence = { record: (input: AppendEvidenceInput) => { recorded.push(input); }, flush: async () => undefined };
+    const { executor, events, kinds } = buildExecutorHarness({ modelAdapter: adapter, evidence });
     const checkpoints = new MemoryCheckpoints();
+    const firstSpend: number[] = [];
 
     const trace = await executor.execute('hash', manifest(), {
       executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints,
-      reviewNode: async ({ nodeId }) => (nodeId === 'fast' ? 'drifted' : undefined),
+      onSpend: ({ spentUsd }) => { firstSpend.push(spentUsd); },
+      reviewNode: async ({ nodeId }) => {
+        if (nodeId !== 'fast') return undefined;
+        // Answer once slow has started, then let slow finish after the objection is in.
+        while (!calls.includes('slow')) await new Promise((resolve) => setTimeout(resolve, 1));
+        setTimeout(releaseSlow, 10);
+        return 'drifted';
+      },
     });
 
     expect({ status: trace.status, pausedFor: trace.pausedFor, error: trace.error })
       .toEqual({ status: 'cancelled', pausedFor: 'drifted', error: 'paused: drifted' });
-    expect(trace.nodeResults['slow']).toMatchObject({ status: 'cancelled', error: 'execution paused' });
-    expect(kinds()).toContain('node_cancelled');
-    expect(kinds()).not.toContain('node_failed');
-    expect(trace.retryable).toBeUndefined();
+    expect(trace.nodeResults['slow']).toMatchObject({ status: 'completed', output: 'slow done' });
+    expect(trace.nodeResults['after']).toMatchObject({ status: 'skipped', error: 'skipped: upstream node fast is held for review' });
+    expect(calls.sort()).toEqual(['fast', 'slow']);
+    expect(kinds()).not.toContain('node_cancelled');
+    // The pause is announced once, for the objected node, after the independent node finished.
+    const drift = events.filter((event) => (event.data as { kind?: string }).kind === 'drift_detected');
+    expect(drift.map((event) => event.data)).toEqual([{ kind: 'drift_detected', executionId: 'e1', nodeId: 'fast', reason: 'drifted' }]);
+    expect(kinds().indexOf('drift_detected')).toBeGreaterThan(kinds().lastIndexOf('node_complete'));
+    expect(recorded.filter((entry) => entry.eventType === 'watchdog.tripped')).toMatchObject([{ stepId: 'fast', payload: { kind: 'drift' } }]);
+    expect(trace.totalCost).toBeCloseTo(0.02, 12);
+    expect(firstSpend.at(-1)).toBeCloseTo(0.02, 12);
+    // The objection is the person's to decide on, so it is marked; slow passed its review.
+    const marks = Object.fromEntries(checkpoints.list('e1').map((entry) => [entry.stepId, entry.metadata['reviewed'] === true]));
+    expect(marks).toEqual({ fast: true, slow: true });
 
-    paused = false;
+    // The person resumes after reading the objection: after runs; fast and slow are replayed, not run (or paid for) again.
+    calls.length = 0;
+    const reviewed: string[] = [];
+    const resumedSpend: number[] = [];
     const resumed = await executor.execute('hash', manifest(), {
-      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints, reviewNode: async () => undefined,
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints,
+      onSpend: ({ spentUsd }) => { resumedSpend.push(spentUsd); },
+      reviewNode: async ({ nodeId }) => { reviewed.push(nodeId); return undefined; },
     });
 
     expect(resumed.status).toBe('completed');
-    expect(resumed.nodeResults['slow']).toMatchObject({ status: 'completed', output: 'slow done' });
-    // fast is replayed from its checkpoint; only slow runs again.
-    expect(calls.sort()).toEqual(['fast', 'slow', 'slow']);
+    expect(calls).toEqual(['after']);
+    expect(reviewed).toEqual(['after']);
+    expect(resumed.nodeResults['slow']).toMatchObject({ status: 'completed', output: 'slow done', costUsd: 0.01 });
+    expect(resumed.totalCost).toBeCloseTo(0.03, 12);
+    expect(resumedSpend.at(-1)).toBeCloseTo(0.01, 12);
+  });
+
+  it('still raises the objection when the run ends another way before it can pause for it', async () => {
+    // slow never answers, so the run's deadline ends it while fast's objection is held.
+    const adapter: ModelAdapter = {
+      provider: 'anthropic',
+      invoke(request: ModelRequest) {
+        const node = request.input.split('\n')[0] ?? '';
+        if (node !== 'slow') return Promise.resolve({ text: `${node} done`, promptTokens: 1, completionTokens: 1, costUsd: 0 });
+        return new Promise((_resolve, reject) => {
+          request.signal?.addEventListener('abort', () => reject(new Error('This operation was aborted')), { once: true });
+        });
+      },
+    };
+    const recorded: AppendEvidenceInput[] = [];
+    const evidence = { record: (input: AppendEvidenceInput) => { recorded.push(input); }, flush: async () => undefined };
+    const { executor, events } = buildExecutorHarness({ modelAdapter: adapter, evidence });
+    const checkpoints = new MemoryCheckpoints();
+    const shortRun = buildManifest(
+      [claudeNode('fast', 'fast'), claudeNode('after', 'after', { node: { dependsOn: ['fast'] } }), claudeNode('slow', 'slow')],
+      [],
+      { runtime: { ...runtime, totalTimeoutMs: 100 } },
+    );
+
+    const trace = await executor.execute('hash', shortRun, {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints,
+      reviewNode: async ({ nodeId }) => (nodeId === 'fast' ? 'drifted' : undefined),
+    });
+
+    expect({ status: trace.status, timedOut: trace.timedOut, pausedFor: trace.pausedFor }).toEqual({ status: 'failed', timedOut: true, pausedFor: undefined });
+    expect(trace.nodeResults['after']).toMatchObject({ status: 'skipped', error: 'skipped: upstream node fast is held for review' });
+    const drift = events.filter((event) => (event.data as { kind?: string }).kind === 'drift_detected');
+    expect(drift.map((event) => event.data)).toEqual([{ kind: 'drift_detected', executionId: 'e1', nodeId: 'fast', reason: 'drifted' }]);
+    expect(recorded.filter((entry) => entry.eventType === 'watchdog.tripped')).toMatchObject([{ stepId: 'fast', payload: { kind: 'drift' } }]);
+    // No person was asked to decide on it, so a later attempt reviews fast again.
+    expect(checkpoints.list('e1').find((entry) => entry.stepId === 'fast')?.metadata['reviewed']).toBeUndefined();
+  });
+
+  it('still raises the objection when the run itself throws before it can pause for it', async () => {
+    const adapter: ModelAdapter = {
+      provider: 'anthropic',
+      async invoke(request: ModelRequest) {
+        const node = request.input.split('\n')[0] ?? '';
+        if (node === 'slow') {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          throw new Error('provider rejected the request');
+        }
+        return { text: `${node} done`, promptTokens: 1, completionTokens: 1, costUsd: 0 };
+      },
+    };
+    const { executor, events, hub } = buildExecutorHarness({ modelAdapter: adapter });
+    // A listener that breaks on slow's failure makes the executor itself throw after fast's objection is held.
+    hub.subscribe(HARNESS_ORG, {
+      id: 'broken',
+      send: (event) => {
+        if ((event.data as { kind?: string }).kind === 'node_failed') throw new Error('listener broke');
+      },
+      close: () => undefined,
+    });
+
+    await expect(executor.execute('hash', manifest(), {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints: new MemoryCheckpoints(),
+      reviewNode: async ({ nodeId }) => (nodeId === 'fast' ? 'drifted' : undefined),
+    })).rejects.toThrow('listener broke');
+
+    const drift = events.filter((event) => (event.data as { kind?: string }).kind === 'drift_detected');
+    expect(drift.map((event) => event.data)).toEqual([{ kind: 'drift_detected', executionId: 'e1', nodeId: 'fast', reason: 'drifted' }]);
   });
 });
 
@@ -447,7 +543,7 @@ describe('ManifestGraphExecutor review in flight when the run stops', () => {
   });
 });
 
-describe('ManifestGraphExecutor resume of a node completed while the run was paused', () => {
+describe('ManifestGraphExecutor resume of a node completed while the run was stopping', () => {
   it('reviews the replayed node before its dependents run, and does not review again a node whose verdict was marked', async () => {
     const log: string[] = [];
     const adapter: ModelAdapter = {
@@ -459,7 +555,8 @@ describe('ManifestGraphExecutor resume of a node completed while the run was pau
       },
     };
     const { executor } = buildExecutorHarness({ modelAdapter: adapter });
-    // slow's completion checkpoint is still being written when fast's review pauses the run.
+    // slow's completion checkpoint is still being written when the caller cancels the run.
+    const caller = new AbortController();
     let releaseSave!: () => void;
     const saveHeld = new Promise<void>((resolve) => { releaseSave = resolve; });
     const memory = new MemoryCheckpoints();
@@ -476,19 +573,18 @@ describe('ManifestGraphExecutor resume of a node completed while the run was pau
       { runtime: { timeoutMs: 1000, nodeTimeoutMs: 5000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 2 } },
     );
 
-    const paused = await executor.execute('hash', manifest, {
-      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints,
+    const stopped = await executor.execute('hash', manifest, {
+      executionId: 'e1', organizationId: HARNESS_ORG, inputs: {}, checkpoints, signal: caller.signal,
       reviewNode: async ({ nodeId }) => {
         log.push(`review ${nodeId}`);
-        if (nodeId !== 'fast') return undefined;
-        setTimeout(releaseSave, 0);
-        return 'drifted';
+        if (nodeId === 'fast') setTimeout(() => { caller.abort(); releaseSave(); }, 0);
+        return undefined;
       },
     });
 
-    expect(paused.pausedFor).toBe('drifted');
-    expect(paused.nodeResults['slow']?.status).toBe('completed');
-    // slow completed while the run was paused, so no review started for it.
+    expect(stopped.status).toBe('cancelled');
+    expect(stopped.nodeResults['slow']?.status).toBe('completed');
+    // slow completed while the run was stopping, so no review started for it.
     expect(log).toEqual(['run fast', 'run slow', 'review fast']);
     expect(memory.list('e1').find((entry) => entry.stepId === 'fast')?.metadata).toMatchObject({ reviewed: true });
 

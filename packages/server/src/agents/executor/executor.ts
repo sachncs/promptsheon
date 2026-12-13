@@ -60,13 +60,13 @@ export interface ExecutionTrace {
   /** Longest delay a failing provider asked for before a retry; set only with `retryable`. */
   retryAfterMs?: number;
   /**
-   * Why a node review stopped the run for a person to decide on. Set with
-   * status `cancelled`. A review of a node this attempt ran that objects
-   * stops the whole run: no node starts after it, and nodes still running
-   * are cancelled so they re-run when the run resumes. A review that reached
-   * no verdict, or a resumed run's review of a replayed node that objects,
-   * holds back only what depends on the reviewed node: independent branches
-   * run to the end first, and the run then pauses for the first such reason.
+   * Why the run stopped for a person to decide on. Set with status
+   * `cancelled`. A review that objects to a node, or that reached no
+   * verdict, holds back only what depends on the reviewed node: independent
+   * branches run to the end first and are kept, and the run then pauses for
+   * the first such reason. A tool call awaiting an access decision pauses
+   * the run at once instead: no node starts after it, and nodes still
+   * running are cancelled so they re-run when the run resumes.
    */
   pausedFor?: string;
 }
@@ -389,8 +389,14 @@ export interface ExecuteOptions {
   maxCostUsd?: number;
   /**
    * Reviews each node this attempt runs, once it completes. A returned reason
-   * pauses the run: no further node starts, nodes still running are
-   * cancelled, and the trace carries the reason in `pausedFor`.
+   * is an objection: it holds back everything downstream of the node, never
+   * an independent branch. Nodes already running finish and are kept, so
+   * none is cancelled and paid for twice, and independent branches run to
+   * the end; the run then pauses with the objection in `pausedFor`, raises
+   * a `drift_detected` alert and records the trip. Only the objection that
+   * becomes the pause reason is marked; any other is heard again on resume.
+   * A run that ends another way first (cancelled, out of time, failed)
+   * still raises each objection it held, unmarked.
    *
    * A review that throws reaches no verdict, and the node counts as not
    * checked: it is recorded (evidence and a `review_failed` alert) and holds
@@ -407,10 +413,8 @@ export interface ExecuteOptions {
    * resumed run reviews every node it replays without that mark (one that
    * completed while the run was stopping, or whose review failed or was cut
    * off) before that node's dependents start. Such a review takes a
-   * concurrency slot as a node does. Its objection holds back only the
-   * node's downstream, never an independent branch: a node running then
-   * finishes rather than be cancelled and pay for its work twice, and the
-   * run pauses with the objection once nothing else can run.
+   * concurrency slot as a node does, and its objection holds back the
+   * node's downstream exactly as an objection on the first run does.
    *
    * A replayed node is reviewed with the tool calls it made, saved sealed in
    * its checkpoint until its verdict is marked or the run's job ends. Calls
@@ -619,8 +623,10 @@ export class ManifestGraphExecutor {
     // only once each of them has settled its spend.
     const haltController = new AbortController();
     const runSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), budgetController.signal, pauseController.signal, haltController.signal]);
-    // Stops the run for a person to decide; the first reason wins. A run that
-    // already stopped (failed, cancelled, out of time) stays as it ended.
+    // Stops the run at once for a person to decide on a tool call awaiting
+    // access; the first reason wins. A run that already stopped (failed,
+    // cancelled, out of time) stays as it ended. A review's objection never
+    // calls this: it holds the node's downstream (see pauseForHeldReview).
     const pause = (reason: string): boolean => {
       if (runSignal.aborted) return false;
       trace.pausedFor = reason;
@@ -653,13 +659,12 @@ export class ManifestGraphExecutor {
       this.recordEvidence(options, manifestHash, nodeId, 'watchdog.tripped', { kind: 'drift', reasonHash: hashTelemetry(reason) });
     };
     /**
-     * Reviews a completed node. `replayed`: the node completed in an earlier
-     * attempt, so stopping the nodes now running would only repeat their
-     * spend; its objection, like any review that reaches no verdict, holds
-     * back its downstream alone. An objection to a node this attempt ran
-     * pauses the whole run.
+     * Reviews a completed node, run by this attempt or replayed from an
+     * earlier one. Its objection, like a review that reaches no verdict,
+     * holds back the node's downstream alone: stopping the nodes now running
+     * would cancel independent work and pay for it again on resume.
      */
-    const reviewCompletedNode = async (node: Manifest['nodes'][number], replayed: boolean): Promise<void> => {
+    const reviewCompletedNode = async (node: Manifest['nodes'][number]): Promise<void> => {
       const result = trace.nodeResults[node.id];
       // A stopped run starts no review; its unreviewed nodes are reviewed when it resumes.
       if (!options.reviewNode || result?.status !== 'completed' || runSignal.aborted) return;
@@ -694,16 +699,7 @@ export class ManifestGraphExecutor {
         await markReviewed(node.id);
         return;
       }
-      if (replayed) {
-        heldByReview.set(node.id, { reason, objection: true });
-        return;
-      }
-      // The pause is taken in the same turn as the check above: an objection
-      // is marked only once it paused the run, so one that lost the pause to
-      // another node's objection while its mark was being saved is not lost.
-      if (!pause(reason)) return;
-      await markReviewed(node.id);
-      announceObjection(node.id, reason);
+      heldByReview.set(node.id, { reason, objection: true });
     };
     const assertWithinBudget = (): void => {
       if (Date.now() - executionStartedAtMs >= manifest.runtime.totalTimeoutMs) expireBudget();
@@ -1253,13 +1249,26 @@ export class ManifestGraphExecutor {
         grew = true;
       }
     }
+    // A run that ended another way (cancelled, out of time, failed) before it
+    // could pause asks no person to decide, so its held objections are raised
+    // here rather than lost. They stay unmarked: an attempt that runs again
+    // reviews those nodes again. A run paused for a tool call's access is
+    // resumed by design and hears them then, so it raises nothing twice.
+    const raiseUnheardObjections = (): void => {
+      if (trace.pausedFor !== undefined) return;
+      for (const [nodeId, hold] of heldByReview) if (hold.objection) announceObjection(nodeId, hold.reason);
+    };
     // Once nothing else can run, a node a review held back pauses the run for
     // a person, unless the run already stopped for another reason. Only the
     // objection that becomes the pause reason is marked; any other held node
     // is reviewed again on resume, so no objection is lost.
     const pauseForHeldReview = async (): Promise<void> => {
       const first = heldByReview.entries().next();
-      if (first.done || trace.pausedFor !== undefined || (runSignal.aborted && trace.status !== 'completed')) return;
+      if (first.done || trace.pausedFor !== undefined) return;
+      if (runSignal.aborted && trace.status !== 'completed') {
+        raiseUnheardObjections();
+        return;
+      }
       const [nodeId, hold] = first.value;
       trace.pausedFor = hold.reason;
       trace.status = 'cancelled';
@@ -1317,9 +1326,9 @@ export class ManifestGraphExecutor {
           for (const node of pending.values()) {
             if (running.size >= concurrency) break;
             if (running.has(node.id) || !upstreamOf.get(node.id)?.every((from) => completed.has(from))) continue;
-            const settled = awaitingReview.has(node.id) ? reviewCompletedNode(node, true)
+            const settled = awaitingReview.has(node.id) ? reviewCompletedNode(node)
               : heldReplay.has(node.id) ? Promise.resolve()
-              : runNode(node).then(() => reviewCompletedNode(node, false));
+              : runNode(node).then(() => reviewCompletedNode(node));
             running.set(node.id, settled.then(
               () => undefined,
               (error: unknown) => { thrown ??= { error }; },
@@ -1349,6 +1358,7 @@ export class ManifestGraphExecutor {
       // run end; they are stopped and awaited so the last spend report covers them.
       haltController.abort();
       await Promise.all(running.values());
+      raiseUnheardObjections();
       throw error;
     } finally {
       clearTimeout(budgetTimer);
