@@ -21,6 +21,9 @@ export interface ForwardResponse {
  *
  * Errors here are mapped to a 502 Bad Gateway with the upstream
  * error in the body so the sidecar stays transparent to callers.
+ * Redirects are refused, not followed: following one would replay the
+ * upstream credential headers and the prompt to whatever host the
+ * redirect names.
  */
 export async function forwardToUpstream(req: ForwardRequest): Promise<ForwardResponse> {
   const controller = new AbortController();
@@ -30,6 +33,7 @@ export async function forwardToUpstream(req: ForwardRequest): Promise<ForwardRes
       method: req.method,
       headers: req.headers,
       body: req.body,
+      redirect: 'error',
       signal: controller.signal,
     });
     const responseHeaders: Record<string, string> = {};
