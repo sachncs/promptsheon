@@ -101,7 +101,7 @@ describe('vault routes', () => {
       auditChain: audit,
       adminOnly: () => true,
       // The tenant's organization operates the platform here, as PROMPTSHEON_OPERATOR_ORG_ID would name it.
-      platformOperator: platformOperatorCheck(() => tenant.orgId),
+      platformOperator: platformOperatorCheck(() => tenant.orgId, (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId)),
     }));
   });
 

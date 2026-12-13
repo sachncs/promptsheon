@@ -43,7 +43,7 @@ describe('bootstrap routes', () => {
       registerBootstrapRoutes(app, {
         userRepo: users, orgRepo: orgs, membershipRepo: memberships, llmRouter: router, outboundPolicy: {}, apiKeyRepo: apiKeys, llmSettings,
         // As the server wires it: the organization that onboarded the install operates it.
-        platformOperator: platformOperatorCheck(() => llmSettings.platformOrganizationId()),
+        platformOperator: platformOperatorCheck(() => llmSettings.platformOrganizationId(), (orgId, userId) => memberships.findOrgRole(orgId, userId)),
       });
       const keyFor = (userId: string, organizationId: string, role: 'admin' | 'editor') => {
         const key = `pk_${role}_${userId}`;
@@ -102,6 +102,27 @@ describe('bootstrap routes', () => {
       expect(response.statusCode).toBe(403);
       expect(response.json()).toMatchObject({ error: { code: 'OPERATOR_ONLY' } });
       expect(server.probe).not.toHaveBeenCalled();
+      expect(await server.settings.get('llm.provider')).toBeUndefined();
+      await server.close();
+    });
+
+    it.each([
+      ['removed from', (server: Awaited<ReturnType<typeof onboardingServer>>, orgId: string, userId: string) => { server.memberships.removeOrgMember(orgId, userId); }],
+      ['demoted in', (server: Awaited<ReturnType<typeof onboardingServer>>, orgId: string, userId: string) => { server.memberships.addOrgMember(orgId, userId, 'editor'); }],
+    ])('refuses POST /api/bootstrap/llm to an admin %s the operator organization who still holds an admin key', async (_change, change) => {
+      const server = await onboardingServer();
+      const operatorOrg = server.orgs.create({ name: 'Operator', slug: 'operator' });
+      const owner = server.users.create({ email: 'owner@example.com', name: 'Owner', role: 'admin' });
+      const formerAdmin = server.users.create({ email: 'former@example.com', name: 'Former', role: 'admin' });
+      server.memberships.addOrgMember(operatorOrg.id, owner.id, 'admin');
+      server.memberships.addOrgMember(operatorOrg.id, formerAdmin.id, 'admin');
+      const survivingKey = { authorization: `Bearer ${server.keyFor(formerAdmin.id, operatorOrg.id, 'admin')}` };
+      change(server, operatorOrg.id, formerAdmin.id);
+
+      const response = await server.app.inject({ method: 'POST', url: '/api/bootstrap/llm', headers: survivingKey, payload: provider });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({ error: { code: 'OPERATOR_ONLY' } });
       expect(await server.settings.get('llm.provider')).toBeUndefined();
       await server.close();
     });

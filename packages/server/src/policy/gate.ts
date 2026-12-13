@@ -66,13 +66,22 @@ export function cedarGate(opts: CedarGateOptions) {
 }
 
 /**
- * The verified caller: an established principal, else the member the org
- * context resolved (whose role in the organization is authoritative), else
- * an authenticated user with their account role.
+ * The verified caller. A user is evaluated with the role the org context
+ * resolved for them (the lesser of their credential's role and their current
+ * membership, see `effectiveOrgRole`), never with the role their credential
+ * was minted with; a user principal with no resolved membership has no role
+ * to authorize and is refused. Agent and System principals are taken as
+ * established. Without a principal, the member the org context resolved,
+ * else an authenticated user with their account role.
  */
 function extractPrincipal(request: FastifyRequest): Principal | null {
-  if (request.principal) return request.principal;
   const context = request.orgContext;
+  const principal = request.principal;
+  if (principal?.type === 'User') {
+    if (context?.userId !== principal.id) return null;
+    return { type: 'User', id: context.userId, orgId: context.orgId, role: context.role };
+  }
+  if (principal) return principal;
   if (context) return { type: 'User', id: context.userId, orgId: context.orgId, role: context.role };
   if (request.userId) {
     const orgId = request.agentOrgId ?? request.orgContext?.orgId ?? 'unscoped';

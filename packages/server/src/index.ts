@@ -265,7 +265,7 @@ async function main() {
   const llmSettings = new LlmSettingsService(settingsResolver, repos.vault, repos.user, repos.membership);
   // The configured operator organization, or else the one that onboarded the install.
   const operatorOrganization = (): string | undefined => config.auth.operatorOrganizationId ?? llmSettings.platformOrganizationId();
-  const platformOperator = platformOperatorCheck(operatorOrganization);
+  const platformOperator = platformOperatorCheck(operatorOrganization, (orgId, userId) => repos.membership.findOrgRole(orgId, userId));
   await llmSettings.hydrateConfig(config);
 
   const casStore = new CasStore(config.server.casPath);

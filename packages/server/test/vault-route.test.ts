@@ -14,6 +14,9 @@ import { buildRepos } from '../src/repos/factory.js';
 import { buildTestDb } from './helpers/db.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { platformOperatorCheck } from '../src/middleware/admin.js';
+import type { MemberRoleLookup } from '../src/middleware/effective-role.js';
+import { MembershipRepo } from '../src/repos/org.js';
+import type { OrgRole } from '@promptsheon/shared';
 import type { OrgContext } from '../src/middleware/org-context.js';
 
 const ORG = 'org-1';
@@ -58,7 +61,7 @@ describe('POST /api/vault/keys/rotate', () => {
       kms: vault.kms,
       auditChain: new AuditChain(db),
       adminOnly: () => admin,
-      platformOperator: (request) => platformOperatorCheck(() => operatorOrg)(request),
+      platformOperator: (request) => platformOperatorCheck(() => operatorOrg, (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId))(request),
     });
     await app.ready();
   });
@@ -211,9 +214,12 @@ describe('POST /api/vault/keys/rotate', () => {
 
 describe('platformOperatorCheck', () => {
   const request = (fields: Partial<FastifyRequest>): FastifyRequest => fields as FastifyRequest;
+  /** A membership lookup over `members`, keyed `${orgId}/${userId}`. */
+  const memberships = (members: Record<string, OrgRole>): MemberRoleLookup => (orgId, userId) => members[`${orgId}/${userId}`] ?? null;
+  const ADMIN_MEMBERSHIP = memberships({ [`${ORG}/${ADMIN}`]: 'admin', [`${OTHER_ORG}/${OTHER_ADMIN}`]: 'admin' });
 
   it('admits the operator organization\'s admin and the development system principal, and no one else', () => {
-    const check = platformOperatorCheck(() => ORG);
+    const check = platformOperatorCheck(() => ORG, ADMIN_MEMBERSHIP);
     expect(check(request({ orgContext: { userId: ADMIN, orgId: ORG, role: 'admin' } }))).toBe(true);
     expect(check(request({ principal: { type: 'System', id: 'development' } }))).toBe(true);
     expect(check(request({ orgContext: { userId: ADMIN, orgId: ORG, role: 'editor' } }))).toBe(false);
@@ -222,15 +228,21 @@ describe('platformOperatorCheck', () => {
     expect(check(request({}))).toBe(false);
   });
 
-  it('judges a caller outside organization context by the organization and role of its key', () => {
-    const check = platformOperatorCheck(() => ORG);
+  it('judges a caller outside organization context by its key and its current membership in the operator organization', () => {
+    const check = platformOperatorCheck(() => ORG, ADMIN_MEMBERSHIP);
     expect(check(request({ principal: { type: 'User', id: ADMIN, orgId: ORG, role: 'admin' } }))).toBe(true);
     expect(check(request({ principal: { type: 'User', id: OTHER_ADMIN, orgId: OTHER_ORG, role: 'admin' } }))).toBe(false);
     expect(check(request({ principal: { type: 'User', id: ADMIN, orgId: ORG, role: 'editor' } }))).toBe(false);
   });
 
+  it('refuses an admin key whose holder was removed from, or demoted in, the operator organization', () => {
+    const adminKey = request({ principal: { type: 'User', id: ADMIN, orgId: ORG, role: 'admin' } });
+    expect(platformOperatorCheck(() => ORG, memberships({}))(adminKey)).toBe(false);
+    expect(platformOperatorCheck(() => ORG, memberships({ [`${ORG}/${ADMIN}`]: 'editor' }))(adminKey)).toBe(false);
+  });
+
   it('admits no organization admin when no operator organization is configured', () => {
-    expect(platformOperatorCheck(() => undefined)(request({ orgContext: { userId: ADMIN, orgId: ORG, role: 'admin' } }))).toBe(false);
+    expect(platformOperatorCheck(() => undefined, ADMIN_MEMBERSHIP)(request({ orgContext: { userId: ADMIN, orgId: ORG, role: 'admin' } }))).toBe(false);
   });
 });
 

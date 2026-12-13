@@ -7,6 +7,9 @@ import { BaseRepo } from './base.js';
 /** Placeholder organization migration 025 creates for rows that predate organizations. */
 const LEGACY_PLACEHOLDER_ORG_ID = 'legacy';
 
+/** The roles a membership row may hold. */
+const OrgRoleSchema: z.ZodType<OrgRole> = z.enum(['admin', 'approver', 'editor', 'viewer']);
+
 /** SQLite repository for the `orgs` table, using prepared statements. */
 export class OrgRepo extends BaseRepo<Org> {
   constructor(db: Database.Database) {
@@ -158,6 +161,18 @@ export class MembershipRepo {
       LIMIT 1
     `).get(userId, orgId, userId, orgId) as { present: number } | undefined;
     return row !== undefined;
+  }
+
+  /**
+   * The user's current role in the organization, or null when they hold no
+   * membership there. A stored role outside the known set is treated as no
+   * membership, so a corrupted row never grants access.
+   */
+  findOrgRole(orgId: string, userId: string): OrgRole | null {
+    const row = this.db.prepare('SELECT role FROM org_members WHERE org_id = ? AND user_id = ?')
+      .get(orgId, userId) as { role: unknown } | undefined;
+    const parsed = OrgRoleSchema.safeParse(row?.role);
+    return parsed.success ? parsed.data : null;
   }
 
   userHasOrgRole(userId: string, orgId: string, allowedRoles: OrgRole[]): boolean {

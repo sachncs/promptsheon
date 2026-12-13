@@ -1,6 +1,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { MembershipRepo } from '../repos/org.js';
 import type { OrgRole } from '@promptsheon/shared';
+import { effectiveOrgRole } from './effective-role.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -20,8 +21,11 @@ export interface OrgContext {
  * Extract organization context from the authenticated principal.
  *
  * Verifies the principal's organization membership and attaches the
- * role to request.orgContext. Tenant headers are deliberately ignored;
- * organization scope is established only by authentication.
+ * effective role (the lesser of the credential's role and the current
+ * membership role, see {@link effectiveOrgRole}) to request.orgContext and
+ * to request.principal, so every authorization check sees the same role.
+ * Tenant headers are deliberately ignored; organization scope is
+ * established only by authentication.
  *
  * Bypassed if request.orgContextBypass is set (for system routes).
  *
@@ -51,17 +55,18 @@ export function orgContextMiddleware(
     }
     const { id: userId, orgId } = principal;
 
-    const members = deps.membershipRepo.findOrgMembers(orgId);
-    const member = members.find((m) => m.userId === userId);
-    if (!member) {
+    const memberRole = deps.membershipRepo.findOrgRole(orgId, userId);
+    if (memberRole === null) {
       return reply.code(403).send({ error: { code: 'NOT_ORG_MEMBER', message: 'User is not a member of the org' } });
     }
 
-    request.orgContext = {
-      userId,
-      orgId,
-      role: member.role,
-    };
+    // The credential's role is a ceiling, the membership the current grant:
+    // every check downstream (Cedar, requireAdmin, requireRole, viewers) sees
+    // the lesser, so a key outliving a demotion keeps none of its old reach.
+    const role = effectiveOrgRole(principal.role, memberRole);
+    request.orgContext = { userId, orgId, role };
+    request.principal = { ...principal, role };
+    request.userRole = role;
   };
 }
 

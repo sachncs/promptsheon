@@ -61,7 +61,8 @@ describe('SVID revocation through the auth chain and identity routes', () => {
     }));
     app.addHook('preHandler', orgContextMiddleware({ membershipRepo: new MembershipRepo(db) }));
     registerIdentityRoutes(app, { service: new IdentityService(identities) });
-    app.get('/api/probe', async () => ({ ok: true }));
+    // A route the default SVID scopes (`gateway`) admit.
+    app.get('/v1/models', async () => ({ ok: true }));
     await app.ready();
   });
 
@@ -80,7 +81,7 @@ describe('SVID revocation through the auth chain and identity routes', () => {
     expect(minted.statusCode).toBe(201);
     const { id, token } = minted.json<{ id: string; token: string }>();
 
-    const probe = () => app.inject({ method: 'GET', url: '/api/probe', headers: { authorization: `SVID ${token}` } });
+    const probe = () => app.inject({ method: 'GET', url: '/v1/models', headers: { authorization: `SVID ${token}` } });
     expect((await probe()).statusCode).toBe(200);
 
     const revoked = await app.inject({

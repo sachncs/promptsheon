@@ -72,7 +72,7 @@ export interface VaultRouteDeps {
  * operator organization reads the keyring or rotates its key.
  */
 export function buildVaultRouteDeps(
-  repos: Pick<Repos, 'vault' | 'orgExport' | 'costRollup' | 'search'>,
+  repos: Pick<Repos, 'vault' | 'orgExport' | 'costRollup' | 'search' | 'membership'>,
   auditChain: AuditChain,
   operatorOrganization: OperatorOrganization,
 ): VaultRouteDeps {
@@ -84,7 +84,7 @@ export function buildVaultRouteDeps(
     kms: repos.vault.kms,
     auditChain,
     adminOnly,
-    platformOperator: platformOperatorCheck(operatorOrganization),
+    platformOperator: platformOperatorCheck(operatorOrganization, (orgId, userId) => repos.membership.findOrgRole(orgId, userId)),
   };
 }
 

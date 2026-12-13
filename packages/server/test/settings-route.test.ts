@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { registerSettingsRoutes } from '../src/routes/settings.js';
 import { platformOperatorCheck } from '../src/middleware/admin.js';
+import { MembershipRepo } from '../src/repos/org.js';
 import { SettingsResolver } from '../src/settings/resolver.js';
 import { SystemConfigRepo } from '../src/repos/system-config.js';
 import { buildTestDb } from './helpers/db.js';
@@ -24,7 +25,7 @@ describe('settings routes', () => {
     });
     refreshed = vi.fn<() => Promise<void>>(async () => undefined);
     // org-1 operates the platform; org-tenant is any other organization.
-    registerSettingsRoutes(app, resolver, { platformOperator: platformOperatorCheck(() => 'org-1'), outboundPolicy: { allowPrivateNetworks: false }, onLlmSettingChanged: refreshed });
+    registerSettingsRoutes(app, resolver, { platformOperator: platformOperatorCheck(() => 'org-1', (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId)), outboundPolicy: { allowPrivateNetworks: false }, onLlmSettingChanged: refreshed });
     await app.ready();
   });
 

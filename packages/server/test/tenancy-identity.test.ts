@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { sign, createPrivateKey } from 'node:crypto';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { AppConfig } from '@promptsheon/shared';
 import { authMiddleware } from '../src/middleware/auth.js';
-import { assertOrgScope } from '../src/middleware/org-context.js';
+import { assertOrgScope, requireOrganizationId } from '../src/middleware/org-context.js';
+import { agentScopeAllows } from '../src/middleware/agent-scope.js';
 import { generateSvidSigningKey, mintSVID, verifySVID } from '../src/identity/svid.js';
 import type { ApiKeyRepo } from '../src/repos/api-key.js';
 
@@ -92,9 +93,10 @@ describe('SVID revocation', () => {
     app.addHook('preHandler', authMiddleware(config, apiKeyRepo, {
       svid: { publicKeyPem: keys.publicKey, isRevoked: (candidate) => revoked.has(candidate) },
     }));
-    app.get('/api/things', async () => ({ ok: true }));
+    // A route the default SVID scopes (`gateway`) admit.
+    app.get('/v1/models', async () => ({ ok: true }));
     await app.ready();
-    const response = await app.inject({ method: 'GET', url: '/api/things', headers: { authorization: `SVID ${token}` } });
+    const response = await app.inject({ method: 'GET', url: '/v1/models', headers: { authorization: `SVID ${token}` } });
     await app.close();
     return response.statusCode;
   }
@@ -107,5 +109,78 @@ describe('SVID revocation', () => {
   it('accepts an SVID that has not been revoked', async () => {
     const token = mintSVID({ agentId: 'agent-1', orgId: 'org-a', signingKey: keys.privateKey });
     expect(await authenticate(new Set(), token)).toBe(200);
+  });
+});
+
+describe('SVID scope', () => {
+  const keys = generateSvidSigningKey();
+  const apiKeyRepo = {} as ApiKeyRepo;
+
+  /** The auth chain in front of a gateway route and an org-scoped, model-spending route, as the server registers them. */
+  async function serverWithRoutes(): Promise<FastifyInstance> {
+    const app = Fastify({ logger: false });
+    app.addHook('preHandler', authMiddleware(config, apiKeyRepo, {
+      svid: { publicKeyPem: keys.publicKey, isRevoked: () => false },
+    }));
+    const organizationScoped = async (request: FastifyRequest, reply: FastifyReply) => {
+      const organizationId = requireOrganizationId(request, reply);
+      if (!organizationId) return reply;
+      return reply.send({ organizationId });
+    };
+    app.get('/v1/models', organizationScoped);
+    app.post('/v1/chat/completions', organizationScoped);
+    app.post('/api/workspaces/:workspaceId/execution-jobs', organizationScoped);
+    app.get('/api/orgs', organizationScoped);
+    await app.ready();
+    return app;
+  }
+
+  const svid = (scope?: string[]) => ({
+    authorization: `SVID ${mintSVID({ agentId: 'agent-1', orgId: 'org-a', signingKey: keys.privateKey, ...(scope ? { scope } : {}) })}`,
+  });
+
+  it('refuses a memory-scoped SVID on a route that enqueues model-spending work', async () => {
+    const app = await serverWithRoutes();
+    const response = await app.inject({ method: 'POST', url: '/api/workspaces/ws-1/execution-jobs', headers: svid(['memory']), payload: {} });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ error: { code: 'AGENT_SCOPE_FORBIDDEN' } });
+    await app.close();
+  });
+
+  it('refuses every route outside the scope table, even with every minted scope', async () => {
+    const app = await serverWithRoutes();
+    const headers = svid(['gateway', 'memory', 'tool']);
+    const responses = await Promise.all([
+      app.inject({ method: 'POST', url: '/api/workspaces/ws-1/execution-jobs', headers, payload: {} }),
+      app.inject({ method: 'GET', url: '/api/orgs', headers }),
+      app.inject({ method: 'GET', url: '/api/not-a-route', headers }),
+    ]);
+    expect(responses.map((response) => response.statusCode)).toEqual([403, 403, 403]);
+    await app.close();
+  });
+
+  it('admits a gateway-scoped SVID to the model gateway, scoped to its organization', async () => {
+    const app = await serverWithRoutes();
+    const models = await app.inject({ method: 'GET', url: '/v1/models', headers: svid(['gateway']) });
+    const completion = await app.inject({ method: 'POST', url: '/v1/chat/completions', headers: svid() });
+    expect([models.statusCode, completion.statusCode]).toEqual([200, 200]);
+    expect(completion.json()).toEqual({ organizationId: 'org-a' });
+    await app.close();
+  });
+
+  it('refuses the model gateway to an SVID without the gateway scope', async () => {
+    const app = await serverWithRoutes();
+    const response = await app.inject({ method: 'POST', url: '/v1/chat/completions', headers: svid(['memory', 'tool']) });
+    expect(response.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it('matches whole route segments and the method, and grants nothing for an unknown scope', () => {
+    expect(agentScopeAllows(['gateway'], 'GET', '/v1/models')).toBe(true);
+    expect(agentScopeAllows(['gateway'], 'GET', '/v1/models-admin')).toBe(false);
+    expect(agentScopeAllows(['gateway'], 'DELETE', '/v1/models')).toBe(false);
+    expect(agentScopeAllows(['gateway'], 'GET', undefined)).toBe(false);
+    expect(agentScopeAllows(['constructor', 'admin', '*'], 'GET', '/v1/models')).toBe(false);
+    expect(agentScopeAllows([], 'GET', '/v1/models')).toBe(false);
   });
 });

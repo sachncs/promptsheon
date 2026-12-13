@@ -279,6 +279,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- An API key's role was used as-is, so a member demoted from admin kept admin
+  powers through an old admin key and could re-promote themselves. Every
+  check now uses the lower of the key's role and the member's current role in
+  the organization; a `reader` key is read-only even for an admin.
+- An admin removed from, or demoted in, the operator organization could still
+  replace the install-wide model provider with a surviving admin key; the
+  operator check now requires current admin membership.
+- An agent's SVID scope was never enforced, so any SVID could call any
+  organization route. SVIDs now reach only the routes their scope lists (the
+  `gateway` scope: the OpenAI-compatible gateway) and get 403
+  `AGENT_SCOPE_FORBIDDEN` elsewhere.
 - Install-wide settings were open to every organization's admin: `GET
   /api/settings/:key` served the server's environment (its JWT signing secret,
   SCIM and metrics tokens, provider keys), and `PUT /api/settings` or `POST

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import type { ApiKey, AppConfig } from '@promptsheon/shared';
 import type { ApiKeyRepo } from '../repos/api-key.js';
 import { verifySVID } from '../identity/svid.js';
+import { agentScopeAllows } from './agent-scope.js';
 import type { Principal } from '../policy/principal.js';
 import { readBrowserSessionCookie } from '../auth/session-cookie.js';
 import { INCOMING_WEBHOOK_RECEIVE_PREFIX } from '../routes/webhooks-incoming.js';
@@ -65,7 +66,14 @@ export interface AuthMiddlewareOptions {
  *
  * An SVID that `svid.isRevoked` reports as revoked (DELETE
  * /api/identity/:id) is rejected with 401 even while its signature
- * and lifetime are still valid.
+ * and lifetime are still valid. A valid SVID reaches only the routes
+ * its `scope` claim names in `AGENT_SCOPE_ROUTES`; any other route
+ * answers 403 `AGENT_SCOPE_FORBIDDEN`.
+ *
+ * A Bearer key stamps a `User` principal carrying the key's own role.
+ * That role is only a ceiling: `orgContextMiddleware` replaces it with
+ * the lesser of it and the caller's current membership role before any
+ * route authorizes the request.
  *
  * When auth is enabled (the production default), any request
  * without a Bearer / SVID header is rejected with 401. When auth is
@@ -167,6 +175,13 @@ export function authMiddleware(
       if (svid.isRevoked(token)) {
         return reply.code(401).send({
           error: { code: 'SVID_REVOKED', message: 'SVID has been revoked' },
+        });
+      }
+      // Default deny: an agent reaches only the routes its scopes name in
+      // AGENT_SCOPE_ROUTES, whatever the route's own organization check would allow.
+      if (!agentScopeAllows(v.payload.scope, request.method, request.routeOptions.url)) {
+        return reply.code(403).send({
+          error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'the agent credential\'s scope does not cover this route' },
         });
       }
       request.userId = v.payload.sub;

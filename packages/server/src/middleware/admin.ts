@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { OPERATOR_ONLY_ERROR_CODE } from '@promptsheon/shared';
 import { getOrgContext } from './org-context.js';
+import { effectiveOrgRole, type MemberRoleLookup } from './effective-role.js';
 
 export { getOrgContext };
 
@@ -51,13 +52,19 @@ export type OperatorOrganization = () => string | undefined;
  * every organization, such as rotating the platform-wide vault key or
  * changing the install-wide model provider. An organization's admin is an
  * operator only when that organization is the one `operatorOrganization`
- * names; when it names none, no member is. Routes outside organization
- * context (onboarding) are judged by the role and organization of the
- * caller's key. The development system principal, which exists only while
- * authentication is disabled, acts for the whole platform and is always an
- * operator.
+ * names; when it names none, no member is. Inside organization context the
+ * resolved role decides. Routes outside it (onboarding) see only the
+ * caller's key, so the check asks `memberRole` for the caller's current
+ * membership in the operator organization and applies the same effective
+ * role rule ({@link effectiveOrgRole}): a key that outlived its holder's
+ * removal or demotion operates nothing. The development system principal,
+ * which exists only while authentication is disabled, acts for the whole
+ * platform and is always an operator.
  */
-export function platformOperatorCheck(operatorOrganization: OperatorOrganization): (request: FastifyRequest) => boolean {
+export function platformOperatorCheck(
+  operatorOrganization: OperatorOrganization,
+  memberRole: MemberRoleLookup,
+): (request: FastifyRequest) => boolean {
   return (request) => {
     if (request.principal?.type === 'System') return true;
     const operatorOrgId = operatorOrganization();
@@ -65,7 +72,9 @@ export function platformOperatorCheck(operatorOrganization: OperatorOrganization
     const ctx = request.orgContext;
     if (ctx) return ctx.role === 'admin' && ctx.orgId === operatorOrgId;
     const principal = request.principal;
-    return principal?.type === 'User' && principal.role === 'admin' && principal.orgId === operatorOrgId;
+    if (principal?.type !== 'User' || principal.orgId !== operatorOrgId) return false;
+    const currentRole = memberRole(operatorOrgId, principal.id);
+    return currentRole !== null && effectiveOrgRole(principal.role, currentRole) === 'admin';
   };
 }
 
