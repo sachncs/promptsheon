@@ -279,6 +279,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Organization export answered 500 on every call: it filtered 19 tables by
+  an `organization_id` column only two have, and would have included rows with
+  no organization. Each table is now exported by its own organization column
+  or its parent chain, rows without an organization never appear, and vault
+  ciphertext is left out.
 - Merging a merge request, opening one, creating a branch or tag, and
   committing with parents accepted any commit id, including another
   organization's, so a caller could point their branch at a commit they cannot

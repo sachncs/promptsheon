@@ -13,14 +13,188 @@ export interface OrgExport {
   createdAt: string;
 }
 
+/** One row of an organization export, tagged with the table it came from. */
+export interface ExportedRow {
+  readonly table: string;
+  readonly row: Record<string, unknown>;
+}
+
+/** One exported table and the statement that reads only one organization's rows of it. */
+interface ExportedTable {
+  readonly table: string;
+  /** Takes the organization id as its only parameter. */
+  readonly sql: string;
+}
+
+/**
+ * Every exported table, each read through its own organization column or its parent chain to
+ * `workspaces.org_id` (the classification in test/security/tenant-tables.ts). The statements are
+ * spelled out rather than assembled, so the tenant scan in tenant-schema.test.ts checks each one.
+ * An equality filter never matches a NULL organization, so org-less rows stay out of every export.
+ *
+ * Secret material is left out on purpose: vault secrets are listed without their ciphertext, and
+ * API keys (whose hashes authenticate) are not exported. Signing keys hold only public keys.
+ */
+const EXPORTED_TABLES: readonly ExportedTable[] = [
+  { table: 'workspaces', sql: 'SELECT w.* FROM workspaces w WHERE w.org_id = ? ORDER BY w.rowid' },
+  {
+    table: 'projects',
+    sql: `SELECT p.* FROM projects p
+          JOIN workspaces w ON w.id = p.workspace_id
+          WHERE w.org_id = ? ORDER BY p.rowid`,
+  },
+  {
+    table: 'capabilities',
+    sql: `SELECT c.* FROM capabilities c
+          JOIN projects p ON p.id = c.project_id
+          JOIN workspaces w ON w.id = p.workspace_id
+          WHERE w.org_id = ? ORDER BY c.rowid`,
+  },
+  {
+    table: 'capability_versions',
+    sql: `SELECT cv.* FROM capability_versions cv
+          JOIN capabilities c ON c.id = cv.capability_id
+          JOIN projects p ON p.id = c.project_id
+          JOIN workspaces w ON w.id = p.workspace_id
+          WHERE w.org_id = ? ORDER BY cv.rowid`,
+  },
+  {
+    table: 'releases',
+    sql: `SELECT r.* FROM releases r
+          JOIN capabilities c ON c.id = r.capability_id
+          JOIN projects p ON p.id = c.project_id
+          JOIN workspaces w ON w.id = p.workspace_id
+          WHERE w.org_id = ? ORDER BY r.rowid`,
+  },
+  {
+    table: 'release_transitions',
+    sql: `SELECT rt.* FROM release_transitions rt
+          JOIN releases r ON r.id = rt.release_id
+          JOIN capabilities c ON c.id = r.capability_id
+          JOIN projects p ON p.id = c.project_id
+          JOIN workspaces w ON w.id = p.workspace_id
+          WHERE w.org_id = ? ORDER BY rt.rowid`,
+  },
+  {
+    table: 'eval_suites',
+    sql: `SELECT s.* FROM eval_suites s
+          JOIN capabilities c ON c.id = s.capability_id
+          JOIN projects p ON p.id = c.project_id
+          JOIN workspaces w ON w.id = p.workspace_id
+          WHERE w.org_id = ? ORDER BY s.rowid`,
+  },
+  {
+    table: 'eval_suite_versions',
+    sql: `SELECT sv.* FROM eval_suite_versions sv
+          JOIN eval_suites s ON s.id = sv.suite_id
+          JOIN capabilities c ON c.id = s.capability_id
+          JOIN projects p ON p.id = c.project_id
+          JOIN workspaces w ON w.id = p.workspace_id
+          WHERE w.org_id = ? ORDER BY sv.rowid`,
+  },
+  {
+    table: 'human_review_queue',
+    sql: `SELECT q.* FROM human_review_queue q
+          JOIN eval_suites s ON s.id = q.suite_id
+          JOIN capabilities c ON c.id = s.capability_id
+          JOIN projects p ON p.id = c.project_id
+          JOIN workspaces w ON w.id = p.workspace_id
+          WHERE w.org_id = ? ORDER BY q.rowid`,
+  },
+  {
+    table: 'repositories',
+    sql: `SELECT r.* FROM repositories r
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY r.rowid`,
+  },
+  {
+    table: 'branches',
+    sql: `SELECT b.* FROM branches b
+          JOIN repositories r ON r.id = b.repository_id
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY b.rowid`,
+  },
+  {
+    table: 'tags',
+    sql: `SELECT t.* FROM tags t
+          JOIN repositories r ON r.id = t.repository_id
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY t.rowid`,
+  },
+  {
+    table: 'repo_trees',
+    sql: `SELECT t.* FROM repo_trees t
+          JOIN repositories r ON r.id = t.repository_id
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY t.rowid`,
+  },
+  {
+    // Blobs are shared by content hash, so only those this organization's trees point at.
+    table: 'repo_blobs',
+    sql: `SELECT b.* FROM repo_blobs b
+          WHERE b.oid IN (
+            SELECT t.blob_oid FROM repo_trees t
+            JOIN repositories r ON r.id = t.repository_id
+            JOIN workspaces w ON w.id = r.workspace_id
+            WHERE w.org_id = ?
+          ) ORDER BY b.oid`,
+  },
+  {
+    table: 'repo_pinned_trees',
+    sql: `SELECT t.* FROM repo_pinned_trees t
+          JOIN repositories r ON r.id = t.repository_id
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY t.rowid`,
+  },
+  {
+    table: 'repo_commits',
+    sql: `SELECT rc.* FROM repo_commits rc
+          JOIN repositories r ON r.id = rc.repository_id
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY rc.rowid`,
+  },
+  {
+    table: 'merge_requests',
+    sql: `SELECT m.* FROM merge_requests m
+          JOIN repositories r ON r.id = m.repository_id
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY m.rowid`,
+  },
+  {
+    table: 'merge_request_approvals',
+    sql: `SELECT a.* FROM merge_request_approvals a
+          JOIN merge_requests m ON m.id = a.merge_request_id
+          JOIN repositories r ON r.id = m.repository_id
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY a.rowid`,
+  },
+  {
+    table: 'merge_request_comments',
+    sql: `SELECT mc.* FROM merge_request_comments mc
+          JOIN merge_requests m ON m.id = mc.merge_request_id
+          JOIN repositories r ON r.id = m.repository_id
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY mc.rowid`,
+  },
+  {
+    table: 'signing_keys',
+    sql: `SELECT id, organization_id, label, fingerprint, public_key_pem, created_by, created_at, deactivated_at
+          FROM signing_keys WHERE organization_id = ? ORDER BY rowid`,
+  },
+  {
+    table: 'vault_secrets',
+    sql: `SELECT id, organization_id, name, fingerprint, created_by, created_at, rotated_at
+          FROM vault_secrets WHERE organization_id = ? ORDER BY rowid`,
+  },
+];
+
 /**
  * Organisation export. A purge request is recorded by the vault routes on
  * the audit chain itself, so it is hash-linked like every other entry.
  *
- * The export tarball is written to .promptsheon/exports/<id>.json
- * and contains row-by-row dumps of every per-org table. The SHA-256
- * is computed over the concatenated string bodies so the audit
- * chain can prove the tarball has not been tampered with.
+ * The export covers row-by-row dumps of the organization's tables (see EXPORTED_TABLES). The
+ * SHA-256 is computed over the concatenated rows so the audit chain can prove the export has not
+ * been tampered with.
  */
 export class OrgExportService {
   constructor(
@@ -28,36 +202,23 @@ export class OrgExportService {
     public readonly vaultRepo: VaultRepo,
   ) {}
 
+  /**
+   * Every exported row of `organizationId`, table by table in a fixed order. Holds no other
+   * organization's rows, no org-less rows and no secret material.
+   */
+  rows(organizationId: string): ExportedRow[] {
+    return EXPORTED_TABLES.flatMap(({ table, sql }) =>
+      (this.db.prepare(sql).all(organizationId) as Array<Record<string, unknown>>).map((row) => ({ table, row })),
+    );
+  }
+
+  /** Counts and checksums `organizationId`'s rows (see {@link rows}). */
   async exportAll(organizationId: string, createdBy: string): Promise<OrgExport> {
-    const tables = [
-      'workspaces',
-      'repositories',
-      'capabilities',
-      'capability_versions',
-      'releases',
-      'release_transitions',
-      'eval_suites',
-      'eval_suite_versions',
-      'human_review_queue',
-      'branches',
-      'tags',
-      'repo_blobs',
-      'repo_pinned_trees',
-      'repo_commits',
-      'signing_keys',
-      'merge_requests',
-      'merge_request_approvals',
-      'merge_request_comments',
-      'vault_secrets',
-    ];
-    const rowCount: Record<string, number> = {};
+    const rowCount: Record<string, number> = Object.fromEntries(EXPORTED_TABLES.map(({ table }) => [table, 0]));
     const lines: string[] = [];
-    for (const table of tables) {
-      const rows = this.db
-        .prepare(`SELECT * FROM ${table} WHERE organization_id = ? OR organization_id IS NULL`)
-        .all(organizationId);
-      rowCount[table] = rows.length;
-      for (const r of rows) lines.push(JSON.stringify({ table, row: r }));
+    for (const exported of this.rows(organizationId)) {
+      rowCount[exported.table] = (rowCount[exported.table] ?? 0) + 1;
+      lines.push(JSON.stringify(exported));
     }
     const id = randomUUID();
     const sha = createHash('sha256').update(lines.join('\n')).digest('hex');
