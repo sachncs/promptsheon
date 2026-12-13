@@ -123,9 +123,13 @@ function toSecret(row: VaultRow): VaultSecret {
   };
 }
 
+/** AES-GCM nonce and authentication tag sizes, in bytes, of every sealed value. */
+const IV_BYTES = 12;
+const AUTH_TAG_BYTES = 16;
+
 function encrypt(value: string, key: Buffer): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: AUTH_TAG_BYTES });
   const enc = Buffer.concat([cipher.update(value, 'utf-8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, enc]).toString('base64');
@@ -142,10 +146,13 @@ function tryDecrypt(blob: string, key: Buffer): string | null {
 
 function decrypt(blob: string, key: Buffer): string {
   const buf = Buffer.from(blob, 'base64');
-  const iv = buf.subarray(0, 12);
-  const tag = buf.subarray(12, 28);
-  const enc = buf.subarray(28);
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  // Without a pinned tag length, GCM accepts a tag as short as 4 bytes, so a
+  // truncated value would authenticate against a far weaker check.
+  if (buf.length < IV_BYTES + AUTH_TAG_BYTES) throw new Error('sealed value is too short to carry a nonce and authentication tag');
+  const iv = buf.subarray(0, IV_BYTES);
+  const tag = buf.subarray(IV_BYTES, IV_BYTES + AUTH_TAG_BYTES);
+  const enc = buf.subarray(IV_BYTES + AUTH_TAG_BYTES);
+  const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: AUTH_TAG_BYTES });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf-8');
 }
