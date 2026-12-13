@@ -240,7 +240,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/workspaces/:workspaceId/agent-specifications/:hash",
         "GET /api/workspaces/:workspaceId/agent-specifications/:hash/lineage"
       ]
     },
@@ -334,12 +333,7 @@
         "page:/app/capabilities/:capabilityId/preconditions"
       ],
       "evals": [],
-      "unevidenced": [
-        "GET /api/preconditions",
-        "GET /api/preconditions/:id",
-        "POST /api/preconditions",
-        "DELETE /api/preconditions/:id"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-EXECUTIONS",
@@ -366,9 +360,7 @@
         "api:execution-jobs"
       ],
       "evals": [],
-      "unevidenced": [
-        "POST /api/workspaces/:workspaceId/execution-jobs/:id/cancel"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-SESSIONS",

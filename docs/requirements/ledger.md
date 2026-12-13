@@ -11,11 +11,11 @@ journey sends a request with its method to a URL matching its path; a page when 
 to its URL or waits for it; a module when a test imports it. Eval reports are cited per requirement
 and must exist.
 
-- Requirements: 66 (52 fully evidenced, 14 with known gaps)
-- Endpoints exercised: 340 of 360
+- Requirements: 66 (54 fully evidenced, 12 with known gaps)
+- Endpoints exercised: 346 of 360
 - Pages with a journey: 66 of 83
-- Known gaps: 37
-- Test files: 368; journey files: 32; eval reports cited: 8
+- Known gaps: 31
+- Test files: 371; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -42,7 +42,7 @@ and must exist.
 | [REQ-CHAOS](#req-chaos) | evidenced | 3/3 | 1 | 0 | 0 | 0 |
 | [REQ-HEALTH-AND-OPERATIONS](#req-health-and-operations) | evidenced | 3/3 | 4 | 3 | 0 | 0 |
 | [REQ-LIVE-EVENTS](#req-live-events) | evidenced | 1/1 | 2 | 0 | 0 | 0 |
-| [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 7/9 | 4 | 3 | 0 | 2 |
+| [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 8/9 | 5 | 3 | 0 | 1 |
 | [REQ-INTENTS](#req-intents) | evidenced | 20/20 | 8 | 7 | 2 | 0 |
 | [REQ-IDEA-PLANNING](#req-idea-planning) | evidenced | 1/1 | 8 | 0 | 1 | 0 |
 | [REQ-COMPILER](#req-compiler) | evidenced | 5/5 | 6 | 3 | 1 | 0 |
@@ -50,9 +50,9 @@ and must exist.
 | [REQ-MANIFEST-AND-RELEASE-APPROVALS](#req-manifest-and-release-approvals) | evidenced | 6/6 | 4 | 3 | 0 | 0 |
 | [REQ-CAPABILITIES](#req-capabilities) | partial | 5/5 | 1 | 7 | 0 | 1 |
 | [REQ-CAPABILITY-VERSIONS](#req-capability-versions) | evidenced | 5/5 | 2 | 2 | 0 | 0 |
-| [REQ-PRECONDITIONS](#req-preconditions) | partial | 1/5 | 1 | 2 | 0 | 4 |
+| [REQ-PRECONDITIONS](#req-preconditions) | evidenced | 5/5 | 2 | 2 | 0 | 0 |
 | [REQ-EXECUTIONS](#req-executions) | partial | 11/11 | 55 | 5 | 1 | 1 |
-| [REQ-DURABLE-EXECUTION](#req-durable-execution) | partial | 5/6 | 2 | 0 | 0 | 1 |
+| [REQ-DURABLE-EXECUTION](#req-durable-execution) | evidenced | 6/6 | 3 | 0 | 0 | 0 |
 | [REQ-SESSIONS](#req-sessions) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
 | [REQ-PLAYGROUND](#req-playground) | evidenced | 2/2 | 2 | 2 | 0 | 0 |
 | [REQ-OPENAI-GATEWAY](#req-openai-gateway) | evidenced | 2/2 | 103 | 1 | 0 | 0 |
@@ -388,15 +388,14 @@ Agent specifications are validated, stored by content hash, listed, diffed, trac
 
 Status: **partial**
 
-- `api:agent-specification` in `packages/server/src/routes/agent-specification.ts`: 2 tests, 0 journeys
-  - no evidence: `GET /api/workspaces/:workspaceId/agent-specifications/:hash`
+- `api:agent-specification` in `packages/server/src/routes/agent-specification.ts`: 3 tests, 0 journeys
   - no evidence: `GET /api/workspaces/:workspaceId/agent-specifications/:hash/lineage`
 - `api:agent-memory` in `packages/server/src/routes/agent-memory.ts`: 2 tests, 0 journeys
 - `page:/app/agents` in `frontend/src/app/app/agents/page.tsx`: 0 tests, 1 journeys
 - `page:/app/agents/:hash` in `frontend/src/app/app/agents/[hash]/page.tsx`: 0 tests, 1 journeys
 - `page:/app/agents/new` in `frontend/src/app/app/agents/new/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/agent-specification-route.test.ts`, `packages/server/test/inspectors.test.ts`, `packages/server/test/security/access-matrix.test.ts`, `packages/server/test/security/access-middleware.test.ts`
+Tests: `packages/server/test/agent-specification-read-routes.test.ts`, `packages/server/test/agent-specification-route.test.ts`, `packages/server/test/inspectors.test.ts`, `packages/server/test/security/access-matrix.test.ts`, `packages/server/test/security/access-middleware.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
@@ -508,16 +507,12 @@ Journeys: `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tes
 
 Preconditions that gate a capability are created, listed, updated and deleted.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:precondition` in `packages/server/src/routes/precondition.ts`: 1 tests, 0 journeys
-  - no evidence: `GET /api/preconditions`
-  - no evidence: `GET /api/preconditions/:id`
-  - no evidence: `POST /api/preconditions`
-  - no evidence: `DELETE /api/preconditions/:id`
+- `api:precondition` in `packages/server/src/routes/precondition.ts`: 2 tests, 0 journeys
 - `page:/app/capabilities/:capabilityId/preconditions` in `frontend/src/app/app/capabilities/[capabilityId]/preconditions/page.tsx`: 0 tests, 2 journeys
 
-Tests: `packages/server/test/preconditions-update.test.ts`
+Tests: `packages/server/test/precondition-routes.test.ts`, `packages/server/test/preconditions-update.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
@@ -545,12 +540,11 @@ Evals: `packages/server/evals/results/2026-12-10.md`
 
 Execution jobs are queued durably per workspace, retried with recorded attempts, resumed, cancelled and measured.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:execution-jobs` in `packages/server/src/routes/execution-jobs.ts`: 2 tests, 0 journeys
-  - no evidence: `POST /api/workspaces/:workspaceId/execution-jobs/:id/cancel`
+- `api:execution-jobs` in `packages/server/src/routes/execution-jobs.ts`: 3 tests, 0 journeys
 
-Tests: `packages/server/test/execution-jobs-route.test.ts`, `packages/server/test/tenancy-identity.test.ts`
+Tests: `packages/server/test/execution-job-cancel-route.test.ts`, `packages/server/test/execution-jobs-route.test.ts`, `packages/server/test/tenancy-identity.test.ts`
 
 ## REQ-SESSIONS
 
