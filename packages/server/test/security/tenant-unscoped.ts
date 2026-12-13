@@ -273,12 +273,6 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     reason: 'endRun is called from grade()/stopped() on owned runs and from cancel() after findRunInOrg (eval-suite-service.ts:530-535)',
   },
   {
-    at: 'src/repos/eval-suite.ts:598',
-    sql: 'INSERT INTO human_review_queue (id, case_id, suite_id, suite_run_id, submitted_at) SELECT ?, ?, ?, ?, ${SQL_NOW} WHERE NOT EXISTS ( SELECT 1 FROM eval_suite_runs r LEFT JOIN datasets d ON d.id = r.dataset_id WHERE r.id = ? AND r.dataset_id IS NOT NULL AND COALESCE(d.sealed, 1) = 1 )',
-    basis: 'caller-scoped',
-    reason: 'HumanReviewRepo.enqueue reads only whether the run it queues for ran a sealed dataset, and returns nothing of it; callers are EvalSuiteService.grade on the run it is grading and sampleRunForLabelsInOrg after confirming the run is in the org',
-  },
-  {
     at: 'src/repos/eval-suite.ts:639',
     sql: 'SELECT * FROM human_review_queue WHERE id = ?',
     basis: 'caller-scoped',
@@ -289,6 +283,12 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     sql: 'SELECT DISTINCT t.case_id AS case_id FROM eval_suite_trial_results t WHERE t.run_id = ? AND NOT EXISTS ( SELECT 1 FROM human_review_queue h WHERE h.suite_run_id = t.run_id AND h.case_id = t.case_id ) ORDER BY t.id LIMIT ?',
     basis: 'caller-scoped',
     reason: 'sampleRunForLabelsInOrg confirms the run is in the org and completed (eval-suite.ts:659-667) before this select; caller routes/eval-suite.ts:584',
+  },
+  {
+    at: 'src/repos/version.ts:90',
+    sql: 'DELETE FROM capability_versions WHERE id = ?',
+    basis: 'caller-scoped',
+    reason: 'VersionRepo.deleteInOrg runs it in the same transaction, after findByIdInOrg found the version in the organization and no release uses it',
   },
   {
     at: 'src/repos/eval.ts:92',
@@ -657,10 +657,10 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     reason: 'TeamRepo.findById is only called inside create() on a fresh UUID (team.ts:88); routes use findByIdInOrg / addMemberInOrg / removeMemberInOrg',
   },
   {
-    at: 'src/repos/trace-score.ts:81',
+    at: 'src/repos/trace-score.ts:82',
     sql: 'SELECT * FROM trace_scores WHERE id = ?',
     basis: 'caller-scoped',
-    reason: 'read-back of the row TraceScoreRepo.record just inserted under a generated id; caller AutoEvaluator.run is reached after findByIdInOrg (trace-service.ts:122)',
+    reason: 'read-back of the row TraceScoreRepo.record just inserted under a generated id; caller AutoEvaluator.run is reached after findByIdInOrg (trace-service.ts:128)',
   },
   {
     at: 'src/repos/trace.ts:208',

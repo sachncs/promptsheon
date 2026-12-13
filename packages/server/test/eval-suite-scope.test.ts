@@ -40,6 +40,7 @@ describe('eval suite organization scope', () => {
         trial_json TEXT NOT NULL, grader_result_json TEXT NOT NULL
       );
       CREATE TABLE eval_suite_run_supplied_trials (run_id TEXT PRIMARY KEY, trials_json TEXT NOT NULL);
+      CREATE TABLE datasets (id TEXT PRIMARY KEY, sealed INTEGER NOT NULL DEFAULT 0);
     `);
     db.prepare('INSERT INTO workspaces VALUES (?, ?)').run('ws-a', 'org-a');
     db.prepare('INSERT INTO workspaces VALUES (?, ?)').run('ws-b', 'org-b');
