@@ -279,6 +279,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Adding, re-roling and removing an organization member, changing a
+  repository's settings and writing an organization export were not audited.
+  Each now appends an entry in the same transaction as the change; a refused
+  entry keeps no change, and a refused export leaves no file.
+- Promoting an existing organization member to admin failed with a 500. The
+  role is now updated in place.
+- The release page's audit tab was always empty. `GET /api/audit` now also
+  filters by `resourceId`, and the page asks for the release's entries.
 - A merge request could name a source branch that did not hold its commit, so
   reviewers approved work the branch never carried. Opening one now requires
   the source branch to exist and to carry the commit (422

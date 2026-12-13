@@ -9,6 +9,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useRequireSession } from '@/hooks/use-session';
 import { releaseApi, approvalApi, auditApi, evalApi, type ApprovalEntry, type AuditEntry, type Release } from '@/lib/api';
+import { releaseAuditFilter } from '@/lib/release-audit';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
@@ -62,7 +63,7 @@ export default function ReleaseDetailPage() {
 
   const audit = useQuery({
     queryKey: ['audit', 'release', id],
-    queryFn: () => auditApi.list({ resource: id }).then((r) => r.data),
+    queryFn: () => auditApi.list(releaseAuditFilter(id)).then((r) => r.data),
     enabled: Boolean(id),
   });
   const evaluations = useQuery({

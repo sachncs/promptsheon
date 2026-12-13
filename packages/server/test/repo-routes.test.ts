@@ -14,6 +14,7 @@ import { registerMergeRequestRoutes } from '../src/routes/mr.js';
 import { CommitRepo } from '../src/repos/commit.js';
 import { SigningKeyRepo } from '../src/repos/signing-key.js';
 import { registerRepoRoutes } from '../src/routes/repo.js';
+import { AuditChain } from '../src/audit/chain.js';
 import { registerContentsRoutes } from '../src/routes/contents.js';
 import { registerCommitRoutes } from '../src/routes/commits.js';
 import { RepositoryService } from '../src/application/repository-service.js';
@@ -91,6 +92,7 @@ describe('repository / branch / file / commit round-trip', () => {
         commitRepo,
         signingKeyRepo: new SigningKeyRepo(db),
         repoStore,
+        auditChain: new AuditChain(db),
       });
       await registerContentsRoutes(instance, {
         repositoryService: new RepositoryService(repoRepo),

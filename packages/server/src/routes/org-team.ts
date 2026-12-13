@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { OrgRepo, TeamRepo, MembershipRepo } from '../repos/org.js';
+import type { AuditChain, AuditEntryInput } from '../audit/chain.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
 import { cedarGate } from '../policy/gate.js';
@@ -47,12 +48,27 @@ const OrganizationMemberParamsSchema = z.object({
 const adminOnly = cedarGate({ action: 'Org::Manage', resource: 'default' });
 const adminOrApprover = cedarGate({ action: 'Registry::Sign', resource: 'default' });
 
+/** The audit entry recording a change to `userId`'s membership of `orgId`, filed under that organization. */
+function memberEntry(actorId: string, action: string, orgId: string, userId: string, details: object): AuditEntryInput {
+  return {
+    userId: actorId,
+    action,
+    resource: 'org_member',
+    details: JSON.stringify({ orgId, userId, ...details }),
+    resourceKind: 'org_member',
+    resourceId: `${orgId}:${userId}`,
+    organizationId: orgId,
+  };
+}
+
 /**
  * Registers the org team HTTP routes on the Fastify app. Serves `GET /api/orgs`, `POST /api/orgs`,
  * `GET /api/orgs/:id`, `PUT /api/orgs/:id` and 5 more.
  */
 export function registerOrgTeamRoutes(app: FastifyInstance, deps: {
   orgRepo: OrgRepo; teamRepo: TeamRepo; membershipRepo: MembershipRepo;
+  /** Records each membership change; the change and its entry commit together. */
+  auditChain: AuditChain;
 }) {
   // Reads are open to any org member. Each caller sees only the organizations it is bound to: a
   // member those they belong to, an agent credential its own. Only the development System
@@ -129,9 +145,24 @@ export function registerOrgTeamRoutes(app: FastifyInstance, deps: {
     if (!deps.membershipRepo.belongsToOrg(parsed.data.userId, id)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'User not found' } });
     }
-    const member = deps.membershipRepo.setRoleKeepingAdmin(id, parsed.data.userId, parsed.data.role);
-    if (member === 'last-admin') return reply.code(409).send({ error: LAST_ADMIN_ERROR });
-    return reply.code(201).send(member);
+    const { userId, role } = parsed.data;
+    // The membership and its audit entry commit together. The entry tells a new member from a
+    // role change by the role held before; setting the role a member already holds records nothing.
+    const outcome = deps.auditChain.recordChange(
+      () => {
+        const previousRole = deps.membershipRepo.findOrgRole(id, userId);
+        return { previousRole, member: deps.membershipRepo.setRoleKeepingAdmin(id, userId, role) };
+      },
+      ({ previousRole, member }) => {
+        if (member === 'last-admin' || previousRole === role) return null;
+        const actorId = request.userId ?? 'system';
+        return previousRole === null
+          ? memberEntry(actorId, 'org.add_member', id, userId, { role })
+          : memberEntry(actorId, 'org.update_member_role', id, userId, { from: previousRole, to: role });
+      },
+    );
+    if (outcome.member === 'last-admin') return reply.code(409).send({ error: LAST_ADMIN_ERROR });
+    return reply.code(201).send(outcome.member);
   });
 
   app.delete('/api/orgs/:orgId/members/:userId', { preHandler: adminOnly }, async (request, reply) => {
@@ -139,7 +170,16 @@ export function registerOrgTeamRoutes(app: FastifyInstance, deps: {
     if (!parsedParams.ok) return;
     const { orgId, userId } = parsedParams.data;
     if (!assertOrgScope(request, orgId, reply)) return;
-    const outcome = deps.membershipRepo.removeKeepingAdmin(orgId, userId);
+    // The removal and its audit entry commit together; the entry keeps the role the member held.
+    const { outcome } = deps.auditChain.recordChange(
+      () => {
+        const role = deps.membershipRepo.findOrgRole(orgId, userId);
+        return { role, outcome: deps.membershipRepo.removeKeepingAdmin(orgId, userId) };
+      },
+      ({ role, outcome: removal }) => removal === 'removed'
+        ? memberEntry(request.userId ?? 'system', 'org.remove_member', orgId, userId, { role })
+        : null,
+    );
     if (outcome === 'last-admin') return reply.code(409).send({ error: LAST_ADMIN_ERROR });
     if (outcome === 'not-member') throw new NotFoundError('org_member', `${orgId}:${userId}`);
     return reply.code(204).send();

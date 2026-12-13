@@ -9,6 +9,7 @@ import { adminOnly } from '../middleware/admin.js';
 
 const ListQuerySchema = z.object({
   resource: z.string().max(120).optional(),
+  resourceId: z.string().max(255).optional(),
   action: z.string().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional().default(100),
   offset: z.coerce.number().int().min(0).optional().default(0),
@@ -88,12 +89,13 @@ export function registerAuditRoutes(
     }
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
-    const { limit, offset, resource, action } = parsed.data;
+    const { limit, offset, resource, resourceId, action } = parsed.data;
 
     const rows = deps.auditChain
       .recentPageForOrganization(organizationId, {
         // An empty filter matched everything before paging moved into SQL, and still does.
         ...(resource ? { resource } : {}),
+        ...(resourceId ? { resourceId } : {}),
         ...(action ? { action } : {}),
         limit,
         offset,

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { VaultRepo } from './vault.js';
+import { isDatabaseBusy } from '../db/busy.js';
 
 /**
  * Record of an organization data export: rows per table, the SHA-256 of the
@@ -230,9 +231,19 @@ export class OrgExportService {
    * created if missing and readable by the server's user only, then records the export. A file
    * whose export could not be recorded is removed, so every file left has its record.
    *
-   * @throws when the file cannot be written or the export cannot be recorded.
+   * `recordWith` runs the write of the export's record; a caller passes one to make that write part
+   * of a wider transaction, such as one that also appends the export's audit entry. It must call
+   * `save` synchronously and throw when the record is not kept.
+   *
+   * @throws when the file cannot be written or the export cannot be recorded; a refusal because the
+   * database is locked is thrown unwrapped (see {@link isDatabaseBusy}).
    */
-  async exportAll(organizationId: string, createdBy: string, directory: string): Promise<OrgExport> {
+  async exportAll(
+    organizationId: string,
+    createdBy: string,
+    directory: string,
+    recordWith: (save: () => void, record: OrgExport) => void = (save) => save(),
+  ): Promise<OrgExport> {
     const rowCount: Record<string, number> = Object.fromEntries(EXPORTED_TABLES.map(({ table }) => [table, 0]));
     const lines: string[] = [];
     for (const exported of this.rows(organizationId)) {
@@ -255,9 +266,12 @@ export class OrgExportService {
       createdAt: new Date().toISOString(),
     };
     try {
-      this.recordExport(record);
+      recordWith(() => this.recordExport(record), record);
     } catch (error) {
       await rm(blobPath, { force: true });
+      // A locked database kept nothing and the export may simply be asked for again, so its
+      // refusal passes through as is for the caller to answer as busy.
+      if (isDatabaseBusy(error)) throw error;
       throw new Error(`organization export ${id} could not be recorded`, { cause: error });
     }
     return record;

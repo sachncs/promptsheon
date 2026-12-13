@@ -29,6 +29,8 @@ export function computeHash(data: string, fipsMode: boolean): string {
 export interface RecentAuditPage {
   /** Only entries whose resource is exactly this. */
   resource?: string;
+  /** Only entries about the resource with exactly this id, such as one release's lifecycle. */
+  resourceId?: string;
   /** Only entries whose action is exactly this. */
   action?: string;
   /** Most entries returned. */
@@ -396,7 +398,7 @@ export class AuditChain {
 
   /**
    * One offset page of an organization's audit entries, newest first, optionally narrowed to an
-   * exact `resource` and `action`. Filtering, ordering and paging all happen in SQL, so a request
+   * exact `resource`, `resourceId` and `action`. Filtering, ordering and paging all happen in SQL, so a request
    * reads at most `offset + limit` matching rows however large the organization's log is.
    */
   recentPageForOrganization(organizationId: string, page: RecentAuditPage): AuditEntry[] {
@@ -416,6 +418,7 @@ export class AuditChain {
          FROM audit_entries ae
          WHERE ae.organization_id = ?
            AND (? IS NULL OR ae.resource = ?)
+           AND (? IS NULL OR ae.resource_id = ?)
            AND (? IS NULL OR ae.action = ?)
          ORDER BY ae.rowid DESC
          LIMIT ? OFFSET ?`,
@@ -423,6 +426,7 @@ export class AuditChain {
       .all(
         organizationId,
         page.resource ?? null, page.resource ?? null,
+        page.resourceId ?? null, page.resourceId ?? null,
         page.action ?? null, page.action ?? null,
         page.limit, page.offset,
       ) as AuditEntry[];

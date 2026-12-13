@@ -17,6 +17,7 @@ import { registerRouteDoc } from '../openapi.js';
 import type { FastifyRequest } from 'fastify';
 import { branchMovesOnlyByMerge, type RepositoryService } from '../application/repository-service.js';
 import { organizationIdOf } from '../middleware/org-context.js';
+import type { AuditChain } from '../audit/chain.js';
 
 const CreateRepoSchema = z.object({
   workspaceId: z.string().uuid(),
@@ -37,6 +38,12 @@ const UpdateRepoSchema = z.object({
   minApprovers: z.number().int().min(0).max(10).optional(),
   requireSignedReleases: z.boolean().optional(),
 }) satisfies z.ZodType<RepositoryUpdateInput>;
+
+/**
+ * The repository settings a PATCH may change, in the order an audit entry lists them. The
+ * description is free text, so an entry notes that it changed without copying it.
+ */
+const AUDITED_SETTINGS = ['name', 'defaultBranch', 'visibility', 'minApprovers', 'requireSignedReleases'] as const satisfies ReadonlyArray<keyof RepositoryUpdateInput>;
 
 const CreateBranchSchema = z.object({
   name: BranchNameSchema,
@@ -79,6 +86,8 @@ export interface RepoDeps {
   signingKeyRepo: Pick<SigningKeyRepo, 'findByIdInOrg'>;
   /** Gives a new branch its head commit's files. */
   repoStore: Pick<RepoStore, 'committedTree' | 'checkoutTree'>;
+  /** Records each settings change; the change and its entry commit together. */
+  auditChain: AuditChain;
 }
 
 const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not found' } } as const;
@@ -166,11 +175,39 @@ export function registerRepoRoutes(app: FastifyInstance, deps: RepoDeps): void {
     const { id } = parsedParams.data;
     const parsed = parseBody(reply, UpdateRepoSchema, request.body);
     if (!parsed.ok) return;
-    const existing = deps.repositoryService.get(id, orgId(request));
-    if (!existing) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
-    const repo = deps.repositoryService.update(id, parsed.data, orgId(request));
-    if (!repo) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
-    return reply.send(repo);
+    const organizationId = orgId(request);
+    // The settings and their audit entry commit together. The default branch, the approvals a
+    // merge needs and whether releases must be signed are the repository's protections, so the
+    // entry names each setting that changed with its old and new value.
+    const outcome = deps.auditChain.recordChange(
+      () => {
+        const before = deps.repositoryService.get(id, organizationId);
+        const after = before ? deps.repositoryService.update(id, parsed.data, organizationId) : null;
+        return before && after ? { before, after } : null;
+      },
+      (change) => {
+        if (!change || !organizationId) return null;
+        const changed = AUDITED_SETTINGS.filter((key) => change.before[key] !== change.after[key]);
+        const descriptionChanged = change.before.description !== change.after.description;
+        if (changed.length === 0 && !descriptionChanged) return null;
+        const details = {
+          changed: descriptionChanged ? [...changed, 'description'] : changed,
+          from: Object.fromEntries(changed.map((key) => [key, change.before[key]])),
+          to: Object.fromEntries(changed.map((key) => [key, change.after[key]])),
+        };
+        return {
+          userId: request.userId ?? 'system',
+          action: 'repo.settings_update',
+          resource: 'repository',
+          details: JSON.stringify(details),
+          resourceKind: 'repository',
+          resourceId: id,
+          organizationId,
+        };
+      },
+    );
+    if (!outcome) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
+    return reply.send(outcome.after);
   });
   registerRouteDoc({
     method: 'patch',

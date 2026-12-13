@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerOrgTeamRoutes } from '../src/routes/org-team.js';
+import { AuditChain } from '../src/audit/chain.js';
 import { OrgRepo, TeamRepo, MembershipRepo } from '../src/repos/org.js';
 import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -76,7 +77,7 @@ describe('Org/Team CRUD routes', () => {
       if (systemPrincipal) request.principal = { type: 'System', id: 'development' };
     });
     await app.register(async (instance) => {
-      await registerOrgTeamRoutes(instance, { orgRepo, teamRepo, membershipRepo });
+      await registerOrgTeamRoutes(instance, { orgRepo, teamRepo, membershipRepo, auditChain: new AuditChain(db) });
     });
     await app.ready();
   });

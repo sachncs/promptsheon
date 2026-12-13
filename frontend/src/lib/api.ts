@@ -3981,7 +3981,11 @@ const AuditReportSchema = z.object({
 });
 
 export const auditApi = {
-  list: async (params?: { resource?: string; action?: string }): Promise<{ data: AuditEntry[] }> => {
+  /**
+   * One page of the caller's organization's audit log, newest first, narrowed to an exact
+   * `resource`, `resourceId` and `action` when given (see `releaseAuditFilter` for one release's).
+   */
+  list: async (params?: { resource?: string; resourceId?: string; action?: string }): Promise<{ data: AuditEntry[] }> => {
     const r = await client.get<unknown>('/audit', { params });
     return { data: parseAuditEntries(r.data) };
   },

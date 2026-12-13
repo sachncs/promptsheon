@@ -207,7 +207,7 @@ export interface AppDeps {
   orgRepo: import('../repos/org.js').OrgRepo;
   llmRouter: LlmRouter;
   gateway: import('../llm/gateway.js').Gateway;
-  repoDeps: Omit<RepoDeps, 'commitRepo' | 'signingKeyRepo'>;
+  repoDeps: Omit<RepoDeps, 'commitRepo' | 'signingKeyRepo' | 'auditChain'>;
   contentsDeps: Omit<ContentsDeps, 'repositoryService'>;
   commitDeps: Omit<CommitDeps, 'repositoryService'>;
   mrDeps: Omit<MRDeps, 'repositoryService' | 'commitRepo' | 'signingKeyRepo' | 'voterRole'>;
@@ -381,6 +381,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     orgRepo: deps.orgRepo,
     teamRepo: deps.orgTeamRepo,
     membershipRepo: deps.membershipRepo,
+    auditChain: deps.auditChain,
   });
   await registerIncomingWebhookRoutes(app, { service: deps.incomingWebhooks, auditChain: deps.auditChain });
   registerWebhookCrudRoutes(app, { auditChain: deps.auditChain, repo: deps.outgoingWebhookRepo });
@@ -416,6 +417,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     ...deps.repoDeps,
     commitRepo: deps.commitDeps.commitRepo,
     signingKeyRepo: deps.signingDeps.signingKeyRepo,
+    auditChain: deps.auditChain,
   });
   registerContentsRoutes(app, {
     ...deps.contentsDeps,

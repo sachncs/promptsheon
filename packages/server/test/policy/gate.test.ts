@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import Fastify, { type FastifyInstance } from 'fastify';
 import { resolve } from 'node:path';
 import { registerOrgTeamRoutes } from '../../src/routes/org-team.js';
+import { AuditChain } from '../../src/audit/chain.js';
 import { OrgRepo, TeamRepo, MembershipRepo } from '../../src/repos/org.js';
 import { CedarAuthorizer, cedarGate, installDefaultAuthorizer } from '../../src/policy/gate.js';
 import { applyMigrations } from '@promptsheon/shared';
@@ -61,7 +62,7 @@ describe('Cedar preHandler on /api/orgs', () => {
     });
     registerErrorHandler(app);
     await app.register(async (instance) => {
-      await registerOrgTeamRoutes(instance, { orgRepo, teamRepo, membershipRepo });
+      await registerOrgTeamRoutes(instance, { orgRepo, teamRepo, membershipRepo, auditChain: new AuditChain(db) });
     });
     await app.ready();
   });

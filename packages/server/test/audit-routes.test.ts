@@ -93,6 +93,16 @@ describe('audit routes', () => {
     expect(body.entries[0]!.action).toBe('alpha');
   });
 
+  it('filters entries by resource and resource id, so one release lists only its own lifecycle', async () => {
+    audit.append({ userId: 'u-test', action: 'release.create', resource: 'release', details: '{}', resourceKind: 'release', resourceId: 'rel-1' });
+    audit.append({ userId: 'u-test', action: 'release.create', resource: 'release', details: '{}', resourceKind: 'release', resourceId: 'rel-2' });
+    audit.append({ userId: 'u-test', action: 'release.sign', resource: 'release', details: '{}', resourceKind: 'release', resourceId: 'rel-1' });
+    audit.append({ userId: 'u-test', action: 'other', resource: 'thing', details: '{}', resourceKind: 'thing', resourceId: 'rel-1' });
+    const res = await app.inject({ method: 'GET', url: '/api/audit?resource=release&resourceId=rel-1' });
+    const body = res.json() as { entries: Array<{ action: string; resourceId: string }> };
+    expect(body.entries.map((entry) => [entry.action, entry.resourceId])).toEqual([['release.sign', 'rel-1'], ['release.create', 'rel-1']]);
+  });
+
   it('reads one page from SQL, newest first, however large the organization\'s log is', async () => {
     db.prepare(`INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-2', 'Other', 'other', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
     const seeded = 2_000;

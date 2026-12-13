@@ -8,6 +8,7 @@ import { orgContextMiddleware, requireRole } from '../src/middleware/org-context
 import { adminOnly, requireAdmin } from '../src/middleware/admin.js';
 import { credentialRoleCeiling, effectiveOrgRole } from '../src/middleware/effective-role.js';
 import { registerOrgTeamRoutes } from '../src/routes/org-team.js';
+import { AuditChain } from '../src/audit/chain.js';
 import { registerIdentityRoutes } from '../src/routes/identity.js';
 import { IdentityService } from '../src/application/identity-service.js';
 import { AgentIdentityRepo } from '../src/repos/agent-identity.js';
@@ -73,7 +74,7 @@ describe('authorization uses the effective role, not the role a key was minted w
     registerErrorHandler(app);
     app.addHook('preHandler', authMiddleware(config, apiKeys));
     app.addHook('preHandler', orgContextMiddleware({ membershipRepo: memberships }));
-    await registerOrgTeamRoutes(app, { orgRepo: new OrgRepo(db), teamRepo: new TeamRepo(db), membershipRepo: memberships });
+    await registerOrgTeamRoutes(app, { orgRepo: new OrgRepo(db), teamRepo: new TeamRepo(db), membershipRepo: memberships, auditChain: new AuditChain(db) });
     registerIdentityRoutes(app, { service: new IdentityService(new AgentIdentityRepo(db)) });
     app.post('/api/admin-probe', { preHandler: requireAdmin() }, async () => ({ ok: true }));
     app.post('/api/decide-probe', { preHandler: requireRole(['admin', 'approver']) }, async () => ({ ok: true }));

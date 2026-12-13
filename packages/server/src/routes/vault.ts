@@ -55,7 +55,7 @@ export interface VaultRouteDeps {
   costRollupRepo: CostRollupRepo;
   searchRepo: SearchRepo;
   kms: Kms;
-  /** Records every vault write, key rotation and purge request in the same transaction as the change. */
+  /** Records every vault write, key rotation, organization export and purge request in the same transaction as the change. */
   auditChain: AuditChain;
   adminOnly: (request: FastifyRequest) => boolean;
   /**
@@ -211,7 +211,20 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
     if (!assertOrgScope(request, id, reply)) return;
-    const exp = await deps.orgExportService.exportAll(id, actorOf(request), deps.exportDirectory);
+    // The export's record and its audit entry commit together; a refused entry removes the file.
+    // The entry names who exported which organization, the file's digest and its row counts,
+    // never its contents.
+    const exp = await deps.orgExportService.exportAll(id, actorOf(request), deps.exportDirectory, (save, record) => {
+      deps.auditChain.recordChange(save, () => ({
+        userId: actorOf(request),
+        action: 'org.export',
+        resource: 'org_export',
+        details: JSON.stringify({ organizationId: id, exportId: record.id, sha256: record.sha256, rowCount: record.rowCount }),
+        resourceKind: 'org_export',
+        resourceId: record.id,
+        organizationId: id,
+      }));
+    });
     return reply.code(202).send(exp);
   });
 

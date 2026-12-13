@@ -134,13 +134,21 @@ export class MembershipRepo {
    * {@link setRoleKeepingAdmin}; this is for creating members.
    */
   addOrgMember(orgId: string, userId: string, role: OrgRole): OrgMember {
-    const joinedAt = new Date().toISOString();
-    this.db.prepare(`
-      INSERT INTO org_members (org_id, user_id, role, joined_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role
-    `).run(orgId, userId, role, joinedAt);
-    return { orgId, userId, role, joinedAt };
+    // An update, then an insert when no row was updated, rather than an UPSERT: the UPSERT's
+    // conflict clause overrides the `INSERT OR IGNORE` of the install-onboarding trigger that a
+    // promotion to admin fires, so promoting an existing member failed on its unique key.
+    return this.db.transaction((): OrgMember => {
+      const existing = this.db.prepare('SELECT joined_at FROM org_members WHERE org_id = ? AND user_id = ?')
+        .get(orgId, userId) as { joined_at: string } | undefined;
+      if (existing) {
+        this.db.prepare('UPDATE org_members SET role = ? WHERE org_id = ? AND user_id = ?').run(role, orgId, userId);
+        return { orgId, userId, role, joinedAt: existing.joined_at };
+      }
+      const joinedAt = new Date().toISOString();
+      this.db.prepare('INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)')
+        .run(orgId, userId, role, joinedAt);
+      return { orgId, userId, role, joinedAt };
+    })();
   }
 
   /**
