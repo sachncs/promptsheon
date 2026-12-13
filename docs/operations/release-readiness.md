@@ -7,19 +7,19 @@ production-capacity claim for any particular deployment.
 
 ## Verified on 2026-12-12
 
-CI run `49050740654` on commit `f29af07c` passed every job:
+CI run `49063413647` on commit `62cfa531` passed every job:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `49050740654`, TypeScript Type-Check job |
+| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `49063413647`, TypeScript Type-Check job |
 | Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 41 fully evidenced, 301/360 endpoints and 65/83 pages evidenced, 77 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
-| Server and shared tests, recorded Claude replays included | Pass: 3,099 server tests in 295 files, plus 195 shared, 60 CLI and 37 SDK tests | CI `49050740654`, Server Tests job |
-| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 91.43% (gate 85%) | CI `49050740654`, Mutation Testing job |
-| Production build and smoke test of the built server | Pass | CI `49050740654`, Build and Built Server Smoke jobs |
-| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 245 on each of Chromium, Firefox and WebKit | CI `49050740654`, three Browser Tests jobs |
-| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `49050740654`, Visual Baselines job |
-| Container build and readiness check | Pass | CI `49050740654`, Docker Build job |
-| Credential-free reliability baselines | Pass | CI `49050740654` |
+| Server and shared tests, recorded Claude replays included | Pass: 3,114 server tests in 296 files, plus 195 shared, 60 CLI and 37 SDK tests | CI `49063413647`, Server Tests job |
+| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 91.31% (gate 85%) | CI `49063413647`, Mutation Testing job |
+| Production build and smoke test of the built server | Pass | CI `49063413647`, Build and Built Server Smoke jobs |
+| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 245 on each of Chromium, Firefox and WebKit | CI `49063413647`, three Browser Tests jobs |
+| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `49063413647`, Visual Baselines job |
+| Container build and readiness check | Pass | CI `49063413647`, Docker Build job |
+| Credential-free reliability baselines | Pass | CI `49063413647` |
 | No model credential in CI | Holds | Every model call in CI replays an exchange recorded from the real Claude API; a request with no recording fails. Live evals run only when dispatched by hand ([testing policy](../TESTING-POLICY.md)) |
 
 ## Local runs against a real server
