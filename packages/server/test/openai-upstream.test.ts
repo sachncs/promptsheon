@@ -68,7 +68,7 @@ async function savedProviderConfig(input: { provider: 'openai' | 'custom'; baseU
   const orgs = new OrgRepo(db);
   const memberships = new MembershipRepo(db);
   const org = orgs.create({ name: 'Org', slug: 'org' });
-  const admin = users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
+  const admin = users.createInOrg({ email: 'admin@example.com', name: 'Admin', role: 'admin' }, org.id);
   memberships.addOrgMember(org.id, admin.id, 'admin');
   const resolver = new SettingsResolver({}, {}, new SystemConfigRepo(db));
   const settings = new LlmSettingsService(resolver, new VaultRepo(db, new LocalKms(db)), users, memberships);

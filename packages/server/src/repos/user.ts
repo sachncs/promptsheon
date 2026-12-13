@@ -81,18 +81,6 @@ export class UserRepo {
     return row ? this.toUser(row) : null;
   }
 
-  create(data: { email: string; name: string; role?: UserRole }): User {
-    const id = randomUUID();
-    const now = new Date().toISOString();
-    const role = data.role ?? 'reader';
-    this.db
-      .prepare(
-        'INSERT INTO users (id, email, name, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-      )
-      .run(id, data.email, data.name, role, now, now);
-    return { id, email: data.email, name: data.name, role, createdAt: now, updatedAt: now };
-  }
-
   createInOrg(data: { email: string; name: string; role?: UserRole }, organizationId: string): User {
     const id = randomUUID();
     const now = new Date().toISOString();

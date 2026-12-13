@@ -133,7 +133,7 @@ async function configuredServer(finalProvider: 'anthropic' | 'openai' | 'custom'
   const users = new UserRepo(db);
   const memberships = new MembershipRepo(db);
   const org = new OrgRepo(db).create({ name: 'Org', slug: 'org' });
-  const admin = users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
+  const admin = users.createInOrg({ email: 'admin@example.com', name: 'Admin', role: 'admin' }, org.id);
   memberships.addOrgMember(org.id, admin.id, 'admin');
   const resolver = new SettingsResolver({}, {}, new SystemConfigRepo(db));
   const settings = new LlmSettingsService(resolver, new VaultRepo(db, new LocalKms(db)), users, memberships);

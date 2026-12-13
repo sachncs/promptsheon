@@ -67,8 +67,8 @@ describe('bootstrap routes', () => {
     it.each(['/api/bootstrap/llm', '/api/bootstrap/validate-llm'])('refuses %s to anonymous callers and non-admins once an admin exists', async (url) => {
       const server = await onboardingServer();
       const org = server.orgs.create({ name: 'Org', slug: 'org' });
-      const admin = server.users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
-      const editor = server.users.create({ email: 'editor@example.com', name: 'Editor', role: 'editor' });
+      const admin = server.users.createInOrg({ email: 'admin@example.com', name: 'Admin', role: 'admin' }, org.id);
+      const editor = server.users.createInOrg({ email: 'editor@example.com', name: 'Editor', role: 'editor' }, org.id);
       server.memberships.addOrgMember(org.id, admin.id, 'admin');
       server.memberships.addOrgMember(org.id, editor.id, 'editor');
 
@@ -89,8 +89,8 @@ describe('bootstrap routes', () => {
       const server = await onboardingServer();
       const operatorOrg = server.orgs.create({ name: 'Operator', slug: 'operator' });
       const tenantOrg = server.orgs.create({ name: 'Tenant', slug: 'tenant' });
-      const owner = server.users.create({ email: 'owner@example.com', name: 'Owner', role: 'admin' });
-      const tenantAdmin = server.users.create({ email: 'tenant@example.com', name: 'Tenant', role: 'admin' });
+      const owner = server.users.createInOrg({ email: 'owner@example.com', name: 'Owner', role: 'admin' }, operatorOrg.id);
+      const tenantAdmin = server.users.createInOrg({ email: 'tenant@example.com', name: 'Tenant', role: 'admin' }, tenantOrg.id);
       server.memberships.addOrgMember(operatorOrg.id, owner.id, 'admin');
       server.memberships.addOrgMember(tenantOrg.id, tenantAdmin.id, 'admin');
 
@@ -112,8 +112,8 @@ describe('bootstrap routes', () => {
     ])('refuses POST /api/bootstrap/llm to an admin %s the operator organization who still holds an admin key', async (_change, change) => {
       const server = await onboardingServer();
       const operatorOrg = server.orgs.create({ name: 'Operator', slug: 'operator' });
-      const owner = server.users.create({ email: 'owner@example.com', name: 'Owner', role: 'admin' });
-      const formerAdmin = server.users.create({ email: 'former@example.com', name: 'Former', role: 'admin' });
+      const owner = server.users.createInOrg({ email: 'owner@example.com', name: 'Owner', role: 'admin' }, operatorOrg.id);
+      const formerAdmin = server.users.createInOrg({ email: 'former@example.com', name: 'Former', role: 'admin' }, operatorOrg.id);
       server.memberships.addOrgMember(operatorOrg.id, owner.id, 'admin');
       server.memberships.addOrgMember(operatorOrg.id, formerAdmin.id, 'admin');
       const survivingKey = { authorization: `Bearer ${server.keyFor(formerAdmin.id, operatorOrg.id, 'admin')}` };
@@ -162,8 +162,8 @@ describe('bootstrap routes', () => {
       const server = await onboardingServer();
       const org = server.orgs.create({ name: 'Org', slug: 'org' });
       const tenantOrg = server.orgs.create({ name: 'Tenant', slug: 'tenant' });
-      const admin = server.users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
-      const tenantAdmin = server.users.create({ email: 'tenant@example.com', name: 'Tenant', role: 'admin' });
+      const admin = server.users.createInOrg({ email: 'admin@example.com', name: 'Admin', role: 'admin' }, org.id);
+      const tenantAdmin = server.users.createInOrg({ email: 'tenant@example.com', name: 'Tenant', role: 'admin' }, tenantOrg.id);
       server.memberships.addOrgMember(org.id, admin.id, 'admin');
       server.memberships.addOrgMember(tenantOrg.id, tenantAdmin.id, 'admin');
       const operator = { authorization: `Bearer ${server.keyFor(admin.id, org.id, 'admin')}` };
@@ -243,7 +243,7 @@ describe('bootstrap routes', () => {
     const orgs = new OrgRepo(db);
     const memberships = new MembershipRepo(db);
     const org = orgs.create({ name: 'Test Org', slug: 'test-org' });
-    const user = users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
+    const user = users.createInOrg({ email: 'admin@example.com', name: 'Admin', role: 'admin' }, org.id);
     memberships.addOrgMember(org.id, user.id, 'admin');
     const settings = new SettingsResolver({}, {}, new SystemConfigRepo(db));
     const vault = new VaultRepo(db, new LocalKms(db));
@@ -293,7 +293,7 @@ describe('bootstrap routes', () => {
     const orgs = new OrgRepo(db);
     const memberships = new MembershipRepo(db);
     const org = orgs.create({ name: 'Org', slug: 'org' });
-    const admin = users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
+    const admin = users.createInOrg({ email: 'admin@example.com', name: 'Admin', role: 'admin' }, org.id);
     memberships.addOrgMember(org.id, admin.id, 'admin');
     const settingsResolver = new SettingsResolver({}, {}, new SystemConfigRepo(db));
     const router = new LlmRouter();
@@ -332,7 +332,7 @@ describe('bootstrap routes', () => {
     const orgs = new OrgRepo(db);
     const memberships = new MembershipRepo(db);
     const org = orgs.create({ name: 'Org', slug: 'org' });
-    const admin = users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
+    const admin = users.createInOrg({ email: 'admin@example.com', name: 'Admin', role: 'admin' }, org.id);
     memberships.addOrgMember(org.id, admin.id, 'admin');
     const configRepo = new SystemConfigRepo(db);
     if (source.db) {
