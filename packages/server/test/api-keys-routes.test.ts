@@ -58,11 +58,12 @@ describe('api-keys routes', () => {
   });
 
   it('creates an API key, returns plaintext once, then lists with prefix only', async () => {
-    const create = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'k1', userId: 'u-keys-target', role: 'reader' } });
+    const create = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'k1', role: 'reader' } });
     expect(create.statusCode).toBe(201);
-    const body = create.json() as { key: string; keyPrefix: string; id: string };
+    const body = create.json() as { key: string; keyPrefix: string; id: string; userId: string };
     expect(body.key).toMatch(/^pk_/);
     expect(body.keyPrefix).toBe(body.key.slice(0, 12));
+    expect(body.userId).toBe('u-keys-admin');
 
     const list = await app.inject({ method: 'GET', url: '/api/api-keys' });
     const listBody = list.json() as { keys: Array<{ id: string; key: unknown }> };
@@ -70,8 +71,32 @@ describe('api-keys routes', () => {
     expect((listBody.keys[0] as { key: unknown }).key).toBeUndefined();
   });
 
+  it('never serves the stored key hash, on creation or in the list', async () => {
+    const create = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'k-hash', role: 'reader' } });
+    expect(create.statusCode).toBe(201);
+    expect(create.json()).not.toHaveProperty('keyHash');
+
+    const list = await app.inject({ method: 'GET', url: '/api/api-keys' });
+    const keys = (list.json() as { keys: Array<Record<string, unknown>> }).keys;
+    expect(keys).toHaveLength(1);
+    for (const key of keys) expect(key).not.toHaveProperty('keyHash');
+    expect(list.body).not.toContain(repo.listForOrg('org-keys')[0]?.keyHash);
+  });
+
+  it('issues a key to the caller when the body names them, and refuses one for any other member', async () => {
+    const own = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'own', userId: 'u-keys-admin', role: 'admin' } });
+    expect(own.statusCode).toBe(201);
+    expect(own.json()).toMatchObject({ userId: 'u-keys-admin', role: 'admin' });
+
+    // Another admin of the same organization: a key in their name would let the caller act as them.
+    const other = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'impersonate', userId: 'u-keys-target', role: 'admin' } });
+    expect(other.statusCode).toBe(403);
+    expect(other.json()).toEqual({ error: { code: 'FORBIDDEN', message: expect.any(String) } });
+    expect(db.prepare("SELECT COUNT(*) AS count FROM api_keys WHERE user_id = 'u-keys-target'").get()).toEqual({ count: 0 });
+  });
+
   it('revokes an API key and writes an audit entry', async () => {
-    const create = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'k2', userId: 'u-keys-target', role: 'reader' } });
+    const create = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'k2', role: 'reader' } });
     const { id } = create.json() as { id: string };
     const del = await app.inject({ method: 'DELETE', url: `/api/api-keys/${id}` });
     expect(del.statusCode).toBe(204);

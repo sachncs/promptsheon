@@ -684,6 +684,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- An admin could mint an API key for another member and act as them, for
+  example to cast both maker-checker approvals on a release. Keys are now
+  issued only to the caller, and API key responses no longer include the key
+  hash.
 - Merge-request review was advisory. A merged or closed request could be
   merged again; the merge could land any commit rather than the reviewed one;
   `reject` votes did not block; anyone's vote counted; a missing target branch

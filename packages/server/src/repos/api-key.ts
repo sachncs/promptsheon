@@ -45,13 +45,6 @@ export class ApiKeyRepo {
       .map((row) => toApiKey(row as Record<string, unknown>));
   }
 
-  userBelongsToOrg(userId: string, organizationId: string): boolean {
-    const row = this.db
-      .prepare('SELECT 1 AS present FROM org_members WHERE user_id = ? AND org_id = ?')
-      .get(userId, organizationId) as { present: number } | undefined;
-    return row !== undefined;
-  }
-
   /**
    * Revokes a key issued in `organizationId`. A key belongs to the organization it was minted in,
    * not to every organization its owner is a member of, so another organization's key is left

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
+import type { ApiKey } from '@promptsheon/shared';
 import type { ApiKeyRepo } from '../repos/api-key.js';
 import { parseBody, parseParams } from './validate.js';
 import { AuditChain } from '../audit/chain.js';
@@ -9,7 +10,8 @@ import { requireOrganizationId } from '../middleware/org-context.js';
 
 const CreateApiKeySchema = z.object({
   name: z.string().min(1).max(255),
-  userId: z.string().min(1).max(255),
+  /** Optional, and when sent must be the caller: a key always belongs to the member who mints it. */
+  userId: z.string().min(1).max(255).optional(),
   role: z.enum(['admin', 'editor', 'reader', 'system']).default('reader'),
 });
 const ApiKeyParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
@@ -18,10 +20,18 @@ function actorOf(request: FastifyRequest): string {
   return request.userId ?? 'system';
 }
 
+/** A key as the API serves it: the stored hash never leaves the server, even to an admin. */
+function toApiKeyView({ keyHash: _keyHash, ...view }: ApiKey): Omit<ApiKey, 'keyHash'> {
+  return view;
+}
+
 /**
  * Register /api/api-keys routes. Keys are issued in plaintext exactly
- * once at creation; only the SHA-256 hash is stored. Subsequent reads
- * return the prefix + role + metadata.
+ * once at creation; only the SHA-256 hash is stored, and it is never
+ * served. Subsequent reads return the prefix + role + metadata. A key is
+ * minted only for the caller: an admin who could mint one for another
+ * member could act as them, for instance casting both of two
+ * "independent" maker-checker approvals.
  */
 export function registerApiKeyRoutes(
   app: FastifyInstance,
@@ -32,16 +42,17 @@ export function registerApiKeyRoutes(
     // Never list across organizations: a caller without one gets 401, not every tenant's keys.
     const orgId = requireOrganizationId(request, reply);
     if (!orgId) return;
-    return reply.send({ keys: deps.apiKeyRepo.listForOrg(orgId) });
+    return reply.send({ keys: deps.apiKeyRepo.listForOrg(orgId).map(toApiKeyView) });
   });
 
   app.post('/api/api-keys', { preHandler: requireAdmin() }, async (request, reply) => {
     const parsed = parseBody(reply, CreateApiKeySchema, request.body);
     if (!parsed.ok) return;
-    const { name, userId, role } = parsed.data;
+    const { name, role } = parsed.data;
     const ctx = getOrgContext(request);
-    if (ctx.orgId && !deps.apiKeyRepo.userBelongsToOrg(userId, ctx.orgId)) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'User not found in organization' } });
+    const userId = ctx.userId;
+    if (parsed.data.userId !== undefined && parsed.data.userId !== userId) {
+      return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'An API key can only be issued to the caller; the member must mint their own' } });
     }
     const targetRole = ctx.role === 'admin' ? role : (role === 'admin' ? 'reader' : role);
     const raw = `pk_${randomBytes(24).toString('hex')}`;
@@ -60,7 +71,7 @@ export function registerApiKeyRoutes(
         organizationId: ctx.orgId,
       }),
     );
-    return reply.code(201).send({ ...created, key: raw });
+    return reply.code(201).send({ ...toApiKeyView(created), key: raw });
   });
 
   app.delete('/api/api-keys/:id', { preHandler: requireAdmin() }, async (request, reply) => {

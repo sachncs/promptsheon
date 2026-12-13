@@ -81,7 +81,7 @@ describe('API key writes under a lock on the audit write', () => {
     (db.prepare('SELECT revoked FROM api_keys WHERE id = ?').get(id) as { revoked: number }).revoked === 1;
 
   it('revokes nothing when the audit write is refused, and the retry revokes the key and audits it once', async () => {
-    const created = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'k', userId: TARGET } });
+    const created = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'k' } });
     const { id } = created.json() as { id: string };
 
     lockStatementOnce(db, 'INSERT INTO audit_entries');
@@ -104,7 +104,7 @@ describe('API key writes under a lock on the audit write', () => {
 
   it('keeps no unaudited key when the audit write of a new key is refused', async () => {
     lockStatementOnce(db, 'INSERT INTO audit_entries');
-    const refused = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'k', userId: TARGET } });
+    const refused = await app.inject({ method: 'POST', url: '/api/api-keys', payload: { name: 'k' } });
     expect(refused.statusCode).toBe(503);
     // The caller never saw the key, so none may exist.
     expect(db.prepare('SELECT count(*) AS count FROM api_keys').get()).toEqual({ count: 0 });
