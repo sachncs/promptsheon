@@ -74,6 +74,7 @@ Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Be
 | Method | Path | Purpose | Body | Response |
 |--------|------|---------|------|----------|
 | `GET` | `/api/manifests/:versionId` | Fetch the parsed manifest object for a version | — | `200 Manifest` (parsed JSON) / `404` |
+| `POST` | `/api/manifests/:hash/evolve` | Evolve the manifest toward its goal as a durable job (`routes/goal-evolve.ts`); admin or editor. Answers with the result when it ends, or `202 { jobId, state }` under `Prefer: respond-async` | `{ maxIterations?, cooldownMs?, costBudget? }` | `200 EvolutionResult` / `202` / `404` / `409 EVOLUTION_IN_PROGRESS` / `429 USER_QUOTA_EXCEEDED` (the caller is at their daily quota; nothing is queued) \| `QUEUE_CAPACITY_EXCEEDED` \| `EVOLUTION_CAPACITY` / `503 EVOLUTION_FAILED` |
 
 ---
 
@@ -95,7 +96,7 @@ Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Be
 |--------|------|---------|------|----------|
 | `GET` | `/api/executions` | List executions (paginated, optionally filtered by `capabilityVersionId`). A run belongs to the capability version its release released (a replay to the original's); only a preview, which runs no release, is attributed by its manifest's hash, which identical manifests of other capabilities share | — | `200 Execution[]` |
 | `GET` | `/api/executions/:id` | Fetch one execution | — | `200 Execution` / `404` |
-| `POST` | `/api/executions` | Execute the manifest selected by an active release; persists the execution. A run of a manifest built from an intent has each step checked against the confirmed intent; a step that drifted pauses the run for a person | `ExecuteManifestSchema` (`manifestHash`, `inputs`, `environment?`, `traceId?`) | `200 Execution` / `202 { status: 'paused', executionJobId, reason }` / `429 USER_QUOTA_EXCEEDED` (the caller is at their daily quota; the run's tokens and cost count against the caller) \| `QUEUE_CAPACITY_EXCEEDED` |
+| `POST` | `/api/executions` | Execute the manifest selected by an active release; persists the execution. A run of a manifest built from an intent has each step checked against the confirmed intent; a step that drifted pauses the run for a person | `ExecuteManifestSchema` (`manifestHash`, `inputs`, `environment?`, `traceId?`) | `200 Execution` / `202 { status: 'paused', executionJobId, reason }` / `429 USER_QUOTA_EXCEEDED` (the caller is at their daily quota, or has none of their daily tokens or cost left beside their runs still in flight; the run's tokens and cost count against the caller, and while it is queued or running it holds all the tokens and cost the caller has left, so its spend is capped there) \| `QUEUE_CAPACITY_EXCEEDED` |
 | `GET` | `/api/inbox` | The organization's runs a watchdog paused (a step drifted from the intent it was built for), most recently paused first, with the reason | — | `200 { items: PausedRunItem[] }` |
 | `POST` | `/api/inbox/runs/:id/resume` | Queue a paused run to continue from its last completed step; audited. Admin, editor or approver | — | `200 ExecutionJob` / `404` / `409` when no longer paused |
 | `POST` | `/api/inbox/runs/:id/cancel` | Cancel a paused run; audited. Admin, editor or approver | — | `200 ExecutionJob` / `404` / `409` when no longer paused |

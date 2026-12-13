@@ -1,6 +1,7 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { DATABASE_BUSY_ERROR_CODE } from '@promptsheon/shared/http-retry';
-import type { ServerStoppingError } from '../application/durable-execution-service.js';
+import { UserQuotaExceededError, type ServerStoppingError } from '../application/durable-execution-service.js';
+import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
 import { isDatabaseBusy } from '../db/busy.js';
 import type { SpendAdmissionScopes } from '../hardening/spend-admissions.js';
 
@@ -120,6 +121,21 @@ export function sendFrameworkError(error: FastifyError, _request: FastifyRequest
     return;
   }
   void reply.code(SERVER_ERROR_STATUS).send({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
+}
+
+/**
+ * Answers a job refused for its starter's daily quota (`USER_QUOTA_EXCEEDED`)
+ * or for the organization's full queue (`QUEUE_CAPACITY_EXCEEDED`) with 429;
+ * any other error is not answered and null is returned.
+ */
+export function sendRunRefused(reply: FastifyReply, error: unknown): FastifyReply | null {
+  if (error instanceof UserQuotaExceededError) {
+    return reply.code(429).send({ error: { code: 'USER_QUOTA_EXCEEDED', message: error.message } });
+  }
+  if (error instanceof ExecutionQueueCapacityError) {
+    return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } });
+  }
+  return null;
 }
 
 /**

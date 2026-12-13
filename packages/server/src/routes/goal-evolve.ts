@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { isTerminalExecutionState, NotFoundError } from '@promptsheon/shared';
 import { mayCancel } from '../application/background-eval-runs.js';
 import { EVOLUTION_CAPACITY_JOB_ERROR, EVOLUTION_IN_PROGRESS_JOB_ERROR } from '../application/goal-evolution-jobs.js';
-import { ExclusiveJobConflictError, ExecutionQueueCapacityError, type ExecutionJob, type GoalEvolutionJob, type GoalEvolutionRun } from '../repos/execution-job.js';
+import { ExclusiveJobConflictError, type ExecutionJob, type GoalEvolutionJob, type GoalEvolutionRun } from '../repos/execution-job.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import { parseBody, parseParams } from './validate.js';
 import { actingMemberId, requireOrganizationId, requireOrgMember, requireRole } from '../middleware/org-context.js';
 import { registerRouteDoc } from '../openapi.js';
 import { ServerStoppingError } from '../application/durable-execution-service.js';
-import { sendServerStopping } from './error-handler.js';
+import { sendRunRefused, sendServerStopping } from './error-handler.js';
 
 /** Starting an evolution spends the organization's money, so it is for admins and editors. */
 const SPENDERS = requireRole(['admin', 'editor']);
@@ -93,9 +93,9 @@ export function registerGoalEvolveRoutes(
       });
     } catch (error) {
       if (error instanceof ExclusiveJobConflictError) return sendInProgress(reply);
-      if (error instanceof ExecutionQueueCapacityError) {
-        return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } });
-      }
+      // A person past their daily quota starts no evolution; one the platform starts names no person and is not counted.
+      const refused = sendRunRefused(reply, error);
+      if (refused) return refused;
       throw error;
     }
 

@@ -13,6 +13,7 @@ import { ManifestRepo } from '../src/repos/manifest.js';
 import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { DecisionStore } from '../src/repos/decisions.js';
+import { UserQuotaRepo } from '../src/repos/user-quota.js';
 import { buildTestDb } from './helpers/db.js';
 import { buildLeafManifest, storeManifest } from './helpers/manifest.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
@@ -56,6 +57,7 @@ describe('POST /api/manifests/:hash/evolve', () => {
   let worker: DurableExecutionWorker;
   let evolutions: DurableExecutionService;
   let decisions: DecisionStore;
+  let quotas: UserQuotaRepo;
 
   beforeEach(async () => {
     db = buildTestDb();
@@ -68,11 +70,14 @@ describe('POST /api/manifests/:hash/evolve', () => {
     evolver = new StubGoalEvolver();
     decisions = new DecisionStore(db);
     const governor = new AutonomyGovernor({ store: decisions, audit: new AuditChain(db, false) });
+    quotas = new UserQuotaRepo(db);
     evolutions = new DurableExecutionService(
       new ExecutionJobRepo(db),
       { get: async () => { throw new Error('not used'); } },
       { execute: async () => { throw new Error('not used'); } },
       new ExecutionCheckpointRepo(db),
+      undefined, undefined, undefined, undefined,
+      quotas,
     );
     worker = evolutions.createWorker({
       pollMs: 5,
@@ -150,6 +155,26 @@ describe('POST /api/manifests/:hash/evolve', () => {
     evolver.error = new EvolutionCapacityError(3);
     const response = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
     expect(response.statusCode).toBe(429);
+  });
+
+  it('refuses an evolution to a person past their daily quota with 429 USER_QUOTA_EXCEEDED, and queues nothing', async () => {
+    quotas.create({ organizationId: 'org-a', userId: 'u-starter', label: 'one run a day', dailyRuns: 1 });
+    expect((await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} })).statusCode).toBe(200);
+
+    for (const headers of [{}, { prefer: 'respond-async' }]) {
+      const refused = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, headers, payload: {} });
+      expect(refused.statusCode).toBe(429);
+      expect(refused.json()).toEqual({ error: { code: 'USER_QUOTA_EXCEEDED', message: 'daily runs quota exceeded (2/1)' } });
+    }
+    expect(db.prepare('SELECT COUNT(*) AS count FROM execution_jobs').get()).toEqual({ count: 1 });
+    expect(evolver.calls).toHaveLength(1);
+
+    // An evolution the platform starts names no person, so no one's quota refuses it.
+    const platform = evolutions.submitGoalEvolution({
+      organizationId: 'org-a',
+      goalEvolution: { manifestHash: orgAHash, maxIterations: 1, cooldownMs: 0, costBudget: 1 },
+    });
+    expect(platform).toMatchObject({ actorId: null, state: 'queued' });
   });
 
   it('answers 202 at once with Prefer: respond-async, and the evolution\'s result is read later', async () => {

@@ -179,7 +179,12 @@ export async function registerIncomingWebhookRoutes(
         if (result.refusal === 'unavailable') request.log.error({ webhookId: params.data.id }, 'incoming webhook has no signing secret');
         return refuse(reply, result.refusal);
       } catch (error) {
-        if (error instanceof ExecutionQueueCapacityError || error instanceof UserQuotaExceededError) {
+        // A sender told the queue is full retries soon; one told a quota is used up waits for the next day.
+        // Deliveries run as no person today, so only a run charged to a person can meet a quota.
+        if (error instanceof UserQuotaExceededError) {
+          return reply.code(429).send({ error: { code: 'USER_QUOTA_EXCEEDED', message: error.message } });
+        }
+        if (error instanceof ExecutionQueueCapacityError) {
           return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: 'execution queue is full; retry later' } });
         }
         throw error;

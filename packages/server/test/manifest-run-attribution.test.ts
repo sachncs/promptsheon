@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import type { Execution, Manifest } from '@promptsheon/shared';
 import type { ExecuteOptions, ExecutionTrace } from '../src/agents/executor/index.js';
 import { selectByCanary } from '../src/application/canary-routing.js';
+import type { ExecutionWorkerOptions } from '../src/application/durable-execution-worker.js';
 import { ExecutionService } from '../src/application/execution-service.js';
 import type { OrgContext } from '../src/middleware/org-context.js';
 import { ExecutionRepo } from '../src/repos/execution.js';
@@ -24,6 +25,15 @@ const NOW = '2026-12-12T00:00:00Z';
 /** Tokens and cost each scripted run reports. */
 const RUN_TOKENS = 12;
 const RUN_COST_USD = 0.01;
+
+/** Polls `done` until it holds, failing after about two seconds. */
+async function waitFor(done: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 400; attempt++) {
+    if (done()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error('condition not met in time');
+}
 
 /**
  * One organization with two capabilities whose versions hold the same
@@ -55,14 +65,25 @@ describe('manifest runs: who started them and which capability version they ran'
   let caller: OrgContext;
   let manifestHash: string;
   let quotas: UserQuotaRepo;
+  /** While set, a run waits for it (or for its signal) before answering. */
+  let gate: Promise<void> | null;
+  /** When set, a run fails with it instead of answering. */
+  let failure: Error | null;
+  /** The cost ceiling each run was given, in the order they ran. */
+  let caps: Array<number | undefined>;
 
-  beforeEach(async () => {
-    db = buildTestDb();
+  /** Builds the queue, worker and routes over the test database; `workerOptions` override the worker's defaults. */
+  async function start(workerOptions: Partial<ExecutionWorkerOptions> = {}): Promise<void> {
     const manifestRepo = new ManifestRepo(db);
-    manifestHash = seed(db, manifestRepo, buildLeafManifest({ id: 'shared-m', metadata: { capabilityId: 'cap-a' } }));
-    quotas = new UserQuotaRepo(db);
     const executionRepo = new ExecutionRepo(db);
     const execute = async (hash: string, _manifest: unknown, options: ExecuteOptions): Promise<ExecutionTrace> => {
+      caps.push(options.maxCostUsd);
+      if (gate) {
+        const stopped = new Promise<void>((resolve) => options.signal?.addEventListener('abort', () => resolve(), { once: true }));
+        await Promise.race([gate, stopped]);
+        if (options.signal?.aborted) throw new Error('run stopped');
+      }
+      if (failure) throw failure;
       const now = new Date().toISOString();
       return {
         executionId: options.executionId, manifestHash: hash, status: 'completed', startedAt: now, endedAt: now,
@@ -73,8 +94,7 @@ describe('manifest runs: who started them and which capability version they ran'
     runQueue = startManifestRunQueue(db, (queue, replays) => new ExecutionService(
       manifestRepo, new ReleaseRepo(db), new TraceRepo(db), executionRepo, { execute }, selectByCanary, queue,
       undefined, undefined, undefined, replays,
-    ), {}, quotas);
-    caller = testOrgContext(ORG, 'editor', 'u-runner');
+    ), workerOptions, quotas);
     app = Fastify({ logger: false });
     app.addHook('preHandler', (request, _reply, done) => {
       request.orgContext = caller;
@@ -85,6 +105,17 @@ describe('manifest runs: who started them and which capability version they ran'
       await registerExecutionRoutes(instance, { executionRepo, executionService: runQueue.service, replayService: runQueue.replays, manifestRuns: runQueue.manifestRuns });
     });
     await app.ready();
+  }
+
+  beforeEach(async () => {
+    db = buildTestDb();
+    manifestHash = seed(db, new ManifestRepo(db), buildLeafManifest({ id: 'shared-m', metadata: { capabilityId: 'cap-a' } }));
+    quotas = new UserQuotaRepo(db);
+    gate = null;
+    failure = null;
+    caps = [];
+    caller = testOrgContext(ORG, 'editor', 'u-runner');
+    await start();
   });
   afterEach(async () => {
     await app.close();
@@ -163,5 +194,109 @@ describe('manifest runs: who started them and which capability version they ran'
     expect((await runManifest({ preview: true })).statusCode).toBe(200);
 
     expect(await executionsOf('cap-b-v2')).toHaveLength(1);
+  });
+  describe('what a run holds against its starter\'s daily tokens and cost while it is in flight', () => {
+    /** The run's hold, or undefined once it has none. */
+    const holdOf = (jobId: string) => db.prepare('SELECT reserved_tokens AS tokens, reserved_cost_micros AS costMicros FROM user_quota_reservations WHERE execution_job_id = ?').get(jobId) as
+      { tokens: number; costMicros: number } | undefined;
+    const startAsync = async (): Promise<string> => {
+      const started = await app.inject({ method: 'POST', url: '/api/executions', headers: { prefer: 'respond-async' }, payload: { manifestHash, inputs: { input: 'hi' } } });
+      expect(started.statusCode).toBe(202);
+      return started.json<{ executionId: string }>().executionId;
+    };
+    const stateOf = (jobId: string): string => runQueue.jobs.get(ORG, jobId).state;
+
+    it('holds what the person has left for a run that declares no ceiling, so a concurrent start is refused at the door and the run is capped at it', async () => {
+      quotas.create({ organizationId: ORG, userId: 'u-runner', label: 'small budget', dailyTokens: 100, dailyCostMicros: 50_000 });
+      let open = (): void => undefined;
+      gate = new Promise((resolve) => { open = resolve; });
+
+      const first = await startAsync();
+      expect(holdOf(first)).toEqual({ tokens: 100, costMicros: 50_000 });
+      const concurrent = await app.inject({ method: 'POST', url: '/api/executions', headers: { prefer: 'respond-async' }, payload: { manifestHash, inputs: { input: 'again' } } });
+      expect(concurrent.statusCode).toBe(429);
+      expect(concurrent.json()).toEqual({ error: { code: 'USER_QUOTA_EXCEEDED', message: 'daily tokens quota used up (100/100)' } });
+      expect(db.prepare('SELECT COUNT(*) AS count FROM execution_jobs WHERE organization_id = ?').get(ORG)).toEqual({ count: 1 });
+
+      await waitFor(() => caps.length === 1);
+      expect(caps).toEqual([0.05]);
+      open();
+      await waitFor(() => stateOf(first) === 'completed');
+      expect(holdOf(first)).toBeUndefined();
+
+      // Its spend is settled on its trace; the next run holds, and may spend, only what is left after it.
+      gate = null;
+      const settled = quotas.usage(ORG, 'u-runner');
+      expect(settled).toMatchObject({ tokens: RUN_TOKENS });
+      expect((await runManifest()).statusCode).toBe(200);
+      expect(caps[1]).toBeCloseTo((50_000 - settled.costMicros) / 1_000_000, 9);
+    });
+
+    it('releases the hold exactly once, after the trace settled the spend, however the run ends', async () => {
+      quotas.create({ organizationId: ORG, userId: 'u-runner', label: 'budget', dailyCostMicros: 1_000_000 });
+      const releases = vi.spyOn(quotas, 'releaseForJob');
+      const ends: Record<string, (jobId: string) => Promise<void>> = {
+        completed: async () => undefined,
+        failed: async () => undefined,
+        cancelled: async (jobId) => {
+          expect((await app.inject({ method: 'POST', url: `/api/executions/${jobId}/cancel` })).statusCode).toBe(200);
+        },
+        'lease lost': async (jobId) => {
+          db.prepare("UPDATE execution_jobs SET lease_owner = 'another-worker' WHERE id = ?").run(jobId);
+        },
+      };
+      for (const [end, stop] of Object.entries(ends)) {
+        let open = (): void => undefined;
+        gate = new Promise((resolve) => { open = resolve; });
+        failure = end === 'failed' ? new Error('provider down') : null;
+        releases.mockClear();
+        const jobId = await startAsync();
+        await waitFor(() => stateOf(jobId) === 'running' && caps.length > 0);
+        expect(holdOf(jobId), end).toBeDefined();
+        await stop(jobId);
+        open();
+        await waitFor(() => releases.mock.calls.length > 0);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(releases.mock.calls, end).toEqual([[jobId]]);
+        expect(holdOf(jobId), end).toBeUndefined();
+        const traces = db.prepare("SELECT status FROM trace_runs WHERE json_extract(attributes, '$.executionJobId') = ?").all(jobId) as Array<{ status: string }>;
+        expect(traces, end).toHaveLength(1);
+        expect(traces[0]!.status, end).not.toBe('running');
+        caps = [];
+      }
+    });
+
+    it('releases the hold of a run that runs out of time', async () => {
+      await app.close();
+      await runQueue.stop();
+      await start({ leaseMs: 50, maxExecutionMs: 50 });
+      quotas.create({ organizationId: ORG, userId: 'u-runner', label: 'budget', dailyCostMicros: 1_000_000 });
+      gate = new Promise(() => undefined);
+
+      const jobId = await startAsync();
+      await waitFor(() => stateOf(jobId) === 'timed-out');
+      expect(holdOf(jobId)).toBeUndefined();
+    });
+
+    it('holds for a replay as for a run, and releases it when the replay ends', async () => {
+      expect((await runManifest()).statusCode).toBe(200);
+      const [original] = await executionsOf('cap-a-v1');
+      quotas.create({ organizationId: ORG, userId: 'u-runner', label: 'small budget', dailyCostMicros: 50_000 });
+      let open = (): void => undefined;
+      gate = new Promise((resolve) => { open = resolve; });
+
+      const replay = await app.inject({ method: 'POST', url: `/api/executions/${original!.id}/replay`, headers: { prefer: 'respond-async' } });
+      expect(replay.statusCode).toBe(202);
+      const jobId = replay.json<{ run: { executionId: string } }>().run.executionId;
+      const left = 50_000 - quotas.usage(ORG, 'u-runner').costMicros;
+      expect(holdOf(jobId)).toEqual({ tokens: 0, costMicros: left });
+      const concurrent = await runManifest();
+      expect(concurrent.statusCode).toBe(429);
+      expect(concurrent.json()).toMatchObject({ error: { code: 'USER_QUOTA_EXCEEDED' } });
+
+      open();
+      await waitFor(() => stateOf(jobId) === 'completed');
+      expect(holdOf(jobId)).toBeUndefined();
+    });
   });
 });

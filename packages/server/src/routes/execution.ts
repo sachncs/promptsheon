@@ -1,9 +1,8 @@
 import { isTerminalExecutionState } from '@promptsheon/shared';
 import type { ExecutionJob } from '../repos/execution-job.js';
 import type { RunEventReader } from '../sse/streamer.js';
-import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
-import { ServerStoppingError, UserQuotaExceededError } from '../application/durable-execution-service.js';
-import { sendServerStopping } from './error-handler.js';
+import { ServerStoppingError } from '../application/durable-execution-service.js';
+import { sendRunRefused, sendServerStopping } from './error-handler.js';
 import { abortOnClientDisconnect } from './client-disconnect.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -46,17 +45,6 @@ const ExecutionParamsSchema = z.object({
 });
 
 const LatestRunQuerySchema = z.object({ manifestHash: z.string().min(1).max(200) });
-
-/** Answers a run refused for the caller's daily quota or a full queue with 429 and its code; anything else is not answered. */
-function sendRunRefused(reply: FastifyReply, error: unknown): FastifyReply | null {
-  if (error instanceof UserQuotaExceededError) {
-    return reply.code(429).send({ error: { code: 'USER_QUOTA_EXCEEDED', message: error.message } });
-  }
-  if (error instanceof ExecutionQueueCapacityError) {
-    return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } });
-  }
-  return null;
-}
 
 /** Answers a replay that could not be queued with its status and code; anything else propagates. */
 function sendReplayError(reply: FastifyReply, error: unknown): FastifyReply {

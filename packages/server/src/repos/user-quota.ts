@@ -63,6 +63,16 @@ export interface UserQuotaViolation {
   message: string;
 }
 
+/**
+ * Tokens and cost (micro-dollars) a job holds against its person's daily
+ * quota while it is queued or running; null for a dimension the person's
+ * policy does not limit.
+ */
+export interface UserQuotaReservation {
+  tokens: number | null;
+  costMicros: number | null;
+}
+
 /** Raised when a quota reservation cannot be made or is invalid. */
 export class UserQuotaReservationError extends Error {
   constructor(public readonly violation: UserQuotaViolation) {
@@ -116,21 +126,34 @@ export class UserQuotaRepo {
     return null;
   }
 
-  /** Reserve the declared execution envelope before provider work begins. */
+  /**
+   * Holds a job's envelope of tokens and cost (micro-dollars) against its
+   * person's daily quota until {@link releaseForJob}, replacing any hold the
+   * job had. The envelope must fit beside the day's settled use and the holds
+   * of the person's other queued or running jobs, so concurrent jobs cannot
+   * each spend the same headroom. A dimension given as null is one the job
+   * declares no ceiling for: it holds whatever is left of that dimension's
+   * limit, and is refused when nothing is left.
+   *
+   * @returns what the job now holds on each dimension the person's policy
+   *   limits (null for a dimension it does not limit), or null when the
+   *   person has no enabled policy and nothing is held.
+   * @throws UserQuotaReservationError when the envelope does not fit.
+   */
   reserveForJob(input: {
     organizationId: string;
     userId: string;
     executionJobId: string;
-    tokens: number;
-    costMicros: number;
+    tokens: number | null;
+    costMicros: number | null;
     now?: Date;
-  }): void {
+  }): UserQuotaReservation | null {
     const now = input.now ?? new Date();
     const usageDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
-    this.db.transaction(() => {
+    return this.db.transaction((): UserQuotaReservation | null => {
       const policy = this.findForUser(input.organizationId, input.userId);
       this.db.prepare('DELETE FROM user_quota_reservations WHERE execution_job_id = ?').run(input.executionJobId);
-      if (!policy?.enabled) return;
+      if (!policy?.enabled) return null;
       const usage = this.usage(input.organizationId, input.userId, now);
       const reserved = this.db.prepare(`
         SELECT COALESCE(SUM(r.reserved_tokens), 0) AS tokens,
@@ -140,21 +163,44 @@ export class UserQuotaRepo {
         WHERE r.organization_id = ? AND r.user_id = ? AND r.usage_day = ?
           AND r.execution_job_id <> ? AND j.state IN ('queued', 'running')
       `).get(input.organizationId, input.userId, usageDay, input.executionJobId) as { tokens: number; cost_micros: number };
-      const tokenViolation = this.limitViolation('tokens', policy.dailyTokens, usage.tokens + reserved.tokens + input.tokens);
-      if (tokenViolation) throw new UserQuotaReservationError(tokenViolation);
-      const costViolation = this.limitViolation('costMicros', policy.dailyCostMicros, usage.costMicros + reserved.cost_micros + input.costMicros);
-      if (costViolation) throw new UserQuotaReservationError(costViolation);
+      const held: UserQuotaReservation = {
+        tokens: this.claim('tokens', policy.dailyTokens, usage.tokens + reserved.tokens, input.tokens),
+        costMicros: this.claim('costMicros', policy.dailyCostMicros, usage.costMicros + reserved.cost_micros, input.costMicros),
+      };
       this.db.prepare(`
         INSERT INTO user_quota_reservations
           (id, organization_id, user_id, execution_job_id, usage_day, reserved_tokens, reserved_cost_micros, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(randomUUID(), input.organizationId, input.userId, input.executionJobId, usageDay, input.tokens, input.costMicros, now.toISOString());
+      `).run(randomUUID(), input.organizationId, input.userId, input.executionJobId, usageDay,
+        held.tokens ?? input.tokens ?? 0, held.costMicros ?? input.costMicros ?? 0, now.toISOString());
+      return held;
     })();
   }
 
   /** Release a completed attempt's reservation. Stale reservations are harmless because active jobs are scoped in reserveForJob. */
   releaseForJob(executionJobId: string): void {
     this.db.prepare('DELETE FROM user_quota_reservations WHERE execution_job_id = ?').run(executionJobId);
+  }
+
+  /**
+   * What a job may hold of one dimension beside `committed` (settled use and
+   * other jobs' holds): `declared` when it fits, or for a job that declares
+   * no ceiling, all that is left. Null when the dimension has no limit.
+   *
+   * @throws UserQuotaReservationError when the declared amount does not fit, or nothing is left.
+   */
+  private claim(dimension: UserQuotaViolation['dimension'], limit: number | null, committed: number, declared: number | null): number | null {
+    if (limit === null) return null;
+    if (declared !== null) {
+      const violation = this.limitViolation(dimension, limit, committed + declared);
+      if (violation) throw new UserQuotaReservationError(violation);
+      return declared;
+    }
+    if (committed >= limit) {
+      const label = dimension === 'costMicros' ? 'cost' : dimension;
+      throw new UserQuotaReservationError({ dimension, limit, used: committed, message: `daily ${label} quota used up (${committed}/${limit})` });
+    }
+    return limit - committed;
   }
 
   private limitViolation(dimension: UserQuotaViolation['dimension'], limit: number | null, used: number): UserQuotaViolation | null {

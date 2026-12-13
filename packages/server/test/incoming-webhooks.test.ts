@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { NotFoundError } from '@promptsheon/shared';
 import { AuditChain } from '../src/audit/chain.js';
-import { DurableExecutionService } from '../src/application/durable-execution-service.js';
+import { DurableExecutionService, UserQuotaExceededError } from '../src/application/durable-execution-service.js';
 import {
   IncomingWebhookService,
   incomingWebhookSecretName,
@@ -340,6 +340,32 @@ describe('incoming webhooks', () => {
         await limited.close();
       }
       expect(jobs(db)).toHaveLength(1);
+    });
+
+    it('tells a sender refused for a daily quota apart from one refused for a full queue', async () => {
+      const refusals: Error[] = [
+        new UserQuotaExceededError({ dimension: 'runs', limit: 1, used: 2, message: 'daily runs quota exceeded (2/1)' }),
+        new ExecutionQueueCapacityError(1),
+      ];
+      const service = buildService(db, {
+        enqueue: () => {
+          throw refusals.shift()!;
+        },
+      });
+      const { secret, url } = await createWebhook(app);
+      const limited = await buildApp(db, service);
+      try {
+        const body = JSON.stringify({ ref: 'main' });
+        const quota = await deliver(limited, url, { body, signature: sign(secret, body) });
+        expect(quota.statusCode).toBe(429);
+        expect(quota.json()).toEqual({ error: { code: 'USER_QUOTA_EXCEEDED', message: 'daily runs quota exceeded (2/1)' } });
+        const full = await deliver(limited, url, { body, signature: sign(secret, body) });
+        expect(full.statusCode).toBe(429);
+        expect(full.json()).toEqual({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: 'execution queue is full; retry later' } });
+      } finally {
+        await limited.close();
+      }
+      expect(jobs(db)).toHaveLength(0);
     });
 
     it('prunes deliveries after the retention period', async () => {

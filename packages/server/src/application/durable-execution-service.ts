@@ -15,7 +15,7 @@ import type { EvidenceRepo } from '../repos/evidence.js';
 import { recordGaps, type AttemptOutcome } from './record-completeness.js';
 import type { AgentMemoryService } from './agent-memory-service.js';
 import type { TraceRepo } from '../repos/trace.js';
-import type { UserQuotaRepo, UserQuotaViolation } from '../repos/user-quota.js';
+import { UserQuotaReservationError, type UserQuotaRepo, type UserQuotaReservation, type UserQuotaViolation } from '../repos/user-quota.js';
 
 /**
  * Raised when submitting a job would exceed the user's daily quota. Carries HTTP status 429 plus
@@ -202,11 +202,19 @@ export class DurableExecutionService {
    * Refuses a new job of `actorId` once it would take them past their daily
    * quota: checked before the insert (a resubmitted idempotency key is no
    * new job), and again inside the insert's transaction, so two concurrent
-   * submissions cannot both pass. A job without a person is not counted.
+   * submissions cannot both pass. With `envelope`, the insert also holds it
+   * against the person's tokens and cost (see {@link holdQuota}), so a
+   * concurrent start is refused here rather than spending the same headroom.
+   * A job without a person is not counted.
    *
    * @throws UserQuotaExceededError when the person is at their quota.
    */
-  private quotaGate(organizationId: string, actorId: string | null | undefined, idempotencyKey: string): { afterInsert?: (job: ExecutionJob) => void } {
+  private quotaGate(
+    organizationId: string,
+    actorId: string | null | undefined,
+    idempotencyKey: string,
+    envelope?: QuotaEnvelope,
+  ): { afterInsert?: (job: ExecutionJob) => void } {
     const quotas = this.quotas;
     if (!actorId || !quotas) return {};
     if (!this.jobs.findByIdempotency(organizationId, idempotencyKey)) {
@@ -217,6 +225,7 @@ export class DurableExecutionService {
       afterInsert: (job) => {
         const violation = quotas.check(job.organizationId, actorId, {});
         if (violation) throw new UserQuotaExceededError(violation);
+        if (envelope) holdQuota(quotas, job, actorId, envelope);
       },
     };
   }
@@ -249,7 +258,7 @@ export class DurableExecutionService {
       inputHash: createHash('sha256').update(inputJson, 'utf8').digest('hex'),
       inputJson,
       idempotencyKey,
-      ...this.quotaGate(input.organizationId, input.actorId, idempotencyKey),
+      ...this.quotaGate(input.organizationId, input.actorId, idempotencyKey, manifestRunEnvelope(input.manifestRun)),
     });
     if (job.kind !== 'manifest-run') throw new Error(`execution job ${job.id} is not a manifest run`);
     return job;
@@ -263,9 +272,11 @@ export class DurableExecutionService {
    *
    * @throws ExclusiveJobConflictError when an evolution of the manifest is queued or running.
    * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   * @throws UserQuotaExceededError when the person who started it is at their daily quota.
    */
   submitGoalEvolution(input: { organizationId: string; actorId?: string; goalEvolution: GoalEvolutionRun }): GoalEvolutionJob {
     const id = randomUUID();
+    const idempotencyKey = `goal-evolution:${id}`;
     const job = this.jobs.enqueue({
       id,
       organizationId: input.organizationId,
@@ -274,8 +285,9 @@ export class DurableExecutionService {
       exclusiveKey: `goal-evolution:${input.goalEvolution.manifestHash}`,
       inputHash: createHash('sha256').update(stableJson(input.goalEvolution), 'utf8').digest('hex'),
       inputJson: '{}',
-      idempotencyKey: `goal-evolution:${id}`,
+      idempotencyKey,
       maxAttempts: 1,
+      ...this.quotaGate(input.organizationId, input.actorId, idempotencyKey),
     });
     if (job.kind !== 'goal-evolution') throw new Error(`execution job ${job.id} is not a goal evolution`);
     return job;
@@ -549,7 +561,7 @@ export class DurableExecutionService {
             return this.runSpecification(job, context);
           case 'manifest-run':
             if (!manifestRuns) throw new ExecutionWorkError('this worker does not run manifests');
-            return manifestRuns.run(job, context);
+            return this.runManifestAttempt(manifestRuns, job, context);
           case 'goal-evolution':
             if (!goalEvolutions) throw new ExecutionWorkError('this worker does not run goal evolutions');
             return goalEvolutions.run(job, context);
@@ -590,6 +602,36 @@ export class DurableExecutionService {
       ...(this.logger === undefined ? {} : { logger: this.logger }),
     }, this.checkpoints);
     return this.worker;
+  }
+
+  /**
+   * Runs one attempt of a manifest run holding its envelope against its
+   * starter's daily quota, as an agent-specification job holds its own: the
+   * hold is taken afresh at the start of every attempt (its usage now counts
+   * what earlier attempts settled on their traces), the attempt's model spend
+   * is capped at the cost it holds, and the hold is released once the
+   * attempt ends however it ends (completed, failed, cancelled, out of time,
+   * paused or its lease lost), after its trace settled what it spent. A hold
+   * left by a process that died is not counted once the job is no longer
+   * queued or running, and the job's next attempt replaces it.
+   *
+   * @throws UserQuotaExceededError when the envelope no longer fits; the job fails without running.
+   */
+  private async runManifestAttempt(handler: ManifestRunHandler, job: ManifestRunJob, context: ExecutionWorkContext): Promise<unknown> {
+    const quotas = this.quotas;
+    const actorId = job.actorId;
+    if (!actorId || !quotas) return handler.run(job, context);
+    const held = holdQuota(quotas, job, actorId, manifestRunEnvelope(job.manifestRun));
+    try {
+      return await handler.run(withHeldCost(job, held), context);
+    } finally {
+      try {
+        quotas.releaseForJob(job.id);
+      } catch (error) {
+        // A hold that outlives its job is not counted once the job leaves the queue; the run's outcome stands.
+        this.logger?.warn({ err: error, jobId: job.id }, 'a manifest run\'s quota hold could not be released');
+      }
+    }
   }
 
   private async runSpecification(job: AgentSpecificationJob, context: ExecutionWorkContext): Promise<unknown> {
@@ -836,6 +878,44 @@ export class RecordIncompleteError extends ExecutionWorkError {
     super(`run record incomplete: ${gaps.join('; ')}`);
     this.name = 'RecordIncompleteError';
   }
+}
+
+/** Tokens and cost (micro-dollars) a job holds against its person's quota; null for a dimension it declares no ceiling for. */
+interface QuotaEnvelope {
+  tokens: number | null;
+  costMicros: number | null;
+}
+
+/**
+ * What a manifest run holds against its starter's quota: its own cost
+ * ceiling when it was given one. A manifest declares no ceiling on a run's
+ * tokens, and most runs none on their cost, so on those dimensions a run
+ * holds all its starter has left (see `UserQuotaRepo.reserveForJob`).
+ */
+function manifestRunEnvelope(run: ManifestRun): QuotaEnvelope {
+  return { tokens: null, costMicros: run.maxCostUsd === undefined ? null : Math.ceil(run.maxCostUsd * 1_000_000) };
+}
+
+/**
+ * Holds `envelope` for `job` against `actorId`'s daily quota.
+ *
+ * @throws UserQuotaExceededError when it does not fit beside what the person settled and holds.
+ */
+function holdQuota(quotas: UserQuotaRepo, job: ExecutionJob, actorId: string, envelope: QuotaEnvelope): UserQuotaReservation | null {
+  try {
+    return quotas.reserveForJob({ organizationId: job.organizationId, userId: actorId, executionJobId: job.id, ...envelope });
+  } catch (error) {
+    if (error instanceof UserQuotaReservationError) throw new UserQuotaExceededError(error.violation);
+    throw error;
+  }
+}
+
+/** The run capped at the cost it holds, when its starter's policy limits cost; otherwise as it was queued. */
+function withHeldCost(job: ManifestRunJob, held: UserQuotaReservation | null): ManifestRunJob {
+  if (!held || held.costMicros === null) return job;
+  const heldUsd = held.costMicros / 1_000_000;
+  const maxCostUsd = Math.min(job.manifestRun.maxCostUsd ?? heldUsd, heldUsd);
+  return { ...job, manifestRun: { ...job.manifestRun, maxCostUsd } };
 }
 
 function stableJson(value: unknown): string {

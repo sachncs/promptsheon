@@ -776,6 +776,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Goal evolutions were not checked against the per-user quota when queued,
+  and manifest runs reserved nothing while running, so concurrent runs could
+  overshoot a person's daily tokens or cost. Evolutions now answer 429
+  `USER_QUOTA_EXCEEDED` past the quota, and manifest runs and replays hold the
+  person's remaining allowance while they run, released once when they end.
 - The per-user daily quota was never checked for manifest runs:
   `POST /api/executions` and `POST /api/executions/:id/replay` queued runs for
   a person already past their runs, tokens or cost. Both now answer 429
