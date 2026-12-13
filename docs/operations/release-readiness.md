@@ -5,22 +5,35 @@ file, a test or a command anyone can rerun. Anything not backed that way is
 listed as open, not claimed. This is not a certification and not a
 production-capacity claim for any particular deployment.
 
-## Verified on 2026-12-12
+## Verified on 2026-12-13
 
-CI run `49063413647` on commit `62cfa531` passed every job:
+CI run `49114898522` on commit `c8eb7ca1` passed every job:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `49063413647`, TypeScript Type-Check job |
-| Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 41 fully evidenced, 301/360 endpoints and 65/83 pages evidenced, 77 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
-| Server and shared tests, recorded Claude replays included | Pass: 3,114 server tests in 296 files, plus 195 shared, 60 CLI and 37 SDK tests | CI `49063413647`, Server Tests job |
-| Mutation testing of cost caps, spend guard, outbound URL policy and suite gate | Pass: 91.31% (gate 85%) | CI `49063413647`, Mutation Testing job |
-| Production build and smoke test of the built server | Pass | CI `49063413647`, Build and Built Server Smoke jobs |
-| Browser journeys, each with WCAG 2.2 AA scans (axe) | Pass: 245 on each of Chromium, Firefox and WebKit | CI `49063413647`, three Browser Tests jobs |
-| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `49063413647`, Visual Baselines job |
-| Container build and readiness check | Pass | CI `49063413647`, Docker Build job |
-| Credential-free reliability baselines | Pass | CI `49063413647` |
+| Type check of every package (server, its tests and eval harness, frontend), frontend lint, dead-code check (knip), doc links, inventory drift | Pass | CI `49114898522`, TypeScript Type-Check job |
+| Requirements ledger: every route, page and module maps to a requirement, and every requirement with no known gap has a test that exercises it | Pass: 66 requirements, 42 fully evidenced, 317/362 endpoints and 66/83 pages evidenced, 62 known gaps listed by name | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
+| Server and shared tests, recorded Claude replays included | Pass: 4,439 server tests in 318 files, plus 197 shared, 60 CLI and 37 SDK tests | CI `49114898522`, Server Tests job |
+| Mutation testing of cost caps, spend guard, outbound URL policy, suite gate, record completeness, alert evaluator and tool authorizer | Pass: 91.31% (gate 85%) | CI `49114898522`, Mutation Testing (mutation) job |
+| Mutation testing of the access-control middleware (access gate, effective role, agent scope, admin guard, organization context) | Pass: 96.63% (gate 85%) | CI `49114898522`, Mutation Testing (mutation:access) job |
+| Production build and smoke test of the built server | Pass | CI `49114898522`, Build and Built Server Smoke jobs |
+| Browser journeys, each with WCAG 2.2 AA scans (axe), with the console's security headers on (the development server's policy, which also allows `eval`) | Pass: 246 on each of Chromium, Firefox and WebKit | CI `49114898522`, three Browser Tests jobs |
+| Visual comparison of 7 key screens per browser against Linux baselines | Pass | CI `49114898522`, Visual Baselines job |
+| Container build and readiness check, with a vault master key | Pass | CI `49114898522`, Docker Build job |
+| Credential-free reliability baselines | Pass | CI `49114898522` |
 | No model credential in CI | Holds | Every model call in CI replays an exchange recorded from the real Claude API; a request with no recording fails. Live evals run only when dispatched by hand ([testing policy](../TESTING-POLICY.md)) |
+
+## Security review (internal)
+
+Recorded chapter by chapter in the [ASVS 5.0 Level 2 self-assessment](../security/asvs-l2.md).
+Three internal review rounds read the server for access-control, tenant-isolation,
+injection and data-exposure faults; every finding was fixed with a test that fails
+without the fix, except the open items below. Methods: a route-by-role access matrix
+over every registered route (`test/security/access-matrix.test.ts`), a tenant-schema
+check over every table and SQL statement (`test/security/tenant-schema.test.ts`), the
+mutation runs above, an authenticated OWASP ZAP API scan (966 URLs, 119 rules passed,
+its one warning fixed) and semgrep (632 files). This is a self-assessment: no third
+party has tested the product.
 
 ## Local runs against a real server
 
@@ -246,7 +259,14 @@ Outside this repository:
   production advisories, CI fails on any, and 5 moderate advisories are
   accepted as build-time or dev-only.
 - Enterprise identity (OIDC/SAML login, SCIM lifecycle, team-scoped roles) is
-  deferred.
+  deferred. Until it lands, a member added by an admin has no way to get a
+  first credential through the product: API keys are issued only to the caller
+  (an admin can no longer mint one for, and act as, another member), and there
+  is no password, invitation or single sign-on login.
+- Creating or renaming an organization and creating a team are not yet audited
+  ([ASVS V16](../security/asvs-l2.md)).
+- Load, soak and fault runs have been made only on one laptop, not on the
+  target hardware.
 - Compliance exports are signed with the deployment's Ed25519 key when
   `PROMPTSHEON_EXPORT_SIGNING_KEY_FILE` is set, and verify offline with the CLI
   or OpenSSL (`export-signing.test.ts`, [evidence.md](evidence.md)); issuing,
