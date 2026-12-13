@@ -10,7 +10,7 @@
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 375,
+    "testFiles": 376,
     "journeyFiles": 35,
     "evalReports": 8
   },
@@ -2846,7 +2846,7 @@
         "surfaces": 6,
         "endpoints": 11,
         "endpointsEvidenced": 11,
-        "tests": 55,
+        "tests": 56,
         "journeys": 7,
         "evals": 1,
         "gaps": 0
@@ -2904,6 +2904,7 @@
             "packages/server/test/editor-runs.test.ts",
             "packages/server/test/execution-replay.test.ts",
             "packages/server/test/execution-route.test.ts",
+            "packages/server/test/manifest-run-attribution.test.ts",
             "packages/server/test/run-events.test.ts",
             "packages/server/test/tenancy-execution-cancel.test.ts"
           ],
@@ -3006,6 +3007,7 @@
             "packages/server/test/knowledge-curator.test.ts",
             "packages/server/test/knowledge-routes.test.ts",
             "packages/server/test/loss-signals.test.ts",
+            "packages/server/test/manifest-run-attribution.test.ts",
             "packages/server/test/metrics.test.ts",
             "packages/server/test/node-context.test.ts",
             "packages/server/test/outcome-benchmark-claude.test.ts",
@@ -3064,6 +3066,7 @@
         "packages/server/test/knowledge-curator.test.ts",
         "packages/server/test/knowledge-routes.test.ts",
         "packages/server/test/loss-signals.test.ts",
+        "packages/server/test/manifest-run-attribution.test.ts",
         "packages/server/test/metrics.test.ts",
         "packages/server/test/node-context.test.ts",
         "packages/server/test/outcome-benchmark-claude.test.ts",
