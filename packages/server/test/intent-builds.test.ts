@@ -80,6 +80,8 @@ describe('intent builds', () => {
   let cancelledRunCost: number;
   /** Everything the scripted agent and verifier were charged, across every pass of every outcome. */
   let charged: number;
+  /** The clock builds are stamped with: real time unless a test pins it. */
+  let buildClock: () => Date;
   const startWorker = (workerId: string, limits: { leaseMs?: number; maxExecutionMs?: number } = {}): DurableExecutionWorker => {
     const started = queue.createWorker({ workerId, pollMs: 2, leaseMs: limits.leaseMs ?? 2_000, maxBackoffMs: 1, random: () => 0, ...(limits.maxExecutionMs === undefined ? {} : { maxExecutionMs: limits.maxExecutionMs }) });
     started.start();
@@ -101,6 +103,7 @@ describe('intent builds', () => {
 
   beforeEach(async () => {
     db = buildTestDb();
+    buildClock = () => new Date();
     a = seedTenant(db, 'a');
     b = seedTenant(db, 'b');
     repo = new IntentRepo(db);
@@ -119,6 +122,7 @@ describe('intent builds', () => {
       datasets: new DatasetRepo(db),
       promptScans: new PromptScanRepo(db),
       atomically: (work) => db.transaction(work)(),
+      now: () => buildClock(),
     });
     app = Fastify({ logger: false });
     registerErrorHandler(app);
@@ -397,13 +401,23 @@ describe('intent builds', () => {
       ]);
     });
 
-    it('runs the newest build of the confirmed version when it was built more than once', async () => {
+    it('runs the newest build of the confirmed version when it was built more than once, even within one millisecond', async () => {
+      // Builds made in the same millisecond share a timestamp; their ids are random, so only the order they were made in tells them apart.
+      buildClock = () => new Date(AT);
       const id = plannedIntent();
       const first = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityName: 'Tagger' })).json<IntentBuildView>();
-      const second = (await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityId: first.capabilityId })).json<IntentBuildView>();
-      expect(second.version).toBe(first.version + 1);
-      expect((await deliver(id)).json()).toMatchObject({ status: 'delivered', buildId: second.id, manifestHash: second.manifestHash });
-      expect(stewardRuns.map((run) => run.manifestHash)).toEqual([second.manifestHash]);
+      const rebuilt: IntentBuildView[] = [];
+      for (let again = 0; again < 4; again += 1) {
+        rebuilt.push((await post(`/api/intents/${id}/builds`, { seq: 1, projectId, capabilityId: first.capabilityId })).json<IntentBuildView>());
+      }
+      const newest = rebuilt.at(-1);
+      if (!newest) throw new Error('no rebuild was made');
+      expect(new Set([first, ...rebuilt].map((build) => build.createdAt))).toEqual(new Set([AT]));
+      expect(newest.version).toBe(first.version + 4);
+      const listed = (await app.inject({ method: 'GET', url: `/api/intents/${id}/builds` })).json<{ items: IntentBuildView[] }>();
+      expect(listed.items.map((build) => build.id)).toEqual([first, ...rebuilt].map((build) => build.id).reverse());
+      expect((await deliver(id)).json()).toMatchObject({ status: 'delivered', buildId: newest.id, manifestHash: newest.manifestHash });
+      expect(stewardRuns.map((run) => run.manifestHash)).toEqual([newest.manifestHash]);
     });
 
     it('reports what is missing when the agent never meets a criterion, after revising with it', async () => {

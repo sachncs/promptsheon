@@ -264,6 +264,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- An intent rebuilt within the same millisecond could serve outcomes from the
+  older build: builds were ordered by timestamp with a random-id tiebreak.
+  Ties now break on insertion order. This was the cause of an intermittent
+  `intent-builds` test failure.
 - Red status pills (rejected, error) meet WCAG AA contrast in the light theme.
 - The audit drawer's "Run chain verification" control is a single link, not a
   link nested in a button.

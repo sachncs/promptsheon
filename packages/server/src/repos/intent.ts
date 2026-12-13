@@ -145,6 +145,13 @@ export interface NewIntentBuild {
   grants: Array<{ resource: string; access: IntentGrantRequest['access']; reason: string }>;
 }
 
+/**
+ * Orders intent builds (aliased `b`) newest first. Two builds made within the
+ * same millisecond share `created_at`, and their ids are random UUIDs, so the
+ * tiebreak is the insertion order SQLite keeps in `rowid`.
+ */
+const NEWEST_BUILD_FIRST = 'b.created_at DESC, b.rowid DESC';
+
 const BuildRowSchema = z.object({
   id: z.string(),
   seq: z.number().int(),
@@ -338,7 +345,7 @@ export class IntentRepo {
       JOIN intents i ON i.id = b.intent_id
       JOIN intent_versions v ON v.intent_id = b.intent_id AND v.seq = b.seq
       WHERE cv.manifest_hash = ? AND i.org_id = ?
-      ORDER BY b.created_at DESC, b.id DESC LIMIT 1`).get(manifestHash, orgId);
+      ORDER BY ${NEWEST_BUILD_FIRST} LIMIT 1`).get(manifestHash, orgId);
     if (row === undefined) return null;
     const { intent_id: intentId } = z.object({ intent_id: z.string() }).parse(row);
     return { intentId, version: toVersion(row) };
@@ -349,7 +356,7 @@ export class IntentRepo {
     const rows = this.db.prepare(`SELECT b.id, b.seq, cv.capability_id, b.capability_version_id, cv.version, cv.manifest_hash,
         b.dev_dataset_id, b.sealed_dataset_id, b.created_by, b.created_at
       FROM intent_builds b JOIN intents i ON i.id = b.intent_id JOIN capability_versions cv ON cv.id = b.capability_version_id
-      WHERE b.intent_id = ? AND i.org_id = ? ORDER BY b.created_at DESC, b.id`).all(id, orgId);
+      WHERE b.intent_id = ? AND i.org_id = ? ORDER BY ${NEWEST_BUILD_FIRST}`).all(id, orgId);
     const grants = this.db.prepare(`SELECT id, resource, access, reason, status, decided_by, decided_at, expires_at, max_calls, calls_used, data_ceiling FROM intent_grant_requests
       WHERE build_id = ? ORDER BY resource, access`);
     const releases = this.db.prepare(`SELECT r.id, r.environment, r.status FROM releases r
@@ -446,7 +453,7 @@ export class IntentRepo {
       JOIN capability_versions cv ON cv.id = b.capability_version_id
       JOIN intents i ON i.id = b.intent_id
       WHERE cv.manifest_hash = ? AND i.org_id = ?
-      ORDER BY b.created_at DESC, b.id DESC LIMIT 1`).get(manifestHash, orgId);
+      ORDER BY ${NEWEST_BUILD_FIRST} LIMIT 1`).get(manifestHash, orgId);
     if (build === undefined) return null;
     const { id } = z.object({ id: z.string() }).parse(build);
     const rows = z.array(z.object({
