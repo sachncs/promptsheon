@@ -324,11 +324,7 @@
         "api:version"
       ],
       "evals": [],
-      "unevidenced": [
-        "GET /api/capability-versions",
-        "GET /api/capability-versions/:id",
-        "DELETE /api/capability-versions/:id"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-PRECONDITIONS",

@@ -11,11 +11,11 @@ journey sends a request with its method to a URL matching its path; a page when 
 to its URL or waits for it; a module when a test imports it. Eval reports are cited per requirement
 and must exist.
 
-- Requirements: 66 (50 fully evidenced, 16 with known gaps)
-- Endpoints exercised: 329 of 360
+- Requirements: 66 (51 fully evidenced, 15 with known gaps)
+- Endpoints exercised: 332 of 360
 - Pages with a journey: 66 of 83
-- Known gaps: 48
-- Test files: 365; journey files: 32; eval reports cited: 8
+- Known gaps: 45
+- Test files: 366; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -49,7 +49,7 @@ and must exist.
 | [REQ-MANIFESTS](#req-manifests) | evidenced | 3/3 | 1 | 10 | 0 | 0 |
 | [REQ-MANIFEST-AND-RELEASE-APPROVALS](#req-manifest-and-release-approvals) | evidenced | 6/6 | 4 | 3 | 0 | 0 |
 | [REQ-CAPABILITIES](#req-capabilities) | partial | 5/5 | 1 | 7 | 0 | 1 |
-| [REQ-CAPABILITY-VERSIONS](#req-capability-versions) | partial | 2/5 | 1 | 2 | 0 | 3 |
+| [REQ-CAPABILITY-VERSIONS](#req-capability-versions) | evidenced | 5/5 | 2 | 2 | 0 | 0 |
 | [REQ-PRECONDITIONS](#req-preconditions) | partial | 1/5 | 1 | 2 | 0 | 4 |
 | [REQ-EXECUTIONS](#req-executions) | partial | 11/11 | 55 | 5 | 1 | 1 |
 | [REQ-DURABLE-EXECUTION](#req-durable-execution) | partial | 5/6 | 2 | 0 | 0 | 1 |
@@ -496,14 +496,11 @@ Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-1
 
 Capability versions are created, listed, deleted and resolved to their manifest.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:version` in `packages/server/src/routes/version.ts`: 1 tests, 2 journeys
-  - no evidence: `GET /api/capability-versions`
-  - no evidence: `GET /api/capability-versions/:id`
-  - no evidence: `DELETE /api/capability-versions/:id`
+- `api:version` in `packages/server/src/routes/version.ts`: 2 tests, 2 journeys
 
-Tests: `packages/server/test/version-manifest.test.ts`
+Tests: `packages/server/test/capability-version-routes.test.ts`, `packages/server/test/version-manifest.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 

@@ -124,7 +124,10 @@ export function registerVersionRoutes(
     const parsedParams = parseParams(reply, VersionParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    repo.deleteInOrg(id, organizationId);
+    if (repo.deleteInOrg(id, organizationId) === 'in-use') {
+      return reply.code(409).send({ error: { code: 'VERSION_IN_USE', message: 'a release uses this capability version; it cannot be deleted' } });
+    }
+    // An id the organization does not have answers as a deleted one, so the delete is idempotent.
     return reply.code(204).send();
   });
 }

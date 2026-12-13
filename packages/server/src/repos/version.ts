@@ -2,6 +2,9 @@ import type { CapabilityVersion } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { camelize, type Paginated } from './base.js';
 
+/** What deleting a capability version did: deleted it, found none, or kept it because a release uses it. */
+export type VersionDeletion = 'deleted' | 'not-found' | 'in-use';
+
 function toVersion(row: Record<string, unknown>): CapabilityVersion {
   return camelize(row) as unknown as CapabilityVersion;
 }
@@ -68,15 +71,25 @@ export class VersionRepo {
     return this.findByIdInOrg(id, organizationId);
   }
 
-  deleteInOrg(id: string, organizationId: string): boolean {
-    const result = this.db.prepare(`
-      DELETE FROM capability_versions WHERE id = ? AND EXISTS (
-        SELECT 1 FROM capabilities c JOIN projects p ON p.id = c.project_id
-        JOIN workspaces w ON w.id = p.workspace_id
-        WHERE c.id = capability_versions.capability_id AND w.org_id = ?
-      )
-    `).run(id, organizationId);
-    return result.changes > 0;
+  /**
+   * Deletes the organization's version unless a release uses it, by id or,
+   * for a release recorded without one, by capability and version number.
+   * Releases cascade from their version, so deleting a released version would
+   * silently erase the release, its approvals and its signature.
+   */
+  deleteInOrg(id: string, organizationId: string): VersionDeletion {
+    return this.db.transaction((): VersionDeletion => {
+      const target = this.findByIdInOrg(id, organizationId);
+      if (!target) return 'not-found';
+      const released = this.db.prepare(
+        `SELECT 1 FROM releases
+         WHERE capability_version_id = ? OR (capability_id = ? AND capability_version = ?)
+         LIMIT 1`,
+      ).get(id, target.capabilityId, target.version);
+      if (released) return 'in-use';
+      this.db.prepare('DELETE FROM capability_versions WHERE id = ?').run(id);
+      return 'deleted';
+    })();
   }
 
   findByCapabilityAndVersion(capabilityId: string, version: number): CapabilityVersion | null {

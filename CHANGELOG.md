@@ -279,6 +279,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Deleting a capability version a release used also deleted the release, its
+  approvals and its signature, since releases cascade from their version; any
+  editor could erase an active production release this way.
+  `DELETE /api/capability-versions/:id` now refuses a version a release uses,
+  by id or by capability and number (409 `VERSION_IN_USE`), and deletes
+  nothing.
 - A manual retention sweep's audit entry named the user `api` instead of the
   admin who ran it. Scheduled sweeps still record `system`.
 - A partial update overwrote the fields it left out with their defaults:
