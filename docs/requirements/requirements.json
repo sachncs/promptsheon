@@ -37,9 +37,7 @@
         "page:/app/admin/teams"
       ],
       "evals": [],
-      "unevidenced": [
-        "page:/app/admin/teams"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-ORGANIZATIONS",
@@ -136,9 +134,7 @@
         "page:/app/admin/analytics"
       ],
       "evals": [],
-      "unevidenced": [
-        "page:/app/admin/analytics"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-VAULT-AND-DATA-CONTROL",
@@ -308,9 +304,7 @@
         "page:/app/capabilities/:capabilityId"
       ],
       "evals": [],
-      "unevidenced": [
-        "page:/app/capabilities/:capabilityId"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-CAPABILITY-VERSIONS",
@@ -345,9 +339,7 @@
       "evals": [
         "packages/server/evals/results/2026-12-10.md"
       ],
-      "unevidenced": [
-        "page:/app/capabilities/:capabilityId/executions"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-DURABLE-EXECUTION",
@@ -441,9 +433,7 @@
         "page:/app/traces/:id"
       ],
       "evals": [],
-      "unevidenced": [
-        "page:/app/traces/:id"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-EXPERIMENTS",
@@ -465,9 +455,7 @@
         "module:server/scheduler/release-schedules"
       ],
       "evals": [],
-      "unevidenced": [
-        "page:/app/capabilities/:capabilityId/releases"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-AUTONOMY",
@@ -511,9 +499,7 @@
         "page:/app/mutation-proposals"
       ],
       "evals": [],
-      "unevidenced": [
-        "page:/app/mutation-proposals"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-OBSERVER",
@@ -684,18 +670,7 @@
         "page:/docs/vault"
       ],
       "evals": [],
-      "unevidenced": [
-        "page:/docs/agents",
-        "page:/docs/api",
-        "page:/docs/cli",
-        "page:/docs/evals",
-        "page:/docs/releases",
-        "page:/docs/repos",
-        "page:/docs/retention",
-        "page:/docs/sdk",
-        "page:/docs/signing",
-        "page:/docs/vault"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-CLI",

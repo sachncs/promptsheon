@@ -1,77 +1,19 @@
-import { test, expect, request, type APIRequestContext } from '@playwright/test';
-import { bootstrapAdminViaApi, clearClientState, seedSession, type SessionInfo } from './helpers/seed-session';
-import { claudeTimeout, connectReplayedClaude, REPLAYED_CLAUDE_MODEL } from './helpers/claude';
+import { test, expect } from '@playwright/test';
+import { clearClientState, seedSession } from './helpers/seed-session';
+import { claudeTimeout } from './helpers/claude';
+import { seedProject } from './helpers/seed-project';
+import { CITY_QUESTION, CITY_SYSTEM_PROMPT, seedCityCapability } from './helpers/city-agent';
 import { expectNoWcagViolations } from './helpers/axe';
 
 // The same request and answers as tier 14, so every model call replays its recorded exchange.
 const REQUEST = 'An agent that reads each new customer review of our app and tags it as praise, complaint or feature request, so the product team can see trends. It never replies to the reviewer.';
 const ANSWER = 'Yes, assume that.';
 
-// The same agent and question as tier 10, so its one model call replays the recorded exchange.
-const SYSTEM_PROMPT = 'Answer with the single word that names the city. No punctuation.';
-const QUESTION = 'What is the capital of France?';
-const MODEL = { provider: 'anthropic', modelId: REPLAYED_CLAUDE_MODEL, temperature: 0, maxTokens: 16 };
-const RUNTIME = { timeoutMs: 5_000, nodeTimeoutMs: 2_000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 };
-const COMMON = {
-  version: 1,
-  prompt: { systemPrompt: SYSTEM_PROMPT, userTemplate: '{{input}}' },
-  model: MODEL,
-  runtime: RUNTIME,
-  context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
-  memory: { enabled: false, type: 'stateless' },
-  guardrails: { pre: [], post: [] },
-  tools: [],
-  mcpServers: [],
-  evaluation: { datasets: [], scorers: [], passThreshold: 0.7 },
-  edges: [],
-  createdAt: '',
-  updatedAt: '',
-};
-
-/** The tier 10 agent: one node, `respond`, that names a city. */
-function cityAgent(id: string): Record<string, unknown> {
-  return {
-    ...COMMON,
-    id,
-    nodes: [{
-      id: 'respond',
-      name: 'Respond',
-      description: 'Answers the question',
-      goal: 'Respond to the input',
-      manifest: { ...COMMON, id: `${id}-node-manifest`, nodes: [], metadata: {} },
-      dependsOn: [],
-      preGuardrails: [],
-      postGuardrails: [],
-      observability: { logInputs: true, logOutputs: true, trackLatency: true, trackCost: true },
-      hooks: { beforeInvocation: false, afterInvocation: false, beforeModelCall: false, afterModelCall: false, beforeToolCall: false, afterToolCall: false },
-      retry: { kind: 'constant', maxAttempts: 1, baseDelayMs: 100, maxDelayMs: 1_000 },
-      conversationManager: { kind: 'sliding-window', windowSize: 4 },
-      state: { enabled: false, type: 'stateless' },
-      limits: { outputTokens: 16 },
-    }],
-    metadata: { capabilityId: 'unknown' },
-  };
-}
-
-/** An admin of a new organization with a workspace and a project, and an API client acting for them. */
-async function setUp(baseURL: string, name: string): Promise<{ admin: SessionInfo; api: APIRequestContext; headers: Record<string, string>; workspaceId: string; projectId: string }> {
-  const admin = await bootstrapAdminViaApi(baseURL, { orgName: `${name} Org ${Date.now()}`, adminEmail: `${name.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}@promptsheon.test` });
-  const api = await request.newContext({ baseURL });
-  const headers = { Authorization: `Bearer ${admin.apiKey}` };
-  await connectReplayedClaude(api, baseURL, admin.apiKey);
-  const workspace = await api.post('/api/workspaces', { headers, data: { name: `${name} workspace ${Date.now()}`, organization: admin.orgName } });
-  expect(workspace.ok(), await workspace.text()).toBeTruthy();
-  const workspaceId = ((await workspace.json()) as { id: string }).id;
-  const project = await api.post('/api/projects', { headers, data: { workspaceId, name: 'Reviews', description: '' } });
-  expect(project.ok(), await project.text()).toBeTruthy();
-  return { admin, api, headers, workspaceId, projectId: ((await project.json()) as { id: string }).id };
-}
-
 test.describe('tier 18: the intent journey and the inspectors', () => {
   test('follows an intent from request to release on one page, with its versions and the access it waits for', async ({ page, baseURL }) => {
     test.setTimeout(claudeTimeout(90_000) * 4);
     if (!baseURL) throw new Error('baseURL not provided');
-    const { admin, api } = await setUp(baseURL, 'Tier 18 journey');
+    const { admin, api } = await seedProject(baseURL, 'Tier 18 journey');
     await api.dispose();
 
     await clearClientState(page);
@@ -154,22 +96,9 @@ test.describe('tier 18: the intent journey and the inspectors', () => {
   test('shows what a recorded run received, node by node', async ({ page, baseURL }) => {
     test.setTimeout(claudeTimeout(30_000) + 30_000);
     if (!baseURL) throw new Error('baseURL not provided');
-    const { admin, api, headers, projectId } = await setUp(baseURL, 'Tier 18 context');
-    const capability = await api.post('/api/capabilities', { headers, data: { projectId, name: 'City namer', description: '' } });
-    expect(capability.ok(), await capability.text()).toBeTruthy();
-    const capabilityId = ((await capability.json()) as { id: string }).id;
-    const agent = cityAgent('e2e-claude-execution');
-    const manifest = await api.post('/api/manifests', { headers, data: agent });
-    expect(manifest.ok(), await manifest.text()).toBeTruthy();
-    const { hash } = (await manifest.json()) as { hash: string };
-    const version = await api.post('/api/capability-versions', { headers, data: { capabilityId, version: 1, manifest: JSON.stringify(agent), manifestHash: hash } });
-    expect(version.ok(), await version.text()).toBeTruthy();
-    const versionId = ((await version.json()) as { id: string }).id;
-    const run = await api.post('/api/executions', { headers, data: { manifestHash: hash, inputs: { input: QUESTION }, preview: true } });
-    expect(run.ok(), await run.text()).toBeTruthy();
-    const executions = await api.get('/api/executions', { headers, params: { capabilityVersionId: versionId } });
-    const executionId = ((await executions.json()) as { items: Array<{ id: string }> }).items[0]?.id;
-    expect(executionId, 'the run left no execution record').toBeTruthy();
+    const { admin, api, headers, projectId } = await seedProject(baseURL, 'Tier 18 context');
+    // The same agent and question as tier 10, so its one model call replays the recorded exchange.
+    const { executionId } = await seedCityCapability(api, headers, projectId, 'City namer');
     // Evidence is written asynchronously; wait until the run's prompt assembly is recorded.
     await expect.poll(async () => {
       const context = await api.get(`/api/executions/${executionId}/context`, { headers });
@@ -184,14 +113,14 @@ test.describe('tier 18: the intent journey and the inspectors', () => {
     await expect(page).toHaveURL(/\/app\/executions\/[0-9a-f-]{36}\/context$/);
     await expect(page.getByRole('heading', { name: 'What this run received' })).toBeVisible();
     const node = page.getByRole('region', { name: 'Node Respond' });
-    await expect(node.getByLabel('System prompt of respond')).toHaveText(SYSTEM_PROMPT);
+    await expect(node.getByLabel('System prompt of respond')).toHaveText(CITY_SYSTEM_PROMPT);
     // The prompt's pieces, in order, with how far each may be trusted; text only where it matches the record.
     await expect(node.getByText('System prompt', { exact: true })).toBeVisible();
     await expect(node.getByText('Written by the agent\'s owner')).toBeVisible();
     await expect(node.getByText('Matches the instructions above.')).toBeVisible();
     await expect(node.getByText('Run inputs', { exact: true })).toBeVisible();
     await expect(node.getByText('Sent with the run request')).toBeVisible();
-    await expect(node).toContainText(QUESTION);
+    await expect(node).toContainText(CITY_QUESTION);
     await expect(node).toContainText('It retrieved no knowledge.');
     await expect(node).toContainText('It called no other tools.');
     await expect(page.getByRole('link', { name: 'Open the trace' })).toBeVisible();
@@ -200,7 +129,7 @@ test.describe('tier 18: the intent journey and the inspectors', () => {
 
   test('shows what an agent revision remembers, and says so when it remembers nothing', async ({ page, baseURL }) => {
     if (!baseURL) throw new Error('baseURL not provided');
-    const { admin, api } = await setUp(baseURL, 'Tier 18 memory');
+    const { admin, api } = await seedProject(baseURL, 'Tier 18 memory');
     await api.dispose();
 
     await clearClientState(page);
@@ -218,7 +147,7 @@ test.describe('tier 18: the intent journey and the inspectors', () => {
 
   test('removes a memory only after the admin confirms, and lists it no more', async ({ page, baseURL }) => {
     if (!baseURL) throw new Error('baseURL not provided');
-    const { admin, api } = await setUp(baseURL, 'Tier 18 memory removal');
+    const { admin, api } = await seedProject(baseURL, 'Tier 18 memory removal');
     await api.dispose();
 
     // A memory needs a run that writes one; the inspector's own requests stand in for the server's here.
