@@ -10,6 +10,7 @@ import {
   type AppConfig,
 } from '@promptsheon/shared';
 import { validateMigrationLockTimeout } from './validate.js';
+import { DEFAULT_SSE_MAX_CONNECTIONS, DEFAULT_SSE_MAX_CONNECTIONS_PER_PRINCIPAL } from '../sse/hub.js';
 
 /**
  * Load .env from the cwd into process.env (no-op if missing).
@@ -154,6 +155,8 @@ export function loadConfig(): AppConfig {
       chaosEnabled: envBool('PROMPTSHEON_CHAOS_ENABLED', false),
       dbBusyTimeoutMs: envInt('PROMPTSHEON_DB_BUSY_TIMEOUT_MS', DEFAULT_DB_BUSY_TIMEOUT_MS),
       migrationLockTimeoutMs: migrationLockTimeoutFromEnv(),
+      sseMaxConnectionsPerPrincipal: envInt('PROMPTSHEON_SSE_MAX_CONNECTIONS_PER_PRINCIPAL', DEFAULT_SSE_MAX_CONNECTIONS_PER_PRINCIPAL),
+      sseMaxConnections: envInt('PROMPTSHEON_SSE_MAX_CONNECTIONS', DEFAULT_SSE_MAX_CONNECTIONS),
     },
     execution: loadExecutionTiming(),
     llm: {

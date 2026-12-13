@@ -130,6 +130,17 @@ export interface AppConfig {
      * {@link DEFAULT_MIGRATION_LOCK_TIMEOUT_MS}). Running out stops the boot.
      */
     migrationLockTimeoutMs?: number;
+    /**
+     * Event streams (`GET /api/events/:channel`) one principal may hold open
+     * at once (`PROMPTSHEON_SSE_MAX_CONNECTIONS_PER_PRINCIPAL`); absent means
+     * the server's default. Past it, a new stream is refused with 429.
+     */
+    sseMaxConnectionsPerPrincipal?: number;
+    /**
+     * Event streams the process holds open at once across every caller
+     * (`PROMPTSHEON_SSE_MAX_CONNECTIONS`); absent means the server's default.
+     */
+    sseMaxConnections?: number;
   };
   /**
    * Lease timing of the durable job worker. Optional so hand-built configs

@@ -16,7 +16,7 @@ import { accessMatrixGate, requireClassifiedRoute } from './middleware/access-ga
 import { setApiSecurityHeaders } from './middleware/security-headers.js';
 import { adminOnly, platformOperatorCheck } from './middleware/admin.js';
 import { buildVaultRouteDeps } from './routes/vault.js';
-import { SseHub } from './sse/hub.js';
+import { DEFAULT_SSE_MAX_CONNECTIONS, DEFAULT_SSE_MAX_CONNECTIONS_PER_PRINCIPAL, SseHub } from './sse/hub.js';
 import { handleShutdownSignals, type ShutdownSignal } from './infrastructure/shutdown-signals.js';
 import { SettingsResolver } from './settings/resolver.js';
 import { AuditChain } from './audit/chain.js';
@@ -262,6 +262,10 @@ async function main() {
   const sseHub = new SseHub({
     journal: repos.runEvent,
     onJournalError: (error, event) => app.log.error({ err: error, eventType: event.type }, 'run event could not be journaled'),
+    limits: {
+      perPrincipal: config.server.sseMaxConnectionsPerPrincipal ?? DEFAULT_SSE_MAX_CONNECTIONS_PER_PRINCIPAL,
+      total: config.server.sseMaxConnections ?? DEFAULT_SSE_MAX_CONNECTIONS,
+    },
   });
   const settingsResolver = new SettingsResolver(
     {},

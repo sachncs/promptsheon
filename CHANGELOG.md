@@ -687,6 +687,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Event streams had no connection limit, so one key could exhaust the
+  server's file descriptors. Each principal may hold 16 open streams and the
+  server 512 (`PROMPTSHEON_SSE_MAX_CONNECTIONS_PER_PRINCIPAL`,
+  `PROMPTSHEON_SSE_MAX_CONNECTIONS`); past that a stream answers 429
+  `TOO_MANY_STREAMS`.
 - Removing or demoting an organization's last admin was allowed, and if the
   install's only admin demoted themselves, onboarding reopened, so anyone
   could replace the install-wide model provider and create a new admin. The

@@ -2,6 +2,23 @@ import type { SseClient, SseEvent } from '@promptsheon/shared';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 
+/**
+ * Streams one principal may hold open at once by default: enough for a person's tabs and tools,
+ * while one credential cannot pin a meaningful share of the process's file descriptors.
+ */
+export const DEFAULT_SSE_MAX_CONNECTIONS_PER_PRINCIPAL = 16;
+
+/** Streams the whole process holds open at once by default, well under a 1024 descriptor limit. */
+export const DEFAULT_SSE_MAX_CONNECTIONS = 512;
+
+/** How many streams the hub admits at once (`PROMPTSHEON_SSE_MAX_CONNECTIONS*`). */
+export interface SseConnectionLimits {
+  /** Streams one principal (a user, agent or the development principal) may hold open. */
+  perPrincipal: number;
+  /** Streams the process holds open across every principal and organization. */
+  total: number;
+}
+
 /** Where the hub records each run's events, so streams in any process can read them. */
 export interface RunEventJournal {
   /** Store `event` for the organization's run and return its sequence number. */
@@ -13,7 +30,12 @@ export interface SseHubOptions {
   journal?: RunEventJournal;
   /** Called when the journal cannot store an event; the event is still delivered here. */
   onJournalError?: (error: unknown, event: SseEvent) => void;
+  /** Connection caps; absent means the defaults above. */
+  limits?: SseConnectionLimits;
 }
+
+/** Frees a connection slot taken with {@link SseHub.reserveConnection}; calling it again does nothing. */
+export type SseConnectionRelease = () => void;
 
 /**
  * Organization-scoped publish/subscribe hub for SSE clients.
@@ -29,9 +51,35 @@ export interface SseHubOptions {
 export class SseHub {
   private readonly subscribers = new Map<string, Set<SseClient>>();
   private readonly heartbeatInterval: NodeJS.Timeout;
+  private readonly limits: SseConnectionLimits;
+  /** Open connection slots per principal key; a key with none is absent. */
+  private readonly openByPrincipal = new Map<string, number>();
+  private openTotal = 0;
 
   constructor(private readonly options: SseHubOptions = {}) {
+    this.limits = options.limits ?? { perPrincipal: DEFAULT_SSE_MAX_CONNECTIONS_PER_PRINCIPAL, total: DEFAULT_SSE_MAX_CONNECTIONS };
     this.heartbeatInterval = setInterval(() => this.sendHeartbeat(), HEARTBEAT_INTERVAL_MS);
+  }
+
+  /**
+   * Takes a connection slot for `principalKey`, or returns undefined when that principal or the
+   * whole process already holds its limit of open streams. Take the slot before opening a
+   * stream and call the returned release when it closes.
+   */
+  reserveConnection(principalKey: string): SseConnectionRelease | undefined {
+    const held = this.openByPrincipal.get(principalKey) ?? 0;
+    if (held >= this.limits.perPrincipal || this.openTotal >= this.limits.total) return undefined;
+    this.openByPrincipal.set(principalKey, held + 1);
+    this.openTotal += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.openTotal -= 1;
+      const remaining = (this.openByPrincipal.get(principalKey) ?? 1) - 1;
+      if (remaining > 0) this.openByPrincipal.set(principalKey, remaining);
+      else this.openByPrincipal.delete(principalKey);
+    };
   }
 
   /** Adds `client` to the subscribers of `organizationId`. */
