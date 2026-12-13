@@ -6,11 +6,11 @@
     "partial": 25,
     "surfaces": 178,
     "endpoints": 360,
-    "endpointsEvidenced": 302,
+    "endpointsEvidenced": 304,
     "pages": 83,
     "pagesEvidenced": 65,
-    "gaps": 76,
-    "testFiles": 341,
+    "gaps": 74,
+    "testFiles": 342,
     "journeyFiles": 31,
     "evalReports": 8
   },
@@ -439,7 +439,7 @@
         "surfaces": 2,
         "endpoints": 11,
         "endpointsEvidenced": 9,
-        "tests": 3,
+        "tests": 5,
         "journeys": 0,
         "evals": 0,
         "gaps": 2
@@ -493,9 +493,11 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/effective-role.test.ts",
             "packages/server/test/org-team-route.test.ts",
             "packages/server/test/policy/gate.test.ts",
-            "packages/server/test/team-routes.test.ts"
+            "packages/server/test/team-routes.test.ts",
+            "packages/server/test/tenancy-identity.test.ts"
           ],
           "journeys": []
         },
@@ -522,9 +524,11 @@
         }
       ],
       "tests": [
+        "packages/server/test/effective-role.test.ts",
         "packages/server/test/org-team-route.test.ts",
         "packages/server/test/policy/gate.test.ts",
-        "packages/server/test/team-routes.test.ts"
+        "packages/server/test/team-routes.test.ts",
+        "packages/server/test/tenancy-identity.test.ts"
       ],
       "journeys": [],
       "evals": []
@@ -968,7 +972,7 @@
         "surfaces": 1,
         "endpoints": 3,
         "endpointsEvidenced": 3,
-        "tests": 2,
+        "tests": 3,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -995,6 +999,7 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/effective-role.test.ts",
             "packages/server/test/routes/identity.test.ts",
             "packages/server/test/tenancy-svid-revocation.test.ts"
           ],
@@ -1002,6 +1007,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/effective-role.test.ts",
         "packages/server/test/routes/identity.test.ts",
         "packages/server/test/tenancy-svid-revocation.test.ts"
       ],
@@ -1156,15 +1162,13 @@
       "counts": {
         "surfaces": 2,
         "endpoints": 4,
-        "endpointsEvidenced": 2,
+        "endpointsEvidenced": 4,
         "tests": 2,
         "journeys": 0,
         "evals": 0,
-        "gaps": 3
+        "gaps": 1
       },
       "gaps": [
-        "GET /api/analytics/leaderboard",
-        "GET /api/analytics/org-totals",
         "page:/app/admin/analytics"
       ],
       "surfaces": [
@@ -1179,21 +1183,18 @@
             },
             {
               "endpoint": "GET /api/analytics/leaderboard",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "GET /api/analytics/org-totals",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "GET /api/analytics/prompt-cache",
               "evidenced": true
             }
           ],
-          "gaps": [
-            "GET /api/analytics/leaderboard",
-            "GET /api/analytics/org-totals"
-          ],
+          "gaps": [],
           "tests": [
             "packages/server/test/analytics-route.test.ts",
             "packages/server/test/prompt-cache-usage.test.ts"
@@ -3090,7 +3091,7 @@
         "surfaces": 1,
         "endpoints": 6,
         "endpointsEvidenced": 5,
-        "tests": 1,
+        "tests": 2,
         "journeys": 0,
         "evals": 0,
         "gaps": 1
@@ -3133,13 +3134,15 @@
             "POST /api/workspaces/:workspaceId/execution-jobs/:id/cancel"
           ],
           "tests": [
-            "packages/server/test/execution-jobs-route.test.ts"
+            "packages/server/test/execution-jobs-route.test.ts",
+            "packages/server/test/tenancy-identity.test.ts"
           ],
           "journeys": []
         }
       ],
       "tests": [
-        "packages/server/test/execution-jobs-route.test.ts"
+        "packages/server/test/execution-jobs-route.test.ts",
+        "packages/server/test/tenancy-identity.test.ts"
       ],
       "journeys": [],
       "evals": []
@@ -3260,7 +3263,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 100,
+        "tests": 102,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3291,7 +3294,9 @@
             "packages/server/test/llm-router-provider-url.test.ts",
             "packages/server/test/openai-gateway-route.test.ts",
             "packages/server/test/openai-upstream.test.ts",
-            "packages/server/test/sdk-gateway-fixtures.test.ts"
+            "packages/server/test/sdk-gateway-fixtures.test.ts",
+            "packages/server/test/tenancy-identity.test.ts",
+            "packages/server/test/tenancy-svid-revocation.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-22-openai-gateway.spec.ts"
@@ -3503,7 +3508,9 @@
         "packages/server/test/self-evolve-governance.test.ts",
         "packages/server/test/suite-runner.test.ts",
         "packages/server/test/tenancy-execution-events.test.ts",
+        "packages/server/test/tenancy-identity.test.ts",
         "packages/server/test/tenancy-live-agents.test.ts",
+        "packages/server/test/tenancy-svid-revocation.test.ts",
         "packages/server/test/wiring-chaos.test.ts",
         "packages/server/test/wiring-otel.test.ts",
         "packages/server/test/worker-crash.test.ts"
