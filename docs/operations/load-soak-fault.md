@@ -15,7 +15,7 @@ These are local, manual runs; CI does not run them.
 | Run | Command | Captured | Checks passed | Result |
 |---|---|---|---|---|
 | Load | `pnpm -s load` | 2026-12-13T00:07:54.743Z | 18/18 | pass |
-| Soak | `pnpm -s soak` | 2026-12-12T05:31:42.051Z | 16/16 | pass |
+| Soak | `pnpm -s soak` | 2026-12-13T00:19:03.895Z | 16/16 | pass |
 | Fault | `pnpm -s fault` | 2026-12-12T22:58:42.719Z | 44/44 | pass |
 
 ## Load
@@ -91,22 +91,22 @@ Latency and error objectives are the initial reliability objectives in [the reli
 
 ## Soak
 
-Captured 2026-12-12T05:31:42.051Z at commit `9ba60e36` (with uncommitted changes) on darwin 25.6.0 arm64, Apple M3 Pro × 12, 18 GB RAM, Node.js v26.11.0, pnpm 11.23.0.
+Captured 2026-12-13T00:19:03.895Z at commit `4bfb5261` on darwin 25.6.0 arm64, Apple M3 Pro × 12, 18 GB RAM, Node.js v26.11.0, pnpm 11.23.0.
 
-Command: `pnpm -s soak`. 10 minutes at a steady 100 requests per second from 8 clients, on the load run's request mix (seed 1) with fewer writes, sampled every 60 s. Cases go to one dataset until it holds 200, then to a new one, so the data each request reads stays the same size and growth means a leak or drift in the server rather than a longer list. 60000 requests in total; 1661 durable jobs admitted. Heap is read after a forced GC at the end of each window.
+Command: `pnpm -s soak`. 10 minutes at a steady 100 requests per second from 8 clients, on the load run's request mix (seed 1) with fewer writes, sampled every 60 s. Cases go to one dataset until it holds 200, then to a new one, so the data each request reads stays the same size and growth means a leak or drift in the server rather than a larger dataset. 60000 requests in total; 1661 durable jobs admitted. Heap is read after a forced GC at the end of each window.
 
 | Window | Requests | p50 ms | p95 ms | p99 ms | 5xx | RSS MB | Heap MB (after GC) | Handles | DB MB | WAL MB | Loop delay p99 ms |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 6000 | 1.83 | 3.37 | 5.77 | 0 | 264.7 | 74.5 | 9 | 3.6 | 4 | 18.5 |
-| 2 | 6000 | 1.87 | 3.29 | 6.29 | 0 | 267.5 | 70.8 | 10 | 5.6 | 4 | 15.82 |
-| 3 | 6000 | 1.82 | 3.31 | 6.93 | 0 | 270.7 | 71.2 | 10 | 7.7 | 4 | 16.88 |
-| 4 | 6000 | 1.57 | 3.2 | 5.62 | 0 | 273.7 | 71.4 | 9 | 9.6 | 4 | 18.46 |
-| 5 | 6000 | 1.01 | 2.89 | 4.06 | 0 | 271 | 71.3 | 9 | 11.4 | 4 | 16.36 |
-| 6 | 6000 | 1.83 | 3.48 | 9.35 | 0 | 274 | 71.6 | 10 | 13.4 | 4 | 19.66 |
-| 7 | 6000 | 1.85 | 3.6 | 9.16 | 0 | 250.5 | 71.5 | 9 | 15.8 | 4 | 20.22 |
-| 8 | 6000 | 1.08 | 3.08 | 6.75 | 0 | 251.4 | 71.5 | 11 | 17.9 | 4 | 19.17 |
-| 9 | 6000 | 1.5 | 3.27 | 7.68 | 0 | 251.9 | 71.7 | 10 | 19.9 | 4 | 23.77 |
-| 10 | 6000 | 1.73 | 3.35 | 9.61 | 0 | 252 | 71.5 | 10 | 22 | 4 | 22.36 |
+| 1 | 6000 | 0.85 | 2.87 | 3.64 | 0 | 292.8 | 76.1 | 9 | 3.7 | 4 | 15.22 |
+| 2 | 6000 | 0.87 | 2.94 | 3.8 | 0 | 286.6 | 73.3 | 11 | 5.7 | 4 | 14.82 |
+| 3 | 6000 | 0.88 | 2.89 | 4.04 | 0 | 288.9 | 73.7 | 9 | 7.7 | 4 | 14.57 |
+| 4 | 6000 | 0.9 | 2.96 | 4.43 | 0 | 291.2 | 73.8 | 11 | 9.7 | 4 | 18.96 |
+| 5 | 6000 | 0.88 | 2.89 | 4.13 | 0 | 293.7 | 73.8 | 10 | 11.4 | 4 | 21.95 |
+| 6 | 6000 | 0.86 | 2.91 | 5.45 | 0 | 297.4 | 74.1 | 10 | 13.5 | 4 | 15.31 |
+| 7 | 6000 | 0.86 | 2.97 | 6.53 | 0 | 299.5 | 74 | 10 | 15.8 | 4 | 16.48 |
+| 8 | 6000 | 0.94 | 2.92 | 6.12 | 0 | 299.9 | 74 | 10 | 17.9 | 4 | 18.86 |
+| 9 | 6000 | 0.96 | 3.01 | 7.4 | 0 | 300 | 74.2 | 11 | 19.9 | 4 | 17.25 |
+| 10 | 6000 | 1 | 3.2 | 8.05 | 0 | 286 | 74 | 11 | 22.1 | 4 | 28.05 |
 
 ### Thresholds
 
@@ -114,19 +114,19 @@ The first window is warm-up (JIT, caches, connection pool) and is excluded; the 
 
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
-| Heap after GC does not grow (leak) | pass | 70.8 → 71.5 MB | <= 85 MB |
-| RSS does not grow (leak) | pass | 267.5 → 252 MB | <= 334.4 MB |
-| Active handles do not grow (leak) | pass | 10 → 10 | <= 20 |
-| Latency does not rise | pass | p95 3.29 → 3.35 ms | <= 8.29 ms |
+| Heap after GC does not grow (leak) | pass | 73.3 → 74 MB | <= 88 MB |
+| RSS does not grow (leak) | pass | 286.6 → 286 MB | <= 358.3 MB |
+| Active handles do not grow (leak) | pass | 11 → 11 | <= 21 |
+| Latency does not rise | pass | p95 2.94 → 3.2 ms | <= 7.94 ms |
 | WAL stays bounded | pass | 4 MB at most | <= 64 MB |
-| Event-loop delay p99 in every window | pass | 23.77 ms at worst | <= 100 ms |
+| Event-loop delay p99 in every window | pass | 28.05 ms at worst | <= 100 ms |
 | 5xx responses | pass | 0 | 0 |
 | Network errors | pass | 0 | 0 |
 | Non-2xx rate | pass | 0 | < 0.01 |
-| Sustained the target rate | pass | 99.88 req/s | >= 95 req/s |
-| Durable-job queue wait p95 within capacity | pass | 99 ms over 1661 jobs | < 2000 ms |
+| Sustained the target rate | pass | 99.76 req/s | >= 95 req/s |
+| Durable-job queue wait p95 within capacity | pass | 98 ms over 1661 jobs | < 2000 ms |
 | Every admitted job settled, each once | pass | 1661/1661 settled, 0 re-run | all settled, 0 re-run |
-| Graceful stop after the soak (SIGTERM) | pass | exit 0 in 14.49 ms | shutdown completes, exit 0 |
+| Graceful stop after the soak (SIGTERM) | pass | exit 0 in 60.27 ms | shutdown completes, exit 0 |
 | No leak or non-envelope error in any response | pass | 0 of 60047 responses | 0 |
 | No run secret in server logs | pass | 0 | 0 |
 | No model call | pass | 0 | 0 |
