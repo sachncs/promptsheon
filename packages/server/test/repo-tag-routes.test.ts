@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPrivateKey, sign } from 'node:crypto';
 import { generateEd25519KeyPair } from '../src/repos/signing-key.js';
 import { signedMessage } from '../src/routes/signing.js';
+import { AuditChain } from '../src/audit/chain.js';
+import { lockStatementOnce } from './helpers/db-lock.js';
 import type { InjectOptions } from 'fastify';
 import type { TestCaller } from './helpers/gated-route-app.js';
 import { REPOSITORY_FIXTURE as F, buildRepositoryApp, insertCommit, type RepositoryApp } from './helpers/repository-app.js';
@@ -14,7 +16,10 @@ describe('tag and commit read routes', () => {
   beforeEach(async () => {
     fixture = await buildRepositoryApp();
   });
-  afterEach(() => fixture.close());
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await fixture.close();
+  });
 
   const inject = (options: InjectOptions, who: Partial<TestCaller> = {}) => fixture.inject(options, who);
 
@@ -170,6 +175,77 @@ describe('tag and commit read routes', () => {
         expect(retagUnsigned.json().error.code).toBe('UNSIGNED_COMMIT');
         expect(await tagNames()).toEqual([]);
       });
+    });
+  });
+
+  describe('tag audit', () => {
+    /** The entries recording `action`, oldest first, with their details parsed. */
+    function entriesOf(action: string) {
+      const rows = fixture.db.prepare(
+        `SELECT user_id AS userId, resource, resource_kind AS resourceKind, resource_id AS resourceId, organization_id AS organizationId, details
+         FROM audit_entries WHERE action = ? ORDER BY rowid`,
+      ).all(action) as Array<{ details: string } & Record<string, unknown>>;
+      return rows.map((row) => ({ ...row, details: JSON.parse(row.details) as unknown }));
+    }
+    const create = (name: string, commitOid: string) =>
+      inject({ method: 'POST', url: `/api/repos/${F.repo}/tags`, payload: { name, commitOid } });
+    const remove = (name: string) => inject({ method: 'DELETE', url: `/api/repos/${F.repo}/tags/${name}` });
+
+    it('records a tag made under its tagger, with its name and the commit it names', async () => {
+      expect((await create('v1.0.0', F.commits.head)).statusCode).toBe(201);
+
+      expect(entriesOf('repo.tag_create')).toEqual([{
+        userId: F.users.editor,
+        resource: 'repository',
+        resourceKind: 'repository',
+        resourceId: F.repo,
+        organizationId: F.org,
+        details: { name: 'v1.0.0', commitOid: F.commits.head },
+      }]);
+      expect(new AuditChain(fixture.db).verify()).toEqual({ valid: true });
+    });
+
+    it('records a removed tag under the member who removed it, with the commit it pointed to', async () => {
+      insertTag(F.repo, 'v1.0.0', F.commits.base, '2026-02-01T00:00:00Z');
+
+      expect((await remove('v1.0.0')).statusCode).toBe(204);
+
+      expect(entriesOf('repo.tag_delete')).toEqual([{
+        userId: F.users.editor,
+        resource: 'repository',
+        resourceKind: 'repository',
+        resourceId: F.repo,
+        organizationId: F.org,
+        details: { name: 'v1.0.0', commitOid: F.commits.base },
+      }]);
+    });
+
+    it('records nothing for a refused tag or a tag that is not there', async () => {
+      expect((await create('v1.0.0', 'c'.repeat(64))).statusCode).toBe(404);
+      expect((await remove('v9.9.9')).statusCode).toBe(404);
+      expect(entriesOf('repo.tag_create')).toEqual([]);
+      expect(entriesOf('repo.tag_delete')).toEqual([]);
+    });
+
+    it('keeps no new tag when its audit entry is refused', async () => {
+      lockStatementOnce(fixture.db, 'INSERT INTO audit_entries');
+
+      const res = await create('v1.0.0', F.commits.head);
+
+      expect(res.statusCode).toBeGreaterThanOrEqual(500);
+      expect(fixture.tags.findByName(F.repo, 'v1.0.0')).toBeNull();
+      expect(entriesOf('repo.tag_create')).toEqual([]);
+    });
+
+    it('keeps the tag when the audit entry of its removal is refused', async () => {
+      insertTag(F.repo, 'v1.0.0', F.commits.base, '2026-02-01T00:00:00Z');
+      lockStatementOnce(fixture.db, 'INSERT INTO audit_entries');
+
+      const res = await remove('v1.0.0');
+
+      expect(res.statusCode).toBeGreaterThanOrEqual(500);
+      expect(fixture.tags.findByName(F.repo, 'v1.0.0')).toMatchObject({ commitOid: F.commits.base });
+      expect(entriesOf('repo.tag_delete')).toEqual([]);
     });
   });
 

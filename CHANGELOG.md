@@ -279,6 +279,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Creating and deleting a repository tag were not audited. Each now appends
+  `repo.tag_create` or `repo.tag_delete`, naming the tag and the commit it
+  pointed to, in the same transaction as the change.
 - `POST /api/releases/:id/auto-rollback` answered 200 `no_action` for an
   unknown release or another organization's; it now answers 404 `NOT_FOUND`
   for both. `PUT /api/releases/:id/canary-rule` and `PUT .../canary` answered

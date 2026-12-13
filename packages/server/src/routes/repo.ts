@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type {
   RepositoryCreateInput,
   RepositoryUpdateInput,
+  Tag,
 } from '@promptsheon/shared';
 import { BranchNameSchema } from '@promptsheon/shared';
 import { RepositoryExistsError } from '../repos/repo.js';
@@ -17,7 +18,7 @@ import { registerRouteDoc } from '../openapi.js';
 import type { FastifyRequest } from 'fastify';
 import { branchMovesOnlyByMerge, type RepositoryService } from '../application/repository-service.js';
 import { organizationIdOf } from '../middleware/org-context.js';
-import type { AuditChain } from '../audit/chain.js';
+import type { AuditChain, AuditEntryInput } from '../audit/chain.js';
 
 const CreateRepoSchema = z.object({
   workspaceId: z.string().uuid(),
@@ -95,6 +96,28 @@ const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not foun
 /** The caller's organization, a member's or an agent credential's; null refuses every repository. */
 function orgId(request: FastifyRequest): string | null {
   return organizationIdOf(request);
+}
+
+/**
+ * The audit entry for a tag made or removed in a repository: it names the tag and the commit it
+ * pointed to, so the log shows what was released or unreleased, not only that a tag changed.
+ */
+function tagAuditEntry(
+  action: 'repo.tag_create' | 'repo.tag_delete',
+  userId: string,
+  organizationId: string | null,
+  repositoryId: string,
+  tag: Pick<Tag, 'name' | 'commitOid'>,
+): AuditEntryInput {
+  return {
+    userId,
+    action,
+    resource: 'repository',
+    details: JSON.stringify({ name: tag.name, commitOid: tag.commitOid }),
+    resourceKind: 'repository',
+    resourceId: repositoryId,
+    ...(organizationId ? { organizationId } : {}),
+  };
 }
 
 function repositoryForRequest(repositoryService: RepositoryService, request: FastifyRequest, id: string) {
@@ -339,15 +362,18 @@ export function registerRepoRoutes(app: FastifyInstance, deps: RepoDeps): void {
       const { failure } = verifyCommitSignature(commit, organizationId, deps.signingKeyRepo);
       if (failure) return reply.code(422).send(unsignedCommitError(commit.oid, failure));
     }
-    const taggerId =
-      request.userId ?? 'system';
-    const tag = deps.tagRepo.create({
-      repositoryId: id,
-      name: parsed.data.name,
-      commitOid: parsed.data.commitOid,
-      message: parsed.data.message ?? null,
-      taggerId,
-    });
+    const taggerId = request.userId ?? 'system';
+    // A tag names what is released, so the tag and its audit entry commit together.
+    const tag = deps.auditChain.recordChange(
+      () => deps.tagRepo.create({
+        repositoryId: id,
+        name: parsed.data.name,
+        commitOid: parsed.data.commitOid,
+        message: parsed.data.message ?? null,
+        taggerId,
+      }),
+      (created) => tagAuditEntry('repo.tag_create', taggerId, organizationId, id, created),
+    );
     return reply.code(201).send(tag);
   });
   registerRouteDoc({
@@ -366,8 +392,15 @@ export function registerRepoRoutes(app: FastifyInstance, deps: RepoDeps): void {
     if (!repositoryForRequest(deps.repositoryService, request, id)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
     }
-    const ok = deps.tagRepo.delete(id, name);
-    if (!ok) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'tag not found' } });
+    // The entry records the commit the tag pointed to, read in the same transaction that removes it.
+    const removed = deps.auditChain.recordChange(
+      () => {
+        const tag = deps.tagRepo.findByName(id, name);
+        return tag && deps.tagRepo.delete(id, name) ? tag : null;
+      },
+      (tag) => tag ? tagAuditEntry('repo.tag_delete', request.userId ?? 'system', orgId(request), id, tag) : null,
+    );
+    if (!removed) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'tag not found' } });
     return reply.code(204).send();
   });
   registerRouteDoc({
