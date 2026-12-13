@@ -13,6 +13,7 @@ import { rowChangeCounter } from './db/busy.js';
 import { authMiddleware } from './middleware/index.js';
 import { orgContextMiddleware } from './middleware/org-context.js';
 import { accessMatrixGate, requireClassifiedRoute } from './middleware/access-gate.js';
+import { setApiSecurityHeaders } from './middleware/security-headers.js';
 import { adminOnly, platformOperatorCheck } from './middleware/admin.js';
 import { buildVaultRouteDeps } from './routes/vault.js';
 import { SseHub } from './sse/hub.js';
@@ -231,6 +232,7 @@ async function main() {
     credentials: true,
   });
 
+  app.addHook('onRequest', setApiSecurityHeaders);
   app.addHook('onRequest', async (request, reply) => {
     const requestIdHeader = request.headers['x-request-id'];
     const requestId = typeof requestIdHeader === 'string' && requestIdHeader || randomUUID();

@@ -18,6 +18,33 @@ const BACKEND_PORT = process.env['PROMPTSHEON_PORT'] ?? '8080';
 // is dropped only if a run goes this long between two events.
 const PROXY_TIMEOUT_MS = 135_000;
 
+// The app loads nothing from another origin: the API and event streams go
+// through the rewrites below, and next/font serves fonts itself. Scripts need
+// 'unsafe-inline' for the App Router's inline bootstrap (no nonce is issued),
+// and the development server also needs 'unsafe-eval'. upgrade-insecure-requests
+// is left to the TLS terminator, because it breaks a plain-HTTP local install.
+const isDevelopment = process.env['NODE_ENV'] === 'development';
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ''}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' blob: data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const SECURITY_HEADERS = [
+  { key: 'Content-Security-Policy', value: CONTENT_SECURITY_POLICY },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   experimental: { proxyTimeout: PROXY_TIMEOUT_MS },
@@ -25,6 +52,9 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@xyflow/react'],
   turbopack: {
     root: path.join(__dirname, '..'),
+  },
+  async headers() {
+    return [{ source: '/:path*', headers: SECURITY_HEADERS }];
   },
   async rewrites() {
     return [

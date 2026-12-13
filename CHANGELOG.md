@@ -672,6 +672,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- API responses and web pages now carry `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, a `Content-Security-Policy` and a
+  `Referrer-Policy`; API responses are `Cache-Control: no-store` unless a
+  route sets its own. An authenticated OWASP ZAP scan of the API found the
+  missing `nosniff` header.
 - Any editor could freeze the server for every tenant with a regular
   expression in an eval grader or a manifest guardrail: a pattern such as
   `.*.*.*z` passed the safety screen and took minutes on a 1,000-character
