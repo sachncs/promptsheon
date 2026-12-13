@@ -190,6 +190,24 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
     if (!deps.commitRepo.findInRepository(id, parsed.data.sourceCommitOid)) {
       return reply.code(404).send(COMMIT_NOT_FOUND);
     }
+    const source = deps.branchRepo.findByName(id, parsed.data.sourceBranch);
+    if (!source) {
+      return reply.code(404).send({
+        error: { code: 'NOT_FOUND', message: `source branch '${parsed.data.sourceBranch}' does not exist` },
+      });
+    }
+    // Reviewers approve the source commit, so it must be work the source branch actually carries.
+    if (
+      source.headCommitOid === null ||
+      !deps.commitRepo.isAncestor(id, parsed.data.sourceCommitOid, source.headCommitOid)
+    ) {
+      return reply.code(422).send({
+        error: {
+          code: 'SOURCE_COMMIT_NOT_ON_BRANCH',
+          message: `commit ${parsed.data.sourceCommitOid} is not on source branch '${parsed.data.sourceBranch}'`,
+        },
+      });
+    }
     const userId = request.userId ?? 'system';
     const mr = deps.mrRepo.create({
       repositoryId: id,

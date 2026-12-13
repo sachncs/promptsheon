@@ -106,8 +106,9 @@ describe('merge request maker-checker', () => {
     insertCommit(db, OTHER_REPO_ID, FOREIGN_OID);
     db.prepare(
       `INSERT INTO branches (id, repository_id, name, head_commit_oid, is_protected, created_at, updated_at)
-       VALUES ('br-main', ?, 'main', NULL, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
-    ).run(REPO_ID);
+       VALUES ('br-main', ?, 'main', NULL, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+              ('br-feat', ?, 'feat', ?, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+    ).run(REPO_ID, REPO_ID, 'a'.repeat(64));
 
     roles = new Map<string, OrgRole>([[ALICE, 'editor'], [BOB, 'approver'], [CAROL, 'editor'], [DAVE, 'approver']]);
     repoRepo = new RepoRepo(db);
@@ -339,6 +340,46 @@ describe('merge request maker-checker', () => {
     });
     expect(res.statusCode).toBe(404);
     expect(mrRepo.listAll(REPO_ID)).toEqual([]);
+  });
+
+  describe('opening requires the source commit to be on the source branch', () => {
+    const open = (sourceBranch: string, sourceCommitOid: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/repos/${REPO_ID}/merge-requests`,
+        payload: { title: 'scoped', sourceBranch, targetBranch: 'main', sourceCommitOid },
+      });
+
+    it('refuses a commit of the repository that the source branch does not carry', async () => {
+      const res = await open('feat', 'b'.repeat(64));
+      expect(res.statusCode).toBe(422);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('SOURCE_COMMIT_NOT_ON_BRANCH');
+      expect(mrRepo.listAll(REPO_ID)).toEqual([]);
+    });
+
+    it('refuses a source branch that does not exist', async () => {
+      const res = await open('missing', 'a'.repeat(64));
+      expect(res.statusCode).toBe(404);
+      expect(res.body).toContain("source branch 'missing' does not exist");
+      expect(mrRepo.listAll(REPO_ID)).toEqual([]);
+    });
+
+    it('refuses any commit when the source branch has no head', async () => {
+      const fromEmpty = await app.inject({
+        method: 'POST',
+        url: `/api/repos/${REPO_ID}/merge-requests`,
+        payload: { title: 'empty', sourceBranch: 'main', targetBranch: 'feat', sourceCommitOid: 'a'.repeat(64) },
+      });
+      expect(fromEmpty.statusCode).toBe(422);
+      expect(fromEmpty.body).toContain('SOURCE_COMMIT_NOT_ON_BRANCH');
+    });
+
+    it('accepts an ancestor of the source branch head', async () => {
+      insertCommit(db, REPO_ID, 'c'.repeat(64), ['a'.repeat(64)]);
+      branchRepo.setHead(REPO_ID, 'feat', 'c'.repeat(64));
+      expect((await open('feat', 'a'.repeat(64))).statusCode).toBe(201);
+      expect((await open('feat', 'c'.repeat(64))).statusCode).toBe(201);
+    });
   });
 
   describe('merge is a one-time transition of an open request', () => {
