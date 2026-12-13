@@ -101,9 +101,18 @@ export function registerAuditRoutes(
     return reply.send({ entries: rows, limit, offset });
   });
 
-  app.get('/api/audit/verify', async (_request, reply) => {
-    const result = deps.auditChain.verify();
-    return reply.send(result);
+  // Public by design: anyone may check that the chain is intact. The check
+  // runs once per chain state (verifyCurrentHead), so repeating the call
+  // cannot make the server re-hash the whole log. Where the chain breaks is
+  // named only to a member of the organization that broken entry belongs to;
+  // everyone else, anonymous callers included, learns intact or broken.
+  app.get('/api/audit/verify', async (request, reply) => {
+    const result = deps.auditChain.verifyCurrentHead();
+    if (result.brokenAt === undefined) return reply.send({ valid: result.valid });
+    const organizationId = organizationIdOf(request);
+    const entryOrganization = deps.auditChain.organizationOfEntry(result.brokenAt);
+    const mayLocate = organizationId !== null && entryOrganization === organizationId;
+    return reply.send(mayLocate ? { valid: result.valid, brokenAt: result.brokenAt } : { valid: result.valid });
   });
 
   app.get('/api/audit/state', async (_request, reply) => {

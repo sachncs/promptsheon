@@ -279,6 +279,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- `GET /api/audit/verify` is public and re-hashed every audit row of every
+  organization on each call, so anonymous callers could tie up the server, and
+  a broken chain named the entry where it broke. Verification now runs once per
+  chain head, and the broken entry is named only to its own organization.
 - Verifying or signing a commit by its id answered differently for another
   organization's commit than for an unknown one, revealing that it existed and
   whether it was signed; both now answer 404 alike.

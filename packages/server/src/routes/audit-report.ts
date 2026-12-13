@@ -119,7 +119,9 @@ export function registerAuditReportRoutes(
     const to = data.toTime ?? null;
     const filter = pageFilterOf(data);
 
-    const verification = deps.auditChain.verify();
+    // Answered from memory while the chain is unchanged, so paging a large
+    // report does not re-hash the whole install's log for every page.
+    const verification = deps.auditChain.verifyCurrentHead();
     const chainHead = deps.auditChain.headForOrganization(orgId);
     const page = deps.auditChain.pageForOrganization(orgId, filter);
     const filtered = page.entries;

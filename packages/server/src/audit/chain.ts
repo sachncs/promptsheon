@@ -92,6 +92,13 @@ export class AuditIngestError extends Error {
   }
 }
 
+/** Outcome of verifying the whole chain: intact, or broken at the first entry that fails. */
+export interface AuditVerification {
+  valid: boolean;
+  /** Id of the first entry that does not link to or match its predecessor; absent when valid. */
+  brokenAt?: string;
+}
+
 /** Largest page of audit entries {@link AuditChain.pageForOrganization} returns. */
 export const AUDIT_REPORT_PAGE_MAX = 1000;
 
@@ -140,6 +147,9 @@ export function decodeAuditCursor(cursor: string): number | null {
  * of replicated entries.
  */
 export class AuditChain {
+  /** The last full verification and the chain state it was computed at; see {@link verifyCurrentHead}. */
+  private lastVerification: { stateKey: string; result: AuditVerification } | null = null;
+
   constructor(
     private db: Database.Database,
     private fipsMode = false,
@@ -231,7 +241,13 @@ export class AuditChain {
     };
   }
 
-  verify(): { valid: boolean; brokenAt?: string } {
+  /**
+   * Re-hashes every entry of every organization, in chain order, and reports
+   * the first that breaks the chain. Cost grows with the whole log; request
+   * paths use {@link verifyCurrentHead}, which runs this at most once per
+   * chain state.
+   */
+  verify(): AuditVerification {
     const entries = this.db.prepare(
       `SELECT id,
               user_id AS userId,
@@ -263,6 +279,42 @@ export class AuditChain {
     }
 
     return { valid: true };
+  }
+
+  /**
+   * {@link verify}, run once per chain state and answered from memory until
+   * the state changes, so a caller repeating it (the public verify route, the
+   * report) costs O(1) instead of a scan of the whole log.
+   *
+   * The state is the chain head (its hash and row), the newest row, and
+   * SQLite's `data_version`, which moves whenever another connection commits
+   * to the database. So any append or ingest re-verifies, and so does an edit
+   * or deletion made outside this process (the way a tampered file is
+   * changed). An edit made through this process's own connection that leaves
+   * the head alone is seen at the next append; code that can write through
+   * that connection could equally rewrite the hashes.
+   */
+  verifyCurrentHead(): AuditVerification {
+    const stateKey = this.verificationStateKey();
+    if (this.lastVerification?.stateKey === stateKey) return this.lastVerification.result;
+    const result = this.verify();
+    this.lastVerification = { stateKey, result };
+    return result;
+  }
+
+  private verificationStateKey(): string {
+    const head = this.getChainState();
+    const newest = this.db.prepare('SELECT MAX(rowid) AS rowid FROM audit_entries').get() as { rowid: number | null };
+    const dataVersion = this.db.pragma('data_version', { simple: true }) as number;
+    return JSON.stringify([head.lastHash, head.lastRowid, newest.rowid, dataVersion]);
+  }
+
+  /** The organization an entry is filed under, or null when the entry has none or does not exist. */
+  organizationOfEntry(entryId: string): string | null {
+    const row = this.db
+      .prepare('SELECT organization_id AS organizationId FROM audit_entries WHERE id = ?')
+      .get(entryId) as { organizationId: string | null } | undefined;
+    return row?.organizationId ?? null;
   }
 
   /** Return the audit entries of actions taken in one organization, in chain order. */
