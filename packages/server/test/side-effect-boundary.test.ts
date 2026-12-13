@@ -39,6 +39,7 @@ const SIDE_EFFECT_KINDS = {
       'security/benchmark-cli.ts': 'the security benchmark command line tool',
       'sessions/legacy-import.ts': 'moves the legacy session file aside after importing it',
       'snapshots/store.ts': 'agent snapshot files',
+      'repos/vault-extras.ts': 'writes organization export files, mode 0600, to the configured export directory',
     },
   },
   /** Child processes, threads and code evaluation: allowed only where nothing caller-supplied is evaluated. */

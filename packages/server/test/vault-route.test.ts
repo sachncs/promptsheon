@@ -62,6 +62,8 @@ describe('POST /api/vault/keys/rotate', () => {
       auditChain: new AuditChain(db),
       adminOnly: () => admin,
       platformOperator: (request) => platformOperatorCheck(() => operatorOrg, (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId))(request),
+      // These tests export nothing, so the directory is never written.
+      exportDirectory: '/nonexistent/promptsheon-exports',
     });
     await app.ready();
   });
@@ -271,7 +273,7 @@ describe('vault routes as the server wires them (buildVaultRouteDeps)', () => {
     });
     registerErrorHandler(app);
     // The same call index.ts makes, with ORG as PROMPTSHEON_OPERATOR_ORG_ID.
-    registerVaultRoutes(app, buildVaultRouteDeps(buildRepos(db), new AuditChain(db), () => ORG));
+    registerVaultRoutes(app, buildVaultRouteDeps(buildRepos(db), new AuditChain(db), () => ORG, '/nonexistent/promptsheon-exports'));
     await app.ready();
   });
   afterEach(async () => {

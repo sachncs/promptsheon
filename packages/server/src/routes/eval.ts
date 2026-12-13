@@ -69,6 +69,20 @@ type ExternalRunEnd =
   | { kind: 'failed' }
   | { kind: 'stopped'; run: EvalRun | null };
 
+/**
+ * A sealed dataset is the held-out test agents are graded on: its cases are
+ * never sent to an endpoint a caller names, by anyone, since that endpoint
+ * would receive every held-out input. A release is still evaluated on it,
+ * the server executing the release's own manifest.
+ */
+const SEALED_EXTERNAL_RUN = {
+  code: 'DATASET_SEALED',
+  message: 'a sealed dataset is never sent to an agent endpoint; evaluate a release on it with POST /api/releases/:id/evaluate',
+} as const;
+
+/** Per-case results of a sealed dataset show which held-out answers were hit, so only admins, who may read its cases, see them. */
+const SEALED_RESULTS = { code: 'DATASET_SEALED', message: 'the per-case results of a sealed dataset are visible to admins only' } as const;
+
 /** The key an external run works under in {@link BackgroundEvalRuns}. */
 function externalRunKey(runId: string): string {
   return `eval-run:${runId}`;
@@ -104,6 +118,9 @@ export function registerEvalRoutes(
   /** The judges of one run, billed to its organization; with `signal`, they stop when the run does, a call in flight included. */
   const billedAgent = (organizationId: string | undefined, signal?: AbortSignal): EvaluationAgent =>
     evalAgent.billedTo(spend, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, undefined, signal);
+
+  const datasetUnavailable = (reply: FastifyReply): FastifyReply =>
+    reply.code(500).send({ error: { code: 'EVAL_DATASET_UNAVAILABLE', message: 'evaluation dataset repository is not configured' } });
 
   /**
    * Scores `cases` of the claimed external run in the background against the
@@ -213,6 +230,9 @@ export function registerEvalRoutes(
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsed = parseBody(reply, CreateEvalRunSchema, request.body);
     if (!parsed.ok) return;
+    if (!datasetRepo) return datasetUnavailable(reply);
+    // An unknown dataset is left to createRun, which answers 404 for it.
+    if (datasetRepo.findByIdInOrg(parsed.data.datasetId, organizationId)?.sealed) return reply.code(422).send({ error: SEALED_EXTERNAL_RUN });
     // Outputs scored here come from the caller, so this run can never promote a release.
     const item = repo.createRun({ ...parsed.data, source: 'external' }, organizationId);
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release or dataset not found' } });
@@ -225,7 +245,13 @@ export function registerEvalRoutes(
     const { id } = parsedParams.data;
     const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-    if (!repo.findRunByIdInOrg(id, organizationId)) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Eval run not found' } });
+    const run = repo.findRunByIdInOrg(id, organizationId);
+    if (!run) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Eval run not found' } });
+    if (!datasetRepo) return datasetUnavailable(reply);
+    // A run's dataset is deleted with it, so a run found here has its dataset.
+    if (datasetRepo.findByIdInOrg(run.datasetId, organizationId)?.sealed && request.orgContext?.role !== 'admin') {
+      return reply.code(403).send({ error: SEALED_RESULTS });
+    }
     return reply.send(repo.findResultsByRunId(id));
   });
 
@@ -242,11 +268,11 @@ export function registerEvalRoutes(
     }
     const evalRun = repo.findRunByIdInOrg(evalRunId, organizationId);
     if (!evalRun) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Eval run not found' } });
-    if (!datasetRepo) {
-      return reply.code(500).send({ error: { code: 'EVAL_DATASET_UNAVAILABLE', message: 'evaluation dataset repository is not configured' } });
-    }
+    if (!datasetRepo) return datasetUnavailable(reply);
     const dataset = datasetRepo.findByIdInOrg(evalRun.datasetId, organizationId);
     if (!dataset) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Eval dataset not found' } });
+    // A run created before sealed datasets were refused at creation must not reach the endpoint either.
+    if (dataset.sealed) return reply.code(422).send({ error: SEALED_EXTERNAL_RUN });
     const cases = datasetRepo.findCases(evalRun.datasetId);
     if (cases.length === 0) {
       return reply.code(422).send({ error: { code: 'EVAL_DATASET_EMPTY', message: 'evaluation dataset has no cases' } });
@@ -271,7 +297,7 @@ export function registerEvalRoutes(
   registerRouteDoc({
     method: 'post',
     path: '/api/eval/run',
-    summary: 'Score a created eval run against an agent endpoint, in the background; answers with the scored run when it ends, or at once with the run (202) under Prefer: respond-async',
+    summary: 'Score a created eval run against an agent endpoint, in the background; answers with the scored run when it ends, or at once with the run (202) under Prefer: respond-async. A run on a sealed dataset is refused (422 DATASET_SEALED): its cases never leave the server',
     tags: ['evals'],
     body: RunEvalSchema,
   });
@@ -303,9 +329,8 @@ export function registerEvalRoutes(
     if (!outbound.ok) {
       return reply.code(422).send({ error: { code: 'UNSAFE_OUTBOUND_URL', message: outbound.reason } });
     }
-    if (!datasetRepo) {
-      return reply.code(500).send({ error: { code: 'EVAL_DATASET_UNAVAILABLE', message: 'evaluation dataset repository is not configured' } });
-    }
+    if (!datasetRepo) return datasetUnavailable(reply);
+    if (datasetRepo.findByIdInOrg(run.datasetId, organizationId)?.sealed) return reply.code(422).send({ error: SEALED_EXTERNAL_RUN });
     const next = remainderOf(repo.plannedCaseIds(run.id), repo.findResultsByRunId(run.id), datasetRepo.findCases(run.datasetId));
     if (next.kind === 'unavailable') return reply.code(422).send({ error: { code: 'EVAL_RUN_NOT_RESUMABLE', message: next.reason } });
 
@@ -333,7 +358,7 @@ export function registerEvalRoutes(
   registerRouteDoc({
     method: 'post',
     path: '/api/eval-runs/:id/resume',
-    summary: 'Resume an interrupted external eval run against the agent endpoint, given again: a new run, recorded with the results the interrupted one scored, scores only the cases it had left. For the member who started it or an admin; answers like POST /api/eval/run, the new run linked by resumedFrom and resumedAs. A run whose results retention deleted is refused (409 EVAL_RUN_RESULTS_PURGED) rather than scored, and charged, again',
+    summary: 'Resume an interrupted external eval run against the agent endpoint, given again: a new run, recorded with the results the interrupted one scored, scores only the cases it had left. For the member who started it or an admin; answers like POST /api/eval/run, the new run linked by resumedFrom and resumedAs. A run whose results retention deleted is refused (409 EVAL_RUN_RESULTS_PURGED) rather than scored, and charged, again; a run on a sealed dataset is refused (422 DATASET_SEALED)',
     tags: ['evals'],
     params: EvalRunParamsSchema,
     body: ResumeEvalSchema,

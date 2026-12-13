@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import * as React from 'react';
 import { AlertTriangle, ArrowLeft, FlaskConical, ListChecks } from 'lucide-react';
-import { evalApi, getErrorMessage, type EvalResult, type EvalRun } from '@/lib/api';
+import { ApiError, evalApi, getErrorMessage, type EvalResult, type EvalRun } from '@/lib/api';
 import { evalRunResultsView, scoredCasesText, type EvalRunResultsView } from '@/lib/eval-run-results';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
@@ -66,11 +66,13 @@ export default function EvalRunPage() {
       />
     );
   }
-  if (results.isError) return <QueryError message={results.error} onRetry={() => void results.refetch()} />;
+  // A sealed dataset's per-case results are for admins only; the run's score and counts still show.
+  const resultsSealed = results.error instanceof ApiError && results.error.code === 'DATASET_SEALED';
+  if (results.isError && !resultsSealed) return <QueryError message={results.error} onRetry={() => void results.refetch()} />;
 
   const evalRun = run.data;
-  // Until the results are read, or once retention deleted them, nothing is counted from them.
-  const resultsView = evalRunResultsView(evalRun, results.data);
+  // Until the results are read, once retention deleted them, or while they are withheld, nothing is counted from them.
+  const resultsView = evalRunResultsView(evalRun, results.data, resultsSealed);
   const rows: EvalResult[] = resultsView.kind === 'loaded' ? resultsView.rows : [];
   const scoredText = scoredCasesText(resultsView, evalRun.total);
 
@@ -129,7 +131,7 @@ export default function EvalRunPage() {
           <div className="text-xs uppercase tracking-wider text-text-subtle">Cases</div>
           <div className="mt-3 text-3xl font-semibold text-text-strong">{resultsView.kind === 'loaded' ? rows.length : '—'}</div>
           <div className="mt-1 text-sm text-text-muted">
-            {resultsView.kind === 'purged' ? 'Results deleted by retention · ' : resultsView.kind === 'loading' ? 'Loading results… · ' : ''}
+            {resultsView.kind === 'purged' ? 'Results deleted by retention · ' : resultsView.kind === 'sealed' ? 'Sealed dataset · ' : resultsView.kind === 'loading' ? 'Loading results… · ' : ''}
             Dataset {evalRun.datasetId.slice(0, 12)}…
           </div>
         </div>
@@ -171,6 +173,15 @@ export default function EvalRunPage() {
 function ResultsEmpty({ view, running }: { view: EvalRunResultsView; running: boolean }) {
   if (view.kind === 'loading') {
     return <div role="status" className="p-6 text-sm text-text-muted">Loading results…</div>;
+  }
+  if (view.kind === 'sealed') {
+    return (
+      <EmptyState
+        icon={FlaskConical}
+        title="Results withheld"
+        description="This run scored a sealed, held-out dataset: its per-case results are visible to admins only. Its score and counts are shown above."
+      />
+    );
   }
   if (view.kind === 'purged') {
     return (

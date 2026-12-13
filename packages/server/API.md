@@ -83,7 +83,7 @@ Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Be
 |--------|------|---------|------|----------|
 | `GET` | `/api/releases` | List releases (paginated, optionally filtered by `capabilityId`) | — | `200 Release[]` |
 | `GET` | `/api/releases/:id` | Fetch one release | — | `200 Release` / `404` |
-| `POST` | `/api/releases` | Create a release (adds `capabilityVersionId`, `manifest`, `createdBy?` to `CreateReleaseSchema`) | `CreateBodySchema` (`CreateReleaseSchema` + `capabilityVersionId`, `manifest`, `createdBy?`) | `201 Release` |
+| `POST` | `/api/releases` | Create a release (adds `capabilityVersionId`, `manifest`, `createdBy?` to `CreateReleaseSchema`) | `CreateBodySchema` (`CreateReleaseSchema` + `capabilityVersionId`, `manifest`, `createdBy?`) | `201 Release` / `404` when the capability is not the organization's, or a non-null `capabilityVersionId` is not its version `capabilityVersion` |
 | `POST` | `/api/releases/:id/transition` | Apply a validated release state transition | `{ to, reason? }` | `200 Release` / `409` / `422` |
 | `POST` | `/api/releases/:id/rollback` | Atomically roll back to a previous release | `{ toReleaseId? }` | `200 { rolledBack, reactivated }` |
 
@@ -127,9 +127,9 @@ Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Be
 |--------|------|---------|------|----------|
 | `GET` | `/api/eval-runs` | List eval runs (paginated, optionally filtered by `releaseId`) | — | `200 EvalRun[]` |
 | `GET` | `/api/eval-runs/:id` | Fetch one eval run | — | `200 EvalRun` / `404` |
-| `POST` | `/api/eval-runs` | Create an eval run record | `CreateEvalRunSchema` (`releaseId`, `datasetId`, `scorer`) | `201 EvalRun` |
-| `GET` | `/api/eval-runs/:id/results` | List the per-case results of an eval run | — | `200 EvalResult[]` |
-| `POST` | `/api/eval/run` | Execute an eval run via the Strands `EvaluationAgent`; `getActualUrl` is the endpoint the agent calls to obtain the actual output for each case | `RunEvalSchema` (`evalRunId`, `getActualUrl`) | `200 EvalRun` (updated) / `404` |
+| `POST` | `/api/eval-runs` | Create an eval run record | `CreateEvalRunSchema` (`releaseId`, `datasetId`, `scorer`) | `201 EvalRun` / `404` / `422 DATASET_SEALED` (a sealed dataset is never sent to an agent endpoint; evaluate a release on it instead) |
+| `GET` | `/api/eval-runs/:id/results` | List the per-case results of an eval run | — | `200 EvalResult[]` / `403 DATASET_SEALED` for a non-admin when the run's dataset is sealed |
+| `POST` | `/api/eval/run` | Execute an eval run via the Strands `EvaluationAgent`; `getActualUrl` is the endpoint the agent calls to obtain the actual output for each case | `RunEvalSchema` (`evalRunId`, `getActualUrl`) | `200 EvalRun` (updated) / `404` / `422 DATASET_SEALED` |
 
 ---
 

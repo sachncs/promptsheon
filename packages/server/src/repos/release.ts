@@ -123,6 +123,13 @@ export class ReleaseRepo {
     return row ? toRelease(row) : null;
   }
 
+  /**
+   * Creates a draft release of one of the organization's capabilities. A
+   * named `capabilityVersionId` must be that capability's version numbered
+   * `capabilityVersion`: the red team attacks the version a candidate names,
+   * so a foreign or mismatched id would test some other agent, or nothing.
+   * Null when the capability or the version is not as required.
+   */
   createInOrg(
     data: { capabilityId: string; capabilityVersion: number; capabilityVersionId: string | null; manifest: string; environment: string; createdBy?: string; canaryPercent?: number; promotionProposalId?: string | undefined },
     organizationId: string,
@@ -138,10 +145,14 @@ export class ReleaseRepo {
         JOIN workspaces w ON w.id = p.workspace_id
         WHERE c.id = ? AND w.org_id = ?
       )
+      AND (? IS NULL OR EXISTS (
+        SELECT 1 FROM capability_versions v WHERE v.id = ? AND v.capability_id = ? AND v.version = ?
+      ))
     `).run(
       id, data.capabilityId, data.capabilityVersion, data.capabilityVersionId,
       data.manifest, data.environment, data.createdBy ?? '', data.canaryPercent ?? 0,
       now, now, data.promotionProposalId ?? null, data.capabilityId, organizationId,
+      data.capabilityVersionId, data.capabilityVersionId, data.capabilityId, data.capabilityVersion,
     );
     if (result.changes === 0) return null;
     return this.findByIdInOrg(id, organizationId);

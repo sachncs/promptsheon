@@ -64,17 +64,21 @@ export interface VaultRouteDeps {
    * operators, never for one organization's admin.
    */
   platformOperator: (request: FastifyRequest) => boolean;
+  /** Directory organization export files are written to, on the server's data volume. */
+  exportDirectory: string;
 }
 
 /**
  * Builds the vault route dependencies the server registers: the organization's
  * admins guard secrets, exports and purges, and only an admin of the
- * operator organization reads the keyring or rotates its key.
+ * operator organization reads the keyring or rotates its key. Organization
+ * exports are written to `exportDirectory`.
  */
 export function buildVaultRouteDeps(
   repos: Pick<Repos, 'vault' | 'orgExport' | 'costRollup' | 'search' | 'membership'>,
   auditChain: AuditChain,
   operatorOrganization: OperatorOrganization,
+  exportDirectory: string,
 ): VaultRouteDeps {
   return {
     vaultRepo: repos.vault,
@@ -85,6 +89,7 @@ export function buildVaultRouteDeps(
     auditChain,
     adminOnly,
     platformOperator: platformOperatorCheck(operatorOrganization, (orgId, userId) => repos.membership.findOrgRole(orgId, userId)),
+    exportDirectory,
   };
 }
 
@@ -206,8 +211,7 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
     if (!assertOrgScope(request, id, reply)) return;
-    const exp = await deps.orgExportService.exportAll(id, actorOf(request));
-    deps.orgExportService.recordExport(exp);
+    const exp = await deps.orgExportService.exportAll(id, actorOf(request), deps.exportDirectory);
     return reply.code(202).send(exp);
   });
 

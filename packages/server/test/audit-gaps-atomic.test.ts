@@ -102,6 +102,8 @@ describe('vault routes', () => {
       adminOnly: () => true,
       // The tenant's organization operates the platform here, as PROMPTSHEON_OPERATOR_ORG_ID would name it.
       platformOperator: platformOperatorCheck(() => tenant.orgId, (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId)),
+      // These tests export nothing, so the directory is never written.
+      exportDirectory: '/nonexistent/promptsheon-exports',
     }));
   });
 

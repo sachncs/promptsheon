@@ -227,7 +227,12 @@ export function registerReleaseRoutes(
         ? { userId: creator, action: 'release.create', resource: 'release', details: JSON.stringify({ releaseId: created.id, capabilityId: created.capabilityId, environment: created.environment }), resourceKind: 'release', resourceId: created.id, organizationId }
         : null,
     );
-    if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'capability not found' } });
+    if (!item) {
+      const message = parsed.data.capabilityVersionId === null
+        ? 'capability not found'
+        : `capability not found, or capabilityVersionId is not its version ${parsed.data.capabilityVersion}`;
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message } });
+    }
     return reply.code(201).send(item);
   });
 

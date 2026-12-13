@@ -279,6 +279,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- `POST /api/releases` accepted any `capabilityVersionId`, including another
+  organization's, and a foreign or missing one silently skipped the release's
+  automatic red-team run. The id must now be the named capability's version
+  (404 otherwise), and a red-team run that does not start is logged and
+  audited.
+- Organization export recorded a file it never wrote. It now writes the
+  export (one JSON line per row, no ciphertext, mode 0600) and records the
+  file's SHA-256.
 - `GET /api/audit` loaded every audit entry of the organization to return
   one page. It now reads only the requested page.
 - The approver count shown on a release and a manifest counted every approve
@@ -672,6 +680,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Sealed (held-out) datasets leaked to editors: an eval run on a sealed
+  dataset sent every held-out input to a caller-supplied URL and returned a
+  per-case pass bit that revealed the expected answers. Eval runs against a
+  caller's endpoint now refuse sealed datasets (422 `DATASET_SEALED`), and
+  per-case results of a run on a sealed dataset are for admins only; the
+  score stays visible.
 - API responses and web pages now carry `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY`, a `Content-Security-Policy` and a
   `Referrer-Policy`; API responses are `Cache-Control: no-store` unless a

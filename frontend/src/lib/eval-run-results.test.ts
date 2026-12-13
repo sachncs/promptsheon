@@ -19,6 +19,11 @@ describe('evalRunResultsView', () => {
     assert.deepEqual(evalRunResultsView({ resultsPurgedAt: purgedAt }, []), { kind: 'purged', purgedAt });
   });
 
+  it('is sealed when the server withheld the results of a sealed dataset', () => {
+    assert.deepEqual(evalRunResultsView({}, undefined, true), { kind: 'sealed' });
+    assert.equal(scoredCasesText({ kind: 'sealed' }, 4), null);
+  });
+
   it('holds the rows once read, including none', () => {
     assert.deepEqual(evalRunResultsView({}, [result]), { kind: 'loaded', rows: [result] });
     assert.deepEqual(evalRunResultsView({}, []), { kind: 'loaded', rows: [] });

@@ -41,6 +41,7 @@ import { AutonomyGovernor } from './application/autonomy-governor.js';
 import { RedTeamHarness } from './redteam/harness.js';
 import { ATTACKER_MAX_TOKENS, AttackerAgent, RED_TEAM_ATTACKER_CAPABILITY } from './agents/redteam/attacker.js';
 import { ReleaseEvaluationRunner } from './application/release-evaluation-runner.js';
+import { releaseCandidateRedTeam } from './application/release-red-team.js';
 import { BackgroundEvalRuns, EVAL_RUN_HEARTBEAT_MS, reconcileInterruptedEvalRuns } from './application/background-eval-runs.js';
 import { CanaryRotationService } from './application/canary-rotation-service.js';
 import { SELF_EVOLVE_HEARTBEAT_MS, SELF_EVOLVE_STALE_AFTER_MS, SelfEvolveService } from './application/self-evolve-service.js';
@@ -363,14 +364,7 @@ async function main() {
     tool: (name) => toolRegistry.get(name),
     logger: app.log,
   });
-  redTeamCandidate = (release, organizationId) => {
-    if (!release.capabilityVersionId) return;
-    try {
-      redTeam.start({ organizationId, capabilityVersionId: release.capabilityVersionId, releaseId: release.id, trigger: 'release', trials: 1, withBaseline: false, createdBy: `release:${release.id}` });
-    } catch (error) {
-      app.log.warn({ releaseId: release.id, err: error }, 'red-team campaign for a release candidate did not start');
-    }
-  };
+  redTeamCandidate = releaseCandidateRedTeam({ redTeam, audit: auditChain, logger: app.log });
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider }, spend: spendGate });
   const agentMemory = new AgentMemoryService(repos.agentMemory, secretMarkers);
   const durableExecution = new DurableExecutionService(
@@ -851,7 +845,7 @@ async function main() {
       humanReviewRepo: repos.humanReview,
       rubricGraderFor: (organizationId, signal) => new ClaudeRubricGrader(meteredRubricTransports(config, spendGate, organizationId, signal)),
     },
-    vaultDeps: buildVaultRouteDeps(repos, auditChain, operatorOrganization),
+    vaultDeps: buildVaultRouteDeps(repos, auditChain, operatorOrganization, `${config.server.casPath}/exports`),
     retentionDeps: { sweeper: retention, auditChain, adminOnly },
     redteamDeps: { redteamRepo: repos.redteam, adminOnly },
     redTeamDeps: { service: redTeam, store: repos.redTeam },

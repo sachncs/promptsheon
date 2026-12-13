@@ -1,4 +1,8 @@
 import type Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AuditChain } from '../src/audit/chain.js';
@@ -55,9 +59,13 @@ describe('POST /api/orgs/:id/export', () => {
   let app: FastifyInstance;
   let exports: OrgExportService;
   let alpha: SeededTenant;
+  let dataDirectory: string;
+  let exportDirectory: string;
 
   beforeEach(async () => {
     db = buildTestDb();
+    dataDirectory = mkdtempSync(join(tmpdir(), 'org-export-'));
+    exportDirectory = join(dataDirectory, 'exports');
     alpha = seedTenant(db, 'alpha');
     seedExportable(db, alpha, 'alpha');
     seedExportable(db, seedTenant(db, 'beta'), 'beta');
@@ -83,12 +91,14 @@ describe('POST /api/orgs/:id/export', () => {
       auditChain: new AuditChain(db),
       adminOnly: () => true,
       platformOperator: () => false,
+      exportDirectory,
     });
     await app.ready();
   });
   afterEach(async () => {
     await app.close();
     db.close();
+    rmSync(dataDirectory, { recursive: true, force: true });
   });
 
   it("answers with one row per table of the caller's organization and records the export", async () => {
@@ -98,6 +108,20 @@ describe('POST /api/orgs/:id/export', () => {
     expect(body.rowCount).toEqual(Object.fromEntries(EXPORTED_TABLES.map((table) => [table, 1])));
     const recorded = db.prepare('SELECT organization_id AS organizationId FROM org_exports WHERE id = ?').get(body.id);
     expect(recorded).toEqual({ organizationId: alpha.orgId });
+  });
+
+  it('writes the export file it records, its checksum the digest of the file, readable by the server only', async () => {
+    const res = await app.inject({ method: 'POST', url: `/api/orgs/${alpha.orgId}/export` });
+    const body = res.json() as { id: string; sha256: string; blobPath: string };
+    expect(body.blobPath).toBe(join(exportDirectory, `${body.id}.jsonl`));
+    const content = readFileSync(body.blobPath, 'utf8');
+    expect(createHash('sha256').update(content).digest('hex')).toBe(body.sha256);
+    expect(content.split('\n').map((line) => JSON.parse(line) as unknown)).toEqual(JSON.parse(JSON.stringify(exports.rows(alpha.orgId))));
+    expect(content).not.toContain('ciphertext');
+    expect(content).not.toContain('beta');
+    expect(statSync(body.blobPath).mode & 0o777).toBe(0o600);
+    const recorded = db.prepare('SELECT blob_path AS blobPath, sha256 FROM org_exports WHERE id = ?').get(body.id);
+    expect(recorded).toEqual({ blobPath: body.blobPath, sha256: body.sha256 });
   });
 
   it("never includes another organization's rows, org-less rows or secret material", () => {

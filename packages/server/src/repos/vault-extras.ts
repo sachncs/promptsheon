@@ -1,8 +1,13 @@
 import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { VaultRepo } from './vault.js';
 
-/** Record of an organization data export: row count, checksum and where it was written. */
+/**
+ * Record of an organization data export: rows per table, the SHA-256 of the
+ * export file and the path it was written to on the server.
+ */
 export interface OrgExport {
   id: string;
   organizationId: string;
@@ -192,9 +197,10 @@ const EXPORTED_TABLES: readonly ExportedTable[] = [
  * Organisation export. A purge request is recorded by the vault routes on
  * the audit chain itself, so it is hash-linked like every other entry.
  *
- * The export covers row-by-row dumps of the organization's tables (see EXPORTED_TABLES). The
- * SHA-256 is computed over the concatenated rows so the audit chain can prove the export has not
- * been tampered with.
+ * An export is a JSON Lines file of the organization's rows (see EXPORTED_TABLES), one
+ * `{ table, row }` object per line, written under the export directory the caller names. Its
+ * SHA-256 is the digest of the file's bytes, so anyone holding the file can check it against the
+ * recorded export.
  */
 export class OrgExportService {
   constructor(
@@ -212,29 +218,45 @@ export class OrgExportService {
     );
   }
 
-  /** Counts and checksums `organizationId`'s rows (see {@link rows}). */
-  async exportAll(organizationId: string, createdBy: string): Promise<OrgExport> {
+  /**
+   * Writes `organizationId`'s rows (see {@link rows}) to a new file `<id>.jsonl` in `directory`,
+   * created if missing and readable by the server's user only, then records the export. A file
+   * whose export could not be recorded is removed, so every file left has its record.
+   *
+   * @throws when the file cannot be written or the export cannot be recorded.
+   */
+  async exportAll(organizationId: string, createdBy: string, directory: string): Promise<OrgExport> {
     const rowCount: Record<string, number> = Object.fromEntries(EXPORTED_TABLES.map(({ table }) => [table, 0]));
     const lines: string[] = [];
     for (const exported of this.rows(organizationId)) {
       rowCount[exported.table] = (rowCount[exported.table] ?? 0) + 1;
       lines.push(JSON.stringify(exported));
     }
+    const content = lines.join('\n');
     const id = randomUUID();
-    const sha = createHash('sha256').update(lines.join('\n')).digest('hex');
-    const blobPath = `.promptsheon/exports/${id}.json`;
-    return {
+    const blobPath = join(directory, `${id}.jsonl`);
+    // The file holds the organization's whole data set: only the server's user may read it.
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await writeFile(blobPath, content, { flag: 'wx', mode: 0o600 });
+    const record: OrgExport = {
       id,
       organizationId,
       createdBy,
       rowCount,
-      sha256: sha,
+      sha256: createHash('sha256').update(content).digest('hex'),
       blobPath,
       createdAt: new Date().toISOString(),
     };
+    try {
+      this.recordExport(record);
+    } catch (error) {
+      await rm(blobPath, { force: true });
+      throw new Error(`organization export ${id} could not be recorded`, { cause: error });
+    }
+    return record;
   }
 
-  recordExport(record: OrgExport): void {
+  private recordExport(record: OrgExport): void {
     this.db
       .prepare(
         `INSERT INTO org_exports (id, organization_id, created_by, row_count, sha256, blob_path, created_at)

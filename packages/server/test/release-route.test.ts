@@ -119,6 +119,33 @@ describe('POST /api/releases/:id/rollback', () => {
     ]);
   });
 
+  it('refuses a capabilityVersionId that is not the named version of the release\'s capability in its organization', async () => {
+    const CAPABILITY = '00000000-0000-4000-8000-000000000001';
+    const OWN = '00000000-0000-4000-8000-0000000000a1';
+    const OTHER_CAPABILITY = '00000000-0000-4000-8000-0000000000a2';
+    const FOREIGN = '00000000-0000-4000-8000-0000000000a3';
+    db.prepare(`INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES ('ws2', 'ws', '', 'other-org', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
+    db.prepare(`INSERT INTO projects (id, workspace_id, name, description, created_at, updated_at) VALUES ('proj2', 'ws2', 'P', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
+    db.prepare(`INSERT INTO capabilities (id, project_id, name, description, created_at, updated_at) VALUES ('cap-foreign', 'proj2', 'F', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
+    db.prepare(`INSERT INTO capability_versions (id, capability_id, version, manifest, created_at) VALUES (?, ?, 1, '{}', '2026-01-01T00:00:00Z'), (?, 'cap1', 4, '{}', '2026-01-01T00:00:00Z'), (?, 'cap-foreign', 1, '{}', '2026-01-01T00:00:00Z')`)
+      .run(OWN, CAPABILITY, OTHER_CAPABILITY, FOREIGN);
+    const create = (capabilityVersionId: string, capabilityVersion = 1) => app.inject({
+      method: 'POST',
+      url: '/api/releases',
+      payload: { capabilityId: CAPABILITY, capabilityVersion, capabilityVersionId, manifest: JSON.stringify({ id: 'm' }), environment: 'dev' },
+    });
+
+    for (const refused of [await create(FOREIGN), await create(OTHER_CAPABILITY), await create('00000000-0000-4000-8000-0000000000ff'), await create(OWN, 2)]) {
+      expect(refused.statusCode).toBe(404);
+      expect(refused.json().error.code).toBe('NOT_FOUND');
+    }
+    expect(repo.findByCapabilityIdInOrg(CAPABILITY, 'legacy')).toEqual([]);
+
+    const created = await create(OWN);
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ capabilityVersionId: OWN, capabilityVersion: 1 });
+  });
+
   it('rejects a release with a non-JSON manifest before persistence', async () => {
     const response = await app.inject({
       method: 'POST',
