@@ -61,8 +61,12 @@ export interface ExecutionTrace {
   retryAfterMs?: number;
   /**
    * Why a node review stopped the run for a person to decide on. Set with
-   * status `cancelled`: no node started after the review, and nodes still
-   * running were cancelled so they re-run when the run resumes.
+   * status `cancelled`. A review of a node this attempt ran that objects
+   * stops the whole run: no node starts after it, and nodes still running
+   * are cancelled so they re-run when the run resumes. A review that reached
+   * no verdict, or a resumed run's review of a replayed node that objects,
+   * holds back only what depends on the reviewed node: independent branches
+   * run to the end first, and the run then pauses for the first such reason.
    */
   pausedFor?: string;
 }
@@ -72,12 +76,19 @@ export interface NodeReview {
   nodeId: string;
   output: string;
   toolCalls: ToolCallRecord[];
+  /**
+   * Set when the node's tool calls were never kept, so `toolCalls` is empty
+   * whatever the node called: a resumed run replays a node an attempt with no
+   * reviewer completed (the run's reviewer was configured after that). The
+   * review judges the output alone, and the run records that it did.
+   */
+  toolCallsUnknown?: true;
 }
 
 /** Outcome of one node; `output` is empty unless the node completed. */
 export interface NodeRunResult {
   nodeId: string;
-  /** `skipped`: not run because a node it depends on did not complete. */
+  /** `skipped`: not run because a node it depends on did not complete, or is held for review. */
   status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled' | 'skipped';
   output: string;
   latencyMs: number;
@@ -139,7 +150,10 @@ const REVIEWED_MARK = 'reviewed';
  * kept sealed by the executor's `toolCallSealer`: the value is a sealed JSON
  * array, or null when the node made calls that could not be sealed (no
  * sealer, or no vault key to seal with), so a resumed review of it fails
- * rather than pass the node on calls it never saw.
+ * rather than pass the node on calls it never saw. A node that made no
+ * calls keeps an empty array, which holds nothing to seal; the key is
+ * absent only when no reviewer saw the node complete, and a resumed review
+ * of it is told its calls are unknown.
  */
 const REVIEWED_TOOL_CALLS = REVIEW_TOOL_CALLS_KEY;
 
@@ -160,9 +174,11 @@ class SavedToolCallsUnreadableError extends Error {
 
 /**
  * The value saved under {@link REVIEWED_TOOL_CALLS} for a node that made
- * `trajectory`: the calls sealed as JSON, or null when they cannot be sealed.
+ * `trajectory`: the calls sealed as JSON, null when they cannot be sealed,
+ * or an empty array when there were none.
  */
-function sealToolCalls(trajectory: readonly ToolCallRecord[], sealer: SecretSealer | undefined): string | null {
+function sealToolCalls(trajectory: readonly ToolCallRecord[], sealer: SecretSealer | undefined): string | null | [] {
+  if (trajectory.length === 0) return [];
   if (!sealer) return null;
   try {
     return sealer.seal(JSON.stringify(trajectory));
@@ -174,13 +190,15 @@ function sealToolCalls(trajectory: readonly ToolCallRecord[], sealer: SecretSeal
 
 /**
  * The tool calls a replayed node made, unsealed from its completed
- * checkpoint's metadata: none when the checkpoint saved none. Throws
- * {@link SavedToolCallsUnreadableError} when what it saved cannot be unsealed
- * or is malformed, so a review never passes a node on a trajectory it could not read.
+ * checkpoint's metadata, or undefined when its checkpoint kept none (no
+ * reviewer saw it complete). Throws {@link SavedToolCallsUnreadableError}
+ * when what it saved cannot be unsealed or is malformed, so a review never
+ * passes a node on a trajectory it could not read.
  */
-function savedToolCalls(nodeId: string, metadata: Record<string, unknown> | undefined, sealer: SecretSealer | undefined): ToolCallRecord[] {
+function savedToolCalls(nodeId: string, metadata: Record<string, unknown> | undefined, sealer: SecretSealer | undefined): ToolCallRecord[] | undefined {
   const saved = metadata?.[REVIEWED_TOOL_CALLS];
-  if (saved === undefined) return [];
+  if (saved === undefined) return undefined;
+  if (Array.isArray(saved) && saved.length === 0) return [];
   if (typeof saved !== 'string' || !sealer) throw new SavedToolCallsUnreadableError(nodeId);
   let calls: unknown;
   try {
@@ -371,11 +389,16 @@ export interface ExecuteOptions {
   maxCostUsd?: number;
   /**
    * Reviews each node this attempt runs, once it completes. A returned reason
-   * pauses the run: no further node starts and the trace carries the reason in
-   * `pausedFor`. A review that throws is recorded and lets the run continue,
-   * so an unavailable reviewer cannot stop work. It leaves no mark, so every
-   * resume reviews the node again until a review answers: deliberate, since a
-   * reviewer that was down must still get to object to a step it never saw.
+   * pauses the run: no further node starts, nodes still running are
+   * cancelled, and the trace carries the reason in `pausedFor`.
+   *
+   * A review that throws reaches no verdict, and the node counts as not
+   * checked: it is recorded (evidence and a `review_failed` alert) and holds
+   * back everything downstream of the node, as an objection would, while
+   * independent branches run on; the run then pauses with that reason.
+   * Fail closed, deliberately: an output that breaks the reviewer must not
+   * reach the nodes that act on it. The node is left unmarked, so every
+   * resume reviews it again until a review answers.
    *
    * `signal` aborts when the run stops (paused, failed, cancelled or out of
    * time); a reviewer passes it to its model call so the call ends then. A
@@ -383,15 +406,18 @@ export interface ExecuteOptions {
    * the run. Each verdict is marked in the node's completed checkpoint, and a
    * resumed run reviews every node it replays without that mark (one that
    * completed while the run was stopping, or whose review failed or was cut
-   * off) before that node's dependents start; branches that do not depend on
-   * it proceed meanwhile. Such a review takes a concurrency slot as a node
-   * does, and sees the tool calls the node made, saved sealed in its
-   * checkpoint until its verdict is marked or the run's job ends. A replayed
-   * node whose checkpoint saved none (written before tool calls were saved,
-   * or by an attempt with no reviewer) is reviewed with none. Calls that
-   * cannot be unsealed (no sealer, or the vault key that sealed them is gone)
-   * fail the review, which, as any failed review, leaves the node unmarked
-   * and lets its dependents run.
+   * off) before that node's dependents start. Such a review takes a
+   * concurrency slot as a node does. Its objection holds back only the
+   * node's downstream, never an independent branch: a node running then
+   * finishes rather than be cancelled and pay for its work twice, and the
+   * run pauses with the objection once nothing else can run.
+   *
+   * A replayed node is reviewed with the tool calls it made, saved sealed in
+   * its checkpoint until its verdict is marked or the run's job ends. Calls
+   * that cannot be unsealed (no sealer, or the vault key that sealed them is
+   * gone) fail the review. A node completed by an attempt with no reviewer
+   * kept no calls: it is reviewed on its output alone, with
+   * `toolCallsUnknown` set, and the run records the gap as `context.lost`.
    */
   reviewNode?: (review: NodeReview, signal: AbortSignal) => Promise<string | undefined>;
   /**
@@ -603,7 +629,37 @@ export class ManifestGraphExecutor {
     };
     // Metadata of each completed node's checkpoint, so its review mark is added without losing the rest.
     const completedMetadata = new Map<string, Record<string, unknown>>();
-    const reviewCompletedNode = async (node: Manifest['nodes'][number]): Promise<void> => {
+    // Nodes whose review holds back everything downstream of them, in the
+    // order the reviews answered: why, and whether it is an objection (marked
+    // once it becomes the run's pause reason) or a review that reached no
+    // verdict (never marked, so every resume reviews the node again).
+    const heldByReview = new Map<string, { reason: string; objection: boolean }>();
+    // Marks a node's verdict in its checkpoint, so a resumed run does not review it again.
+    const markReviewed = async (nodeId: string): Promise<void> => {
+      const metadata = completedMetadata.get(nodeId);
+      if (metadata === undefined || metadata[REVIEWED_MARK] === true) return;
+      // A marked node is never reviewed again, so its saved tool calls are no longer needed.
+      const { [REVIEWED_TOOL_CALLS]: _reviewedToolCalls, ...kept } = metadata;
+      const reviewed = { ...kept, [REVIEWED_MARK]: true };
+      await options.checkpoints?.save({ executionId: options.executionId, stepId: nodeId, state: 'completed', output: trace.nodeResults[nodeId]?.output ?? '', metadata: reviewed });
+      completedMetadata.set(nodeId, reviewed);
+    };
+    const announceObjection = (nodeId: string, reason: string): void => {
+      publish({
+        type: 'alert',
+        data: { kind: 'drift_detected', executionId: options.executionId, nodeId, reason },
+        timestamp: new Date().toISOString(),
+      });
+      this.recordEvidence(options, manifestHash, nodeId, 'watchdog.tripped', { kind: 'drift', reasonHash: hashTelemetry(reason) });
+    };
+    /**
+     * Reviews a completed node. `replayed`: the node completed in an earlier
+     * attempt, so stopping the nodes now running would only repeat their
+     * spend; its objection, like any review that reaches no verdict, holds
+     * back its downstream alone. An objection to a node this attempt ran
+     * pauses the whole run.
+     */
+    const reviewCompletedNode = async (node: Manifest['nodes'][number], replayed: boolean): Promise<void> => {
       const result = trace.nodeResults[node.id];
       // A stopped run starts no review; its unreviewed nodes are reviewed when it resumes.
       if (!options.reviewNode || result?.status !== 'completed' || runSignal.aborted) return;
@@ -611,35 +667,43 @@ export class ManifestGraphExecutor {
       try {
         // A node this attempt ran has its trajectory on the trace; a replayed one only in its checkpoint.
         const toolCalls = result.toolCalls ?? savedToolCalls(node.id, completedMetadata.get(node.id), this.deps.toolCallSealer);
-        reason = await options.reviewNode({ nodeId: node.id, output: result.output, toolCalls }, runSignal);
+        if (toolCalls === undefined) this.recordEvidence(options, manifestHash, node.id, 'context.lost', { kind: 'review-tool-calls' });
+        const review: NodeReview = toolCalls === undefined
+          ? { nodeId: node.id, output: result.output, toolCalls: [], toolCallsUnknown: true }
+          : { nodeId: node.id, output: result.output, toolCalls };
+        reason = await options.reviewNode(review, runSignal);
       } catch (error) {
         // A review the run's stop cut off did not fail; it runs again on resume.
         if (runSignal.aborted) return;
-        this.recordEvidence(options, manifestHash, node.id, 'error.observed', { kind: 'node-review', error: error instanceof Error ? error.name : 'unknown' });
+        // A node no review could check is not passed: what depends on it waits,
+        // as it would on an objection, or output crafted to break the reviewer would slip past it.
+        const errorName = error instanceof Error ? error.name : 'unknown';
+        this.recordEvidence(options, manifestHash, node.id, 'error.observed', { kind: 'node-review', error: errorName });
+        publish({
+          type: 'alert',
+          data: { kind: 'review_failed', executionId: options.executionId, nodeId: node.id, error: errorName },
+          timestamp: new Date().toISOString(),
+        });
+        heldByReview.set(node.id, { reason: `review of node ${node.id} reached no verdict (${errorName})`, objection: false });
         return;
       }
       // A verdict that arrives after the run stopped counts for nothing: a
       // resumed run reviews the node again rather than lose an objection.
       if (runSignal.aborted) return;
+      if (reason === undefined) {
+        await markReviewed(node.id);
+        return;
+      }
+      if (replayed) {
+        heldByReview.set(node.id, { reason, objection: true });
+        return;
+      }
       // The pause is taken in the same turn as the check above: an objection
       // is marked only once it paused the run, so one that lost the pause to
       // another node's objection while its mark was being saved is not lost.
-      const paused = reason !== undefined && pause(reason);
-      const metadata = completedMetadata.get(node.id);
-      if (metadata !== undefined && metadata[REVIEWED_MARK] !== true) {
-        // A marked node is never reviewed again, so its saved tool calls are no longer needed.
-        const { [REVIEWED_TOOL_CALLS]: _reviewedToolCalls, ...kept } = metadata;
-        const reviewed = { ...kept, [REVIEWED_MARK]: true };
-        await options.checkpoints?.save({ executionId: options.executionId, stepId: node.id, state: 'completed', output: result.output, metadata: reviewed });
-        completedMetadata.set(node.id, reviewed);
-      }
-      if (!paused) return;
-      this.deps.hub.broadcast({
-        type: 'alert',
-        data: { kind: 'drift_detected', executionId: options.executionId, nodeId: node.id, reason },
-        timestamp: new Date().toISOString(),
-      }, options.organizationId);
-      this.recordEvidence(options, manifestHash, node.id, 'watchdog.tripped', { kind: 'drift', reasonHash: hashTelemetry(reason) });
+      if (!pause(reason)) return;
+      await markReviewed(node.id);
+      announceObjection(node.id, reason);
     };
     const assertWithinBudget = (): void => {
       if (Date.now() - executionStartedAtMs >= manifest.runtime.totalTimeoutMs) expireBudget();
@@ -1068,7 +1132,7 @@ export class ManifestGraphExecutor {
           totalTokens, latencyMs, costUsd: cost,
           ...(taint.tainted ? { tainted: true } : {}),
           // Saved, sealed, only for a review to read: a run nobody reviews keeps no tool arguments here.
-          ...(options.reviewNode && trajectory.length > 0 ? { [REVIEWED_TOOL_CALLS]: sealToolCalls(trajectory, this.deps.toolCallSealer) } : {}),
+          ...(options.reviewNode ? { [REVIEWED_TOOL_CALLS]: sealToolCalls(trajectory, this.deps.toolCallSealer) } : {}),
         };
         await options.checkpoints?.save({
           executionId: options.executionId,
@@ -1189,6 +1253,21 @@ export class ManifestGraphExecutor {
         grew = true;
       }
     }
+    // Once nothing else can run, a node a review held back pauses the run for
+    // a person, unless the run already stopped for another reason. Only the
+    // objection that becomes the pause reason is marked; any other held node
+    // is reviewed again on resume, so no objection is lost.
+    const pauseForHeldReview = async (): Promise<void> => {
+      const first = heldByReview.entries().next();
+      if (first.done || trace.pausedFor !== undefined || (runSignal.aborted && trace.status !== 'completed')) return;
+      const [nodeId, hold] = first.value;
+      trace.pausedFor = hold.reason;
+      trace.status = 'cancelled';
+      trace.error = `paused: ${hold.reason}`;
+      if (!hold.objection) return;
+      await markReviewed(nodeId);
+      announceObjection(nodeId, hold.reason);
+    };
     const notCompleted = new Set<string>();
     const running = new Map<string, Promise<void>>();
     const concurrency = Math.max(1, manifest.runtime.concurrencyLimit);
@@ -1203,7 +1282,13 @@ export class ManifestGraphExecutor {
           pending.delete(node.id);
           notCompleted.add(node.id);
           changed = true;
-          const error = `skipped: upstream node ${blocker} did not complete`;
+          // A replayed node held below a review (reviewed, or still awaiting its
+          // own review) keeps its completed result and checkpoint: it is not
+          // run again, only kept from releasing its dependents.
+          if (heldReplay.has(node.id) || awaitingReview.has(node.id)) continue;
+          const error = heldByReview.has(blocker) || heldReplay.has(blocker) || awaitingReview.has(blocker)
+            ? `skipped: upstream node ${blocker} is held for review`
+            : `skipped: upstream node ${blocker} did not complete`;
           trace.nodeResults[node.id] = { nodeId: node.id, status: 'skipped', output: '', latencyMs: 0, costUsd: 0, totalTokens: 0, error };
           publish({
             type: 'status',
@@ -1232,16 +1317,16 @@ export class ManifestGraphExecutor {
           for (const node of pending.values()) {
             if (running.size >= concurrency) break;
             if (running.has(node.id) || !upstreamOf.get(node.id)?.every((from) => completed.has(from))) continue;
-            const settled = awaitingReview.has(node.id) ? reviewCompletedNode(node)
+            const settled = awaitingReview.has(node.id) ? reviewCompletedNode(node, true)
               : heldReplay.has(node.id) ? Promise.resolve()
-              : runNode(node).then(() => reviewCompletedNode(node));
+              : runNode(node).then(() => reviewCompletedNode(node, false));
             running.set(node.id, settled.then(
               () => undefined,
               (error: unknown) => { thrown ??= { error }; },
             ).finally(() => {
               running.delete(node.id);
               pending.delete(node.id);
-              if (trace.nodeResults[node.id]?.status === 'completed') completed.add(node.id);
+              if (trace.nodeResults[node.id]?.status === 'completed' && !heldByReview.has(node.id)) completed.add(node.id);
               else notCompleted.add(node.id);
             }));
           }
@@ -1256,6 +1341,7 @@ export class ManifestGraphExecutor {
         await Promise.race(running.values());
         if (thrown) throw thrown.error;
       }
+      await pauseForHeldReview();
     } catch (error) {
       trace.status = 'failed';
       trace.error ??= error instanceof Error ? error.message : String(error);

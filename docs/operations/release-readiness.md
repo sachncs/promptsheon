@@ -131,7 +131,10 @@ Product gaps:
   drift review after it fails; a review in flight is aborted with the run
   and booked as an estimate, and a node left unreviewed is reviewed on resume,
   with the tool calls it made, sealed at rest by the vault and erased at the
-  verdict or when the run ends, before anything downstream of it runs (`executor-scheduling.test.ts`,
+  verdict or when the run ends, before anything downstream of it runs. A
+  review that reaches no verdict holds the node's downstream and pauses the
+  run for a person; a resumed review holds only the reviewed node's
+  downstream and never cancels or re-runs an independent node (`executor-scheduling.test.ts`,
   `intent-drift-review.test.ts`).
 - A cancel made on another server stops an evaluation run, self-evolve cycle,
   red-team campaign or goal evolution within about 1 s: each reads its

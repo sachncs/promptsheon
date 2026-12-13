@@ -108,6 +108,13 @@ describe('reviewPrompt', () => {
     expect(prompt).not.toContain('"t20"');
     expect(prompt).not.toContain('x'.repeat(600));
   });
+
+  it('tells the reviewer a step\'s tool calls were not kept, rather than show an empty list as a step that called none', () => {
+    const unknown = reviewPrompt(INTENT, { nodeId: 'n', output: 'ok', toolCalls: [], toolCallsUnknown: true });
+    expect(unknown).toContain('<tool-calls>\n[not recorded: this step may have called tools, but its calls were not kept; judge the output alone]\n</tool-calls>');
+    expect(unknown).not.toContain('<tool-calls>\n[]');
+    expect(reviewPrompt(INTENT, { nodeId: 'n', output: 'ok', toolCalls: [] })).toContain('<tool-calls>\n[]\n</tool-calls>');
+  });
 });
 
 describe('driftReviewOf', () => {

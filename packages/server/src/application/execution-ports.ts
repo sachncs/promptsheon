@@ -191,7 +191,8 @@ export type CheckpointState = 'started' | 'completed' | 'failed';
  * Metadata key of a completed node checkpoint that keeps the node's tool
  * calls, sealed, until its review verdict is marked. The calls' arguments
  * and results may carry personal data or secrets, so the value is never
- * plain text, and it is erased once the run ends for good.
+ * plain text (a node that made no calls keeps an empty array, which holds
+ * none), and it is erased once the run ends for good.
  */
 export const REVIEW_TOOL_CALLS_KEY = 'toolCalls';
 

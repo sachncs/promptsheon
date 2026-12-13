@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- A replayed node completed before the run had a reviewer is reviewed on its
+  output alone: the review is told its tool calls were not kept, and the run
+  records `context.lost` (`review-tool-calls`). A reviewed node that made no
+  tool calls keeps an empty list, so a resumed review can tell "made no
+  calls" from "calls not kept".
 - A gateway call that names its own `baseUrl` without its own `apiKey` is
   refused with "a caller-supplied baseUrl needs a caller-supplied apiKey"
   instead of "Anthropic API key missing", and the playground answers 422
@@ -253,6 +258,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A node whose drift review reaches no verdict (the reviewer fails, its saved
+  tool calls cannot be unsealed, or the vault key is gone) holds back
+  everything downstream of it, on the first run and on resume, instead of
+  letting dependents run unchecked. Independent branches finish, then the run
+  pauses with "review of node X reached no verdict", sends a `review_failed`
+  alert, and reviews the node again on every resume.
+- An objection from a resumed run's review of a replayed node no longer
+  cancels independent nodes in flight, which then re-ran and paid twice. It
+  holds only the reviewed node's downstream.
 - An agent model on the custom provider no longer sends the server's vendor
   settings from the environment to the custom host. The Anthropic and OpenAI
   SDKs add `ANTHROPIC_CUSTOM_HEADERS` / `OPENAI_CUSTOM_HEADERS` headers and

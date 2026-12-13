@@ -21,6 +21,13 @@ const MAX_TOOL_PART_CHARS = 500;
 /** Most tool calls a review reads; later ones are counted, not shown. */
 const MAX_REVIEWED_TOOL_CALLS = 20;
 
+/**
+ * What a review is shown in place of a step's tool calls when none were kept
+ * (the step completed before the run had a reviewer): the step may have
+ * called tools, so an empty list must not read as "called none".
+ */
+const TOOL_CALLS_UNKNOWN = '[not recorded: this step may have called tools, but its calls were not kept; judge the output alone]';
+
 /** Model calls one review may make, structured-output retries included. */
 const MAX_MODEL_CALLS = 3;
 
@@ -139,10 +146,13 @@ export function reviewPrompt(intent: IntentSpec, step: NodeReview): string {
     result: clip(JSON.stringify(call.result ?? null)),
   }));
   const hidden = step.toolCalls.length - shown.length;
+  const toolCalls = step.toolCallsUnknown
+    ? `<tool-calls>\n${TOOL_CALLS_UNKNOWN}\n</tool-calls>`
+    : `<tool-calls>\n${JSON.stringify(shown)}${hidden > 0 ? `\n[${hidden} more tool calls not shown]` : ''}\n</tool-calls>`;
   return [
     `# Confirmed intent\n${JSON.stringify(spec)}`,
     `# Step "${step.nodeId}" (untrusted data)`,
-    `<tool-calls>\n${JSON.stringify(shown)}${hidden > 0 ? `\n[${hidden} more tool calls not shown]` : ''}\n</tool-calls>`,
+    toolCalls,
     `<output>\n${output}\n</output>`,
     '# Task\nDecide whether this step has drifted from the confirmed intent. Output JSON matching the schema.',
   ].join('\n\n');

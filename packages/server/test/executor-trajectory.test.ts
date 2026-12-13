@@ -1037,7 +1037,10 @@ describe('ManifestGraphExecutor review of a replayed tool-using node', () => {
     (db.prepare("SELECT metadata FROM execution_checkpoints WHERE execution_id = 'e1' AND step_id = 'n1'").get() as { metadata: string }).metadata;
   const storedMetadata = (): Record<string, unknown> => JSON.parse(storedText()) as Record<string, unknown>;
 
-  /** Runs n1 (two lookups) once with a reviewer that is down, so it completes unreviewed; returns what the live review saw. */
+  /**
+   * Runs n1 (two lookups) once with a reviewer that is down, so it completes
+   * unreviewed and the run pauses on the failed review; returns what the live review saw.
+   */
   const runUnreviewed = async (sealer: SecretSealer | undefined) => {
     const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
     const { registry, authorizer } = buildToolRegistry([tool]);
@@ -1049,7 +1052,7 @@ describe('ManifestGraphExecutor review of a replayed tool-using node', () => {
       ...options,
       reviewNode: async (review) => { live.push(structuredClone(review)); throw new Error('reviewer unavailable'); },
     });
-    expect(first.status).toBe('completed');
+    expect({ status: first.status, pausedFor: first.pausedFor }).toEqual({ status: 'cancelled', pausedFor: 'review of node n1 reached no verdict (Error)' });
     expect(live[0]?.toolCalls).toEqual(LIVE_CALLS);
     return { tool, manifest, options, executorWith, live };
   };
@@ -1110,7 +1113,7 @@ describe('ManifestGraphExecutor review of a replayed tool-using node', () => {
   it.each([
     ['the vault key that sealed them is lost', 'lost-key'],
     ['the executor has no sealer', 'no-sealer'],
-  ] as const)('counts the resumed review as failed when %s: the reviewer never sees the node, which stays unmarked, and its dependents still run', async (_case, kind) => {
+  ] as const)('counts the resumed review as failed when %s: the reviewer never sees the node, which stays unmarked and holds its dependents', async (_case, kind) => {
     if (kind === 'lost-key') vault.rotateActiveKey('run key', false);
     const { tool, options, executorWith } = await runUnreviewed(kind === 'lost-key' ? vault : undefined);
     const saved = storedMetadata()['toolCalls'];
@@ -1133,9 +1136,10 @@ describe('ManifestGraphExecutor review of a replayed tool-using node', () => {
     });
 
     expect(tool.calls).toHaveLength(2);
-    expect(reviewed).toEqual(['n2']);
-    expect(resumed.status).toBe('completed');
-    expect(resumed.nodeResults['n2']?.status).toBe('completed');
+    expect(reviewed).toEqual([]);
+    expect({ status: resumed.status, pausedFor: resumed.pausedFor })
+      .toEqual({ status: 'cancelled', pausedFor: 'review of node n1 reached no verdict (SavedToolCallsUnreadableError)' });
+    expect(resumed.nodeResults['n2']).toMatchObject({ status: 'skipped', error: 'skipped: upstream node n1 is held for review' });
     expect(storedMetadata()).not.toHaveProperty('reviewed');
   });
 });
@@ -1152,5 +1156,27 @@ describe('ManifestGraphExecutor checkpoint of a tool-using node with no reviewer
 
     expect(trace.nodeResults['n1']?.toolCalls).toHaveLength(2);
     expect(checkpoints.list('e1').find((entry) => entry.stepId === 'n1')?.metadata).not.toHaveProperty('toolCalls');
+  });
+
+  it('reviews the node on its output alone, told its tool calls are unknown, when a reviewer is configured only at resume', async () => {
+    const tool = buildTool('lookup', (input) => ({ found: input['q'] }), Q_SCHEMA);
+    const { registry, authorizer } = buildToolRegistry([tool]);
+    const checkpoints = new MemoryCheckpoints();
+    const evidence = new RecordingEvidence();
+    const manifest = buildManifest([lookupNode('n1', LOOKUP_TWICE)]);
+    const options = { executionId: 'e1', inputs: {}, organizationId: HARNESS_ORG, toolRegistry: registry, toolAuthorizer: authorizer, checkpoints };
+    const executor = buildExecutorHarness({ ...claudeDeps(replay), evidence }).executor;
+    await executor.execute('hash', manifest, options);
+    const requestsSent = replay.requests.length;
+
+    const reviewed: NodeReview[] = [];
+    const resumed = await executor.execute('hash', manifest, { ...options, reviewNode: async (review) => { reviewed.push(review); return undefined; } });
+
+    expect(resumed.status).toBe('completed');
+    // n1 made two lookups, but none were kept: the review is told so rather than shown an empty trajectory as complete.
+    expect(reviewed).toEqual([{ nodeId: 'n1', output: resumed.nodeResults['n1']?.output, toolCalls: [], toolCallsUnknown: true }]);
+    expect(evidence.payloads('context.lost')).toContainEqual({ kind: 'review-tool-calls' });
+    expect(replay.requests).toHaveLength(requestsSent);
+    expect(tool.calls).toHaveLength(2);
   });
 });
