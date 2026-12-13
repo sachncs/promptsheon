@@ -135,11 +135,12 @@ export class RetentionSweeper {
   }
 
   /**
-   * Sweeps one organization (or every one) on a person's request; the caller
-   * accounts for who asked. Records no decision.
+   * Sweeps one organization (or every one) on a person's request. The audit
+   * entry names `requestedBy`, the person who asked, so a deletion someone
+   * started is never filed as the platform's own. Records no decision.
    */
-  sweepOnce(orgId?: string, retentionClass?: string): SweepResult[] {
-    return this.sweep(orgId, retentionClass, false);
+  sweepOnce(orgId?: string, retentionClass?: string, requestedBy = 'system'): SweepResult[] {
+    return this.sweep(orgId, retentionClass, false, requestedBy);
   }
 
   /**
@@ -147,10 +148,10 @@ export class RetentionSweeper {
    * deletions recorded as a settled platform decision when it has any.
    */
   sweepScheduled(): SweepResult[] {
-    return this.sweep(undefined, undefined, true);
+    return this.sweep(undefined, undefined, true, 'system');
   }
 
-  private sweep(orgId: string | undefined, retentionClass: string | undefined, recordDecisions: boolean): SweepResult[] {
+  private sweep(orgId: string | undefined, retentionClass: string | undefined, recordDecisions: boolean, actorId: string): SweepResult[] {
     const out: SweepResult[] = [];
     const organizations = orgId ? [orgId] : this.organizationIds();
     this.db.transaction(() => {
@@ -234,7 +235,7 @@ export class RetentionSweeper {
       // The deletions and their audit entry commit together, so a refused entry deleted nothing.
       if (out.length > 0) {
         this.appendAudit.append({
-          userId: 'system',
+          userId: actorId,
           action: 'org.retention.swept',
           resource: 'platform',
           details: JSON.stringify({ organizationId: orgId ?? null, swept: out }),

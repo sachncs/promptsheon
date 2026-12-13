@@ -279,6 +279,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A manual retention sweep's audit entry named the user `api` instead of the
+  admin who ran it. Scheduled sweeps still record `system`.
 - A partial update overwrote the fields it left out with their defaults:
   renaming a project or capability cleared its description, renaming a
   workspace cleared its organization label, and renaming an alert rule

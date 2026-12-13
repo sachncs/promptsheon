@@ -83,7 +83,7 @@ export function registerRetentionRoutes(app: FastifyInstance, deps: RetentionRou
     }
     const parsedQuery = parseQuery(reply, SweepQuerySchema, request.query);
     if (!parsedQuery.ok) return;
-    const results = deps.sweeper.sweepOnce(id, parsedQuery.data.retentionClass);
+    const results = deps.sweeper.sweepOnce(id, parsedQuery.data.retentionClass, request.userId ?? 'system');
     return reply.send({ swept: results });
   });
 }

@@ -171,7 +171,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/orgs/:id/retention",
         "POST /api/orgs/:id/retention/sweep"
       ]
     },

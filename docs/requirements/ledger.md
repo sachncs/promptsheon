@@ -12,10 +12,10 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (45 fully evidenced, 21 with known gaps)
-- Endpoints exercised: 321 of 360
+- Endpoints exercised: 322 of 360
 - Pages with a journey: 66 of 83
-- Known gaps: 56
-- Test files: 359; journey files: 32; eval reports cited: 8
+- Known gaps: 55
+- Test files: 360; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -34,7 +34,7 @@ and must exist.
 | [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 4/4 | 2 | 0 | 0 | 1 |
 | [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 7/9 | 4 | 5 | 0 | 2 |
-| [REQ-RETENTION](#req-retention) | partial | 1/3 | 3 | 2 | 0 | 2 |
+| [REQ-RETENTION](#req-retention) | partial | 2/3 | 4 | 2 | 0 | 1 |
 | [REQ-SIGNING](#req-signing) | evidenced | 5/5 | 3 | 2 | 0 | 0 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 7 | 7 | 0 | 0 |
 | [REQ-EVIDENCE](#req-evidence) | evidenced | 5/5 | 3 | 4 | 0 | 0 |
@@ -290,13 +290,12 @@ Each organization sets data-retention periods, and a sweeper deletes data past t
 
 Status: **partial**
 
-- `api:retention` in `packages/server/src/routes/retention.ts`: 1 tests, 0 journeys
-  - no evidence: `GET /api/orgs/:id/retention`
+- `api:retention` in `packages/server/src/routes/retention.ts`: 2 tests, 0 journeys
   - no evidence: `POST /api/orgs/:id/retention/sweep`
 - `page:/app/settings/retention` in `frontend/src/app/app/settings/retention/page.tsx`: 0 tests, 2 journeys
-- `module:server/scheduler/retention-sweeper` in `packages/server/src/scheduler/retention-sweeper.ts`: 3 tests, 0 journeys
+- `module:server/scheduler/retention-sweeper` in `packages/server/src/scheduler/retention-sweeper.ts`: 4 tests, 0 journeys
 
-Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/retention-sweeper.test.ts`
+Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/retention-routes.test.ts`, `packages/server/test/retention-sweeper.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 

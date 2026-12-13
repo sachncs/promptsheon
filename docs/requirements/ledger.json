@@ -6,11 +6,11 @@
     "partial": 21,
     "surfaces": 179,
     "endpoints": 360,
-    "endpointsEvidenced": 321,
+    "endpointsEvidenced": 322,
     "pages": 83,
     "pagesEvidenced": 66,
-    "gaps": 56,
-    "testFiles": 359,
+    "gaps": 55,
+    "testFiles": 360,
     "journeyFiles": 32,
     "evalReports": 8
   },
@@ -1351,14 +1351,13 @@
       "counts": {
         "surfaces": 3,
         "endpoints": 3,
-        "endpointsEvidenced": 1,
-        "tests": 3,
+        "endpointsEvidenced": 2,
+        "tests": 4,
         "journeys": 2,
         "evals": 0,
-        "gaps": 2
+        "gaps": 1
       },
       "gaps": [
-        "GET /api/orgs/:id/retention",
         "POST /api/orgs/:id/retention/sweep"
       ],
       "surfaces": [
@@ -1369,7 +1368,7 @@
           "endpoints": [
             {
               "endpoint": "GET /api/orgs/:id/retention",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "PUT /api/orgs/:id/retention",
@@ -1381,11 +1380,11 @@
             }
           ],
           "gaps": [
-            "GET /api/orgs/:id/retention",
             "POST /api/orgs/:id/retention/sweep"
           ],
           "tests": [
-            "packages/server/test/audit-gaps-atomic.test.ts"
+            "packages/server/test/audit-gaps-atomic.test.ts",
+            "packages/server/test/retention-routes.test.ts"
           ],
           "journeys": []
         },
@@ -1408,6 +1407,7 @@
           "tests": [
             "packages/server/test/audit-gaps-atomic.test.ts",
             "packages/server/test/eval-run-resume.test.ts",
+            "packages/server/test/retention-routes.test.ts",
             "packages/server/test/retention-sweeper.test.ts"
           ],
           "journeys": []
@@ -1416,6 +1416,7 @@
       "tests": [
         "packages/server/test/audit-gaps-atomic.test.ts",
         "packages/server/test/eval-run-resume.test.ts",
+        "packages/server/test/retention-routes.test.ts",
         "packages/server/test/retention-sweeper.test.ts"
       ],
       "journeys": [
