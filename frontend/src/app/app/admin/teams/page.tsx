@@ -76,10 +76,10 @@ export default function TeamsPage() {
     <div className="space-y-6">
       <div>
         <Link
-          href="/app/admin/users"
+          href="/app/users"
           className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-default"
         >
-          <ArrowLeft className="h-3 w-3" /> Admin
+          <ArrowLeft className="h-3 w-3" /> Users
         </Link>
       </div>
 
