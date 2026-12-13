@@ -1,11 +1,12 @@
 'use client';
 
 import { useParams } from 'next/navigation';
+import { useState } from 'react';
 import Link from 'next/link';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, AlertCircle, Beaker, Clock, Cpu, Coins, GitBranch, Radio, type LucideIcon } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
-import { traceApi, traceScoreApi, type EvidenceRecord, type TraceScore, type TraceSpan } from '@/lib/api';
+import { TRACE_SCORE_PAGE_SIZE, traceApi, traceScoreApi, type EvidenceRecord, type TraceScore, type TraceSpan } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { HashChip } from '@/components/brand/hash-chip';
@@ -19,6 +20,7 @@ export default function TraceDetailPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id ?? '';
   const qc = useQueryClient();
+  const [scorePage, setScorePage] = useState(1);
 
   const trace = useQuery({
     queryKey: ['trace', id],
@@ -26,9 +28,10 @@ export default function TraceDetailPage() {
     enabled: Boolean(session && id),
   });
   const scores = useQuery({
-    queryKey: ['trace-scores', id],
-    queryFn: () => traceScoreApi.list(id),
+    queryKey: ['trace-scores', id, scorePage],
+    queryFn: () => traceScoreApi.list(id, scorePage),
     enabled: Boolean(session && id),
+    placeholderData: keepPreviousData,
   });
   const evidence = useQuery({
     queryKey: ['trace-evidence', id],
@@ -150,7 +153,7 @@ export default function TraceDetailPage() {
         <SurfaceHeader
           className="px-5 pt-5"
           title="Eval scores"
-          description={`${scores.data?.items.length ?? 0} score(s) from built-in + registered evaluators.`}
+          description={`${scores.data?.total ?? 0} score(s) from built-in + registered evaluators.`}
           actions={
             <Button
               size="sm"
@@ -171,7 +174,28 @@ export default function TraceDetailPage() {
               <ScoreRow key={s.id} score={s} />
             ))}
           </ul>
-        ) : (
+        ) : null}
+        {scores.data && scores.data.total > TRACE_SCORE_PAGE_SIZE ? (
+          <nav aria-label="Score pages" className="flex items-center justify-between border-t border-border-subtle px-5 py-3 text-sm text-text-muted">
+            <span>
+              Page {scorePage} of {Math.ceil(scores.data.total / TRACE_SCORE_PAGE_SIZE)}
+            </span>
+            <span className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setScorePage((p) => p - 1)} disabled={scorePage === 1}>
+                Previous
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setScorePage((p) => p + 1)}
+                disabled={scorePage * TRACE_SCORE_PAGE_SIZE >= scores.data.total}
+              >
+                Next
+              </Button>
+            </span>
+          </nav>
+        ) : null}
+        {scores.isError || (scores.data && scores.data.items.length > 0) ? null : (
           <EmptyState
             className="m-5 border-0 bg-transparent shadow-none p-12"
             icon={Beaker}

@@ -4138,9 +4138,13 @@ export const teamApi = {
   },
 };
 
+/** Scores shown per page of a trace; the server allows up to 200. */
+export const TRACE_SCORE_PAGE_SIZE = 50;
+
 export const traceScoreApi = {
-  list: async (traceRunId: string): Promise<{ run: TraceRunSummary; items: TraceScore[]; total: number }> => {
-    const r = await client.get<unknown>(`/traces/${traceRunId}/scores`);
+  /** One page of a run's scores, oldest first; `total` counts every score of the run. */
+  list: async (traceRunId: string, page = 1, pageSize = TRACE_SCORE_PAGE_SIZE): Promise<{ run: TraceRunSummary; items: TraceScore[]; total: number }> => {
+    const r = await client.get<unknown>(`/traces/${traceRunId}/scores`, { params: { page, pageSize } });
     const parsed = TraceScoreListSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid trace score data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;

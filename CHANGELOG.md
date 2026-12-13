@@ -279,6 +279,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- `GET /api/traces/:id/scores` validated `page` and `pageSize` but returned
+  every score of the run. It now returns that page, oldest first, with `total`
+  the run's full score count (the first 50 without parameters), and the trace
+  page pages through them.
 - The trace page dropped every span more than one level below a root; nested
   spans now show at any depth.
 - Cancelling an execution job did not record who cancelled it. The job now

@@ -50,8 +50,14 @@ interface TraceStore {
   promptRiskByOrg(organizationId: string, days?: number, limit?: number): TracePromptRisk[];
 }
 
+/** Page number (1-based) and page size for listing a run's scores. */
+export interface TraceScorePageOptions {
+  page: number;
+  pageSize: number;
+}
+
 interface TraceScoreStore {
-  listByRun(traceRunId: string): TraceScore[];
+  pageByRun(traceRunId: string, options: TraceScorePageOptions): { items: TraceScore[]; total: number };
   summaryByOrg(organizationId: string, options: TraceScoreSummaryOptions): {
     totals: number;
     perEvaluator: Array<{ evaluator: string; count: number }>;
@@ -75,7 +81,7 @@ export interface TraceDetail {
   spans: TraceSpan[];
 }
 
-/** A trace run with the scores recorded against it and their count. */
+/** A trace run with one page of the scores recorded against it and the run's total score count. */
 export interface TraceScores {
   run: TraceRun;
   items: TraceScore[];
@@ -108,11 +114,10 @@ export class TraceService {
     return { run, spans: this.deps.traces.findSpansByRun(traceRunId) };
   }
 
-  scores(organizationId: string, traceRunId: string): TraceScores | null {
+  scores(organizationId: string, traceRunId: string, options: TraceScorePageOptions): TraceScores | null {
     const run = this.deps.traces.findByIdInOrg(traceRunId, organizationId);
     if (!run) return null;
-    const items = this.deps.scores.listByRun(traceRunId);
-    return { run, items, total: items.length };
+    return { run, ...this.deps.scores.pageByRun(traceRunId, options) };
   }
 
   async autoEval(

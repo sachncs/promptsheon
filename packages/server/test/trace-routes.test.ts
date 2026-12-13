@@ -26,7 +26,7 @@ function makeService(): TraceService {
         risk: 'high',
       }]),
     },
-    scores: { listByRun: vi.fn(() => []), summaryByOrg: vi.fn(() => ({ totals: 0, perEvaluator: [] })) },
+    scores: { pageByRun: vi.fn(() => ({ items: [], total: 0 })), summaryByOrg: vi.fn(() => ({ totals: 0, perEvaluator: [] })) },
     evaluator: { run: vi.fn(async () => 0) },
   };
   return new TraceService(deps);

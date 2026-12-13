@@ -23,7 +23,8 @@ const SummaryQuerySchema = z.object({
 const TraceParamsSchema = z.object({ id: z.string().uuid() });
 
 /**
- * GET  /api/traces/:id/scores — list eval results for a trace_run.
+ * GET  /api/traces/:id/scores — one page (`page`, `pageSize`) of eval
+ *   results for a trace_run, oldest first, with the run's total count.
  * POST /api/traces/:id/score — record one eval result manually.
  * POST /api/traces/:id/auto-eval — run every registered evaluator
  *   against the trace (used after every /api/executions).
@@ -47,7 +48,7 @@ export function registerTraceScoreRoutes(
     }
     const parsed = parseQuery(reply, ListScoresQuerySchema, request.query);
     if (!parsed.ok) return;
-    const scores = deps.service.scores(orgId, id);
+    const scores = deps.service.scores(orgId, id, parsed.data);
     if (!scores) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'trace_run not found' } });
     return reply.send(scores);
   });

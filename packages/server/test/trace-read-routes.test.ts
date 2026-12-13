@@ -196,6 +196,25 @@ describe('trace read routes', () => {
       ]);
     });
 
+    it('pages the scores in order and reports the run\'s total, not the page\'s length', async () => {
+      const finished = run(OURS);
+      for (const name of ['first', 'second', 'third']) {
+        scores.record({ traceRunId: finished.id, evaluator: 'latency-budget', name, value: 1 });
+      }
+
+      const names = async (query: string) => {
+        const response = await get(`/api/traces/${finished.id}/scores?${query}`);
+        expect(response.statusCode, query).toBe(200);
+        const body = response.json<{ items: Array<{ name: string }>; total: number }>();
+        expect(body.total, query).toBe(3);
+        return body.items.map((score) => score.name);
+      };
+
+      expect(await names('page=1&pageSize=2')).toEqual(['first', 'second']);
+      expect(await names('page=2&pageSize=2')).toEqual(['third']);
+      expect(await names('page=3&pageSize=2')).toEqual([]);
+    });
+
     it('answers 404 for another organization\'s run without listing its scores', async () => {
       const foreign = run(THEIRS);
       scores.record({ traceRunId: foreign.id, evaluator: 'secret-judge', name: 'quality', value: 0.2 });

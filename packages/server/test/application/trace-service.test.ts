@@ -32,7 +32,7 @@ function dependencies(): TraceServiceDependencies {
       promptRiskByOrg: vi.fn(() => []),
     },
     scores: {
-      listByRun: vi.fn(() => []),
+      pageByRun: vi.fn(() => ({ items: [], total: 0 })),
       summaryByOrg: vi.fn(() => ({ totals: 0, perEvaluator: [] })),
     },
     evaluator: { run: vi.fn(async () => 3) },

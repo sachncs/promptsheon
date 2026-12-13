@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
+import type { Paginated } from './base.js';
 
 /** A named score recorded against a trace, by an evaluator, with optional label and rationale. */
 export interface TraceScore {
@@ -88,6 +89,25 @@ export class TraceScoreRepo {
       .prepare('SELECT * FROM trace_scores WHERE trace_run_id = ? ORDER BY created_at ASC')
       .all(traceRunId) as TraceScoreRow[];
     return rows.map(rowToScore);
+  }
+
+  /**
+   * One page of a run's scores, oldest first, with the run's total score
+   * count. Ties on `created_at` break on insertion order so a page boundary never
+   * repeats or skips a score.
+   */
+  pageByRun(traceRunId: string, opts: { page: number; pageSize: number }): Paginated<TraceScore> {
+    const total = (
+      this.db
+        .prepare('SELECT COUNT(*) AS count FROM trace_scores WHERE trace_run_id = ?')
+        .get(traceRunId) as { count: number }
+    ).count;
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM trace_scores WHERE trace_run_id = ? ORDER BY created_at ASC, rowid ASC LIMIT ? OFFSET ?',
+      )
+      .all(traceRunId, opts.pageSize, (opts.page - 1) * opts.pageSize) as TraceScoreRow[];
+    return { items: rows.map(rowToScore), total };
   }
 
   /**
