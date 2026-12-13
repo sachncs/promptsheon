@@ -141,7 +141,7 @@ export default function TraceDetailPage() {
         <SurfaceHeader className="px-5 pt-5" title="Span tree" description={`${roots.length} root span(s).`} />
         <ul className="px-5 pb-5">
           {roots.map((s) => (
-            <SpanNode key={s.id} span={s} nestedSpans={childrenByParent.get(s.id) ?? []} depth={0} />
+            <SpanNode key={s.id} span={s} childrenByParent={childrenByParent} depth={0} />
           ))}
         </ul>
       </Surface>
@@ -241,13 +241,15 @@ function ScoreRow({ score }: { score: TraceScore }) {
 
 function SpanNode({
   span,
-  nestedSpans,
+  childrenByParent,
   depth,
 }: {
   span: TraceSpan;
-  nestedSpans: TraceSpan[];
+  /** Every span of the run keyed by its parent, so spans at any depth are shown. */
+  childrenByParent: ReadonlyMap<string | null, TraceSpan[]>;
   depth: number;
 }) {
+  const nestedSpans = childrenByParent.get(span.id) ?? [];
   const startMs = Date.parse(span.startTime);
   const ms = span.endTime
     ? Math.max(0, Date.parse(span.endTime) - startMs)
@@ -306,7 +308,7 @@ function SpanNode({
       {nestedSpans.length > 0 && (
         <ul>
           {nestedSpans.map((c) => (
-            <SpanNode key={c.id} span={c} nestedSpans={[]} depth={depth + 1} />
+            <SpanNode key={c.id} span={c} childrenByParent={childrenByParent} depth={depth + 1} />
           ))}
         </ul>
       )}

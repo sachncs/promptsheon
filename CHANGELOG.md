@@ -279,6 +279,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The trace page dropped every span more than one level below a root; nested
+  spans now show at any depth.
 - Cancelling an execution job did not record who cancelled it. The job now
   keeps the cancelling member, and `execution.cancelled` is audited in the same
   transaction; cancelling a job that already ended changes nothing.
