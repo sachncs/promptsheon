@@ -11,6 +11,7 @@ import { MergeRequestRepo } from './mr.js';
 import { SigningKeyRepo } from './signing-key.js';
 import { EvalSuiteRepo, HumanReviewRepo } from './eval-suite.js';
 import { VaultRepo, LocalKms } from './vault.js';
+import type { VaultMasterKey } from '../security/vault-master-key.js';
 import { OrgExportService, CostRollupRepo } from './vault-extras.js';
 import { CostBudgetRepo } from './budget.js';
 import { TraceRepo } from './trace.js';
@@ -141,10 +142,12 @@ export interface Repos {
  * Replaces the 41 manual `new XRepo(db)` calls that used to
  * live in the composition root. Adding a new repo means
  * adding one line here plus a key in the `Repos` interface —
- * no edits to `src/index.ts`.
+ * no edits to `src/index.ts`. `vaultMasterKey` wraps the vault's data
+ * keys; the server passes the configured one, and only tests omit it.
  */
-export function buildRepos(db: Database.Database): Repos {
-  const vault = new VaultRepo(db, new LocalKms(db));
+export function buildRepos(db: Database.Database, vaultMasterKey?: VaultMasterKey, previousVaultMasterKeys: readonly VaultMasterKey[] = []): Repos {
+  // The master key wraps every vault data key; without one the KMS uses the development key.
+  const vault = new VaultRepo(db, new LocalKms(db, vaultMasterKey, previousVaultMasterKeys));
   return {
     workspace: new WorkspaceRepo(db),
     intent: new IntentRepo(db),

@@ -22,6 +22,7 @@ const PROVIDER_KEY_ENV_VARS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY'] as const;
 export function serverSecretMarkers(config: AppConfig, env: NodeJS.ProcessEnv = process.env): string[] {
   const candidates = [
     ...PROVIDER_KEY_ENV_VARS.map((name) => env[name]),
+    env['PROMPTSHEON_VAULT_MASTER_KEY'],
     env[config.llm.apiKeyEnvVar],
     config.costReconciliation?.anthropicAdminApiKey,
     config.auth.jwtSecret,

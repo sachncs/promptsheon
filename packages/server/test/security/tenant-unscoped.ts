@@ -759,6 +759,30 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     reason: 'rewrites ciphertext during the operator-only re-encrypt (routes/vault.ts:173); ids come from the internal full scan',
   },
   {
+    at: 'src/repos/vault.ts:459',
+    sql: "SELECT id, json_extract(input_json, ?) AS sealed FROM execution_jobs WHERE kind = 'model-task' AND json_type(input_json, ?) = 'text' AND substr(json_extract(input_json, ?), 1, ?) = ?",
+    basis: 'cross-org-by-design',
+    reason: 'startup migration: VaultRepo.secureKeyring (called once from src/index.ts before serving) re-seals values the retired development key sealed; nothing is returned to a tenant',
+  },
+  {
+    at: 'src/repos/vault.ts:462',
+    sql: 'UPDATE execution_jobs SET input_json = json_set(input_json, ?, ?) WHERE id = ?',
+    basis: 'cross-org-by-design',
+    reason: 'startup migration re-sealing a development-key value in place; ids come from the scan just before (vault.ts:459)',
+  },
+  {
+    at: 'src/repos/vault.ts:472',
+    sql: "SELECT rowid AS id, json_extract(metadata, ?) AS sealed FROM execution_checkpoints WHERE json_type(metadata, ?) = 'text' AND substr(json_extract(metadata, ?), 1, ?) = ?",
+    basis: 'cross-org-by-design',
+    reason: 'startup migration: VaultRepo.secureKeyring re-seals tool calls the retired development key sealed; nothing is returned to a tenant',
+  },
+  {
+    at: 'src/repos/vault.ts:475',
+    sql: 'UPDATE execution_checkpoints SET metadata = json_set(metadata, ?, ?) WHERE rowid = ?',
+    basis: 'cross-org-by-design',
+    reason: 'startup migration re-sealing a development-key value in place; rowids come from the scan just before (vault.ts:472)',
+  },
+  {
     at: 'src/repos/workspace.ts:19',
     sql: 'SELECT org_id FROM workspaces WHERE id = ?',
     basis: 'cross-org-by-design',

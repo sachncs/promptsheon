@@ -693,6 +693,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- The vault's keys were stored unencrypted in the same database as the
+  secrets they protect, and every install began sealing secrets with a key
+  derived from a constant in the source, so the database file or any backup
+  opened every stored secret (model provider keys, OIDC client secrets). Each
+  key is now wrapped under a master key from `PROMPTSHEON_VAULT_MASTER_KEY`,
+  which production requires, and the database refuses an unwrapped key. On
+  first start, existing keys are wrapped and everything the source-derived key
+  encrypted is moved to a fresh key; a wrong master key stops startup before
+  anything is written. To rotate the master key, start once with the old one
+  in `PROMPTSHEON_VAULT_PREVIOUS_MASTER_KEY`. **Production now refuses to
+  start without `PROMPTSHEON_VAULT_MASTER_KEY`** (`openssl rand -hex 32`).
 - Event streams had no connection limit, so one key could exhaust the
   server's file descriptors. Each principal may hold 16 open streams and the
   server 512 (`PROMPTSHEON_SSE_MAX_CONNECTIONS_PER_PRINCIPAL`,

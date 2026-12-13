@@ -33,6 +33,11 @@ describe('serverSecretMarkers', () => {
     expect(serverSecretMarkers(config, env)).toEqual([ADMIN_KEY, JWT_SECRET, METRICS_TOKEN, PROVIDER_KEY].sort());
   });
 
+  it('includes the vault master key, so no tool call can carry it out', () => {
+    const masterKey = 'ab'.repeat(32);
+    expect(serverSecretMarkers(config, { PROMPTSHEON_VAULT_MASTER_KEY: masterKey })).toContain(masterKey);
+  });
+
   it('skips values too short to be told apart from ordinary text', () => {
     expect(serverSecretMarkers(config, {})).not.toContain('short');
   });

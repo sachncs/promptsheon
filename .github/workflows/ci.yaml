@@ -328,6 +328,7 @@ jobs:
             -e PROMPTSHEON_JWT_SECRET=ci-only-secret-with-at-least-32-characters \
             -e PROMPTSHEON_CORS_ORIGIN=http://127.0.0.1:3000 \
             -e PROMPTSHEON_SCIM_TOKEN=ci-only-scim-token \
+            -e PROMPTSHEON_VAULT_MASTER_KEY=c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1 \
             -e PROMPTSHEON_SCIM_ORG_ID=ci-only-org \
             -e PROMPTSHEON_RATE_LIMIT_MAX=10000 \
             -e PROMPTSHEON_DB_PATH=/tmp/promptsheon.db \

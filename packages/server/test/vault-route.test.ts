@@ -41,6 +41,8 @@ describe('POST /api/vault/keys/rotate', () => {
     db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'Two', 'two', '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')").run(OTHER_ORG);
     db.prepare("INSERT INTO users (id, email, name, created_at, updated_at) VALUES (?, 'other@example.test', 'Other', '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')").run(OTHER_ADMIN);
     vault = new VaultRepo(db, new LocalKms(db));
+    // As the server does at startup, so the keyring has an active wrapped key from the start.
+    vault.secureKeyring();
     admin = true;
     operatorOrg = ORG;
     caller = { userId: ADMIN, orgId: ORG, role: 'admin' };
@@ -272,8 +274,10 @@ describe('vault routes as the server wires them (buildVaultRouteDeps)', () => {
       done();
     });
     registerErrorHandler(app);
-    // The same call index.ts makes, with ORG as PROMPTSHEON_OPERATOR_ORG_ID.
-    registerVaultRoutes(app, buildVaultRouteDeps(buildRepos(db), new AuditChain(db), () => ORG, '/nonexistent/promptsheon-exports'));
+    // The same calls index.ts makes, with ORG as PROMPTSHEON_OPERATOR_ORG_ID.
+    const repos = buildRepos(db);
+    repos.vault.secureKeyring();
+    registerVaultRoutes(app, buildVaultRouteDeps(repos, new AuditChain(db), () => ORG, '/nonexistent/promptsheon-exports'));
     await app.ready();
   });
   afterEach(async () => {

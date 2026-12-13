@@ -20,8 +20,10 @@ pnpm --filter @promptsheon/server build
 | `PROMPTSHEON_CAS_PATH` | .promptsheon | Content-Addressable Store path |
 | `PROMPTSHEON_FRONTEND_PATH` | ./frontend/dist | Built frontend directory served on the same host |
 | `PROMPTSHEON_CORS_ORIGIN` | (empty → `http://localhost:3000`) | CORS allowed origin |
-| `PROMPTSHEON_AUTH` | true | Enable API key + SVID auth |
+| `PROMPTSHEON_AUTH` | false | Enable API key + SVID auth; production refuses to start without it |
 | `PROMPTSHEON_JWT_SECRET` | (empty) | Required when `PROMPTSHEON_AUTH=true` |
+| `PROMPTSHEON_VAULT_MASTER_KEY` | (empty → development key) | 32 bytes as hex or base64; wraps every vault data key. Required in production |
+| `PROMPTSHEON_VAULT_PREVIOUS_MASTER_KEY` | (empty) | The master key to rotate away from (or `development`); keys under it are re-wrapped at startup |
 | `PROMPTSHEON_LLM_PROVIDER` | anthropic | LLM provider: anthropic, openai, bedrock, custom |
 | `PROMPTSHEON_LLM_MODEL` | claude-haiku-5-5 | Model ID; must have a verified price unless `PROMPTSHEON_ALLOW_UNPRICED_MODELS=true` |
 | `PROMPTSHEON_LLM_API_KEY_ENV` | OPENAI_API_KEY | Env var name holding the API key |

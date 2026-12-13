@@ -9,6 +9,7 @@ import {
   DEFAULT_MIGRATION_LOCK_TIMEOUT_MS,
   type AppConfig,
 } from '@promptsheon/shared';
+import { VaultMasterKey } from '../security/vault-master-key.js';
 import { validateMigrationLockTimeout } from './validate.js';
 import { DEFAULT_SSE_MAX_CONNECTIONS, DEFAULT_SSE_MAX_CONNECTIONS_PER_PRINCIPAL } from '../sse/hub.js';
 
@@ -206,6 +207,53 @@ function loadExecutionTiming(): NonNullable<AppConfig['execution']> {
   const leaseMs = envInt('PROMPTSHEON_EXECUTION_LEASE_MS', DEFAULT_EXECUTION_LEASE_MS);
   const defaultHeartbeatMs = leaseMs === DEFAULT_EXECUTION_LEASE_MS ? DEFAULT_EXECUTION_HEARTBEAT_MS : Math.max(1, Math.floor(leaseMs / 3));
   return { leaseMs, heartbeatMs: envInt('PROMPTSHEON_EXECUTION_HEARTBEAT_MS', defaultHeartbeatMs) };
+}
+
+/** Variable holding the vault's master key-encryption key; see {@link vaultMasterKeyFromEnv}. */
+const VAULT_MASTER_KEY_VARIABLE = 'PROMPTSHEON_VAULT_MASTER_KEY';
+
+/**
+ * The vault master key from `PROMPTSHEON_VAULT_MASTER_KEY` (32 bytes as hex or
+ * base64), which wraps every vault data key. Kept out of {@link loadConfig} so
+ * no key material sits in the config object. Production refuses to start
+ * without one, or with the development key, since a database backup would
+ * then open every secret; elsewhere an unset variable yields
+ * {@link VaultMasterKey.development}, whose `origin` the caller warns about.
+ *
+ * @throws Error naming the variable when it is malformed, or unset or the development key in production
+ */
+export function vaultMasterKeyFromEnv(nodeEnv: string): VaultMasterKey {
+  const raw = process.env[VAULT_MASTER_KEY_VARIABLE];
+  const production = nodeEnv === 'production';
+  if (!raw) {
+    if (production) throw new Error(`${VAULT_MASTER_KEY_VARIABLE} is required in production: it wraps every vault key`);
+    return VaultMasterKey.development();
+  }
+  const key = VaultMasterKey.parse(raw, VAULT_MASTER_KEY_VARIABLE);
+  if (production && key.isDevelopmentKey()) {
+    throw new Error(`${VAULT_MASTER_KEY_VARIABLE} must not be the development key in production`);
+  }
+  return key;
+}
+
+/** Variable holding the master key the vault keys were wrapped under before a rotation. */
+const PREVIOUS_VAULT_MASTER_KEY_VARIABLE = 'PROMPTSHEON_VAULT_PREVIOUS_MASTER_KEY';
+
+/**
+ * The master key to rotate away from, from `PROMPTSHEON_VAULT_PREVIOUS_MASTER_KEY`: a key stored
+ * under it is re-wrapped under the current master key at startup. The value `development` names
+ * the development key, so an install that ran without a master key can move to one. Outside
+ * production the development key is always accepted, so setting a first master key just works.
+ *
+ * @throws Error naming the variable when it is malformed
+ */
+export function previousVaultMasterKeysFromEnv(nodeEnv: string): VaultMasterKey[] {
+  const raw = process.env[PREVIOUS_VAULT_MASTER_KEY_VARIABLE]?.trim();
+  const keys: VaultMasterKey[] = [];
+  if (raw === 'development') keys.push(VaultMasterKey.development());
+  else if (raw) keys.push(VaultMasterKey.parse(raw, PREVIOUS_VAULT_MASTER_KEY_VARIABLE));
+  if (nodeEnv !== 'production' && !keys.some((key) => key.isDevelopmentKey())) keys.push(VaultMasterKey.development());
+  return keys;
 }
 
 /** Export signing settings: only the key file's path, so no key material sits in the config object. */

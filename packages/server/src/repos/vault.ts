@@ -1,5 +1,8 @@
 import type Database from 'better-sqlite3';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import { REVIEW_TOOL_CALLS_KEY } from '../application/execution-ports.js';
+import { VaultMasterKey, VaultMasterKeyMismatchError } from '../security/vault-master-key.js';
+import { MODEL_TASK_SEALED_PATHS } from './execution-job.js';
 import { SQL_NOW } from './sql-time.js';
 
 /** Metadata of a stored secret. The plaintext is never part of this record. */
@@ -17,7 +20,11 @@ export interface VaultSecret {
   rotatedAt: string | null;
 }
 
-/** A wrapped data key in the vault keyring, with its fingerprint and active flag. */
+/**
+ * A data key in the vault keyring, with its fingerprint and active flag.
+ * `ciphertext` is the key wrapped under the vault master key (null when the
+ * KMS keeps the key itself); it is never the key, and never leaves the server.
+ */
 export interface VaultKeyringEntry {
   id: number;
   label: string;
@@ -38,6 +45,23 @@ export interface VaultKeyRotation {
   key: VaultKeyringEntry;
   reencrypted: number;
   organizations: number;
+}
+
+/**
+ * Outcome of {@link VaultRepo.secureKeyring}: how many stored keys opened
+ * under the master key, how many legacy plain keys were wrapped, whether the
+ * public development key was retired and how many secrets and sealed values
+ * it still encrypted were moved onto the active key.
+ */
+export interface VaultKeyringSecuring {
+  verifiedKeys: number;
+  wrappedKeys: number;
+  /** Keys that opened only under a previous master key and were re-wrapped under the current one. */
+  rewrappedKeys: number;
+  retiredDevelopmentKey: boolean;
+  reencryptedSecrets: number;
+  resealedValues: number;
+  activeFingerprint: string;
 }
 
 interface VaultRow {
@@ -61,53 +85,141 @@ interface KeyringRow {
   rotated_at: string | null;
 }
 
+/**
+ * Fingerprint of the development key migration 037 seeded. Its bytes are
+ * derived from a string in the source, so nothing it encrypted is secret:
+ * migration 130 retires it and {@link VaultRepo.secureKeyring} moves what it
+ * encrypted onto a wrapped key, after which no KMS resolves it.
+ */
 const DEV_KEY_FINGERPRINT = 'dev-key-2026';
 
 /** Separates the sealing key's fingerprint from the ciphertext in a sealed value; fingerprints never contain it. */
 const SEAL_SEPARATOR = ':';
 
+/** Label of a key the vault makes when there is no active key to use. */
+const FIRST_KEY_LABEL = 'primary';
+
+/** Bytes of an AES-256 data key. */
+const KEY_BYTES = 32;
+
+/** The development key's bytes, read only to move what it encrypted off it; see {@link DEV_KEY_FINGERPRINT}. */
 function devKeyBytes(): Buffer {
   return createHash('sha256').update('promptsheon-dev-vault-key').digest();
 }
 
 /**
- * KMS abstraction. The default `LocalKms` returns keys from the
- * dev-materialised keyring table; production deployments swap in
- * a provider-backed implementation by satisfying the same shape —
- * the rest of the vault never touches the cipher directly.
+ * KMS abstraction. The default `LocalKms` keeps data keys in the keyring
+ * table wrapped under a configured master key; a provider-backed KMS can
+ * satisfy the same shape — the rest of the vault never touches key storage.
  */
 export interface Kms {
-  /** Resolve the bytes of a key by its fingerprint, or null. */
+  /**
+   * Resolve the bytes of a key by its fingerprint, or null when the KMS has no such key.
+   *
+   * @throws Error when the key exists but cannot be opened (a wrong master key)
+   */
   resolve(fingerprint: string): Buffer | null;
-  /** Materialise a fresh 256-bit key. Returns fingerprint + bytes. */
+  /** Materialise and store a fresh 256-bit key. Returns fingerprint + bytes. */
   generate(label: string): { fingerprint: string; key: Buffer };
+  /**
+   * Checks every stored key opens, then protects any key stored before it was
+   * protected; returns how many keys it checked and how many it protected. A
+   * KMS that stores no keys in the keyring has nothing to do.
+   *
+   * @throws Error when a stored key does not open (a wrong master key)
+   */
+  secureStoredKeys(): { verified: number; wrapped: number; rewrapped: number };
 }
 
 /**
- * Key-management implementation that keeps the master key in local configuration. Suitable for
- * development and single-node installs; implement the `Kms` interface to use an external service.
+ * Key-management implementation that keeps data keys in the vault keyring,
+ * each wrapped under a master key that lives only in configuration
+ * (`PROMPTSHEON_VAULT_MASTER_KEY`), so the database alone opens no secret.
+ * Without a master key it uses {@link VaultMasterKey.development}, which
+ * protects nothing and which production refuses.
  */
 export class LocalKms implements Kms {
-  constructor(private db: Database.Database) {}
+  /**
+   * @param previousMasterKeys master keys a stored key may still be wrapped under after the
+   *   master key is rotated; {@link secureStoredKeys} re-wraps such keys under `masterKey`.
+   */
+  constructor(
+    private readonly db: Database.Database,
+    private readonly masterKey: VaultMasterKey = VaultMasterKey.development(),
+    private readonly previousMasterKeys: readonly VaultMasterKey[] = [],
+  ) {}
 
+  /** @throws VaultMasterKeyMismatchError when the key is stored but does not open under the master key */
   resolve(fingerprint: string): Buffer | null {
-    if (fingerprint === DEV_KEY_FINGERPRINT) return devKeyBytes();
     const row = this.db
       .prepare('SELECT ciphertext FROM vault_keyring WHERE fingerprint = ?')
       .get(fingerprint) as { ciphertext: string | null } | undefined;
     if (!row?.ciphertext) return null;
-    return Buffer.from(row.ciphertext, 'base64');
+    return this.masterKey.unwrap(fingerprint, row.ciphertext);
   }
 
   generate(label: string): { fingerprint: string; key: Buffer } {
-    const key = randomBytes(32);
+    const key = randomBytes(KEY_BYTES);
     const fingerprint = createHash('sha256').update(key).digest('hex').slice(0, 32);
     this.db
       .prepare(
         `INSERT INTO vault_keyring (label, fingerprint, ciphertext, active, created_at) VALUES (?, ?, ?, 0, ${SQL_NOW})`,
       )
-      .run(label, fingerprint, key.toString('base64'));
+      .run(label, fingerprint, this.masterKey.wrap(fingerprint, key));
     return { fingerprint, key };
+  }
+
+  /**
+   * Opens every wrapped key, so a wrong master key stops startup before
+   * anything is read or written; then wraps every key stored as plain base64
+   * before wrapping existed. The wrapped keys are checked first so legacy keys
+   * are never wrapped under a master key that does not match the rest.
+   *
+   * @throws VaultMasterKeyMismatchError when a wrapped key does not open under the master key
+   * @throws Error when a legacy value is not a 32-byte key
+   */
+  secureStoredKeys(): { verified: number; wrapped: number; rewrapped: number } {
+    const rows = this.db
+      .prepare('SELECT fingerprint, ciphertext FROM vault_keyring WHERE ciphertext IS NOT NULL ORDER BY id')
+      .all() as Array<{ fingerprint: string; ciphertext: string }>;
+    const legacy = rows.filter((row) => !VaultMasterKey.isWrapped(row.ciphertext));
+    // Every wrapped key must open, under the master key or, after a rotation, a previous one,
+    // before anything is written.
+    const rotated: Array<{ fingerprint: string; key: Buffer }> = [];
+    for (const row of rows) {
+      if (!VaultMasterKey.isWrapped(row.ciphertext)) continue;
+      const underPrevious = this.openUnderPrevious(row.fingerprint, row.ciphertext);
+      if (underPrevious) rotated.push({ fingerprint: row.fingerprint, key: underPrevious });
+    }
+    const store = this.db.prepare('UPDATE vault_keyring SET ciphertext = ? WHERE fingerprint = ?');
+    for (const row of legacy) {
+      store.run(this.masterKey.wrap(row.fingerprint, Buffer.from(row.ciphertext, 'base64')), row.fingerprint);
+    }
+    for (const { fingerprint, key } of rotated) store.run(this.masterKey.wrap(fingerprint, key), fingerprint);
+    return { verified: rows.length - legacy.length - rotated.length, wrapped: legacy.length, rewrapped: rotated.length };
+  }
+
+  /**
+   * Null when `wrapped` opens under the master key; the data key when it opens only under a
+   * previous master key, so the caller re-wraps it.
+   *
+   * @throws VaultMasterKeyMismatchError when it opens under neither
+   */
+  private openUnderPrevious(fingerprint: string, wrapped: string): Buffer | null {
+    try {
+      this.masterKey.unwrap(fingerprint, wrapped);
+      return null;
+    } catch (err) {
+      if (!(err instanceof VaultMasterKeyMismatchError)) throw err;
+      for (const previous of this.previousMasterKeys) {
+        try {
+          return previous.unwrap(fingerprint, wrapped);
+        } catch (previousErr) {
+          if (!(previousErr instanceof VaultMasterKeyMismatchError)) throw previousErr;
+        }
+      }
+      throw err;
+    }
   }
 }
 
@@ -168,11 +280,6 @@ export class VaultRepo {
     public readonly db: Database.Database,
     public readonly kms: Kms,
   ) {}
-
-  /** Plaintext cipher used in the very first dev install. */
-  static devKeyBytes(): Buffer {
-    return devKeyBytes();
-  }
 
   list(orgId: string): VaultSecret[] {
     const rows = this.db
@@ -246,33 +353,43 @@ export class VaultRepo {
 
   /**
    * Make a fresh key from the KMS the active one, retiring the key
-   * `activeFingerprint` names. Values sealed or stored under the retired key
+   * `activeFingerprint` names and any other key still active. Values sealed or stored under the retired key
    * stay readable while the KMS still resolves it.
    *
    * @throws Error when the KMS does not produce a 32-byte key.
    */
   rotate(activeFingerprint: string, label: string): VaultKeyringEntry {
     const next = this.kms.generate(label);
-    if (!next.key || next.key.length !== 32) {
+    if (!next.key || next.key.length !== KEY_BYTES) {
       throw new Error('KMS must produce a 32-byte AES-256 key');
     }
     const tx = this.db.transaction(() => {
       this.db.prepare(`UPDATE vault_secrets SET rotated_at = ${SQL_NOW}`).run();
-      // The old key steps down first: at most one key may be active. A KMS that
-      // keeps its keys in the keyring (LocalKms) has already added the new one.
+      // The old key steps down first: at most one key may be active. Whatever key is active
+      // steps down too, so a caller naming a stale key never leaves two keys active.
       this.db
-        .prepare(`UPDATE vault_keyring SET active = 0, rotated_at = ${SQL_NOW} WHERE fingerprint = ?`)
+        .prepare(`UPDATE vault_keyring SET active = 0, rotated_at = ${SQL_NOW} WHERE fingerprint = ? OR active = 1`)
         .run(activeFingerprint);
-      this.db
-        .prepare(
-          `INSERT INTO vault_keyring (label, fingerprint, ciphertext, active, created_at)
-           VALUES (?, ?, ?, 1, ${SQL_NOW})
-           ON CONFLICT(fingerprint) DO UPDATE SET active = 1, label = excluded.label`,
-        )
-        .run(label, next.fingerprint, next.key.toString('base64'));
+      this.activate(next.fingerprint, label);
     });
     tx();
     return this.listKeyring().find((k) => k.fingerprint === next.fingerprint)!;
+  }
+
+  /**
+   * Make the key `fingerprint` active under `label`. A KMS that keeps its keys
+   * in the keyring (LocalKms) has already stored it wrapped; for one that keeps
+   * them elsewhere the keyring records only the fingerprint, never the key.
+   */
+  private activate(fingerprint: string, label: string): void {
+    const updated = this.db
+      .prepare('UPDATE vault_keyring SET active = 1, label = ? WHERE fingerprint = ?')
+      .run(label, fingerprint).changes;
+    if (updated === 0) {
+      this.db
+        .prepare(`INSERT INTO vault_keyring (label, fingerprint, ciphertext, active, created_at) VALUES (?, ?, NULL, 1, ${SQL_NOW})`)
+        .run(label, fingerprint);
+    }
   }
 
   /**
@@ -322,6 +439,90 @@ export class VaultRepo {
     const fromKey = this.kms.resolve(fromFingerprint);
     const toKey = this.kms.resolve(toFingerprint);
     if (!fromKey || !toKey) throw new Error('KMS cannot resolve one of the fingerprints');
+    return this.reencryptAll(fromFingerprint, fromKey, toFingerprint, toKey);
+  }
+
+  /**
+   * Prepare the keyring at startup, before any secret is read, in one
+   * immediate transaction; running it again changes nothing. It:
+   *
+   * 1. opens every wrapped key, failing on a master key that does not match;
+   * 2. wraps every key stored as plain base64 before wrapping existed;
+   * 3. makes a fresh wrapped key active when none is (a fresh install, or one
+   *    whose development key migration 130 retired);
+   * 4. when the development key's marker row is still there, moves every
+   *    secret and every sealed value it encrypted onto the active key and
+   *    deletes the marker, after which nothing resolves that key again.
+   *
+   * @throws VaultMasterKeyMismatchError when a stored key does not open under the master key
+   * @throws Error when a legacy key or a development-key value cannot be read, leaving everything as it was
+   */
+  secureKeyring(): VaultKeyringSecuring {
+    return this.db.transaction((): VaultKeyringSecuring => {
+      const { verified, wrapped, rewrapped } = this.kms.secureStoredKeys();
+      const active = this.activeKey();
+      const devMarker = this.db.prepare('SELECT 1 FROM vault_keyring WHERE fingerprint = ?').get(DEV_KEY_FINGERPRINT);
+      let reencryptedSecrets = 0;
+      let resealedValues = 0;
+      if (devMarker) {
+        const devKey = devKeyBytes();
+        reencryptedSecrets = this.reencryptAll(DEV_KEY_FINGERPRINT, devKey, active.fingerprint, active.key);
+        resealedValues = this.resealFromDevelopmentKey(devKey, active);
+        this.db.prepare('DELETE FROM vault_keyring WHERE fingerprint = ?').run(DEV_KEY_FINGERPRINT);
+      }
+      return {
+        verifiedKeys: verified,
+        wrappedKeys: wrapped,
+        rewrappedKeys: rewrapped,
+        retiredDevelopmentKey: devMarker !== undefined,
+        reencryptedSecrets,
+        resealedValues,
+        activeFingerprint: active.fingerprint,
+      };
+    }).immediate();
+  }
+
+  /**
+   * Re-seal under `active` every value {@link seal} sealed with the
+   * development key, wherever a sealed value is kept: a model task's stored
+   * endpoint key and URL ({@link MODEL_TASK_SEALED_PATHS}) and a node
+   * checkpoint's tool calls ({@link REVIEW_TOOL_CALLS_KEY}). The rest of each
+   * document is left as it was. Returns how many values were re-sealed.
+   */
+  private resealFromDevelopmentKey(devKey: Buffer, active: { fingerprint: string; key: Buffer }): number {
+    const prefix = `${DEV_KEY_FINGERPRINT}${SEAL_SEPARATOR}`;
+    const reseal = (sealed: string): string => `${active.fingerprint}${SEAL_SEPARATOR}${encrypt(decrypt(sealed.slice(prefix.length), devKey), active.key)}`;
+    let resealed = 0;
+    const findJobs = this.db.prepare(
+      `SELECT id, json_extract(input_json, ?) AS sealed FROM execution_jobs
+       WHERE kind = 'model-task' AND json_type(input_json, ?) = 'text' AND substr(json_extract(input_json, ?), 1, ?) = ?`,
+    );
+    const updateJob = this.db.prepare('UPDATE execution_jobs SET input_json = json_set(input_json, ?, ?) WHERE id = ?');
+    for (const path of MODEL_TASK_SEALED_PATHS) {
+      const rows = findJobs.all(path, path, path, prefix.length, prefix) as Array<{ id: string; sealed: string }>;
+      for (const row of rows) {
+        updateJob.run(path, reseal(row.sealed), row.id);
+        resealed++;
+      }
+    }
+    const toolCallsPath = `$.${REVIEW_TOOL_CALLS_KEY}`;
+    const checkpoints = this.db.prepare(
+      `SELECT rowid AS id, json_extract(metadata, ?) AS sealed FROM execution_checkpoints
+       WHERE json_type(metadata, ?) = 'text' AND substr(json_extract(metadata, ?), 1, ?) = ?`,
+    ).all(toolCallsPath, toolCallsPath, toolCallsPath, prefix.length, prefix) as Array<{ id: number; sealed: string }>;
+    const updateCheckpoint = this.db.prepare('UPDATE execution_checkpoints SET metadata = json_set(metadata, ?, ?) WHERE rowid = ?');
+    for (const row of checkpoints) {
+      updateCheckpoint.run(toolCallsPath, reseal(row.sealed), row.id);
+      resealed++;
+    }
+    return resealed;
+  }
+
+  /**
+   * {@link reencryptAllFromKey} with both keys already in hand, so the
+   * development key, which no KMS resolves, can be moved off too.
+   */
+  private reencryptAll(fromFingerprint: string, fromKey: Buffer, toFingerprint: string, toKey: Buffer): number {
     return this.db.transaction(() => {
       const rows = this.db
         .prepare('SELECT id, ciphertext, fingerprint FROM vault_secrets')
@@ -380,14 +581,26 @@ export class VaultRepo {
     return this.activeKey().key;
   }
 
+  /**
+   * The active key, made from the KMS first when there is none (a keyring
+   * whose development key migration 130 retired, before startup ran
+   * {@link secureKeyring}). The check is repeated under the write lock, so two
+   * writers never both make one.
+   */
   private activeKey(): { fingerprint: string; key: Buffer } {
-    const row = this.db
+    const activeFingerprint = (): string | undefined => (this.db
       .prepare('SELECT fingerprint FROM vault_keyring WHERE active = 1')
-      .get() as { fingerprint: string } | undefined;
-    if (!row) throw new Error('no active encryption key');
-    const key = this.kms.resolve(row.fingerprint);
-    if (!key) throw new Error(`KMS cannot resolve active key ${row.fingerprint}`);
-    return { fingerprint: row.fingerprint, key };
+      .get() as { fingerprint: string } | undefined)?.fingerprint;
+    const fingerprint = activeFingerprint() ?? this.db.transaction((): string => {
+      const existing = activeFingerprint();
+      if (existing) return existing;
+      const next = this.kms.generate(FIRST_KEY_LABEL);
+      this.activate(next.fingerprint, FIRST_KEY_LABEL);
+      return next.fingerprint;
+    }).immediate();
+    const key = this.kms.resolve(fingerprint);
+    if (!key) throw new Error(`KMS cannot resolve active key ${fingerprint}`);
+    return { fingerprint, key };
   }
 
   /** Every keyring key the KMS resolves, the active one first. */

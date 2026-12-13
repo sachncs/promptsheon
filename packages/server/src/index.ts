@@ -3,7 +3,7 @@ import { driftReviewOf, IntentDriftReviewer } from './agents/intent/drift-review
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
-import { loadConfig } from './config/env.js';
+import { loadConfig, previousVaultMasterKeysFromEnv, vaultMasterKeyFromEnv } from './config/env.js';
 import { platformOperatorWarning, validateConfig, validateProviderEnvironment } from './config/validate.js';
 import { createConnection, migrationOptionsFromConfig, runMigrations } from './db/index.js';
 import { buildRepos, type Repos } from './repos/factory.js';
@@ -170,6 +170,8 @@ async function main() {
   const config = loadConfig();
   validateConfig(config);
   validateProviderEnvironment(process.env, config.server.nodeEnv === 'production');
+  const vaultMasterKey = vaultMasterKeyFromEnv(config.server.nodeEnv);
+  const previousVaultMasterKeys = previousVaultMasterKeysFromEnv(config.server.nodeEnv);
 
   const db = createConnection(config);
   await runMigrations(db, migrationOptionsFromConfig(config));
@@ -177,7 +179,10 @@ async function main() {
   // Build every repo from the single Database handle. The
   // factory lives in src/repos/factory.ts and replaces the 41
   // manual `new XRepo(db)` calls this function used to carry.
-  const repos = buildRepos(db);
+  const repos = buildRepos(db, vaultMasterKey, previousVaultMasterKeys);
+  // Before any secret is read: a wrong master key stops startup here, legacy plain keys are wrapped
+  // and whatever the public development key encrypted moves onto a wrapped key.
+  const vaultKeyring = repos.vault.secureKeyring();
   // Concepts saved before chunked retrieval existed have no chunks until chunked here.
   const conceptsChunked = repos.knowledge.chunks.backfill();
   const repositoryService = new RepositoryService(repos.repo);
@@ -210,6 +215,10 @@ async function main() {
   }
   const operatorWarning = platformOperatorWarning(config);
   if (operatorWarning) app.log.warn(operatorWarning);
+  if (vaultMasterKey.isDevelopmentKey()) {
+    app.log.warn('PROMPTSHEON_VAULT_MASTER_KEY is not set: vault keys are wrapped under the development key, so the database alone opens every secret');
+  }
+  app.log.info({ ...vaultKeyring }, 'vault keyring secured');
   // Read once here so a missing or malformed key stops startup instead of leaving exports unsigned.
   const exportSigner = config.exportSigning ? await loadExportSigner(config.exportSigning) : undefined;
   if (exportSigner) {

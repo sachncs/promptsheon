@@ -39,6 +39,12 @@ private IR-Playbook repo (out of scope for this public artefact).
    admin gets `403 OPERATOR_ONLY`. The audit entry
    (`vault.key_rotate`) records `scope: "platform"`, the operator's
    organization and how many organizations' secrets moved.
+   If the vault master key itself may be exposed (with the database
+   or a backup), rotate it as well: restart once with the new key in
+   `PROMPTSHEON_VAULT_MASTER_KEY` and the old one in
+   `PROMPTSHEON_VAULT_PREVIOUS_MASTER_KEY`, which re-wraps every key,
+   then remove the old one and rotate the vault key so secrets move
+   to a key the old master never wrapped.
 4. **Snapshot the database** for forensic capture — sqlite hot
    backup + WAL snapshot.
 5. **Open the post-mortem doc** (template in `/templates/`),

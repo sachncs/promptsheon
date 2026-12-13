@@ -120,6 +120,7 @@ export function runSecrets() {
   return {
     jwtSecret: `load-harness-jwt-${randomBytes(24).toString('hex')}`,
     scimToken: `load-harness-scim-${randomBytes(24).toString('hex')}`,
+    vaultMasterKey: randomBytes(32).toString('hex'),
   };
 }
 
@@ -167,6 +168,7 @@ export class ServerProcess {
       PROMPTSHEON_AUTH: 'true',
       PROMPTSHEON_JWT_SECRET: secrets.jwtSecret,
       PROMPTSHEON_SCIM_TOKEN: secrets.scimToken,
+      PROMPTSHEON_VAULT_MASTER_KEY: secrets.vaultMasterKey,
       // Production refuses to boot without an organization bound to the SCIM
       // token; none exists before onboarding, so this one never matches.
       PROMPTSHEON_SCIM_ORG_ID: 'load-harness-unbound-org',

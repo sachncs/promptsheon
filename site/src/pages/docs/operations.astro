@@ -4,12 +4,13 @@ import DocsLayout from '@components/DocsLayout.astro';
 
 <DocsLayout title="Operations" description="Run Promptsheon responsibly: configure production, verify readiness, observe behaviour, and recover from failure.">
   <h2>Production baseline</h2>
-  <p>Run the API behind TLS termination and keep the database, CAS directory, and deployment secrets on persistent storage. Production refuses unsafe defaults for authentication, CORS and SCIM.</p>
+  <p>Run the API behind TLS termination and keep the database, CAS directory, and deployment secrets on persistent storage. Production refuses unsafe defaults for authentication, CORS, SCIM and the vault master key. Keep the vault master key in your secret manager, never beside the database or its backups: it is what keeps a copied database from opening every stored secret. To rotate it, start once with the new key in <code>PROMPTSHEON_VAULT_MASTER_KEY</code> and the old one in <code>PROMPTSHEON_VAULT_PREVIOUS_MASTER_KEY</code>.</p>
   <pre><code>PROMPTSHEON_NODE_ENV=production
 PROMPTSHEON_AUTH=true
 PROMPTSHEON_JWT_SECRET=&lt;at-least-32-characters&gt;
 PROMPTSHEON_CORS_ORIGIN=https://console.example.com
 PROMPTSHEON_SCIM_TOKEN=&lt;random-secret&gt;
+PROMPTSHEON_VAULT_MASTER_KEY=&lt;openssl rand -hex 32&gt;
 PROMPTSHEON_DB_PATH=/var/lib/promptsheon/promptsheon.db
 PROMPTSHEON_CAS_PATH=/var/lib/promptsheon/cas</code></pre>
   <h2>Provider and spend limits</h2>

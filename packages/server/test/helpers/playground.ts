@@ -34,6 +34,8 @@ export function registerTestPlayground(
     db.prepare("INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')").run(id, id, id);
   }
   const vault = new VaultRepo(db, new LocalKms(db));
+  // As the server does at startup: the keyring has an active wrapped key before any call seals with it.
+  vault.secureKeyring();
   const tasks = startModelTasks(db, {
     'playground-complete': playgroundCompleteTask({ gateway, sealer: vault }),
     'playground-sweep': playgroundSweepTask({ gateway, sealer: vault }),
