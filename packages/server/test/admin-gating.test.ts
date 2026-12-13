@@ -8,6 +8,7 @@ import { applyMigrations, type OrgRole } from '@promptsheon/shared';
 import { registerApiKeyRoutes } from '../src/routes/api-keys.js';
 import { registerUserRoutes } from '../src/routes/users.js';
 import { registerSettingsRoutes } from '../src/routes/settings.js';
+import { platformOperatorCheck } from '../src/middleware/admin.js';
 import { registerFeatureFlagRoutes } from '../src/routes/feature-flag.js';
 import { registerWebhookCrudRoutes } from '../src/routes/webhooks-crud.js';
 import { ApiKeyRepo } from '../src/repos/api-key.js';
@@ -53,7 +54,8 @@ function buildApp(role: OrgRole): { app: FastifyInstance; db: Database.Database 
   const audit = new AuditChain(db);
   registerApiKeyRoutes(app, { apiKeyRepo: new ApiKeyRepo(db), auditChain: audit });
   registerUserRoutes(app, { userRepo: new UserRepo(db), auditChain: audit });
-  registerSettingsRoutes(app, new SettingsResolver({}, {}, new SystemConfigRepo(db)));
+  // The test organization operates the platform, so its admin reaches the install-wide settings.
+  registerSettingsRoutes(app, new SettingsResolver({}, {}, new SystemConfigRepo(db)), { platformOperator: platformOperatorCheck(() => '00000000-0000-4000-8000-000000000001') });
   registerFeatureFlagRoutes(app, { repo: new FeatureFlagRepo(db), auditChain: audit });
   registerWebhookCrudRoutes(app, { auditChain: audit });
   return { app, db };

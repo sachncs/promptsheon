@@ -12,7 +12,7 @@ import { registerErrorHandler, sendFrameworkError } from './routes/error-handler
 import { rowChangeCounter } from './db/busy.js';
 import { authMiddleware } from './middleware/index.js';
 import { orgContextMiddleware, viewerReadOnly } from './middleware/org-context.js';
-import { adminOnly } from './middleware/admin.js';
+import { adminOnly, platformOperatorCheck } from './middleware/admin.js';
 import { buildVaultRouteDeps } from './routes/vault.js';
 import { SseHub } from './sse/hub.js';
 import { handleShutdownSignals, type ShutdownSignal } from './infrastructure/shutdown-signals.js';
@@ -263,6 +263,9 @@ async function main() {
     repos.systemConfig,
   );
   const llmSettings = new LlmSettingsService(settingsResolver, repos.vault, repos.user, repos.membership);
+  // The configured operator organization, or else the one that onboarded the install.
+  const operatorOrganization = (): string | undefined => config.auth.operatorOrganizationId ?? llmSettings.platformOrganizationId();
+  const platformOperator = platformOperatorCheck(operatorOrganization);
   await llmSettings.hydrateConfig(config);
 
   const casStore = new CasStore(config.server.casPath);
@@ -584,6 +587,7 @@ async function main() {
           details: entry.details,
           resourceKind: entry.resourceKind,
           resourceId: entry.resourceId,
+          ...(entry.organizationId === undefined ? {} : { organizationId: entry.organizationId }),
         });
       },
     },
@@ -752,6 +756,7 @@ async function main() {
     sseHub,
     settingsResolver,
     llmSettings,
+    platformOperator,
     evalAgent,
     spendGate,
     goalEvolver,
@@ -841,7 +846,7 @@ async function main() {
       humanReviewRepo: repos.humanReview,
       rubricGraderFor: (organizationId, signal) => new ClaudeRubricGrader(meteredRubricTransports(config, spendGate, organizationId, signal)),
     },
-    vaultDeps: buildVaultRouteDeps(repos, auditChain, config.auth.operatorOrganizationId),
+    vaultDeps: buildVaultRouteDeps(repos, auditChain, operatorOrganization),
     retentionDeps: { sweeper: retention, auditChain, adminOnly },
     redteamDeps: { redteamRepo: repos.redteam, adminOnly },
     redTeamDeps: { service: redTeam, store: repos.redTeam },

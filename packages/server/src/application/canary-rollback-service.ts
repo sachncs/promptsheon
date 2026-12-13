@@ -231,6 +231,7 @@ export class CanaryRollbackService {
         details: JSON.stringify({ releaseId, targetReleaseId, evaluationId, score: run.score, ...comparison }),
         resourceKind: 'release',
         resourceId: releaseId,
+        organizationId,
       });
     } catch (error) {
       reason += ` (audit append failed: ${error instanceof Error ? error.message : String(error)})`;

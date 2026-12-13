@@ -122,7 +122,7 @@ export function registerWebhookCrudRoutes(
     // The webhook and its audit entry commit together, so a refused POST leaves no unaudited webhook behind its retry.
     const item = deps.auditChain.recordChange(
       () => store.create({ ...parsed.data, active: true, createdBy: actorOf(request) }),
-      (created) => ({ userId: actorOf(request), action: 'webhook.create', resource: 'webhook', details: JSON.stringify({ id: created.id, url: created.url, events: created.events }), resourceKind: 'webhook', resourceId: created.id }),
+      (created) => ({ userId: actorOf(request), action: 'webhook.create', resource: 'webhook', details: JSON.stringify({ id: created.id, url: created.url, events: created.events }), resourceKind: 'webhook', resourceId: created.id, organizationId: orgId }),
     );
     return reply.code(201).send(item);
   });
@@ -138,7 +138,7 @@ export function registerWebhookCrudRoutes(
     const updated = deps.auditChain.recordChange(
       () => store.update(id, orgId, parsed.data),
       (webhook) => webhook
-        ? { userId: actorOf(request), action: 'webhook.update', resource: 'webhook', details: JSON.stringify({ id, ...parsed.data }), resourceKind: 'webhook', resourceId: id }
+        ? { userId: actorOf(request), action: 'webhook.update', resource: 'webhook', details: JSON.stringify({ id, ...parsed.data }), resourceKind: 'webhook', resourceId: id, organizationId: orgId }
         : null,
     );
     if (!updated) {
@@ -157,7 +157,7 @@ export function registerWebhookCrudRoutes(
     const removed = deps.auditChain.recordChange(
       () => store.delete(id, orgId),
       (deleted) => deleted
-        ? { userId: actorOf(request), action: 'webhook.delete', resource: 'webhook', details: JSON.stringify({ id }), resourceKind: 'webhook', resourceId: id }
+        ? { userId: actorOf(request), action: 'webhook.delete', resource: 'webhook', details: JSON.stringify({ id }), resourceKind: 'webhook', resourceId: id, organizationId: orgId }
         : null,
     );
     if (!removed) {

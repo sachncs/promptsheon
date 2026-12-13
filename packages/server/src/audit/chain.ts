@@ -33,7 +33,20 @@ export interface AuditEntryInput {
   details: string;
   resourceKind: string;
   resourceId: string;
+  /**
+   * The organization the action was taken in, which decides whose audit log and report show the
+   * entry. Pass the request's organization whenever there is one: when omitted, the entry is filed
+   * under the actor's home organization, which is wrong for a member acting in another of their
+   * organizations. Not part of the entry's hash.
+   */
+  organizationId?: string;
 }
+
+/**
+ * SQL for the organization an appended or ingested entry is filed under: the one named (first
+ * parameter), else the home organization of the actor (second parameter).
+ */
+const ORGANIZATION_OF_ENTRY_SQL = 'COALESCE(?, (SELECT org_id FROM users WHERE id = ?))';
 
 /** The hashed fields of an audit entry: everything an entry's hash commits to. */
 interface HashedAuditFields {
@@ -190,9 +203,9 @@ export class AuditChain {
     const now = new Date().toISOString();
 
     this.db.prepare(`
-      INSERT INTO audit_entries (id, user_id, action, resource, details, timestamp, previous_hash, entry_hash, timestamp_str, resource_kind, resource_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, userId, entry.action, entry.resource, entry.details, now, previousHash, entryHash, now, entry.resourceKind, entry.resourceId);
+      INSERT INTO audit_entries (id, user_id, action, resource, details, timestamp, previous_hash, entry_hash, timestamp_str, resource_kind, resource_id, organization_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${ORGANIZATION_OF_ENTRY_SQL})
+    `).run(id, userId, entry.action, entry.resource, entry.details, now, previousHash, entryHash, now, entry.resourceKind, entry.resourceId, entry.organizationId ?? null, userId);
 
     this.db.prepare(
       `INSERT INTO audit_chain_state (id, last_hash, last_rowid, updated_by_app)
@@ -252,7 +265,7 @@ export class AuditChain {
     return { valid: true };
   }
 
-  /** Return audit entries authored by users belonging to one organization. */
+  /** Return the audit entries of actions taken in one organization, in chain order. */
   entriesForOrganization(organizationId: string): AuditEntry[] {
     return this.db
       .prepare(
@@ -268,8 +281,7 @@ export class AuditChain {
                 ae.resource_kind AS resourceKind,
                 ae.resource_id AS resourceId
          FROM audit_entries ae
-         JOIN users u ON u.id = ae.user_id
-         WHERE u.org_id = ?
+         WHERE ae.organization_id = ?
          ORDER BY ae.rowid ASC`,
       )
       .all(organizationId) as AuditEntry[];
@@ -282,7 +294,7 @@ export class AuditChain {
    */
   pageForOrganization(organizationId: string, filter: AuditPageFilter): AuditPage {
     const limit = Math.min(Math.max(1, Math.trunc(filter.limit)), AUDIT_REPORT_PAGE_MAX);
-    const clauses = ['u.org_id = ?', 'ae.rowid > ?'];
+    const clauses = ['ae.organization_id = ?', 'ae.rowid > ?'];
     const params: Array<string | number> = [organizationId, filter.cursor ?? 0];
     if (filter.actor !== undefined) { clauses.push('ae.user_id = ?'); params.push(filter.actor); }
     if (filter.resource !== undefined) { clauses.push('ae.resource = ?'); params.push(filter.resource); }
@@ -305,7 +317,6 @@ export class AuditChain {
                 ae.resource_kind AS resourceKind,
                 ae.resource_id AS resourceId
          FROM audit_entries ae
-         JOIN users u ON u.id = ae.user_id
          WHERE ${clauses.join(' AND ')}
          ORDER BY ae.rowid ASC
          LIMIT ?`,
@@ -319,14 +330,13 @@ export class AuditChain {
     };
   }
 
-  /** Hash of the newest audit entry authored in `organizationId`, or '' when it has none. */
+  /** Hash of the newest audit entry of an action taken in `organizationId`, or '' when it has none. */
   headForOrganization(organizationId: string): string {
     const row = this.db
       .prepare(
         `SELECT ae.entry_hash AS entryHash
          FROM audit_entries ae
-         JOIN users u ON u.id = ae.user_id
-         WHERE u.org_id = ?
+         WHERE ae.organization_id = ?
          ORDER BY ae.rowid DESC
          LIMIT 1`,
       )
@@ -381,8 +391,8 @@ export class AuditChain {
       this.db
         .prepare(
           `INSERT INTO audit_entries
-             (id, user_id, action, resource, details, timestamp, previous_hash, entry_hash, timestamp_str, resource_kind, resource_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             (id, user_id, action, resource, details, timestamp, previous_hash, entry_hash, timestamp_str, resource_kind, resource_id, organization_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${ORGANIZATION_OF_ENTRY_SQL})`,
         )
         .run(
           entry.id,
@@ -396,6 +406,8 @@ export class AuditChain {
           entry.timestamp,
           entry.resourceKind,
           entry.resourceId,
+          entry.organizationId ?? null,
+          entry.userId,
         );
       this.db
         .prepare(

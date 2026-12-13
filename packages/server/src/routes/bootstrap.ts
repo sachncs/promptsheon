@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { LlmProviderSchema } from '@promptsheon/shared';
+import { LlmProviderSchema, OPERATOR_ONLY_ERROR_CODE } from '@promptsheon/shared';
 import { allowCallerUrl, parseBody } from './validate.js';
 import type { OutboundUrlPolicy } from '../security/outbound-url.js';
 import type { UserRepo } from '../repos/user.js';
@@ -82,7 +82,12 @@ function issueE2eSessionKey(
 /**
  * Registers the bootstrap HTTP routes on the Fastify app. Serves `GET /api/bootstrap/status`, `GET
  * /api/bootstrap/admin`, `POST /api/bootstrap/admin`, `POST /api/bootstrap/validate-llm` and 1
- * more.
+ * more. Before an admin exists they are open, because onboarding runs with no
+ * credential. Afterwards the status names no admin and no provider to an
+ * anonymous caller, the first admin's identity is served only to a platform
+ * operator (or in the end-to-end harness, which issues its test session
+ * key there), and only a platform operator may probe or replace the
+ * install-wide model provider.
  */
 export function registerBootstrapRoutes(
   app: FastifyInstance,
@@ -99,29 +104,48 @@ export function registerBootstrapRoutes(
     auditChain?: AuditChain;
     e2eSessionEnabled?: boolean;
     authEnabled?: boolean;
+    /** Whether the caller operates the platform, the only caller who may change its model provider once onboarded. */
+    platformOperator: (request: FastifyRequest) => boolean;
   },
 ): void {
-  app.get('/api/bootstrap/status', async (_request, reply) => {
+  const onboarded = (): boolean => deps.userRepo.list().some((u) => u.role === 'admin');
+  const authEnabled = deps.authEnabled ?? true;
+  /** Allows a platform operator, or anyone before onboarding or with authentication off; refuses everyone else. */
+  const allowOperator = (request: FastifyRequest, reply: FastifyReply, refusal: string): boolean => {
+    if (!authEnabled || !onboarded() || deps.platformOperator(request)) return true;
+    void reply.code(request.principal ? 403 : 401).send({
+      error: request.principal
+        ? { code: OPERATOR_ONLY_ERROR_CODE, message: `Onboarding is complete; ${refusal} is for platform operators.` }
+        : { code: 'UNAUTHORIZED', message: `Onboarding is complete; sign in as a platform operator for ${refusal}.` },
+    });
+    return false;
+  };
+
+  app.get('/api/bootstrap/status', async (request, reply) => {
     const users = deps.userRepo.list();
     const adminExists = users.some((u) => u.role === 'admin');
     const provider = await deps.llmSettings.provider().catch(() => undefined);
     const model = await deps.llmSettings.model().catch(() => undefined);
     const hasKey = await deps.llmSettings.hasCredentials(provider).catch(() => false);
+    // Once onboarded, the provider is for signed-in callers and the admin's address for operators.
+    const signedIn = !authEnabled || !adminExists || request.principal !== undefined;
+    const operator = !authEnabled || !adminExists || deps.platformOperator(request);
 
     return reply.send({
       needsAdmin: !adminExists,
       needsLlm: !provider || !hasKey,
-      provider: provider ?? null,
-      model: model ?? null,
-      adminEmail: users.find((u) => u.role === 'admin')?.email ?? null,
-      authEnabled: deps.authEnabled ?? true,
+      provider: signedIn ? provider ?? null : null,
+      model: signedIn ? model ?? null : null,
+      adminEmail: operator ? users.find((u) => u.role === 'admin')?.email ?? null : null,
+      authEnabled,
     });
   });
 
   // Re-establish the non-secret identity metadata after bootstrap. In the
   // dedicated E2E harness only, also issue a short-lived test session key so
   // separate Playwright tiers can authenticate against one shared database.
-  app.get('/api/bootstrap/admin', async (_request, reply) => {
+  app.get('/api/bootstrap/admin', async (request, reply) => {
+    if (!(deps.e2eSessionEnabled ?? false) && !allowOperator(request, reply, "the first admin's identity")) return;
     const admin = deps.userRepo.list().find((u) => u.role === 'admin');
     if (!admin) {
       return reply.code(404).send({ error: { code: 'NO_ADMIN', message: 'No admin exists yet.' } });
@@ -199,21 +223,9 @@ export function registerBootstrapRoutes(
     });
   });
 
-  /**
-   * The provider settings are install-wide. Before an admin exists, setting
-   * them is part of onboarding and open; afterwards only an admin may probe or
-   * replace them, or anyone reaching the server could swap its model key.
-   */
-  const allowProviderSetup = (request: FastifyRequest, reply: FastifyReply): boolean => {
-    if (request.userRole === 'admin') return true;
-    if (!deps.userRepo.list().some((u) => u.role === 'admin')) return true;
-    void reply.code(request.principal ? 403 : 401).send({
-      error: request.principal
-        ? { code: 'FORBIDDEN', message: 'Only an admin can change the model provider once onboarding is complete.' }
-        : { code: 'UNAUTHORIZED', message: 'Onboarding is complete; sign in as an admin to change the model provider.' },
-    });
-    return false;
-  };
+  /** The provider settings are install-wide; replacing them after onboarding is for platform operators. */
+  const allowProviderSetup = (request: FastifyRequest, reply: FastifyReply): boolean =>
+    allowOperator(request, reply, 'changing the model provider');
 
   app.post('/api/bootstrap/validate-llm', async (request, reply) => {
     if (!allowProviderSetup(request, reply)) return;

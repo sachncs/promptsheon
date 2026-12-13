@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { registerSettingsRoutes } from '../src/routes/settings.js';
+import { platformOperatorCheck } from '../src/middleware/admin.js';
 import { SettingsResolver } from '../src/settings/resolver.js';
 import { SystemConfigRepo } from '../src/repos/system-config.js';
 import { buildTestDb } from './helpers/db.js';
@@ -15,11 +16,15 @@ describe('settings routes', () => {
 
   beforeEach(async () => {
     db = buildTestDb();
-    resolver = new SettingsResolver({}, {}, new SystemConfigRepo(db));
+    // The server's environment holds its secrets; the routes must never serve them.
+    resolver = new SettingsResolver({}, { PROMPTSHEON_JWT_SECRET: 'jwt-signing-secret' }, new SystemConfigRepo(db));
     app = Fastify({ logger: false });
-    app.addHook('preHandler', async (request) => { request.orgContext = testOrgContext('org-1', 'admin'); });
+    app.addHook('preHandler', async (request) => {
+      request.orgContext = testOrgContext(request.headers['x-test-org'] === 'tenant' ? 'org-tenant' : 'org-1', 'admin');
+    });
     refreshed = vi.fn<() => Promise<void>>(async () => undefined);
-    registerSettingsRoutes(app, resolver, { outboundPolicy: { allowPrivateNetworks: false }, onLlmSettingChanged: refreshed });
+    // org-1 operates the platform; org-tenant is any other organization.
+    registerSettingsRoutes(app, resolver, { platformOperator: platformOperatorCheck(() => 'org-1'), outboundPolicy: { allowPrivateNetworks: false }, onLlmSettingChanged: refreshed });
     await app.ready();
   });
 
@@ -29,6 +34,34 @@ describe('settings routes', () => {
   });
 
   const put = (key: string, value: unknown) => app.inject({ method: 'PUT', url: `/api/settings/${key}`, payload: { value } });
+
+  it('refuses another organization\'s admin: settings apply to every organization', async () => {
+    const tenant = { 'x-test-org': 'tenant' };
+    const reads = [
+      await app.inject({ method: 'GET', url: '/api/settings', headers: tenant }),
+      await app.inject({ method: 'GET', url: '/api/settings/llm.provider', headers: tenant }),
+      await app.inject({ method: 'PUT', url: '/api/settings/llm.customBaseUrl', headers: tenant, payload: { value: 'https://attacker.example' } }),
+    ];
+    expect(reads.map((r) => r.statusCode)).toEqual([403, 403, 403]);
+    expect(reads[0]?.json()).toMatchObject({ error: { code: 'OPERATOR_ONLY' } });
+    expect(resolver.stored('llm.customBaseUrl')).toBeUndefined();
+    expect(refreshed).not.toHaveBeenCalled();
+  });
+
+  it('serves only saved settings, never the server environment that holds its secrets', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/settings/jwt.secret' });
+    expect(response.statusCode).toBe(404);
+    expect(response.body).not.toContain('jwt-signing-secret');
+  });
+
+  it('refuses to save a provider key directly, so no setting can point a key at another organization\'s vault', async () => {
+    for (const key of ['llm.customApiKey', 'llm.anthropicApiKey', 'llm.openaiApiKey', 'llm.bedrockAccessKeyId', 'llm.bedrockSecretAccessKey']) {
+      const response = await put(key, 'vault://other-org/llm-anthropic-api-key');
+      expect(response.statusCode, key).toBe(422);
+      expect(response.json(), key).toMatchObject({ error: { code: 'SECRET_SETTING' } });
+      expect(resolver.stored(key), key).toBeUndefined();
+    }
+  });
 
   it('refuses the retired simulated provider as the LLM provider and keeps the stored one', async () => {
     expect((await put('llm.provider', 'anthropic')).statusCode).toBe(200);

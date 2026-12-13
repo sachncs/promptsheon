@@ -79,7 +79,7 @@ export class InboxService {
     const acknowledged = this.audit.recordChange(
       () => this.findings?.acknowledge(organizationId, id, userId) ?? false,
       (done) => (done
-        ? { userId, action: 'red-team.finding.acknowledged', resource: 'red-team finding', details: JSON.stringify({ organizationId }), resourceKind: 'red-team-finding', resourceId: id }
+        ? { userId, action: 'red-team.finding.acknowledged', resource: 'red-team finding', details: JSON.stringify({ organizationId }), resourceKind: 'red-team-finding', resourceId: id, organizationId }
         : null),
     );
     if (!acknowledged) throw new FindingNotOpenError(id);
@@ -117,6 +117,7 @@ export class InboxService {
         details: JSON.stringify({ organizationId, decision, state: job.state }),
         resourceKind: 'execution-job',
         resourceId: id,
+        organizationId,
       }),
     );
   }

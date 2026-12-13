@@ -47,7 +47,7 @@ export class ManifestApprovalService {
     // The vote and its audit entry commit together, so a refused vote counts toward no approval.
     this.audit.recordChange(
       () => this.store.upsertApproval(hash, organizationId, userId, vote, comment),
-      () => ({ userId, action: `manifest.${vote}`, resource: 'manifest', details: JSON.stringify({ manifestHash: hash, comment }), resourceKind: 'manifest', resourceId: hash }),
+      () => ({ userId, action: `manifest.${vote}`, resource: 'manifest', details: JSON.stringify({ manifestHash: hash, comment }), resourceKind: 'manifest', resourceId: hash, organizationId }),
     );
     return this.summary(hash, organizationId);
   }

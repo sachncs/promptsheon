@@ -148,8 +148,9 @@ describe('Team + SCIM routes', () => {
         `INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-1','Org 1','org-1',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
       ).run();
       await db.prepare(
-        `INSERT INTO users (id, email, name, role, created_at, updated_at) VALUES ('u1', 'a@b.test', 'A', 'member', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        `INSERT INTO users (id, email, name, role, org_id, created_at, updated_at) VALUES ('u1', 'a@b.test', 'A', 'member', '00000000-0000-4000-8000-000000000001', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
       ).run();
+
       await db.prepare(
         `INSERT INTO teams (id, org_id, organisation_id, name, slug, description, created_at, updated_at) VALUES ('t1','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','Core','core','',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
       ).run();
@@ -167,6 +168,16 @@ describe('Team + SCIM routes', () => {
         url: '/api/teams/t1/members/u1',
       });
       expect(remove.statusCode).toBe(204);
+      expect(db.prepare('SELECT COUNT(*) AS c FROM team_members').get()).toEqual({ c: 0 });
+    });
+
+    it('refuses to add a user of another organization to a team', async () => {
+      const { app, db } = buildApp('admin');
+      db.prepare(`INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-2','Org 2','org-2',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).run();
+      db.prepare(`INSERT INTO users (id, email, name, role, org_id, created_at, updated_at) VALUES ('u-other', 'o@b.test', 'O', 'member', 'org-2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
+      db.prepare(`INSERT INTO teams (id, org_id, organisation_id, name, slug, description, created_at, updated_at) VALUES ('t1','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','Core','core','',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).run();
+      const add = await app.inject({ method: 'POST', url: '/api/teams/t1/members', payload: { userId: 'u-other', role: 'member' } });
+      expect(add.statusCode).toBe(404);
       expect(db.prepare('SELECT COUNT(*) AS c FROM team_members').get()).toEqual({ c: 0 });
     });
   });
@@ -225,6 +236,19 @@ describe('Team + SCIM routes', () => {
       const body = r.json() as { id: string; schemas: string[] };
       expect(body.id).toMatch(/^[0-9a-f-]{36}$/);
       expect(body.schemas).toContain('urn:ietf:params:scim:schemas:core:2.0:User');
+    });
+
+    it('refuses, rather than links, an address that belongs to another organization\'s user', async () => {
+      const { app, db } = buildApp('admin');
+      db.prepare(`INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-2','Org 2','org-2',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).run();
+      db.prepare(`INSERT INTO users (id, email, name, role, org_id, created_at, updated_at) VALUES ('u-other', 'victim@corp.test', 'V', 'member', 'org-2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
+      const r = await app.inject({
+        method: 'POST', url: '/api/scim/v2/Users', headers: { authorization: 'Bearer test-scim-token' },
+        payload: { userName: 'victim', emails: [{ value: 'victim@corp.test', primary: true }], active: true },
+      });
+      expect(r.statusCode).toBe(409);
+      expect(r.json()).toMatchObject({ error: { code: 'SCIM_UNIQUENESS' } });
+      expect(db.prepare("SELECT COUNT(*) AS c FROM org_members WHERE user_id = 'u-other'").get()).toEqual({ c: 0 });
     });
 
     it('rejects requests with the wrong SCIM bearer token', async () => {

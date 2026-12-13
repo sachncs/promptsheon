@@ -36,6 +36,10 @@ describe('Org/Team CRUD routes', () => {
   let membershipRepo: MembershipRepo;
   /** Organization the caller is authenticated in; unset means no organization context. */
   let callerOrgId: string | undefined;
+  /** Organization an SVID agent credential is bound to; such a request has no member context. */
+  let agentOrgId: string | undefined;
+  /** Whether the request comes from the development System principal (auth disabled). */
+  let systemPrincipal: boolean;
 
   /** Creates an org through the API and authenticates later requests as its admin. */
   async function createOrgAsCaller(slug: string): Promise<{ id: string }> {
@@ -54,6 +58,8 @@ describe('Org/Team CRUD routes', () => {
     teamRepo = new TeamRepo(db);
     membershipRepo = new MembershipRepo(db);
     callerOrgId = undefined;
+    agentOrgId = undefined;
+    systemPrincipal = false;
     // The routes are Cedar-gated, as in production, where the boot sequence installs the policy.
     const authorizer = new CedarAuthorizer({});
     authorizer.load();
@@ -62,6 +68,12 @@ describe('Org/Team CRUD routes', () => {
     registerErrorHandler(app);
     app.addHook('preHandler', async (request) => {
       if (callerOrgId !== undefined) request.orgContext = testOrgContext(callerOrgId, 'admin');
+      if (agentOrgId !== undefined) {
+        request.agentOrgId = agentOrgId;
+        request.orgContextBypass = true;
+        request.principal = { type: 'Agent', id: 'spiffe://agent', orgId: agentOrgId, classification: 'internal' };
+      }
+      if (systemPrincipal) request.principal = { type: 'System', id: 'development' };
     });
     await app.register(async (instance) => {
       await registerOrgTeamRoutes(instance, { orgRepo, teamRepo, membershipRepo });
@@ -95,6 +107,45 @@ describe('Org/Team CRUD routes', () => {
       callerOrgId = HOME_ORG;
       const response = await app.inject({ method: 'POST', url: '/api/orgs', payload: { name: 'A', slug: 'INVALID!' } });
       expect(response.statusCode).toBe(422);
+    });
+  });
+
+  describe('GET /api/orgs', () => {
+    function seedOrgs(): void {
+      db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-a', 'A', 'a', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), ('org-b', 'B', 'b', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run();
+    }
+    async function listedIds(): Promise<{ status: number; ids: string[] }> {
+      const response = await app.inject({ method: 'GET', url: '/api/orgs' });
+      const body = response.json() as { orgs?: Array<{ id: string }> };
+      return { status: response.statusCode, ids: (body.orgs ?? []).map((org) => org.id).sort() };
+    }
+
+    it('shows an SVID agent only the organization its credential is bound to', async () => {
+      seedOrgs();
+      agentOrgId = 'org-a';
+      expect(await listedIds()).toEqual({ status: 200, ids: ['org-a'] });
+    });
+
+    it('lists organizations in the same shape as GET /api/orgs/:id, which the browser parses', async () => {
+      seedOrgs();
+      agentOrgId = 'org-a';
+      const response = await app.inject({ method: 'GET', url: '/api/orgs' });
+      expect(response.json()).toEqual({ orgs: [{ id: 'org-a', name: 'A', slug: 'a', createdAt: expect.any(String), updatedAt: expect.any(String) }] });
+    });
+
+    it('refuses a caller with no organization context instead of listing every organization', async () => {
+      seedOrgs();
+      const response = await app.inject({ method: 'GET', url: '/api/orgs' });
+      expect(response.statusCode).toBe(401);
+      expect(response.json()).toEqual({ error: { code: 'NO_ORG_CONTEXT', message: expect.any(String) } });
+    });
+
+    it('still lists every organization for the development System principal', async () => {
+      seedOrgs();
+      systemPrincipal = true;
+      const listed = await listedIds();
+      expect(listed.status).toBe(200);
+      expect(listed.ids).toEqual(expect.arrayContaining(['org-a', 'org-b']));
     });
   });
 
@@ -141,6 +192,30 @@ describe('Org/Team CRUD routes', () => {
       expect(body.members.length).toBe(1);
       const delRes = await app.inject({ method: 'DELETE', url: `/api/orgs/${created.id}/members/u1` });
       expect(delRes.statusCode).toBe(204);
+    });
+
+    it('refuses to pull in a user whose home is another organization', async () => {
+      const created = await createOrgAsCaller('a');
+      db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-elsewhere', 'Elsewhere', 'elsewhere', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run();
+      db.prepare("INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES ('u-foreign', 'org-elsewhere', 'f@elsewhere.test', 'F', 'reader', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run();
+
+      const addRes = await app.inject({ method: 'POST', url: `/api/orgs/${created.id}/members`, payload: { userId: 'u-foreign', role: 'viewer' } });
+
+      expect(addRes.statusCode).toBe(404);
+      expect(addRes.json()).toEqual({ error: { code: 'NOT_FOUND', message: expect.any(String) } });
+      expect(membershipRepo.findOrgsForUser('u-foreign')).toEqual([]);
+    });
+
+    it('changes the role of a user who already belongs to the organization through a membership', async () => {
+      const created = await createOrgAsCaller('a');
+      db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-elsewhere', 'Elsewhere', 'elsewhere', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run();
+      db.prepare("INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES ('u-linked', 'org-elsewhere', 'l@elsewhere.test', 'L', 'reader', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run();
+      membershipRepo.addOrgMember(created.id, 'u-linked', 'viewer');
+
+      const addRes = await app.inject({ method: 'POST', url: `/api/orgs/${created.id}/members`, payload: { userId: 'u-linked', role: 'editor' } });
+
+      expect(addRes.statusCode).toBe(201);
+      expect(membershipRepo.userHasOrgRole('u-linked', created.id, ['editor'])).toBe(true);
     });
 
     it('returns 404 when removing non-existent member', async () => {

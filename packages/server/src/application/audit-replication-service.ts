@@ -12,6 +12,8 @@ export interface AuditReplicationFrame {
     entryHash: string;
     resourceKind: string;
     resourceId: string;
+    /** The organization the action was taken in; a primary that predates it sends none. */
+    organizationId?: string;
   };
 }
 

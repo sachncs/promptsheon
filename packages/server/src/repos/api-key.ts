@@ -61,12 +61,14 @@ export class ApiKeyRepo extends BaseRepo<ApiKey> {
     return row !== undefined;
   }
 
+  /**
+   * Revokes a key issued in `organizationId`. A key belongs to the organization it was minted in,
+   * not to every organization its owner is a member of, so another organization's key is left
+   * untouched even when its owner also belongs here. Returns whether a key was revoked.
+   */
   revokeInOrg(id: string, organizationId: string): boolean {
     const result = this.db
-      .prepare(
-        `UPDATE api_keys SET revoked = 1
-         WHERE id = ? AND user_id IN (SELECT user_id FROM org_members WHERE org_id = ?)`,
-      )
+      .prepare('UPDATE api_keys SET revoked = 1 WHERE id = ? AND organization_id = ?')
       .run(id, organizationId);
     return result.changes > 0;
   }

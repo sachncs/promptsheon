@@ -56,6 +56,7 @@ export function registerAgentMemoryRoutes(
           details: JSON.stringify({ organizationId: member.orgId, workspaceId, agentHash: hash, memoryId, executionId: gone.executionId, outputHash: gone.outputHash, status: gone.status }),
           resourceKind: 'agent-memory',
           resourceId: memoryId,
+          organizationId: member.orgId,
         }
         : null,
     );

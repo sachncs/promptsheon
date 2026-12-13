@@ -44,6 +44,7 @@ interface AuditRow {
   timestamp_str: string;
   resource_kind: string;
   resource_id: string;
+  organization_id: string | null;
   rowid: number;
 }
 
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
     const rows = primary
       .prepare(
         `SELECT id, user_id, action, resource, details, timestamp, previous_hash,
-                entry_hash, timestamp_str, resource_kind, resource_id, rowid
+                entry_hash, timestamp_str, resource_kind, resource_id, organization_id, rowid
          FROM audit_entries
          WHERE rowid > ?
          ORDER BY rowid ASC
@@ -111,6 +112,7 @@ async function main(): Promise<void> {
           entryHash: row.entry_hash,
           resourceKind: row.resource_kind,
           resourceId: row.resource_id,
+          ...(row.organization_id === null ? {} : { organizationId: row.organization_id }),
         },
       };
       await target.ship(frame);

@@ -83,7 +83,7 @@ export function registerUserRoutes(
         }
         return created;
       },
-      (created) => ({ userId: actorOf(request), action: 'user.create', resource: 'user', details: JSON.stringify({ userId: created.id, email: created.email, role: created.role }), resourceKind: 'user', resourceId: created.id }),
+      (created) => ({ userId: actorOf(request), action: 'user.create', resource: 'user', details: JSON.stringify({ userId: created.id, email: created.email, role: created.role }), resourceKind: 'user', resourceId: created.id, organizationId: orgId }),
     );
     return reply.code(201).send(user);
   });
@@ -100,10 +100,20 @@ export function registerUserRoutes(
     if (!existing) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'User not found' } });
     }
+    // The global role belongs to the user's home organization. A member who joined from another
+    // organization keeps it; this organization sets their role here through its membership.
+    if (deps.userRepo.homeOrganizationOf(id) !== orgId) {
+      return reply.code(403).send({
+        error: {
+          code: 'FOREIGN_USER',
+          message: 'User belongs to another organization; set their role here with POST /api/orgs/:id/members',
+        },
+      });
+    }
     const user = deps.auditChain.recordChange(
       () => deps.userRepo.updateRoleInOrg(id, orgId, parsed.data.role),
       (updated) => updated
-        ? { userId: actorOf(request), action: 'user.update_role', resource: 'user', details: JSON.stringify({ userId: id, newRole: parsed.data.role }), resourceKind: 'user', resourceId: id }
+        ? { userId: actorOf(request), action: 'user.update_role', resource: 'user', details: JSON.stringify({ userId: id, newRole: parsed.data.role }), resourceKind: 'user', resourceId: id, organizationId: orgId }
         : null,
     );
     if (!user) {

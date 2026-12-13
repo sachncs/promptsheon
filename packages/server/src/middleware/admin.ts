@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { OPERATOR_ONLY_ERROR_CODE } from '@promptsheon/shared';
 import { getOrgContext } from './org-context.js';
 
 export { getOrgContext };
@@ -42,20 +43,38 @@ export function adminOnly(request: FastifyRequest): boolean {
   return request.orgContext?.role === 'admin';
 }
 
+/** The organization whose admins operate the platform, read on each check because it exists only once onboarding is done. */
+export type OperatorOrganization = () => string | undefined;
+
 /**
  * Builds the check for platform-operator routes: those whose effect spans
- * every organization, such as rotating the platform-wide vault key. An
- * organization's admin is an operator only when that organization is the one
- * named by `operatorOrganizationId` (`PROMPTSHEON_OPERATOR_ORG_ID`); with it
- * unset no member is. The development system principal, which exists only
- * while authentication is disabled, acts for the whole platform and is
- * always an operator.
+ * every organization, such as rotating the platform-wide vault key or
+ * changing the install-wide model provider. An organization's admin is an
+ * operator only when that organization is the one `operatorOrganization`
+ * names; when it names none, no member is. Routes outside organization
+ * context (onboarding) are judged by the role and organization of the
+ * caller's key. The development system principal, which exists only while
+ * authentication is disabled, acts for the whole platform and is always an
+ * operator.
  */
-export function platformOperatorCheck(operatorOrganizationId: string | undefined): (request: FastifyRequest) => boolean {
+export function platformOperatorCheck(operatorOrganization: OperatorOrganization): (request: FastifyRequest) => boolean {
   return (request) => {
     if (request.principal?.type === 'System') return true;
+    const operatorOrgId = operatorOrganization();
+    if (operatorOrgId === undefined) return false;
     const ctx = request.orgContext;
-    // An organization id is never undefined, so with no operator organization configured no admin matches.
-    return ctx?.role === 'admin' && ctx.orgId === operatorOrganizationId;
+    if (ctx) return ctx.role === 'admin' && ctx.orgId === operatorOrgId;
+    const principal = request.principal;
+    return principal?.type === 'User' && principal.role === 'admin' && principal.orgId === operatorOrgId;
+  };
+}
+
+/** The 403 body for a platform-operator route reached by anyone else. */
+export function operatorOnlyError(what: string): { error: { code: string; message: string } } {
+  return {
+    error: {
+      code: OPERATOR_ONLY_ERROR_CODE,
+      message: `${what} applies to every organization; only a platform operator (an admin of PROMPTSHEON_OPERATOR_ORG_ID, or of the organization that onboarded the install when it is unset) may change it`,
+    },
   };
 }

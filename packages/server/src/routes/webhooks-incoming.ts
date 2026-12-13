@@ -56,13 +56,14 @@ export async function registerIncomingWebhookRoutes(
   deps: { service: IncomingWebhookService; auditChain: AuditChain },
 ): Promise<void> {
   const { service, auditChain } = deps;
-  const auditEntry = (request: FastifyRequest, action: string, id: string, details: Record<string, unknown> = {}): AuditEntryInput => ({
+  const auditEntry = (request: FastifyRequest, organizationId: string, action: string, id: string, details: Record<string, unknown> = {}): AuditEntryInput => ({
     userId: request.userId ?? 'system',
     action: `incoming_webhook.${action}`,
     resource: 'incoming_webhook',
     details: JSON.stringify({ id, ...details }),
     resourceKind: 'incoming_webhook',
     resourceId: id,
+    organizationId,
   });
   app.get('/api/incoming-webhooks', { preHandler: requireAdmin() }, async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
@@ -79,7 +80,7 @@ export async function registerIncomingWebhookRoutes(
       // The webhook, its secret and the audit entry commit together, so a refused POST leaves no unaudited webhook.
       const { webhook, secret } = await service.create(organizationId, request.userId ?? 'system', parsed.data, (write) =>
         auditChain.recordChange(write, ({ webhook: created }) =>
-          auditEntry(request, 'create', created.id, { workspaceId: created.workspaceId, agentHash: created.agentHash, events: created.events })));
+          auditEntry(request, organizationId, 'create', created.id, { workspaceId: created.workspaceId, agentHash: created.agentHash, events: created.events })));
       return reply.code(201).send({ webhook, secret, url: `${INCOMING_WEBHOOK_RECEIVE_PREFIX}${webhook.id}` });
     } catch (error) {
       if (error instanceof IncomingWebhookTargetError) return reply.code(422).send({ error: { code: 'INVALID_TARGET', message: error.message } });
@@ -97,7 +98,7 @@ export async function registerIncomingWebhookRoutes(
     try {
       // The change and its audit entry commit together, so a refused PUT changed nothing.
       const updated = await service.update(organizationId, params.data.id, parsed.data, (write) =>
-        auditChain.recordChange(write, (record) => (record ? auditEntry(request, 'update', record.id, parsed.data) : null)));
+        auditChain.recordChange(write, (record) => (record ? auditEntry(request, organizationId, 'update', record.id, parsed.data) : null)));
       if (!updated) return notFound(reply);
       return reply.send(updated);
     } catch (error) {
@@ -114,7 +115,7 @@ export async function registerIncomingWebhookRoutes(
     // The webhook, its secret and the audit entry go together, so a refused DELETE deleted nothing and its retry is not a 404.
     const removed = auditChain.recordChange(
       () => service.delete(organizationId, params.data.id),
-      (deleted) => (deleted ? auditEntry(request, 'delete', params.data.id) : null),
+      (deleted) => (deleted ? auditEntry(request, organizationId, 'delete', params.data.id) : null),
     );
     if (!removed) return notFound(reply);
     return reply.code(204).send();
@@ -127,7 +128,7 @@ export async function registerIncomingWebhookRoutes(
     if (!params.ok) return;
     // The new secret and its audit entry commit together, so a refused rotation leaves the old secret in force.
     const secret = service.rotateSecret(organizationId, params.data.id, request.userId ?? 'system', (write) =>
-      auditChain.recordChange(write, (rotated) => (rotated === null ? null : auditEntry(request, 'rotate_secret', params.data.id))));
+      auditChain.recordChange(write, (rotated) => (rotated === null ? null : auditEntry(request, organizationId, 'rotate_secret', params.data.id))));
     if (secret === null) return notFound(reply);
     return reply.send({ secret });
   });

@@ -103,7 +103,7 @@ export function registerTeamRoutes(
     // The team and its audit entry commit together, so a refused POST leaves no unaudited team behind its retry.
     const team = deps.auditChain.recordChange(
       () => deps.teamRepo.create({ organizationId: orgId, ...parsed.data }),
-      (created) => ({ userId: request.userId ?? 'system', action: 'team.create', resource: 'team', details: JSON.stringify({ teamId: created.id, slug: created.slug }), resourceKind: 'team', resourceId: created.id }),
+      (created) => ({ userId: request.userId ?? 'system', action: 'team.create', resource: 'team', details: JSON.stringify({ teamId: created.id, slug: created.slug }), resourceKind: 'team', resourceId: created.id, organizationId: orgId }),
     );
     return reply.code(201).send(team);
   });
@@ -120,7 +120,7 @@ export function registerTeamRoutes(
     const member = deps.auditChain.recordChange(
       () => deps.teamRepo.addMemberInOrg(id, orgId, parsed.data.userId, parsed.data.role),
       (added) => added
-        ? { userId: request.userId ?? 'system', action: 'team.add_member', resource: 'team_member', details: JSON.stringify({ teamId: id, userId: parsed.data.userId, role: parsed.data.role }), resourceKind: 'team_member', resourceId: `${id}:${parsed.data.userId}` }
+        ? { userId: request.userId ?? 'system', action: 'team.add_member', resource: 'team_member', details: JSON.stringify({ teamId: id, userId: parsed.data.userId, role: parsed.data.role }), resourceKind: 'team_member', resourceId: `${id}:${parsed.data.userId}`, organizationId: orgId }
         : null,
     );
     if (!member) return reply.code(404).send({ error: { code: 'NOT_FOUND' } });
@@ -137,7 +137,7 @@ export function registerTeamRoutes(
     const ok = deps.auditChain.recordChange(
       () => deps.teamRepo.removeMemberInOrg(teamId, orgId, userId),
       (removed) => removed
-        ? { userId: request.userId ?? 'system', action: 'team.remove_member', resource: 'team_member', details: JSON.stringify({ teamId, userId }), resourceKind: 'team_member', resourceId: `${teamId}:${userId}` }
+        ? { userId: request.userId ?? 'system', action: 'team.remove_member', resource: 'team_member', details: JSON.stringify({ teamId, userId }), resourceKind: 'team_member', resourceId: `${teamId}:${userId}`, organizationId: orgId }
         : null,
     );
     if (!ok) return reply.code(404).send({ error: { code: 'NOT_FOUND' } });
@@ -186,7 +186,7 @@ export function registerTeamRoutes(
           nameClaim: parsed.data.nameClaim,
         });
       },
-      () => ({ userId: request.userId ?? 'system', action: 'sso.config_update', resource: 'sso_config', details: JSON.stringify({ provider: parsed.data.provider, issuer: parsed.data.issuer }), resourceKind: 'sso_config', resourceId: orgId }),
+      () => ({ userId: request.userId ?? 'system', action: 'sso.config_update', resource: 'sso_config', details: JSON.stringify({ provider: parsed.data.provider, issuer: parsed.data.issuer }), resourceKind: 'sso_config', resourceId: orgId, organizationId: orgId }),
     );
     return reply.send({ status: 'ok', provider: parsed.data.provider });
   });
@@ -265,6 +265,12 @@ export function registerTeamRoutes(
       return reply.code(400).send({ error: { code: 'MISSING_EMAIL', message: 'at least one email required' } });
     }
     const { userRepo, membershipRepo } = deps;
+    // An address already in use by another organization's user is refused, not linked:
+    // linking would let this organization's identity provider claim that account.
+    const taken = userRepo.findByEmail(email);
+    if (taken && !membershipRepo.belongsToOrg(taken.id, orgId)) {
+      return reply.code(409).send({ error: { code: 'SCIM_UNIQUENESS', message: 'a user with this email belongs to another organization' } });
+    }
     const memberRole = parsed.data.roles.some((role) => role.toLowerCase() === 'admin') ? 'admin' : 'viewer';
     // The user, the membership and the audit entry commit together, so a refused POST provisions no one unaudited.
     const { user, existed } = deps.auditChain.recordChange(
@@ -274,7 +280,7 @@ export function registerTeamRoutes(
         membershipRepo.addOrgMember(orgId, provisioned.id, memberRole);
         return { user: provisioned, existed: existing !== null };
       },
-      ({ user: provisioned }) => ({ userId: provisioned.id, action: 'scim.user_create', resource: 'user', details: JSON.stringify({ userName: parsed.data.userName, email }), resourceKind: 'user', resourceId: provisioned.id }),
+      ({ user: provisioned }) => ({ userId: provisioned.id, action: 'scim.user_create', resource: 'user', details: JSON.stringify({ userName: parsed.data.userName, email }), resourceKind: 'user', resourceId: provisioned.id, organizationId: orgId }),
     );
     return reply.code(existed ? 200 : 201).send(toScimUser(user));
   });
@@ -310,7 +316,7 @@ export function registerTeamRoutes(
         return { touched, wasActive, active: isMember() };
       },
       ({ touched, wasActive, active }) => touched
-        ? { userId: id, action: 'scim.user_patch', resource: 'user', details: JSON.stringify({ organizationId: orgId, wasActive, active }), resourceKind: 'user', resourceId: id }
+        ? { userId: id, action: 'scim.user_patch', resource: 'user', details: JSON.stringify({ organizationId: orgId, wasActive, active }), resourceKind: 'user', resourceId: id, organizationId: orgId }
         : null,
     );
     return reply.send(toScimUser(user, outcome.active));
@@ -330,7 +336,7 @@ export function registerTeamRoutes(
     const removed = deps.auditChain.recordChange(
       () => membershipRepo.removeOrgMember(orgId, id),
       (deactivated) => deactivated
-        ? { userId: id, action: 'scim.user_deactivate', resource: 'user', details: JSON.stringify({}), resourceKind: 'user', resourceId: id }
+        ? { userId: id, action: 'scim.user_deactivate', resource: 'user', details: JSON.stringify({}), resourceKind: 'user', resourceId: id, organizationId: orgId }
         : null,
     );
     if (!removed) {

@@ -57,6 +57,7 @@ export function registerApiKeyRoutes(
         details: JSON.stringify({ keyId: key.id, name, userId, role: targetRole, escalated: role !== targetRole }),
         resourceKind: 'api_key',
         resourceId: key.id,
+        organizationId: ctx.orgId,
       }),
     );
     return reply.code(201).send({ ...created, key: raw });
@@ -73,7 +74,7 @@ export function registerApiKeyRoutes(
     const ok = deps.auditChain.recordChange(
       () => deps.apiKeyRepo.revokeInOrg(id, orgId),
       (revoked) => revoked
-        ? { userId: actorOf(request), action: 'api-key.revoke', resource: 'api_key', details: JSON.stringify({ keyId: id }), resourceKind: 'api_key', resourceId: id }
+        ? { userId: actorOf(request), action: 'api-key.revoke', resource: 'api_key', details: JSON.stringify({ keyId: id }), resourceKind: 'api_key', resourceId: id, organizationId: orgId }
         : null,
     );
     if (!ok) {

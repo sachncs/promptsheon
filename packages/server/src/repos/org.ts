@@ -64,9 +64,10 @@ export class OrgRepo extends BaseRepo<Org> {
   findManyForIds(ids: string[]): Org[] {
     if (ids.length === 0) return [];
     const placeholders = ids.map(() => '?').join(', ');
-    return this.db
-      .prepare(`SELECT * FROM orgs WHERE id IN (${placeholders}) ORDER BY created_at ASC`)
-      .all(...ids) as Org[];
+    const rows = this.db
+      .prepare(`SELECT * FROM orgs WHERE id IN (${placeholders}) ORDER BY created_at ASC, rowid ASC`)
+      .all(...ids) as Record<string, unknown>[];
+    return rows.map((row) => this.mapRow(row));
   }
 
   private mapRow(row: Record<string, unknown>): Org {
@@ -141,6 +142,22 @@ export class MembershipRepo {
   findOrgsForUser(userId: string): string[] {
     return (this.db.prepare('SELECT org_id FROM org_members WHERE user_id = ? ORDER BY joined_at ASC, rowid ASC')
       .all(userId) as Array<{ org_id: string }>).map((r) => r.org_id);
+  }
+
+  /**
+   * Whether the user already belongs to the organization: it is their home organization
+   * (`users.org_id`) or they hold a membership there. An organization admin may set the role only of
+   * such a user; a user from another tenant joins only through SCIM provisioning, where the
+   * identity provider vouches for them by email.
+   */
+  belongsToOrg(userId: string, orgId: string): boolean {
+    const row = this.db.prepare(`
+      SELECT 1 AS present FROM users WHERE id = ? AND org_id = ?
+      UNION ALL
+      SELECT 1 AS present FROM org_members WHERE user_id = ? AND org_id = ?
+      LIMIT 1
+    `).get(userId, orgId, userId, orgId) as { present: number } | undefined;
+    return row !== undefined;
   }
 
   userHasOrgRole(userId: string, orgId: string, allowedRoles: OrgRole[]): boolean {

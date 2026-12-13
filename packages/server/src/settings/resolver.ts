@@ -49,6 +49,16 @@ export class SettingsResolver {
     return undefined as T;
   }
 
+  /**
+   * The value saved for `key`, or undefined when none is. Unlike {@link get}
+   * it never falls back to the environment, whose variables hold the
+   * server's own secrets, nor to the defaults.
+   */
+  stored(key: string): unknown {
+    const row = this.dbRepo.get(key);
+    return row && !row.tombstone ? JSON.parse(row.value) as unknown : undefined;
+  }
+
   async set(key: string, value: unknown, updatedBy?: string): Promise<void> {
     await this.dbRepo.set(key, JSON.stringify(value), updatedBy);
     this.invalidateCache(key);

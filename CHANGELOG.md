@@ -279,6 +279,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Install-wide settings were open to every organization's admin: `GET
+  /api/settings/:key` served the server's environment (its JWT signing secret,
+  SCIM and metrics tokens, provider keys), and `PUT /api/settings` or `POST
+  /api/bootstrap/llm` could point every tenant's model calls, with the
+  platform's key or a key read from another organization's vault, at any
+  public host. Settings and the provider are now for platform operators only
+  (`PROMPTSHEON_OPERATOR_ORG_ID`, or the organization that onboarded the
+  install when it is unset); the routes serve only saved values, refuse
+  provider keys with `SECRET_SETTING`, and a key reference is followed only
+  to the platform's own secret. Operators of an install that ran with other
+  organizations' admins should rotate the JWT secret, provider keys and the
+  SCIM and metrics tokens.
+- After onboarding, `GET /api/bootstrap/admin` and `/api/bootstrap/status`
+  no longer give anonymous callers the first admin's identity or the
+  provider.
+- Agent-path model calls followed redirects, replaying the key and prompt to
+  any host, and connected to configured endpoints without the outbound
+  policy; they now refuse redirects and use the policy-pinned dispatcher, as
+  router calls to configured endpoints now do too, so DNS rebinding cannot
+  reach a private address.
+- A logged error's message went to the log unredacted; logged errors now
+  keep a redacted message and stack.
+- An admin could revoke another organization's key, add another tenant's
+  user to their organization or a team, or change the global role of a user
+  homed elsewhere; SCIM linked an existing user of any organization by email
+  (now 409 `SCIM_UNIQUENESS`); an agent's SVID listed every organization.
+  Each now stays inside the caller's organization.
+- Audit entries were filed under the actor's home organization, so a
+  multi-organization member's actions appeared in the wrong organization's
+  log and report. Entries now record the organization they were made in
+  (migration 126 backfills existing rows).
+- The browser kept the previous user's cached data after sign-out and
+  restored a session under the first admin's identity rather than the
+  entered key's; the query cache now clears whenever the identity changes.
 - When rows share a millisecond timestamp, the newest or oldest row is chosen
   by insertion order instead of by random UUID or arbitrarily: the latest
   organization for system sessions, decision history, the replay a run

@@ -38,6 +38,15 @@ interface SecretDefinition {
   vaultName: string;
 }
 
+/**
+ * Settings that hold provider credentials, by key. They are written only
+ * through {@link LlmSettingsService.save}, which keeps the key in the vault
+ * and stores a reference to it.
+ */
+export function isLlmSecretSetting(key: string): boolean {
+  return Object.hasOwn(SECRET_DEFINITIONS, key);
+}
+
 const SECRET_DEFINITIONS: Record<string, SecretDefinition> = {
   'llm.openaiApiKey': { settingKey: 'llm.openaiApiKey', vaultName: 'llm-openai-api-key' },
   'llm.anthropicApiKey': { settingKey: 'llm.anthropicApiKey', vaultName: 'llm-anthropic-api-key' },
@@ -58,7 +67,7 @@ export class LlmSettingsService {
   private runtimeConfig: AppConfig | undefined;
 
   async save(input: LlmSettingsInput, updatedBy = 'bootstrap'): Promise<void> {
-    const orgId = this.adminOrganizationId();
+    const orgId = this.platformOrganizationId();
     if (!orgId) throw new Error('an administrator organization is required before configuring an LLM');
     const actorId = this.adminUserId() ?? updatedBy;
     await this.settings.set('llm.provider', input.provider, actorId);
@@ -188,19 +197,32 @@ export class LlmSettingsService {
     const stored = await this.settings.get<string>(settingKey);
     if (!stored) return null;
     const reference = /^vault:\/\/([^/]+)\/(.+)$/.exec(stored);
-    if (reference) return this.vault.resolve(reference[1]!, reference[2]!);
+    // Only the secret this service saved is followed: its own name, in the platform
+    // organization's vault. A reference naming another organization or secret would
+    // decrypt that secret and send it to a model provider as this key.
+    if (reference) {
+      const [, orgId, name] = reference;
+      if (orgId !== this.platformOrganizationId() || name !== definition.vaultName) return null;
+      return this.vault.resolve(orgId, name);
+    }
 
     // Migrate credentials written by pre-vault versions on first startup.
-    const orgId = this.adminOrganizationId();
+    const orgId = this.platformOrganizationId();
     if (!orgId) return stored;
     this.vault.set(orgId, definition.vaultName, stored, this.adminUserId() ?? MIGRATION_ACTOR);
     await this.settings.set(settingKey, `vault://${orgId}/${definition.vaultName}`, this.adminUserId() ?? MIGRATION_ACTOR);
     return stored;
   }
 
-  private adminOrganizationId(): string | null {
+  /**
+   * The organization that onboarded the install: the first admin's first
+   * organization. Its vault holds the provider keys, and it operates the
+   * platform when `PROMPTSHEON_OPERATOR_ORG_ID` names none. Undefined
+   * before onboarding.
+   */
+  platformOrganizationId(): string | undefined {
     const admin = this.adminUserId();
-    return admin ? this.memberships.findOrgsForUser(admin)[0] ?? null : null;
+    return admin ? this.memberships.findOrgsForUser(admin)[0] : undefined;
   }
 
   private adminUserId(): string | null {

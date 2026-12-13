@@ -56,7 +56,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/orgs",
         "GET /api/orgs/:id/settings",
         "PATCH /api/orgs/:id/settings"
       ]

@@ -94,13 +94,27 @@ export class UserRepo {
     return { ...existing, role, updatedAt: now };
   }
 
+  /**
+   * The organization the user was created in (`users.org_id`), which owns their global role, or
+   * null when there is no such user.
+   */
+  homeOrganizationOf(id: string): string | null {
+    const row = this.db.prepare('SELECT org_id FROM users WHERE id = ?').get(id) as { org_id: string } | undefined;
+    return row?.org_id ?? null;
+  }
+
+  /**
+   * Sets the global role of a user whose home organization is `organizationId`. A user who only
+   * holds a membership there keeps their global role, since it belongs to their home organization;
+   * their role here is the membership role. Returns null when no such user is homed there.
+   */
   updateRoleInOrg(id: string, organizationId: string, role: UserRole): User | null {
     const existing = this.findByIdInOrg(id, organizationId);
     if (!existing) return null;
     const now = new Date().toISOString();
-    this.db.prepare('UPDATE users SET role = ?, updated_at = ? WHERE id = ? AND (org_id = ? OR EXISTS (SELECT 1 FROM org_members WHERE user_id = users.id AND org_id = ?))')
-      .run(role, now, id, organizationId, organizationId);
-    return { ...existing, role, updatedAt: now };
+    const result = this.db.prepare('UPDATE users SET role = ?, updated_at = ? WHERE id = ? AND org_id = ?')
+      .run(role, now, id, organizationId);
+    return result.changes > 0 ? { ...existing, role, updatedAt: now } : null;
   }
 
   delete(id: string): boolean {

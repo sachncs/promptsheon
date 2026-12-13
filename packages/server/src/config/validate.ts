@@ -253,12 +253,14 @@ function validateExecutionTiming(execution: AppConfig['execution']): void {
 
 /**
  * The startup warning for an authenticated server with no platform operator
- * organization (`PROMPTSHEON_OPERATOR_ORG_ID`): no member may then read the
- * vault keyring or rotate its key over HTTP. Returns undefined when there is
- * nothing to warn about: authentication is off (the development principal
+ * organization (`PROMPTSHEON_OPERATOR_ORG_ID`): the admins of the
+ * organization that onboarded the install then operate the platform (read
+ * and rotate the vault key, change install-wide settings), which a
+ * multi-tenant install should name explicitly. Returns undefined when there
+ * is nothing to warn about: authentication is off (the development principal
  * operates the platform) or an operator organization is named.
  */
 export function platformOperatorWarning(config: AppConfig): string | undefined {
   if (!config.auth.enabled || config.auth.operatorOrganizationId) return undefined;
-  return 'PROMPTSHEON_OPERATOR_ORG_ID is not set: no one can list or rotate the vault key over HTTP; set it to the organization whose admins operate the platform';
+  return 'PROMPTSHEON_OPERATOR_ORG_ID is not set: the admins of the organization that onboarded the install operate the platform (vault key, install-wide settings); set it to name the operating organization';
 }

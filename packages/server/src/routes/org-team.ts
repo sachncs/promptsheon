@@ -53,16 +53,26 @@ const adminOrApprover = cedarGate({ action: 'Registry::Sign', resource: 'default
 export function registerOrgTeamRoutes(app: FastifyInstance, deps: {
   orgRepo: OrgRepo; teamRepo: TeamRepo; membershipRepo: MembershipRepo;
 }) {
-  // Reads are open to any org member.
+  // Reads are open to any org member. Each caller sees only the organizations it is bound to: a
+  // member those they belong to, an agent credential its own. Only the development System
+  // principal, which stands for the whole local installation, may list every organization; any
+  // other caller without an organization is refused rather than shown every tenant.
   app.get('/api/orgs', async (request, reply) => {
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
+    const { limit } = parsed.data;
     const context = request.orgContext;
     if (context) {
       const ids = deps.membershipRepo.findOrgsForUser(context.userId);
-      return reply.send({ orgs: deps.orgRepo.findManyForIds(ids).slice(0, parsed.data.limit) });
+      return reply.send({ orgs: deps.orgRepo.findManyForIds(ids).slice(0, limit) });
     }
-    return reply.send({ orgs: deps.orgRepo.findMany({ page: 1, pageSize: parsed.data.limit }) });
+    if (request.agentOrgId) {
+      return reply.send({ orgs: deps.orgRepo.findManyForIds([request.agentOrgId]) });
+    }
+    if (request.principal?.type === 'System') {
+      return reply.send({ orgs: deps.orgRepo.findMany({ page: 1, pageSize: limit }).items });
+    }
+    return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
   });
 
   app.post('/api/orgs', { preHandler: adminOnly }, async (request, reply) => {
@@ -113,6 +123,11 @@ export function registerOrgTeamRoutes(app: FastifyInstance, deps: {
     if (!assertOrgScope(request, id, reply)) return;
     const parsed = parseBody(reply, AddOrgMemberSchema, request.body);
     if (!parsed.ok) return;
+    // Naming a user of another tenant must not pull them in: that would expose their profile and
+    // let this organization's admin mint keys for them. A user from elsewhere answers as missing.
+    if (!deps.membershipRepo.belongsToOrg(parsed.data.userId, id)) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'User not found' } });
+    }
     const member = deps.membershipRepo.addOrgMember(id, parsed.data.userId, parsed.data.role);
     return reply.code(201).send(member);
   });

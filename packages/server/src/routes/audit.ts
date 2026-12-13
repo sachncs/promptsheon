@@ -26,6 +26,7 @@ const AuditReplicationFrameSchema = z.object({
     entryHash: z.string().min(1),
     resourceKind: z.string().min(1),
     resourceId: z.string().min(1),
+    organizationId: z.string().min(1).optional(),
   }),
 });
 

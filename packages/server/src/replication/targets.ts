@@ -54,6 +54,8 @@ export interface AuditFrame {
     details: string;
     timestamp: string;
     entryHash: string;
+    /** The organization the action was taken in; absent for entries that predate the column. */
+    organizationId?: string;
   };
 }
 

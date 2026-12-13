@@ -63,7 +63,8 @@ export interface CanaryPromoter {
 
 /** Audit port for traffic changes. */
 export interface CanaryRotationAudit {
-  append(entry: { userId: string; action: string; resource: string; details: string; resourceKind: string; resourceId: string }): void;
+  /** `organizationId` is the organization the change was made in. */
+  append(entry: { userId: string; action: string; resource: string; details: string; resourceKind: string; resourceId: string; organizationId: string }): void;
 }
 
 /**
@@ -137,6 +138,7 @@ export class CanaryRotationService {
           details: JSON.stringify({ releaseId, canaryPercent: toPercent, scheduleId }),
           resourceKind: 'release',
           resourceId: releaseId,
+          organizationId,
         });
         this.record(decided, CANARY_ROTATION_ACTIONS.raised, { fromPercent, toPercent }, { status: 'raised', canaryPercent: toPercent });
         return true;

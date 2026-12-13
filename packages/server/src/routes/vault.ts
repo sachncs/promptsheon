@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { OPERATOR_ONLY_ERROR_CODE } from '@promptsheon/shared';
 import type { AuditChain } from '../audit/chain.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import type { VaultKeyringEntry, VaultRepo, Kms } from '../repos/vault.js';
@@ -9,7 +8,7 @@ import type { OrgExportService } from '../repos/vault-extras.js';
 import type { CostRollupRepo } from '../repos/vault-extras.js';
 import type { SearchRepo } from '../repos/search.js';
 import { assertOrgScope, organizationIdOf, requireOrganizationId } from '../middleware/org-context.js';
-import { adminOnly, platformOperatorCheck } from '../middleware/admin.js';
+import { adminOnly, operatorOnlyError, platformOperatorCheck, type OperatorOrganization } from '../middleware/admin.js';
 import type { Repos } from '../repos/factory.js';
 
 const VaultSetSchema = z.object({
@@ -69,14 +68,13 @@ export interface VaultRouteDeps {
 
 /**
  * Builds the vault route dependencies the server registers: the organization's
- * admins guard secrets, exports and purges, and only an admin of
- * `operatorOrganizationId` (`PROMPTSHEON_OPERATOR_ORG_ID`) reads the keyring
- * or rotates its key; with it unset no member does.
+ * admins guard secrets, exports and purges, and only an admin of the
+ * operator organization reads the keyring or rotates its key.
  */
 export function buildVaultRouteDeps(
   repos: Pick<Repos, 'vault' | 'orgExport' | 'costRollup' | 'search'>,
   auditChain: AuditChain,
-  operatorOrganizationId: string | undefined,
+  operatorOrganization: OperatorOrganization,
 ): VaultRouteDeps {
   return {
     vaultRepo: repos.vault,
@@ -86,20 +84,20 @@ export function buildVaultRouteDeps(
     kms: repos.vault.kms,
     auditChain,
     adminOnly,
-    platformOperator: platformOperatorCheck(operatorOrganizationId),
+    platformOperator: platformOperatorCheck(operatorOrganization),
   };
 }
 
 /** Refuses a caller who does not operate the platform with 403 `OPERATOR_ONLY`; returns whether it did not. */
 function assertPlatformOperator(deps: VaultRouteDeps, request: FastifyRequest, reply: FastifyReply): boolean {
   if (deps.platformOperator(request)) return true;
-  void reply.code(403).send({
-    error: {
-      code: OPERATOR_ONLY_ERROR_CODE,
-      message: 'the vault keyring is shared by every organization; only a platform operator (an admin of PROMPTSHEON_OPERATOR_ORG_ID) may read it or rotate its key',
-    },
-  });
+  void reply.code(403).send(operatorOnlyError('The vault keyring'));
   return false;
+}
+
+/** The audit field filing an entry under `organizationId`, or none when the caller has no organization. */
+function withOrganization(organizationId: string | null | undefined): { organizationId?: string } {
+  return organizationId ? { organizationId } : {};
 }
 
 function actorOf(request: FastifyRequest): string {
@@ -151,6 +149,7 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
         details: JSON.stringify({ organizationId, secretId: secret.id, name, fingerprint: secret.fingerprint }),
         resourceKind: 'vault_secret',
         resourceId: secret.id,
+        organizationId,
       }),
     );
     return reply.code(201).send(created);
@@ -188,6 +187,7 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
           }),
           resourceKind: 'vault_key',
           resourceId: rotated.key.fingerprint,
+          ...withOrganization(organizationIdOf(request)),
         }
         : null,
     );
@@ -228,6 +228,7 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
       details: JSON.stringify({ purgeId }),
       resourceKind: 'org',
       resourceId: id,
+      organizationId: id,
     });
     return reply.send({ purgeId, queuedAt: entry.timestamp });
   });

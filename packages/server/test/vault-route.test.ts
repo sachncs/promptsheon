@@ -58,7 +58,7 @@ describe('POST /api/vault/keys/rotate', () => {
       kms: vault.kms,
       auditChain: new AuditChain(db),
       adminOnly: () => admin,
-      platformOperator: (request) => platformOperatorCheck(operatorOrg)(request),
+      platformOperator: (request) => platformOperatorCheck(() => operatorOrg)(request),
     });
     await app.ready();
   });
@@ -213,7 +213,7 @@ describe('platformOperatorCheck', () => {
   const request = (fields: Partial<FastifyRequest>): FastifyRequest => fields as FastifyRequest;
 
   it('admits the operator organization\'s admin and the development system principal, and no one else', () => {
-    const check = platformOperatorCheck(ORG);
+    const check = platformOperatorCheck(() => ORG);
     expect(check(request({ orgContext: { userId: ADMIN, orgId: ORG, role: 'admin' } }))).toBe(true);
     expect(check(request({ principal: { type: 'System', id: 'development' } }))).toBe(true);
     expect(check(request({ orgContext: { userId: ADMIN, orgId: ORG, role: 'editor' } }))).toBe(false);
@@ -222,8 +222,15 @@ describe('platformOperatorCheck', () => {
     expect(check(request({}))).toBe(false);
   });
 
+  it('judges a caller outside organization context by the organization and role of its key', () => {
+    const check = platformOperatorCheck(() => ORG);
+    expect(check(request({ principal: { type: 'User', id: ADMIN, orgId: ORG, role: 'admin' } }))).toBe(true);
+    expect(check(request({ principal: { type: 'User', id: OTHER_ADMIN, orgId: OTHER_ORG, role: 'admin' } }))).toBe(false);
+    expect(check(request({ principal: { type: 'User', id: ADMIN, orgId: ORG, role: 'editor' } }))).toBe(false);
+  });
+
   it('admits no organization admin when no operator organization is configured', () => {
-    expect(platformOperatorCheck(undefined)(request({ orgContext: { userId: ADMIN, orgId: ORG, role: 'admin' } }))).toBe(false);
+    expect(platformOperatorCheck(() => undefined)(request({ orgContext: { userId: ADMIN, orgId: ORG, role: 'admin' } }))).toBe(false);
   });
 });
 
@@ -252,7 +259,7 @@ describe('vault routes as the server wires them (buildVaultRouteDeps)', () => {
     });
     registerErrorHandler(app);
     // The same call index.ts makes, with ORG as PROMPTSHEON_OPERATOR_ORG_ID.
-    registerVaultRoutes(app, buildVaultRouteDeps(buildRepos(db), new AuditChain(db), ORG));
+    registerVaultRoutes(app, buildVaultRouteDeps(buildRepos(db), new AuditChain(db), () => ORG));
     await app.ready();
   });
   afterEach(async () => {

@@ -6,11 +6,11 @@
     "partial": 25,
     "surfaces": 178,
     "endpoints": 360,
-    "endpointsEvidenced": 301,
+    "endpointsEvidenced": 302,
     "pages": 83,
     "pagesEvidenced": 65,
-    "gaps": 77,
-    "testFiles": 336,
+    "gaps": 76,
+    "testFiles": 340,
     "journeyFiles": 31,
     "evalReports": 8
   },
@@ -438,14 +438,13 @@
       "counts": {
         "surfaces": 2,
         "endpoints": 11,
-        "endpointsEvidenced": 8,
+        "endpointsEvidenced": 9,
         "tests": 3,
         "journeys": 0,
         "evals": 0,
-        "gaps": 3
+        "gaps": 2
       },
       "gaps": [
-        "GET /api/orgs",
         "GET /api/orgs/:id/settings",
         "PATCH /api/orgs/:id/settings"
       ],
@@ -457,7 +456,7 @@
           "endpoints": [
             {
               "endpoint": "GET /api/orgs",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/orgs",
@@ -492,9 +491,7 @@
               "evidenced": true
             }
           ],
-          "gaps": [
-            "GET /api/orgs"
-          ],
+          "gaps": [],
           "tests": [
             "packages/server/test/org-team-route.test.ts",
             "packages/server/test/policy/gate.test.ts",
@@ -3263,7 +3260,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 98,
+        "tests": 100,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3308,6 +3305,7 @@
           "tests": [
             "packages/server/test/agent-delegation.test.ts",
             "packages/server/test/agent-memory.test.ts",
+            "packages/server/test/agent-model-outbound-policy.test.ts",
             "packages/server/test/agent-security.test.ts",
             "packages/server/test/auto-eval.test.ts",
             "packages/server/test/bootstrap-routes.test.ts",
@@ -3369,6 +3367,7 @@
             "packages/server/test/llm-provider-env-isolation.test.ts",
             "packages/server/test/llm-provider-faults.test.ts",
             "packages/server/test/llm-response-cache.test.ts",
+            "packages/server/test/llm-router-configured-endpoint-policy.test.ts",
             "packages/server/test/llm-router-pricing.test.ts",
             "packages/server/test/llm-router-provider-url.test.ts",
             "packages/server/test/llm-router.test.ts",
@@ -3410,6 +3409,7 @@
       "tests": [
         "packages/server/test/agent-delegation.test.ts",
         "packages/server/test/agent-memory.test.ts",
+        "packages/server/test/agent-model-outbound-policy.test.ts",
         "packages/server/test/agent-security.test.ts",
         "packages/server/test/auto-eval.test.ts",
         "packages/server/test/bootstrap-routes.test.ts",
@@ -3472,6 +3472,7 @@
         "packages/server/test/llm-provider-env-isolation.test.ts",
         "packages/server/test/llm-provider-faults.test.ts",
         "packages/server/test/llm-response-cache.test.ts",
+        "packages/server/test/llm-router-configured-endpoint-policy.test.ts",
         "packages/server/test/llm-router-pricing.test.ts",
         "packages/server/test/llm-router-provider-url.test.ts",
         "packages/server/test/llm-router.test.ts",
@@ -3520,7 +3521,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 74,
+        "tests": 75,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -3535,6 +3536,7 @@
           "tests": [
             "packages/server/test/agent-delegation.test.ts",
             "packages/server/test/agent-memory.test.ts",
+            "packages/server/test/agent-model-outbound-policy.test.ts",
             "packages/server/test/agent-security.test.ts",
             "packages/server/test/builtin-tools.test.ts",
             "packages/server/test/chaos.test.ts",
@@ -3614,6 +3616,7 @@
       "tests": [
         "packages/server/test/agent-delegation.test.ts",
         "packages/server/test/agent-memory.test.ts",
+        "packages/server/test/agent-model-outbound-policy.test.ts",
         "packages/server/test/agent-security.test.ts",
         "packages/server/test/builtin-tools.test.ts",
         "packages/server/test/chaos.test.ts",

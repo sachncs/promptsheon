@@ -82,11 +82,29 @@ Product gaps:
   already ended (`execution-job.test.ts`, `llm-response-cache.test.ts`).
   Vault key rotation is tested at the route: values sealed before it still
   unseal and stored secrets stay readable, and only a platform operator (an
-  admin of `PROMPTSHEON_OPERATOR_ORG_ID`) may list or rotate the key, which
+  admin of `PROMPTSHEON_OPERATOR_ORG_ID`, or of the organization that
+  onboarded the install when it is unset) may list or rotate the key, which
   covers every organization's secrets, tested through the same
   `buildVaultRouteDeps` the server calls. Secret metadata is listed only to an
   organization's admins, and full-text search is filtered by the caller's
-  organization (`vault-route.test.ts`). No surface is
+  organization (`vault-route.test.ts`). Install-wide settings and the model
+  provider are read and changed only by a platform operator; the settings
+  routes never serve the server's environment, provider keys are saved only
+  through onboarding into the vault, and a stored key reference is followed
+  only to the platform's own secret (`settings-route.test.ts`,
+  `bootstrap-routes.test.ts`). After onboarding, anonymous callers get
+  neither the first admin's identity nor the provider. Agent-path model calls
+  refuse redirects and connect to configured endpoints through the
+  policy-pinned dispatcher, as router calls do
+  (`agent-model-outbound-policy.test.ts`,
+  `llm-router-configured-endpoint-policy.test.ts`), and logged errors have
+  their message and stack redacted (`log-error-redaction.test.ts`). Key
+  revocation, organization listing, membership, team and SCIM provisioning
+  stay inside the caller's organization, and audit entries are filed under the
+  organization an action was taken in (migration 126,
+  `audit-organization.test.ts`). The browser clears its query cache whenever
+  the signed-in identity changes and restores a session from the entered
+  key's own identity (`session.test.ts`, `caller-session.test.ts`). No surface is
   still tied to one request. Goal evolutions,
   self-evolve cycles and red-team campaigns can be cancelled by the member
   who started them or an admin, from any server; the cancel is kept in the

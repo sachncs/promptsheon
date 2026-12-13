@@ -46,6 +46,8 @@ interface AuditAppender {
     details: string;
     resourceKind: string;
     resourceId: string;
+    /** The organization the action was taken in; omitted, the actor's home organization is used. */
+    organizationId?: string;
   }): void;
 }
 
@@ -238,6 +240,7 @@ export class RetentionSweeper {
           details: JSON.stringify({ organizationId: orgId ?? null, swept: out }),
           resourceKind: 'platform',
           resourceId: 'retention-sweeper',
+          ...(orgId === undefined ? {} : { organizationId: orgId }),
         });
       }
     })();

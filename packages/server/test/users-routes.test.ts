@@ -73,6 +73,19 @@ describe('users routes', () => {
     expect(verify.valid).toBe(true);
   });
 
+  it('refuses to change the global role of a member whose home is another organization', async () => {
+    const callerOrg = '00000000-0000-4000-8000-000000000001';
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'Caller', 'caller', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), ('org-home-b', 'B', 'b', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run(callerOrg);
+    db.prepare("INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES ('u-b', 'org-home-b', 'b@b.test', 'B', 'reader', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run();
+    db.prepare("INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES (?, 'u-b', 'viewer', CURRENT_TIMESTAMP)").run(callerOrg);
+
+    const update = await app.inject({ method: 'PUT', url: '/api/users/u-b/role', payload: { role: 'admin' } });
+
+    expect(update.statusCode).toBe(403);
+    expect(update.json()).toEqual({ error: { code: 'FOREIGN_USER', message: expect.any(String) } });
+    expect(userRepo.findById('u-b')?.role).toBe('reader');
+  });
+
   it('returns 404 for unknown user on role update', async () => {
     const r = await app.inject({ method: 'PUT', url: '/api/users/nope/role', payload: { role: 'admin' } });
     expect(r.statusCode).toBe(404);

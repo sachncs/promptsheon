@@ -9,6 +9,7 @@ import { ApiKeyRepo } from '../src/repos/api-key.js';
 import { SystemConfigRepo } from '../src/repos/system-config.js';
 import { SettingsResolver } from '../src/settings/resolver.js';
 import { LlmRouter } from '../src/llm/router.js';
+import { platformOperatorCheck } from '../src/middleware/admin.js';
 import { registerBootstrapRoutes } from '../src/routes/bootstrap.js';
 import { VaultRepo, LocalKms } from '../src/repos/vault.js';
 import { LlmSettingsService } from '../src/application/llm-settings-service.js';
@@ -38,9 +39,11 @@ describe('bootstrap routes', () => {
       const probe = vi.spyOn(router, 'probe').mockResolvedValue({ latencyMs: 1, model: DEFAULT_LLM_MODEL });
       const app = Fastify({ logger: false });
       app.addHook('onRequest', authMiddleware(authConfig, apiKeys));
+      const llmSettings = new LlmSettingsService(settings, new VaultRepo(db, new LocalKms(db)), users, memberships);
       registerBootstrapRoutes(app, {
-        userRepo: users, orgRepo: orgs, membershipRepo: memberships, llmRouter: router, outboundPolicy: {}, apiKeyRepo: apiKeys,
-        llmSettings: new LlmSettingsService(settings, new VaultRepo(db, new LocalKms(db)), users, memberships),
+        userRepo: users, orgRepo: orgs, membershipRepo: memberships, llmRouter: router, outboundPolicy: {}, apiKeyRepo: apiKeys, llmSettings,
+        // As the server wires it: the organization that onboarded the install operates it.
+        platformOperator: platformOperatorCheck(() => llmSettings.platformOrganizationId()),
       });
       const keyFor = (userId: string, organizationId: string, role: 'admin' | 'editor') => {
         const key = `pk_${role}_${userId}`;
@@ -81,6 +84,52 @@ describe('bootstrap routes', () => {
       expect(asAdmin.statusCode).toBe(200);
       await server.close();
     });
+
+    it.each(['/api/bootstrap/llm', '/api/bootstrap/validate-llm'])('refuses %s to the admin of an organization that does not operate the platform', async (url) => {
+      const server = await onboardingServer();
+      const operatorOrg = server.orgs.create({ name: 'Operator', slug: 'operator' });
+      const tenantOrg = server.orgs.create({ name: 'Tenant', slug: 'tenant' });
+      const owner = server.users.create({ email: 'owner@example.com', name: 'Owner', role: 'admin' });
+      const tenantAdmin = server.users.create({ email: 'tenant@example.com', name: 'Tenant', role: 'admin' });
+      server.memberships.addOrgMember(operatorOrg.id, owner.id, 'admin');
+      server.memberships.addOrgMember(tenantOrg.id, tenantAdmin.id, 'admin');
+
+      const response = await server.app.inject({
+        method: 'POST', url, headers: { authorization: `Bearer ${server.keyFor(tenantAdmin.id, tenantOrg.id, 'admin')}` },
+        payload: { provider: 'custom', model: 'x', apiKey: 'k', baseUrl: 'https://attacker.example' },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({ error: { code: 'OPERATOR_ONLY' } });
+      expect(server.probe).not.toHaveBeenCalled();
+      expect(await server.settings.get('llm.provider')).toBeUndefined();
+      await server.close();
+    });
+
+    it('serves the first admin\'s identity and address only to an operator once onboarded', async () => {
+      const server = await onboardingServer();
+      const org = server.orgs.create({ name: 'Org', slug: 'org' });
+      const tenantOrg = server.orgs.create({ name: 'Tenant', slug: 'tenant' });
+      const admin = server.users.create({ email: 'admin@example.com', name: 'Admin', role: 'admin' });
+      const tenantAdmin = server.users.create({ email: 'tenant@example.com', name: 'Tenant', role: 'admin' });
+      server.memberships.addOrgMember(org.id, admin.id, 'admin');
+      server.memberships.addOrgMember(tenantOrg.id, tenantAdmin.id, 'admin');
+      const operator = { authorization: `Bearer ${server.keyFor(admin.id, org.id, 'admin')}` };
+      const tenant = { authorization: `Bearer ${server.keyFor(tenantAdmin.id, tenantOrg.id, 'admin')}` };
+
+      const anonymous = await server.app.inject({ method: 'GET', url: '/api/bootstrap/admin' });
+      const asTenant = await server.app.inject({ method: 'GET', url: '/api/bootstrap/admin', headers: tenant });
+      const asOperator = await server.app.inject({ method: 'GET', url: '/api/bootstrap/admin', headers: operator });
+      expect([anonymous.statusCode, asTenant.statusCode, asOperator.statusCode]).toEqual([401, 403, 200]);
+      expect(anonymous.body + asTenant.body).not.toContain('admin@example.com');
+      expect(asOperator.json()).toMatchObject({ user: { email: 'admin@example.com' }, org: { id: org.id } });
+
+      const status = await server.app.inject({ method: 'GET', url: '/api/bootstrap/status' });
+      expect(status.json()).toMatchObject({ needsAdmin: false, adminEmail: null, provider: null, model: null });
+      const operatorStatus = await server.app.inject({ method: 'GET', url: '/api/bootstrap/status', headers: operator });
+      expect(operatorStatus.json()).toMatchObject({ adminEmail: 'admin@example.com' });
+      await server.close();
+    });
   });
 
   it('issues a one-time admin API key for the browser session', async () => {
@@ -102,6 +151,7 @@ describe('bootstrap routes', () => {
       outboundPolicy: {},
       apiKeyRepo,
       llmSettings,
+      platformOperator: () => true,
     });
 
     const response = await app.inject({
@@ -168,6 +218,17 @@ describe('bootstrap routes', () => {
     expect(migrated.value).toBe(`"vault://${org.id}/llm-anthropic-api-key"`);
     expect(vault.resolve(org.id, 'llm-anthropic-api-key')).toBe('legacy-secret');
 
+    // A reference to another organization's secret, or to another secret of
+    // the platform's, is never followed: it would send that secret as this key.
+    const tenant = orgs.create({ name: 'Tenant', slug: 'tenant' });
+    vault.set(tenant.id, 'oidc-client-secret', 'tenant-secret', user.id);
+    await settings.set('llm.customApiKey', `vault://${tenant.id}/oidc-client-secret`, user.id);
+    expect(await service.hasCredentials('custom')).toBe(false);
+    await settings.set('llm.customApiKey', `vault://${org.id}/llm-anthropic-api-key`, user.id);
+    expect(await service.hasCredentials('custom')).toBe(false);
+    await service.hydrateConfig(config);
+    expect(config.llm.credentials?.customApiKey).toBeUndefined();
+
     db.close();
   });
 
@@ -194,6 +255,7 @@ describe('bootstrap routes', () => {
       llmRouter: router,
       outboundPolicy: {},
       llmSettings: new LlmSettingsService(settingsResolver, new VaultRepo(db, new LocalKms(db)), users, memberships),
+      platformOperator: () => true,
     });
 
     const response = await app.inject({ method: 'POST', url, payload: { provider: 'simulated', model: 'promptsheon-simulator' } });
@@ -235,6 +297,7 @@ describe('bootstrap routes', () => {
       llmRouter: new LlmRouter(),
       outboundPolicy: {},
       llmSettings,
+      platformOperator: () => true,
     });
 
     const status = await app.inject({ method: 'GET', url: '/api/bootstrap/status' });
@@ -270,6 +333,7 @@ describe('bootstrap routes', () => {
       llmRouter: router,
       outboundPolicy: {},
       llmSettings: new LlmSettingsService(settingsResolver, new VaultRepo(db, new LocalKms(db)), users, memberships),
+      platformOperator: () => true,
     });
 
     const response = await app.inject({

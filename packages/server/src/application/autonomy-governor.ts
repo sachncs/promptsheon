@@ -159,6 +159,7 @@ export class AutonomyGovernor {
         details: JSON.stringify({ organizationId, decisionId, succeeded: result.succeeded, costUsd: result.costUsd }),
         resourceKind: 'decision',
         resourceId: decisionId,
+        organizationId,
       });
     });
   }
@@ -198,6 +199,7 @@ export class AutonomyGovernor {
       details: JSON.stringify({ organizationId, decisionId: record.id, actor: `${decision.actorKind}:${decision.actorId}`, reason: decision.reason, autonomyLevel: record.autonomyLevel }),
       resourceKind: decision.subjectKind,
       resourceId: decision.subjectId,
+      organizationId,
     });
     return record;
   }

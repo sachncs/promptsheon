@@ -300,7 +300,7 @@ describe('platformOperatorWarning', () => {
   it('warns once, naming PROMPTSHEON_OPERATOR_ORG_ID, when auth is on and no operator organization is set', () => {
     const warning = platformOperatorWarning({ ...baseConfig, auth: { enabled: true, jwtSecret: secret } });
     expect(warning).toContain('PROMPTSHEON_OPERATOR_ORG_ID');
-    expect(warning).toContain('rotate the vault key over HTTP');
+    expect(warning).toContain('organization that onboarded the install operate the platform');
   });
 
   it('says nothing when an operator organization is set, or when auth is off', () => {

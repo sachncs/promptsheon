@@ -67,6 +67,7 @@ export function registerRetentionRoutes(app: FastifyInstance, deps: RetentionRou
         details: JSON.stringify({ organizationId: id, previousDays, days }),
         resourceKind: 'org',
         resourceId: id,
+        organizationId: id,
       }),
     );
     return reply.send({ organizationId: id, retentionDays: parsed.data.days });

@@ -217,7 +217,7 @@ export function registerReleaseRoutes(
         return created;
       },
       (created) => created
-        ? { userId: actorOf(request), action: 'release.create', resource: 'release', details: JSON.stringify({ releaseId: created.id, capabilityId: created.capabilityId, environment: created.environment }), resourceKind: 'release', resourceId: created.id }
+        ? { userId: actorOf(request), action: 'release.create', resource: 'release', details: JSON.stringify({ releaseId: created.id, capabilityId: created.capabilityId, environment: created.environment }), resourceKind: 'release', resourceId: created.id, organizationId }
         : null,
     );
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'capability not found' } });
@@ -289,7 +289,7 @@ export function registerReleaseRoutes(
         signedAt: parsed.data.signedAt,
       }),
       (signed) => signed
-        ? { userId: actorOf(request), action: 'release.sign', resource: 'release', details: JSON.stringify({ releaseId: release.id, keyId: key.id, signedAt: parsed.data.signedAt }), resourceKind: 'release', resourceId: release.id }
+        ? { userId: actorOf(request), action: 'release.sign', resource: 'release', details: JSON.stringify({ releaseId: release.id, keyId: key.id, signedAt: parsed.data.signedAt }), resourceKind: 'release', resourceId: release.id, organizationId }
         : null,
     );
     if (!updated) return reply.code(409).send({ error: { code: 'SIGNATURE_CONFLICT', message: 'release signature could not be persisted' } });
@@ -313,7 +313,7 @@ export function registerReleaseRoutes(
     // The overlay and its audit entry commit together; the entry names the keys the patch sets, not their values.
     const overlay = deps.auditChain.recordChange(
       () => deps.overlayRepo.upsert(id, env, parsed.data.patch),
-      (saved) => ({ userId: actorOf(request), action: 'release.overlay_update', resource: 'release_overlay', details: JSON.stringify({ releaseId: id, environment: env, keys: Object.keys(parsed.data.patch).sort() }), resourceKind: 'release_overlay', resourceId: `${saved.releaseId}:${saved.environment}` }),
+      (saved) => ({ userId: actorOf(request), action: 'release.overlay_update', resource: 'release_overlay', details: JSON.stringify({ releaseId: id, environment: env, keys: Object.keys(parsed.data.patch).sort() }), resourceKind: 'release_overlay', resourceId: `${saved.releaseId}:${saved.environment}`, organizationId }),
     );
     return reply.send({ id: overlay.releaseId, environment: overlay.environment, patch: overlay.patch });
   });
@@ -351,7 +351,7 @@ export function registerReleaseRoutes(
     const updated = deps.auditChain.recordChange(
       () => repo.updateCanaryPercentInOrg(id, organizationId, parsed.data.percent),
       (release) => release
-        ? { userId: actorOf(request), action: 'release.canary_rule', resource: 'release', details: JSON.stringify({ releaseId: id, rule: parsed.data }), resourceKind: 'release', resourceId: id }
+        ? { userId: actorOf(request), action: 'release.canary_rule', resource: 'release', details: JSON.stringify({ releaseId: id, rule: parsed.data }), resourceKind: 'release', resourceId: id, organizationId }
         : null,
     );
     return reply.send(updated);
@@ -373,7 +373,7 @@ export function registerReleaseRoutes(
     const updated = deps.auditChain.recordChange(
       () => repo.updateCanaryPercentInOrg(id, organizationId, parsed.data.percent),
       (release) => release
-        ? { userId: actorOf(request), action: 'release.canary', resource: 'release', details: JSON.stringify({ releaseId: id, canaryPercent: parsed.data.percent }), resourceKind: 'release', resourceId: id }
+        ? { userId: actorOf(request), action: 'release.canary', resource: 'release', details: JSON.stringify({ releaseId: id, canaryPercent: parsed.data.percent }), resourceKind: 'release', resourceId: id, organizationId }
         : null,
     );
     return reply.send(updated);
@@ -412,7 +412,7 @@ export function registerReleaseRoutes(
         reason: `manual rollback to ${target.id}`,
       }),
       (rolledBack) => rolledBack
-        ? { userId: actorOf(request), action: 'release.rollback', resource: 'release', details: JSON.stringify({ from: current.id, to: target.id, environment: current.environment }), resourceKind: 'release', resourceId: current.id }
+        ? { userId: actorOf(request), action: 'release.rollback', resource: 'release', details: JSON.stringify({ from: current.id, to: target.id, environment: current.environment }), resourceKind: 'release', resourceId: current.id, organizationId }
         : null,
     );
     if (!result) {

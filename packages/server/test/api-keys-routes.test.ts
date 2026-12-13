@@ -78,6 +78,17 @@ describe('api-keys routes', () => {
     expect(audit.verify().valid).toBe(true);
   });
 
+  it('refuses to revoke another organization\'s key, even when its owner is also a member here', async () => {
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-other', 'Other', 'other', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run();
+    db.prepare("INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES ('org-other', 'u-keys-target', 'admin', CURRENT_TIMESTAMP)").run();
+    const foreign = repo.create({ userId: 'u-keys-target', organizationId: 'org-other', name: 'other-key', keyHash: 'hash-other', keyPrefix: 'pk_other', role: 'admin' });
+
+    const del = await app.inject({ method: 'DELETE', url: `/api/api-keys/${foreign.id}` });
+
+    expect(del.statusCode).toBe(404);
+    expect(repo.findByKeyHash('hash-other')?.revoked).toBe(false);
+  });
+
   it('returns 404 when revoking a missing key', async () => {
     const r = await app.inject({ method: 'DELETE', url: '/api/api-keys/missing' });
     expect(r.statusCode).toBe(404);

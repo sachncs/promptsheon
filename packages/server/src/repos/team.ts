@@ -121,8 +121,20 @@ export class TeamRepo {
     return { teamId, userId, role, createdAt: now };
   }
 
+  /**
+   * Adds `userId` to a team of `organizationId`. Null when the team is not in
+   * that organization or the user does not belong to it (home organization or
+   * membership), so a team admin cannot pull in a user of another tenant.
+   */
   addMemberInOrg(teamId: string, organizationId: string, userId: string, role: TeamMember['role'] = 'member'): TeamMember | null {
     if (!this.findByIdInOrg(teamId, organizationId)) return null;
+    const belongs = this.db.prepare(`
+      SELECT 1 AS present FROM users WHERE id = ? AND org_id = ?
+      UNION ALL
+      SELECT 1 AS present FROM org_members WHERE user_id = ? AND org_id = ?
+      LIMIT 1
+    `).get(userId, organizationId, userId, organizationId);
+    if (belongs === undefined) return null;
     return this.addMember(teamId, userId, role);
   }
 

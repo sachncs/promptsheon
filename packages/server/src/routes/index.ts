@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { requireAdmin } from '../middleware/admin.js';
 import { registerWorkspaceRoutes } from './workspace.js';
 import { registerProjectRoutes } from './project.js';
@@ -169,6 +169,8 @@ export interface AppDeps {
   sseHub: SseHub;
   settingsResolver: SettingsResolver;
   llmSettings: LlmSettingsService;
+  /** Whether the caller operates the platform: only an operator changes install-wide settings. */
+  platformOperator: (request: FastifyRequest) => boolean;
   evalAgent: EvaluationAgent;
   /** The process-wide gate that caps and books every model call's spend. */
   spendGate: SpendGate;
@@ -337,6 +339,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerAlertRoutes(app, deps.alertRepo);
   registerScheduleRoutes(app, new ScheduleService(deps.scheduleRepo), deps.scheduleRepo);
   registerSettingsRoutes(app, deps.settingsResolver, {
+    platformOperator: deps.platformOperator,
     outboundPolicy: providerUrlPolicy,
     onLlmSettingChanged: () => deps.llmSettings.refresh(),
   });
@@ -395,6 +398,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     auditChain: deps.auditChain,
     e2eSessionEnabled: deps.e2eSessionEnabled,
     authEnabled: deps.authEnabled,
+    platformOperator: deps.platformOperator,
   });
   registerAuthSessionRoutes(app, deps.nodeEnvironment);
 

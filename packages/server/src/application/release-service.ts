@@ -93,6 +93,8 @@ export interface AuditWriter {
     details: string;
     resourceKind: string;
     resourceId: string;
+    /** The organization the action was taken in; omitted, the actor's home organization is used. */
+    organizationId?: string;
   }): void;
 }
 
@@ -255,6 +257,7 @@ export class ReleaseService {
       }),
       resourceKind: 'release',
       resourceId: input.releaseId,
+      organizationId: input.organizationId,
     }));
     // Starting a red-team review is not a database write, so it follows the commit.
     if (input.to === 'review') this.onCandidate?.(updated, input.organizationId);

@@ -394,6 +394,7 @@ describe('first-run admin bootstrap under a lock on the audit write', () => {
       apiKeyRepo: new ApiKeyRepo(db),
       llmSettings: new LlmSettingsService(new SettingsResolver({}, {}, new SystemConfigRepo(db)), vault, users, memberships),
       auditChain: new AuditChain(db),
+      platformOperator: () => true,
     });
     await app.ready();
     const bootstrap = () => app!.inject({ method: 'POST', url: '/api/bootstrap/admin', payload: { adminName: 'Admin', adminEmail: 'admin@first.test', orgName: 'First', orgSlug: 'first' } });
