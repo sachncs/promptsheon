@@ -397,9 +397,10 @@ describe('playground calls as durable model tasks', () => {
     it('fails a run whose sealed URL can no longer be read as PLAYGROUND_KEY_UNAVAILABLE, without calling the model', async () => {
       useRetirableSealingKey();
       await playground.tasks.worker.stop();
-      const { apiKey: _apiKey, ...keyless } = completeBody;
-      const jobId = (await post('/api/playground/complete', { ...keyless, baseUrl: QUERY_URL }, { prefer: 'respond-async' })).json<ModelTaskView>().jobId;
-      expect(storedTarget(jobId)).not.toHaveProperty('sealedApiKey');
+      // A caller URL always comes with a caller key, sealed by the same vault
+      // key; the URL is read back first, so its failure is the one that ends the run.
+      const jobId = (await post('/api/playground/complete', { ...completeBody, baseUrl: QUERY_URL }, { prefer: 'respond-async' })).json<ModelTaskView>().jobId;
+      expect(storedTarget(jobId)).toHaveProperty('sealedBaseUrl');
       retireSealingKey();
       const next = playground.tasks.startWorker();
       try {
@@ -440,6 +441,21 @@ describe('playground calls as durable model tasks', () => {
     expect(response.statusCode).toBe(422);
     expect(response.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR', message: expect.any(String) } });
     expect(calls).toHaveLength(0);
+  });
+
+  it.each([
+    ['/api/playground/complete', 'anthropic', { ...completeBody, provider: 'anthropic', apiKey: undefined }],
+    ['/api/playground/complete', 'custom', { ...completeBody, apiKey: undefined }],
+    ['/api/playground/sweep', 'openai', { ...sweepBody, base: { ...sweepBody.base, provider: 'openai', apiKey: undefined } }],
+  ])('refuses a caller base URL with no caller key on %s (%s) with 422 before queuing a task', async (url, _provider, payload) => {
+    const response = await post(url, payload);
+
+    expect(response.statusCode).toBe(422);
+    const issues = response.json<{ error: { code: string; issues: Array<{ message: string }> } }>().error;
+    expect(issues.code).toBe('VALIDATION_ERROR');
+    expect(issues.issues.map((issue) => issue.message)).toEqual([expect.stringMatching(/caller-supplied baseUrl needs a caller-supplied apiKey/)]);
+    expect(calls).toHaveLength(0);
+    expect(playground.db.prepare('SELECT COUNT(*) AS n FROM execution_jobs').get()).toEqual({ n: 0 });
   });
 });
 

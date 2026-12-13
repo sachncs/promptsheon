@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- A gateway call that names its own `baseUrl` without its own `apiKey` is
+  refused with "a caller-supplied baseUrl needs a caller-supplied apiKey"
+  instead of "Anthropic API key missing", and the playground answers 422
+  `VALIDATION_ERROR` for such a request before queuing a task.
 - The custom provider's base URL setting is now `llm.customBaseUrl`. A value
   stored under `llm.baseUrl` is moved on the next settings read, and `PUT
   /api/settings/llm.baseUrl` answers 422 `SETTING_RENAMED`.
@@ -150,6 +154,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Tests showing that Claude on Azure AI Foundry
+  (`…services.ai.azure.com/anthropic`, with or without `/v1` or
+  `?api-version=`) is called at `/anthropic/v1/messages` exactly once on the
+  agent path, the gateway and the connection test.
 - A startup warning when authentication is on and
   `PROMPTSHEON_OPERATOR_ORG_ID` is unset: no one can then list or rotate the
   vault key over HTTP.
@@ -245,6 +253,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- An agent model on the custom provider no longer sends the server's vendor
+  settings from the environment to the custom host. The Anthropic and OpenAI
+  SDKs add `ANTHROPIC_CUSTOM_HEADERS` / `OPENAI_CUSTOM_HEADERS` headers and
+  the OpenAI organization and project to every request, whatever the host;
+  custom endpoints now get none of them except `anthropic-version`.
 - Agent nodes on the `anthropic` or `openai` provider no longer send that
   vendor's key to a custom provider's base URL. A custom base saved once was
   used by every provider, through a per-node `model.provider` override or

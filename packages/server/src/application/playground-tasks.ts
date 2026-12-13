@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LlmProviderSchema } from '@promptsheon/shared';
 import type { Gateway, GatewayCallOptions, GatewayRequest, GatewayResponse } from '../llm/gateway.js';
+import { CALLER_KEY_MISSING } from '../llm/router.js';
 import { costCapRefusalOf } from '../hardening/cost-caps.js';
 import { statusCodeOf } from '../routes/validate.js';
 import type { ModelTaskFailure, ModelTaskRunner } from './model-task-service.js';
@@ -16,15 +17,27 @@ const TargetSchema = z.object({
   apiKey: z.string().min(1).optional(),
 });
 
+/**
+ * Whether a target that names its own endpoint names its own key too. The
+ * gateway never sends the server's key to a caller's endpoint and refuses
+ * the call; the request is refused here instead, before a task is queued.
+ */
+function callerEndpointHasKey(target: { baseUrl?: string | undefined; apiKey?: string | undefined }): boolean {
+  return target.baseUrl === undefined || target.apiKey !== undefined;
+}
+
+/** The issue a target with a caller `baseUrl` and no caller `apiKey` fails validation with. */
+const CALLER_KEY_ISSUE = { message: CALLER_KEY_MISSING, path: ['apiKey'] };
+
 /** A playground completion request: one prompt at one temperature. */
 export const PlaygroundCompleteRequestSchema = TargetSchema.extend({
   prompt: PromptSchema,
   temperature: TemperatureSchema,
-});
+}).refine(callerEndpointHasKey, CALLER_KEY_ISSUE);
 
 /** A playground sweep request: a base target and up to ten prompt or temperature variants of it. */
 export const PlaygroundSweepRequestSchema = z.object({
-  base: TargetSchema.extend({ prompt: PromptSchema }),
+  base: TargetSchema.extend({ prompt: PromptSchema }).refine(callerEndpointHasKey, CALLER_KEY_ISSUE),
   variants: z.array(z.object({ prompt: PromptSchema, temperature: TemperatureSchema })).min(1).max(10),
 });
 

@@ -47,7 +47,10 @@ export interface PlaygroundRouteDeps {
  * organization, under the cost caps even when the caller supplies its own
  * `apiKey` (the caps are an organization policy). A caller with no
  * organization answers 401 `NO_ORG_CONTEXT`; a refused call answers 402. A
- * caller-supplied `baseUrl` must pass `outboundPolicy`.
+ * caller-supplied `baseUrl` must pass `outboundPolicy`, and comes with a
+ * caller-supplied `apiKey`: one without answers 422 `VALIDATION_ERROR` before
+ * any task is queued, as the server's own key never goes to a caller's
+ * endpoint.
  */
 export function registerPlaygroundRoutes(app: FastifyInstance, deps: PlaygroundRouteDeps) {
   app.post('/api/playground/complete', async (request, reply) => {

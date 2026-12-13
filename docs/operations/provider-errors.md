@@ -105,6 +105,29 @@ none, gateway calls and agent models both refuse the call rather than let a
 provider SDK fall back to `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or a
 credential profile and send the server's own key to a third-party host.
 
+A request that names its own base URL (the playground, onboarding's
+connection test) must name its own key too: the server's stored or
+environment key is never sent to a caller's endpoint. The gateway refuses
+such a call with a configuration error saying a caller-supplied baseUrl
+needs a caller-supplied apiKey, and the playground answers 422
+`VALIDATION_ERROR` with the same reason before it queues a task.
+
+A vendor's other environment settings stay with that vendor's endpoint too.
+The provider SDKs read some of them by themselves, whatever host a client
+calls: the Anthropic SDK adds every header of `ANTHROPIC_CUSTOM_HEADERS`
+(an `anthropic-beta` default, say), and the OpenAI SDK every header of
+`OPENAI_CUSTOM_HEADERS` and the `OpenAI-Organization` and `OpenAI-Project`
+headers of `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID`. An agent model on the
+`anthropic` or `openai` provider keeps them; one on the custom provider has
+them removed, except `anthropic-version`, which names the Messages protocol
+revision rather than an account. Gateway calls build their own headers and
+read none of these variables.
+
+Claude in Azure AI Foundry is reached on the `anthropic` (or custom)
+provider with the resource's `…services.ai.azure.com/anthropic` base, with or
+without a trailing `/v1`: either calls `/anthropic/v1/messages`, never
+`/v1/v1`, and an `api-version` query is kept.
+
 ## Stop reasons
 
 The gateway maps provider stop reasons to the OpenAI `finish_reason` on

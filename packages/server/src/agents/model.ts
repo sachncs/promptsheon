@@ -80,14 +80,62 @@ export function cacheConversation(model: Model<BaseModelConfig>): void {
 }
 
 /**
+ * The environment variable each provider SDK reads extra request headers
+ * from, one `Name: value` per line, and adds to every request whatever host
+ * the client calls. Agent models never read them themselves.
+ */
+const SDK_HEADER_VARIABLES = { anthropic: 'ANTHROPIC_CUSTOM_HEADERS', openai: 'OPENAI_CUSTOM_HEADERS' } as const;
+
+/**
+ * Headers kept from {@link SDK_HEADER_VARIABLES} even on a custom endpoint:
+ * `anthropic-version` names the revision of the Messages protocol the
+ * endpoint is spoken to in, not an account, and removing it would also remove
+ * the SDK's own default, leaving the request without a version.
+ */
+const PROTOCOL_HEADERS: ReadonlySet<string> = new Set(['anthropic-version']);
+
+/**
+ * Default headers for a client of `sdk` that calls a custom endpoint:
+ * `headers`, with every header the SDK would add from its environment
+ * variable ({@link SDK_HEADER_VARIABLES}) removed. Both SDKs read that
+ * variable whatever their options say, and an SDK removes a header whose
+ * default value is null, so each name is given here as null, spelled as the
+ * variable spells it (the Anthropic SDK merges the two by exact name).
+ * `headers` comes last, so a key header the variable also names is still
+ * sent with the custom key. The variable is read per client, as the SDKs
+ * read it.
+ */
+function customEndpointHeaders(sdk: keyof typeof SDK_HEADER_VARIABLES, headers: Record<string, string | null>): Record<string, string | null> {
+  const removed: Record<string, null> = {};
+  for (const line of (process.env[SDK_HEADER_VARIABLES[sdk]] ?? '').split('\n')) {
+    const colon = line.indexOf(':');
+    const name = colon < 0 ? '' : line.slice(0, colon).trim();
+    if (name && !PROTOCOL_HEADERS.has(name.toLowerCase())) removed[name] = null;
+  }
+  return { ...removed, ...headers };
+}
+
+/**
+ * OpenAI client options for a custom endpoint: the `OpenAI-Organization` and
+ * `OpenAI-Project` headers the SDK would fill from `OPENAI_ORG_ID` and
+ * `OPENAI_PROJECT_ID` name the server's OpenAI account, so a custom endpoint
+ * never gets them.
+ */
+const OPENAI_NO_ACCOUNT = { organization: null, project: null } as const;
+
+/**
  * An OpenAI model for an Azure OpenAI endpoint. Azure takes an API key in the
  * `api-key` header, so the SDK's `Authorization: Bearer` is always dropped (a
  * null header is removed by the SDK): without a key of its own, the SDK would
  * otherwise send `OPENAI_API_KEY` from the environment to this endpoint. Calls
  * use Chat Completions, which every Azure OpenAI API version serves, rather
- * than the Responses API that deployment URLs do not.
+ * than the Responses API that deployment URLs do not. A `custom` endpoint
+ * gets none of the OpenAI account's environment settings
+ * ({@link OPENAI_NO_ACCOUNT}, {@link customEndpointHeaders}); the `openai`
+ * provider's own endpoint keeps them.
  */
-function azureOpenAiModel(modelId: string, maxTokens: number, apiKey: string | undefined, baseUrl: string): OpenAIModel {
+function azureOpenAiModel(modelId: string, maxTokens: number, apiKey: string | undefined, baseUrl: string, provider: 'openai' | 'custom'): OpenAIModel {
+  const keyHeaders = { ...(apiKey ? { 'api-key': apiKey } : {}), Authorization: null };
   return new OpenAIModel({
     api: 'chat',
     modelId,
@@ -95,7 +143,9 @@ function azureOpenAiModel(modelId: string, maxTokens: number, apiKey: string | u
     ...(apiKey ? { apiKey } : {}),
     clientConfig: {
       ...sdkEndpoint(baseUrl, 'openai'),
-      defaultHeaders: { ...(apiKey ? { 'api-key': apiKey } : {}), Authorization: null },
+      ...(provider === 'custom'
+        ? { ...OPENAI_NO_ACCOUNT, defaultHeaders: customEndpointHeaders('openai', keyHeaders) }
+        : { defaultHeaders: keyHeaders }),
     },
   });
 }
@@ -107,12 +157,15 @@ function azureOpenAiModel(modelId: string, maxTokens: number, apiKey: string | u
  * The key is always the custom key, given explicitly and in the header the
  * router sends it in, so neither SDK falls back to `ANTHROPIC_API_KEY`,
  * `OPENAI_API_KEY` or a credential profile and sends the server's own key to
- * a third-party host.
+ * a third-party host. Nor does it get the vendor's other account settings
+ * from the environment: the headers of `ANTHROPIC_CUSTOM_HEADERS` (such as an
+ * `anthropic-beta` default) or `OPENAI_CUSTOM_HEADERS`, or the OpenAI
+ * organization and project, which belong to the vendor's own endpoint.
  */
 function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl: string): Model<BaseModelConfig> {
   switch (endpointKind(baseUrl)) {
     case 'azure-openai':
-      return azureOpenAiModel(modelId, maxTokens, apiKey, baseUrl);
+      return azureOpenAiModel(modelId, maxTokens, apiKey, baseUrl, 'custom');
     case 'anthropic':
       // The router and its connection test send the key as x-api-key; the
       // SDK would send it as a bearer token, which a gateway may not accept.
@@ -120,10 +173,23 @@ function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl
         modelId,
         maxTokens,
         apiKey,
-        clientConfig: { ...sdkEndpoint(baseUrl, 'anthropic'), defaultHeaders: { 'x-api-key': apiKey, Authorization: null } },
+        clientConfig: {
+          ...sdkEndpoint(baseUrl, 'anthropic'),
+          defaultHeaders: customEndpointHeaders('anthropic', { 'x-api-key': apiKey, Authorization: null }),
+        },
       });
     case 'openai':
-      return new OpenAIModel({ api: 'chat', modelId, maxTokens, apiKey, clientConfig: sdkEndpoint(baseUrl, 'openai') });
+      return new OpenAIModel({
+        api: 'chat',
+        modelId,
+        maxTokens,
+        apiKey,
+        clientConfig: {
+          ...sdkEndpoint(baseUrl, 'openai'),
+          ...OPENAI_NO_ACCOUNT,
+          defaultHeaders: customEndpointHeaders('openai', { Authorization: `Bearer ${apiKey}` }),
+        },
+      });
   }
 }
 
@@ -144,6 +210,8 @@ function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl
  * `/v1` is not given a second one. OpenAI models use Chat Completions, the
  * protocol the router calls every OpenAI endpoint with, which Azure and
  * OpenAI-compatible gateways serve where many do not serve the Responses API.
+ * A custom endpoint gets no vendor setting from the environment (see
+ * {@link customModel}).
  *
  * @throws Error when the custom provider has no base URL or no custom key:
  *   like the router, the agent path never calls a custom endpoint without
@@ -162,7 +230,7 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
     case 'openai': {
       const baseUrl = providerBaseUrl('openai', configuredBases);
       if (isAzureOpenAiEndpoint(baseUrl)) {
-        return azureOpenAiModel(modelId, maxTokens, credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'], baseUrl);
+        return azureOpenAiModel(modelId, maxTokens, credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'], baseUrl, 'openai');
       }
       return new OpenAIModel({
         api: 'chat',

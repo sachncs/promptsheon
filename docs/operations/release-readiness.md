@@ -196,7 +196,10 @@ Evaluation:
   own base URL, chosen by one function for the gateway and agent models; a
   configured custom gateway receives nothing when a node or the default
   switches back to anthropic or openai, and a caller-supplied base gets only
-  a caller-supplied key (`llm-provider-base-isolation.test.ts`);
+  a caller-supplied key (`llm-provider-base-isolation.test.ts`). Vendor
+  settings from the environment (custom headers, OpenAI organization and
+  project) never reach a custom endpoint, and Foundry Anthropic bases get a
+  single `/v1` (`llm-provider-env-isolation.test.ts`);
   a live Azure resource and Entra ID tokens are unverified. The SDK's Vercel AI SDK,
   LlamaIndex and Haystack
   adapters are tested against gateway responses recorded from the route, and

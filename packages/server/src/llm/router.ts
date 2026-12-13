@@ -521,6 +521,7 @@ export class LlmRouter {
 
   /** Endpoint, credentials and wire format for an HTTP provider, before any connection policy. */
   private endpoint(req: LlmCompleteRequest): WireTarget {
+    if (req.baseUrl !== undefined && !req.apiKey) throw configurationError(req.provider, CALLER_KEY_MISSING);
     switch (req.provider) {
       case 'openai': {
         const base = this.baseFor('openai', req.baseUrl);
@@ -701,15 +702,20 @@ export class LlmRouter {
 }
 
 /**
+ * Why a call naming its own `baseUrl` without its own `apiKey` is refused:
+ * the server's stored or environment key goes only to the provider's own
+ * endpoint, so a caller cannot point it at a host of its choosing.
+ */
+export const CALLER_KEY_MISSING = 'a caller-supplied baseUrl needs a caller-supplied apiKey; the server\'s own key is never sent to a caller\'s endpoint';
+
+/**
  * The key a call sends: the caller's own, or else the server's stored or
- * environment key, but only when the call goes to the provider's own
- * endpoint. A caller-supplied `baseUrl` gets only a caller-supplied key, so
- * a caller cannot point the server's key at a host of its choosing. Empty
- * when there is none, which the caller refuses as a configuration error.
+ * environment key. A call with a caller-supplied `baseUrl` always has a key
+ * of its own by now ({@link CALLER_KEY_MISSING}). Empty when there is none,
+ * which the caller refuses as a configuration error.
  */
 function callKey(req: LlmCompleteRequest, serverKey: () => string | undefined): string {
-  if (req.apiKey !== undefined) return req.apiKey;
-  return req.baseUrl === undefined ? serverKey() ?? '' : '';
+  return req.apiKey ?? serverKey() ?? '';
 }
 
 /** Headers of an OpenAI-format call: the key in the header `baseUrl`'s endpoint takes it in, and a JSON body. */
