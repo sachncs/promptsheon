@@ -48,6 +48,41 @@ describe('validateConfig (issue #47 — boot-time validation gate)', () => {
     expect(() => validateConfig(config)).toThrow(/PROMPTSHEON_JWT_SECRET/);
   });
 
+  it('requires an explicit SCIM token when SCIM is configured with auth enabled, outside production too', () => {
+    const jwtSecret = 'a-real-secret-with-at-least-32-characters';
+    for (const nodeEnv of ['development', 'test']) {
+      const server = { ...baseConfig.server, nodeEnv };
+      for (const scimBearerToken of [undefined, '']) {
+        expect(() => validateConfig({
+          ...baseConfig,
+          server,
+          auth: { enabled: true, jwtSecret, scimOrganizationId: 'org-scim', ...(scimBearerToken === undefined ? {} : { scimBearerToken }) },
+        })).toThrow(/PROMPTSHEON_SCIM_TOKEN is required/);
+      }
+      expect(() => validateConfig({
+        ...baseConfig,
+        server,
+        auth: { enabled: true, jwtSecret, scimOrganizationId: 'org-scim', scimBearerToken: 'an-explicit-scim-token' },
+      })).not.toThrow();
+      // Without SCIM configured, or with authentication off, no token is needed.
+      expect(() => validateConfig({ ...baseConfig, server, auth: { enabled: true, jwtSecret } })).not.toThrow();
+      expect(() => validateConfig({ ...baseConfig, server, auth: { enabled: false, jwtSecret: '', scimOrganizationId: 'org-scim' } })).not.toThrow();
+    }
+  });
+
+  it('rejects event-stream caps that are not positive integers or that exceed the process-wide cap', () => {
+    for (const sseMaxConnectionsPerPrincipal of [0, -1, 1.5]) {
+      expect(() => validateConfig({ ...baseConfig, server: { ...baseConfig.server, sseMaxConnectionsPerPrincipal } }))
+        .toThrow(/PROMPTSHEON_SSE_MAX_CONNECTIONS_PER_PRINCIPAL/);
+    }
+    expect(() => validateConfig({ ...baseConfig, server: { ...baseConfig.server, sseMaxConnections: 0 } }))
+      .toThrow(/PROMPTSHEON_SSE_MAX_CONNECTIONS must/);
+    expect(() => validateConfig({ ...baseConfig, server: { ...baseConfig.server, sseMaxConnectionsPerPrincipal: 20, sseMaxConnections: 10 } }))
+      .toThrow(/must not exceed/);
+    expect(() => validateConfig({ ...baseConfig, server: { ...baseConfig.server, sseMaxConnectionsPerPrincipal: 4, sseMaxConnections: 10 } }))
+      .not.toThrow();
+  });
+
   it('rejects weak authentication secrets', () => {
     expect(() => validateConfig({
       ...baseConfig,
@@ -170,15 +205,22 @@ describe('validateConfig (issue #47 — boot-time validation gate)', () => {
 
 describe('resolveScimBearerToken', () => {
   it('uses an explicitly configured token', () => {
-    expect(resolveScimBearerToken('production', 'configured-token')).toBe('configured-token');
+    expect(resolveScimBearerToken('production', true, 'configured-token')).toBe('configured-token');
   });
 
-  it('keeps a local development fallback', () => {
-    expect(resolveScimBearerToken('development', undefined)).toBe('dev-scim-token');
+  it('keeps a local development fallback only while authentication is off', () => {
+    expect(resolveScimBearerToken('development', false, undefined)).toBe('dev-scim-token');
+  });
+
+  it('never falls back to the guessable token with authentication on, in any environment', () => {
+    for (const environment of ['development', 'test']) {
+      expect(resolveScimBearerToken(environment, true, undefined)).toBeUndefined();
+      expect(resolveScimBearerToken(environment, true, '')).toBeUndefined();
+    }
   });
 
   it('fails closed in production when the token is missing', () => {
-    expect(() => resolveScimBearerToken('production', undefined)).toThrow('PROMPTSHEON_SCIM_TOKEN is required in production');
+    expect(() => resolveScimBearerToken('production', true, undefined)).toThrow('PROMPTSHEON_SCIM_TOKEN is required in production');
   });
 });
 

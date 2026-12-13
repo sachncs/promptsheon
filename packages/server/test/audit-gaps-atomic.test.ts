@@ -245,12 +245,20 @@ describe('team and SCIM routes', () => {
   });
 
   const isMember = (userId: string): boolean => memberships.findOrgMembers(tenant.orgId).some((member) => member.userId === userId);
+  /** A second admin, so deactivating the tenant's seeded admin does not leave the organization without one. */
+  const addSecondAdmin = (): void => {
+    users.createInOrg({ email: 'second.admin@gaps.test', name: 'Second Admin' }, tenant.orgId);
+    const second = users.findByEmailInOrg('second.admin@gaps.test', tenant.orgId);
+    if (!second) throw new Error('second admin was not created');
+    memberships.addOrgMember(tenant.orgId, second.id, 'admin');
+  };
   const patch = (userId: string, value: boolean) => app!.inject({
     method: 'PATCH', url: `/api/scim/v2/Users/${userId}`, headers: SCIM,
     payload: { Operations: [{ op: 'replace', path: 'active', value }] },
   });
 
   it('deactivates no one when the audit write of a SCIM PATCH is refused, and audits the retry', async () => {
+    addSecondAdmin();
     lockStatementOnce(db, AUDIT_WRITE);
     expectRefused(db, await patch(tenant.userId, false), 'scim.user_patch');
     expect(isMember(tenant.userId)).toBe(true);
@@ -278,10 +286,10 @@ describe('team and SCIM routes', () => {
     });
     lockStatementOnce(db, AUDIT_WRITE);
     expectRefused(db, await provision(), 'scim.user_create');
-    expect(users.findByEmail('new.person@gaps.test')).toBeNull();
+    expect(users.findByEmailInOrg('new.person@gaps.test', tenant.orgId)).toBeNull();
 
     expect((await provision()).statusCode).toBe(201);
-    const created = users.findByEmail('new.person@gaps.test');
+    const created = users.findByEmailInOrg('new.person@gaps.test', tenant.orgId);
     expect(created && isMember(created.id)).toBe(true);
     expect(auditActions(db, 'scim.user_create')).toBe(1);
   });

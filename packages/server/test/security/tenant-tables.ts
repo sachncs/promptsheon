@@ -200,6 +200,7 @@ export const TABLE_CLASSES: Readonly<Record<string, TableClass>> = {
   vault_keyring: global('install-wide envelope-encryption keyring that wraps every organization\'s vault secrets'),
   vault_state: global('install-wide wrapped data key singleton; no server code reads it today'),
   provider_keys: global('install-wide LLM provider credentials from the Go-era schema; no server code reads it today'),
+  install_onboarding: global('singleton (CHECK id = 0) one-way flag that the install has been onboarded, latched by triggers when the first admin appears; holds only a timestamp'),
   audit_chain_state: global('singleton head (CHECK id = 0) of the one install-wide audit hash chain'),
   ws_state: global('singleton SSE hub id counter (CHECK id = 0); no server code reads it today'),
   evolution_leases: global('cross-replica coordination leases; the lease key names the work item and holds no tenant data'),

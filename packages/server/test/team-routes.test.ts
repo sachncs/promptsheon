@@ -207,7 +207,7 @@ describe('Team + SCIM routes', () => {
       expect(body.schemas).toContain('urn:ietf:params:scim:schemas:core:2.0:User');
     });
 
-    it('refuses, rather than links, an address that belongs to another organization\'s user', async () => {
+    it('provisions this organization\'s own user for an address another organization uses, without linking or revealing it', async () => {
       const { app, db } = buildApp('admin');
       db.prepare(`INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-2','Org 2','org-2',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).run();
       db.prepare(`INSERT INTO users (id, email, name, role, org_id, created_at, updated_at) VALUES ('u-other', 'victim@corp.test', 'V', 'member', 'org-2', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
@@ -215,9 +215,86 @@ describe('Team + SCIM routes', () => {
         method: 'POST', url: '/api/scim/v2/Users', headers: { authorization: 'Bearer test-scim-token' },
         payload: { userName: 'victim', emails: [{ value: 'victim@corp.test', primary: true }], active: true },
       });
-      expect(r.statusCode).toBe(409);
-      expect(r.json()).toMatchObject({ error: { code: 'SCIM_UNIQUENESS' } });
+      expect(r.statusCode).toBe(201);
+      const provisioned = r.json() as { id: string; displayName: string };
+      expect(provisioned.id).not.toBe('u-other');
+      expect(provisioned.displayName).toBe('victim');
       expect(db.prepare("SELECT COUNT(*) AS c FROM org_members WHERE user_id = 'u-other'").get()).toEqual({ c: 0 });
+      expect(db.prepare('SELECT org_id FROM users WHERE id = ?').get(provisioned.id)).toEqual({ org_id: '00000000-0000-4000-8000-000000000001' });
+    });
+
+    it('refuses every request, the old development fallback included, when no SCIM token is configured', async () => {
+      const db = openDb();
+      const app = Fastify({ logger: false });
+      app.addHook('preHandler', (request, _reply, done) => {
+        request.agentOrgId = '00000000-0000-4000-8000-000000000001';
+        done();
+      });
+      registerTeamRoutes(app, {
+        teamRepo: new TeamRepo(db),
+        ssoConfigRepo: new SsoConfigRepo(db),
+        auditChain: new AuditChain(db),
+        scimBearerToken: undefined,
+        userRepo: new UserRepo(db),
+        membershipRepo: new MembershipRepo(db),
+      });
+      const r = await app.inject({
+        method: 'POST', url: '/api/scim/v2/Users', headers: { authorization: 'Bearer dev-scim-token' },
+        payload: { userName: 'mallory', emails: [{ value: 'mallory@corp.test', primary: true }], roles: ['admin'] },
+      });
+      expect(r.statusCode).toBe(401);
+      expect(db.prepare("SELECT COUNT(*) AS c FROM users WHERE email = 'mallory@corp.test'").get()).toEqual({ c: 0 });
+    });
+
+    describe('last admin', () => {
+      const ORG = '00000000-0000-4000-8000-000000000001';
+      const SCIM = { authorization: 'Bearer test-scim-token' };
+      const provision = (app: FastifyInstance, email: string, roles: string[]) => app.inject({
+        method: 'POST', url: '/api/scim/v2/Users', headers: SCIM,
+        payload: { userName: email, emails: [{ value: email, primary: true }], roles },
+      });
+      const roleOf = (db: Database.Database, userId: string): unknown =>
+        (db.prepare('SELECT role FROM org_members WHERE org_id = ? AND user_id = ?').get(ORG, userId) as { role: string } | undefined)?.role;
+
+      it('refuses to deactivate, delete or demote the last admin', async () => {
+        const { app, db } = buildApp('admin');
+        const admin = (await provision(app, 'boss@corp.test', ['admin'])).json() as { id: string };
+
+        const patched = await app.inject({
+          method: 'PATCH', url: `/api/scim/v2/Users/${admin.id}`, headers: SCIM,
+          payload: { Operations: [{ op: 'replace', path: 'active', value: false }] },
+        });
+        expect(patched.statusCode).toBe(409);
+        expect(patched.json()).toMatchObject({ error: { code: 'LAST_ADMIN' } });
+
+        const deleted = await app.inject({ method: 'DELETE', url: `/api/scim/v2/Users/${admin.id}`, headers: SCIM });
+        expect(deleted.statusCode).toBe(409);
+
+        const demoted = await provision(app, 'boss@corp.test', []);
+        expect(demoted.statusCode).toBe(409);
+
+        expect(roleOf(db, admin.id)).toBe('admin');
+      });
+
+      it('deactivates an admin while another admin remains, and keeps an active member\'s role on reactivation', async () => {
+        const { app, db } = buildApp('admin');
+        const first = (await provision(app, 'first@corp.test', ['admin'])).json() as { id: string };
+        const second = (await provision(app, 'second@corp.test', ['admin'])).json() as { id: string };
+
+        const reactivated = await app.inject({
+          method: 'PATCH', url: `/api/scim/v2/Users/${second.id}`, headers: SCIM,
+          payload: { Operations: [{ op: 'replace', path: 'active', value: true }] },
+        });
+        expect(reactivated.statusCode).toBe(200);
+        expect(roleOf(db, second.id)).toBe('admin');
+
+        const deactivated = await app.inject({
+          method: 'PATCH', url: `/api/scim/v2/Users/${first.id}`, headers: SCIM,
+          payload: { Operations: [{ op: 'replace', path: 'active', value: false }] },
+        });
+        expect(deactivated.statusCode).toBe(200);
+        expect(roleOf(db, first.id)).toBeUndefined();
+      });
     });
 
     it('rejects requests with the wrong SCIM bearer token', async () => {

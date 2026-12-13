@@ -274,16 +274,23 @@ export interface AppDeps {
 }
 
 /**
- * Resolve the SCIM bearer secret at the composition root. A known fallback is
- * acceptable for local development, but production must never boot with a
- * credential that an attacker can guess from the source tree.
+ * Resolve the SCIM bearer secret at the composition root. The known
+ * development fallback is used only while authentication is off, when every
+ * route is open anyway; with authentication on, a SCIM token can provision
+ * admins, so one guessable from the source tree is never used, whatever the
+ * environment: without a configured token SCIM is left unconfigured and
+ * refuses every request. Production must name a token to boot.
  */
-export function resolveScimBearerToken(environment: string, configuredToken = process.env['PROMPTSHEON_SCIM_TOKEN']): string {
+export function resolveScimBearerToken(
+  environment: string,
+  authEnabled: boolean,
+  configuredToken = process.env['PROMPTSHEON_SCIM_TOKEN'],
+): string | undefined {
   if (configuredToken) return configuredToken;
   if (environment === 'production') {
     throw new Error('PROMPTSHEON_SCIM_TOKEN is required in production');
   }
-  return 'dev-scim-token';
+  return authEnabled ? undefined : 'dev-scim-token';
 }
 
 /** Registers every route module on the app with its dependencies. */
@@ -487,7 +494,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     auditChain: deps.auditChain,
     userRepo: deps.userRepo,
     membershipRepo: deps.membershipRepo,
-    scimBearerToken: resolveScimBearerToken(deps.nodeEnvironment, deps.scimBearerToken),
+    scimBearerToken: resolveScimBearerToken(deps.nodeEnvironment, deps.authEnabled, deps.scimBearerToken),
     scimOrganizationId: deps.scimOrganizationId,
   });
   registerSecurityRoutes(app, { scanRepo: deps.promptScanRepo });

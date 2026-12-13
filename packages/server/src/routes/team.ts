@@ -8,6 +8,7 @@ import type { MembershipRepo } from '../repos/org.js';
 import type { VaultRepo } from '../repos/vault.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { organizationIdOf } from '../middleware/org-context.js';
+import { LAST_ADMIN_ERROR } from './last-admin.js';
 
 function actorRole(request: FastifyRequest): string {
   return request.orgContext?.role ?? 'reader';
@@ -79,7 +80,8 @@ export function registerTeamRoutes(
     teamRepo: TeamRepo;
     ssoConfigRepo: SsoConfigRepo;
     auditChain: AuditChain;
-    scimBearerToken: string;
+    /** The identity provider's SCIM token; absent, every SCIM request is refused with 401. */
+    scimBearerToken?: string | undefined;
     scimOrganizationId?: string;
     userRepo?: UserRepo;
     membershipRepo?: MembershipRepo;
@@ -215,6 +217,11 @@ export function registerTeamRoutes(
   // IdP-side protocol. Bearer-token is the SCIM token configured
   // at install time; constant-time comparison to avoid timing oracles.
   const scimAuth = async (request: { headers: Record<string, string | string[] | undefined> }, reply: { code: (s: number) => { send: (b: unknown) => unknown } }) => {
+    // Without a configured token no credential is valid, so every request is unauthenticated.
+    if (!deps.scimBearerToken) {
+      reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'SCIM provisioning is not configured on this server' } });
+      return false;
+    }
     const header = request.headers.authorization;
     const token = Array.isArray(header) ? header[0] : header;
     if (!token || typeof token !== 'string' || !token.startsWith('Bearer ')) {
@@ -265,24 +272,29 @@ export function registerTeamRoutes(
       return reply.code(400).send({ error: { code: 'MISSING_EMAIL', message: 'at least one email required' } });
     }
     const { userRepo, membershipRepo } = deps;
-    // An address already in use by another organization's user is refused, not linked:
-    // linking would let this organization's identity provider claim that account.
-    const taken = userRepo.findByEmail(email);
-    if (taken && !membershipRepo.belongsToOrg(taken.id, orgId)) {
-      return reply.code(409).send({ error: { code: 'SCIM_UNIQUENESS', message: 'a user with this email belongs to another organization' } });
-    }
     const memberRole = parsed.data.roles.some((role) => role.toLowerCase() === 'admin') ? 'admin' : 'viewer';
-    // The user, the membership and the audit entry commit together, so a refused POST provisions no one unaudited.
-    const { user, existed } = deps.auditChain.recordChange(
+    // The user, the membership and the audit entry commit together, so a refused POST provisions
+    // no one unaudited. An address is unique per organization: only a user already in this
+    // organization is linked, and one of another tenant is neither linked nor revealed, since this
+    // organization gets its own user for the address.
+    const outcome = deps.auditChain.recordChange(
       () => {
-        const existing = userRepo.findByEmail(email);
-        const provisioned = existing ?? userRepo.create({ email, name: parsed.data.displayName ?? parsed.data.userName, role: 'reader' });
-        membershipRepo.addOrgMember(orgId, provisioned.id, memberRole);
+        const existing = userRepo.findByEmailInOrg(email, orgId);
+        const provisioned = existing
+          ?? userRepo.createInOrgIfAddressFree({ email, name: parsed.data.displayName ?? parsed.data.userName, role: 'reader' }, orgId);
+        if (!provisioned) return 'address-taken' as const;
+        if (membershipRepo.setRoleKeepingAdmin(orgId, provisioned.id, memberRole) === 'last-admin') return 'last-admin' as const;
         return { user: provisioned, existed: existing !== null };
       },
-      ({ user: provisioned }) => ({ userId: provisioned.id, action: 'scim.user_create', resource: 'user', details: JSON.stringify({ userName: parsed.data.userName, email }), resourceKind: 'user', resourceId: provisioned.id, organizationId: orgId }),
+      (result) => typeof result === 'object'
+        ? { userId: result.user.id, action: 'scim.user_create', resource: 'user', details: JSON.stringify({ userName: parsed.data.userName, email }), resourceKind: 'user', resourceId: result.user.id, organizationId: orgId }
+        : null,
     );
-    return reply.code(existed ? 200 : 201).send(toScimUser(user));
+    if (outcome === 'last-admin') return reply.code(409).send({ error: LAST_ADMIN_ERROR });
+    if (outcome === 'address-taken') {
+      return reply.code(409).send({ error: { code: 'SCIM_UNIQUENESS', message: 'a user with this email already belongs to the organization' } });
+    }
+    return reply.code(outcome.existed ? 200 : 201).send(toScimUser(outcome.user));
   });
 
   app.patch('/api/scim/v2/Users/:id', async (request, reply) => {
@@ -300,25 +312,30 @@ export function registerTeamRoutes(
     const user = deps.userRepo.findByIdInOrg(id, orgId);
     if (!user) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'SCIM user not found' } });
     const { membershipRepo } = deps;
-    const isMember = (): boolean => membershipRepo.findOrgMembers(orgId).some((member) => member.userId === id);
+    const isMember = (): boolean => membershipRepo.findOrgRole(orgId, id) !== null;
+    // Operations apply in order, so the last one that sets `active` decides it.
+    let requested: boolean | undefined;
+    for (const operation of parsed.data.Operations) {
+      if ((operation.path ?? '').toLowerCase() !== 'active') continue;
+      if (operation.value === false || operation.op === 'remove') requested = false;
+      else if (operation.value === true) requested = true;
+    }
     // The membership change and its audit entry commit together, so a refused PATCH neither
     // deactivates nor reactivates anyone unaudited. A PATCH that sets no `active` records nothing.
+    // Deactivating the organization's last admin is refused; reactivating an active member keeps
+    // their role rather than resetting it to viewer.
     const outcome = deps.auditChain.recordChange(
       () => {
         const wasActive = isMember();
-        let touched = false;
-        for (const operation of parsed.data.Operations) {
-          if ((operation.path ?? '').toLowerCase() !== 'active') continue;
-          const value = typeof operation.value === 'boolean' ? operation.value : undefined;
-          if (value === false || operation.op === 'remove') { membershipRepo.removeOrgMember(orgId, id); touched = true; }
-          if (value === true) { membershipRepo.addOrgMember(orgId, id, 'viewer'); touched = true; }
-        }
-        return { touched, wasActive, active: isMember() };
+        if (requested === false && membershipRepo.removeKeepingAdmin(orgId, id) === 'last-admin') return 'last-admin' as const;
+        if (requested === true && !wasActive) membershipRepo.addOrgMember(orgId, id, 'viewer');
+        return { touched: requested !== undefined, wasActive, active: isMember() };
       },
-      ({ touched, wasActive, active }) => touched
-        ? { userId: id, action: 'scim.user_patch', resource: 'user', details: JSON.stringify({ organizationId: orgId, wasActive, active }), resourceKind: 'user', resourceId: id, organizationId: orgId }
+      (result) => result !== 'last-admin' && result.touched
+        ? { userId: id, action: 'scim.user_patch', resource: 'user', details: JSON.stringify({ organizationId: orgId, wasActive: result.wasActive, active: result.active }), resourceKind: 'user', resourceId: id, organizationId: orgId }
         : null,
     );
+    if (outcome === 'last-admin') return reply.code(409).send({ error: LAST_ADMIN_ERROR });
     return reply.send(toScimUser(user, outcome.active));
   });
 
@@ -333,13 +350,14 @@ export function registerTeamRoutes(
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
     const { membershipRepo } = deps;
-    const removed = deps.auditChain.recordChange(
-      () => membershipRepo.removeOrgMember(orgId, id),
-      (deactivated) => deactivated
+    const removal = deps.auditChain.recordChange(
+      () => membershipRepo.removeKeepingAdmin(orgId, id),
+      (outcome) => outcome === 'removed'
         ? { userId: id, action: 'scim.user_deactivate', resource: 'user', details: JSON.stringify({}), resourceKind: 'user', resourceId: id, organizationId: orgId }
         : null,
     );
-    if (!removed) {
+    if (removal === 'last-admin') return reply.code(409).send({ error: LAST_ADMIN_ERROR });
+    if (removal === 'not-member') {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'SCIM user not found' } });
     }
     return reply.code(204).send();

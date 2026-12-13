@@ -6,6 +6,7 @@ import { AuditChain } from '../audit/chain.js';
 import { requireAdmin } from '../middleware/admin.js';
 import type { MembershipRepo } from '../repos/org.js';
 import { requireOrganizationId } from '../middleware/org-context.js';
+import { LAST_ADMIN_ERROR } from './last-admin.js';
 
 const CreateUserSchema = z.object({
   email: z.string().email().max(255),
@@ -69,11 +70,13 @@ export function registerUserRoutes(
     if (!orgId) return;
     const parsed = parseBody(reply, CreateUserSchema, request.body);
     if (!parsed.ok) return;
-    // The user, the membership and the audit entry commit together, so a refused POST leaves no unaudited user.
+    // The user, the membership and the audit entry commit together, so a refused POST leaves no
+    // unaudited user. An address is unique per organization: one used by another tenant creates
+    // this organization's own user, so the answer never tells whether it exists elsewhere.
     const user = deps.auditChain.recordChange(
       () => {
-        const created = deps.userRepo.createInOrg(parsed.data, orgId);
-        if (deps.membershipRepo) {
+        const created = deps.userRepo.createInOrgIfAddressFree(parsed.data, orgId);
+        if (created && deps.membershipRepo) {
           const role = parsed.data.role === 'admin'
             ? 'admin'
             : parsed.data.role === 'editor'
@@ -83,8 +86,13 @@ export function registerUserRoutes(
         }
         return created;
       },
-      (created) => ({ userId: actorOf(request), action: 'user.create', resource: 'user', details: JSON.stringify({ userId: created.id, email: created.email, role: created.role }), resourceKind: 'user', resourceId: created.id, organizationId: orgId }),
+      (created) => created
+        ? { userId: actorOf(request), action: 'user.create', resource: 'user', details: JSON.stringify({ userId: created.id, email: created.email, role: created.role }), resourceKind: 'user', resourceId: created.id, organizationId: orgId }
+        : null,
     );
+    if (!user) {
+      return reply.code(409).send({ error: { code: 'USER_EXISTS', message: 'A user with this email already belongs to the organization' } });
+    }
     return reply.code(201).send(user);
   });
 
@@ -112,10 +120,13 @@ export function registerUserRoutes(
     }
     const user = deps.auditChain.recordChange(
       () => deps.userRepo.updateRoleInOrg(id, orgId, parsed.data.role),
-      (updated) => updated
+      (updated) => updated && updated !== 'last-admin'
         ? { userId: actorOf(request), action: 'user.update_role', resource: 'user', details: JSON.stringify({ userId: id, newRole: parsed.data.role }), resourceKind: 'user', resourceId: id, organizationId: orgId }
         : null,
     );
+    if (user === 'last-admin') {
+      return reply.code(409).send({ error: LAST_ADMIN_ERROR });
+    }
     if (!user) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'User not found' } });
     }

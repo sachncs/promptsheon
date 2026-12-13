@@ -117,10 +117,22 @@ export class TeamRepo {
   }
 }
 
+/**
+ * Outcome of removing a membership that must keep the organization administered: it was
+ * removed, the user holds no membership there, or it was refused because the user is the
+ * organization's last admin.
+ */
+export type MembershipRemoval = 'removed' | 'not-member' | 'last-admin';
+
 /** SQLite repository for the `org_members` table, using prepared statements. */
 export class MembershipRepo {
   constructor(private db: Database.Database) {}
 
+  /**
+   * Adds the membership, or sets its role when it exists. Unguarded: it may demote an
+   * organization's last admin, so routes that change an existing member's role use
+   * {@link setRoleKeepingAdmin}; this is for creating members.
+   */
   addOrgMember(orgId: string, userId: string, role: OrgRole): OrgMember {
     const joinedAt = new Date().toISOString();
     this.db.prepare(`
@@ -131,10 +143,49 @@ export class MembershipRepo {
     return { orgId, userId, role, joinedAt };
   }
 
+  /**
+   * Removes the membership. Unguarded: it may remove an organization's last admin, so routes use
+   * {@link removeKeepingAdmin}.
+   */
   removeOrgMember(orgId: string, userId: string): boolean {
     const result = this.db.prepare('DELETE FROM org_members WHERE org_id = ? AND user_id = ?')
       .run(orgId, userId);
     return result.changes > 0;
+  }
+
+  /**
+   * Sets the user's role in the organization, adding the membership when absent, unless the user
+   * is its last admin and `role` is not admin. The check and the write run in one immediate
+   * transaction (a savepoint inside a caller's), so two concurrent demotions of the last two
+   * admins cannot both pass the check.
+   *
+   * @returns the membership as stored, or `'last-admin'` when refused
+   */
+  setRoleKeepingAdmin(orgId: string, userId: string, role: OrgRole): OrgMember | 'last-admin' {
+    return this.db.transaction((): OrgMember | 'last-admin' => {
+      if (role !== 'admin' && this.isLastAdmin(orgId, userId)) return 'last-admin';
+      return this.addOrgMember(orgId, userId, role);
+    }).immediate();
+  }
+
+  /**
+   * Removes the user's membership unless they are the organization's last admin, checking and
+   * deleting in one immediate transaction as {@link setRoleKeepingAdmin} does.
+   */
+  removeKeepingAdmin(orgId: string, userId: string): MembershipRemoval {
+    return this.db.transaction((): MembershipRemoval => {
+      if (this.isLastAdmin(orgId, userId)) return 'last-admin';
+      return this.removeOrgMember(orgId, userId) ? 'removed' : 'not-member';
+    }).immediate();
+  }
+
+  /** Whether the user is an admin of the organization and no other member is. */
+  private isLastAdmin(orgId: string, userId: string): boolean {
+    if (this.findOrgRole(orgId, userId) !== 'admin') return false;
+    const row = z.object({ others: z.number().int() }).parse(this.db
+      .prepare("SELECT COUNT(*) AS others FROM org_members WHERE org_id = ? AND role = 'admin' AND user_id <> ?")
+      .get(orgId, userId));
+    return row.others === 0;
   }
 
   findOrgMembers(orgId: string): OrgMember[] {

@@ -5,6 +5,7 @@ import { parseBody, parseParams, parseQuery } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
 import { cedarGate } from '../policy/gate.js';
 import { assertOrgScope } from '../middleware/org-context.js';
+import { LAST_ADMIN_ERROR } from './last-admin.js';
 
 const ListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional().default(20),
@@ -128,7 +129,8 @@ export function registerOrgTeamRoutes(app: FastifyInstance, deps: {
     if (!deps.membershipRepo.belongsToOrg(parsed.data.userId, id)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'User not found' } });
     }
-    const member = deps.membershipRepo.addOrgMember(id, parsed.data.userId, parsed.data.role);
+    const member = deps.membershipRepo.setRoleKeepingAdmin(id, parsed.data.userId, parsed.data.role);
+    if (member === 'last-admin') return reply.code(409).send({ error: LAST_ADMIN_ERROR });
     return reply.code(201).send(member);
   });
 
@@ -137,8 +139,9 @@ export function registerOrgTeamRoutes(app: FastifyInstance, deps: {
     if (!parsedParams.ok) return;
     const { orgId, userId } = parsedParams.data;
     if (!assertOrgScope(request, orgId, reply)) return;
-    const ok = deps.membershipRepo.removeOrgMember(orgId, userId);
-    if (!ok) throw new NotFoundError('org_member', `${orgId}:${userId}`);
+    const outcome = deps.membershipRepo.removeKeepingAdmin(orgId, userId);
+    if (outcome === 'last-admin') return reply.code(409).send({ error: LAST_ADMIN_ERROR });
+    if (outcome === 'not-member') throw new NotFoundError('org_member', `${orgId}:${userId}`);
     return reply.code(204).send();
   });
 

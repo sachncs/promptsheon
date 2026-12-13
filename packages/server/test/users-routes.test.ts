@@ -86,6 +86,71 @@ describe('users routes', () => {
     expect(userRepo.findById('u-b')?.role).toBe('reader');
   });
 
+  describe('addresses are unique per organization', () => {
+    const CALLER_ORG = '00000000-0000-4000-8000-000000000001';
+
+    it('answers an address registered by another tenant exactly as a new one, without touching that tenant\'s user', async () => {
+      db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-victim', 'Victim', 'victim', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run();
+      db.prepare("INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES ('u-victim', 'org-victim', 'ceo@victim.test', 'CEO', 'admin', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run();
+
+      const taken = await app.inject({ method: 'POST', url: '/api/users', payload: { email: 'ceo@victim.test', name: 'Probe' } });
+      const fresh = await app.inject({ method: 'POST', url: '/api/users', payload: { email: 'nobody@victim.test', name: 'Probe' } });
+
+      expect(taken.statusCode).toBe(201);
+      expect(fresh.statusCode).toBe(201);
+      const created = taken.json() as { id: string; email: string; name: string; role: string };
+      expect(Object.keys(created).sort()).toEqual(Object.keys(fresh.json() as object).sort());
+      expect(created).toMatchObject({ email: 'ceo@victim.test', name: 'Probe', role: 'reader' });
+      // A separate user of the caller's organization; the victim's user is neither linked nor changed.
+      expect(created.id).not.toBe('u-victim');
+      expect(userRepo.homeOrganizationOf(created.id)).toBe(CALLER_ORG);
+      expect(userRepo.findById('u-victim')).toMatchObject({ name: 'CEO', role: 'admin' });
+      expect(userRepo.findByIdInOrg('u-victim', CALLER_ORG)).toBeNull();
+      expect(userRepo.findByEmailInOrg('ceo@victim.test', 'org-victim')?.id).toBe('u-victim');
+    });
+
+    it('answers 409, not 500, for an address already used in the caller\'s own organization', async () => {
+      expect((await app.inject({ method: 'POST', url: '/api/users', payload: { email: 'dup@org.test', name: 'First' } })).statusCode).toBe(201);
+
+      for (const email of ['dup@org.test', 'DUP@org.test']) {
+        const duplicate = await app.inject({ method: 'POST', url: '/api/users', payload: { email, name: 'Second' } });
+        expect(duplicate.statusCode).toBe(409);
+        expect(duplicate.json()).toEqual({ error: { code: 'USER_EXISTS', message: expect.any(String) } });
+      }
+      expect(userRepo.listForOrg(CALLER_ORG).filter((user) => user.email.toLowerCase() === 'dup@org.test')).toHaveLength(1);
+    });
+  });
+
+  describe('last admin', () => {
+    const CALLER_ORG = '00000000-0000-4000-8000-000000000001';
+    const seedHomeUser = (id: string, role: 'admin' | 'reader'): void => {
+      db.prepare('INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)')
+        .run(id, CALLER_ORG, `${id}@org.test`, id, role);
+    };
+
+    it('refuses to demote the organization\'s last admin account', async () => {
+      seedHomeUser('u-only-admin', 'admin');
+      seedHomeUser('u-reader', 'reader');
+
+      const demoted = await app.inject({ method: 'PUT', url: '/api/users/u-only-admin/role', payload: { role: 'reader' } });
+
+      expect(demoted.statusCode).toBe(409);
+      expect(demoted.json()).toEqual({ error: { code: 'LAST_ADMIN', message: expect.any(String) } });
+      expect(userRepo.findById('u-only-admin')?.role).toBe('admin');
+    });
+
+    it('demotes an admin while another admin account remains', async () => {
+      seedHomeUser('u-first', 'admin');
+      seedHomeUser('u-second', 'admin');
+
+      const demoted = await app.inject({ method: 'PUT', url: '/api/users/u-first/role', payload: { role: 'editor' } });
+
+      expect(demoted.statusCode).toBe(200);
+      expect(userRepo.findById('u-first')?.role).toBe('editor');
+      expect((await app.inject({ method: 'PUT', url: '/api/users/u-second/role', payload: { role: 'reader' } })).statusCode).toBe(409);
+    });
+  });
+
   it('returns 404 for unknown user on role update', async () => {
     const r = await app.inject({ method: 'PUT', url: '/api/users/nope/role', payload: { role: 'admin' } });
     expect(r.statusCode).toBe(404);

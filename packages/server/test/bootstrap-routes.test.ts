@@ -127,6 +127,37 @@ describe('bootstrap routes', () => {
       await server.close();
     });
 
+    it('keeps onboarding closed after the sole admin demotes themselves and leaves', async () => {
+      const server = await onboardingServer();
+      const onboard = await server.app.inject({
+        method: 'POST', url: '/api/bootstrap/admin',
+        payload: { adminName: 'Admin', adminEmail: 'admin@example.com', orgName: 'Org', orgSlug: 'org' },
+      });
+      expect(onboard.statusCode).toBe(201);
+      const { user, org } = onboard.json() as { user: { id: string }; org: { id: string } };
+      // Through the unguarded repository primitives, as any path that once left no admin would.
+      server.users.updateRole(user.id, 'reader');
+      server.memberships.removeOrgMember(org.id, user.id);
+      expect(server.users.list().some((candidate) => candidate.role === 'admin')).toBe(false);
+
+      const status = await server.app.inject({ method: 'GET', url: '/api/bootstrap/status' });
+      expect(status.json()).toMatchObject({ needsAdmin: false, provider: null, adminEmail: null });
+
+      const takeover = await server.app.inject({
+        method: 'POST', url: '/api/bootstrap/admin',
+        payload: { adminName: 'Mallory', adminEmail: 'mallory@example.com', orgName: 'Evil', orgSlug: 'evil' },
+      });
+      expect(takeover.statusCode).toBe(409);
+      expect(server.users.list().some((candidate) => candidate.email === 'mallory@example.com')).toBe(false);
+
+      for (const url of ['/api/bootstrap/llm', '/api/bootstrap/validate-llm']) {
+        expect((await server.app.inject({ method: 'POST', url, payload: provider })).statusCode).toBe(401);
+      }
+      expect(server.probe).not.toHaveBeenCalled();
+      expect(await server.settings.get('llm.provider')).toBeUndefined();
+      await server.close();
+    });
+
     it('serves the first admin\'s identity and address only to an operator once onboarded', async () => {
       const server = await onboardingServer();
       const org = server.orgs.create({ name: 'Org', slug: 'org' });

@@ -684,6 +684,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Removing or demoting an organization's last admin was allowed, and if the
+  install's only admin demoted themselves, onboarding reopened, so anyone
+  could replace the install-wide model provider and create a new admin. The
+  last admin can no longer be removed or demoted (409 `LAST_ADMIN`), and
+  onboarding is a one-way flag set when the first admin is created.
+- Email addresses were unique across all organizations, so any tenant admin
+  could learn whether an address was registered with another tenant (500
+  versus 201) and claim it first. Addresses are now unique per organization;
+  a duplicate answers 409 `USER_EXISTS`.
+- With authentication on, SCIM accepted the guessable `dev-scim-token`
+  whenever `NODE_ENV` was not `production`. SCIM now requires
+  `PROMPTSHEON_SCIM_TOKEN` whenever authentication is on and SCIM is
+  configured.
 - An admin could mint an API key for another member and act as them, for
   example to cast both maker-checker approvals on a release. Keys are now
   issued only to the caller, and API key responses no longer include the key

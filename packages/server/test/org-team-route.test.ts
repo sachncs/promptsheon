@@ -185,13 +185,62 @@ describe('Org/Team CRUD routes', () => {
     it('adds, lists, removes an org member', async () => {
       const created = await createOrgAsCaller('a');
       db.prepare(`INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES ('u1', '${created.id}', 'a@b.com', 'A', 'viewer', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
-      const addRes = await app.inject({ method: 'POST', url: `/api/orgs/${created.id}/members`, payload: { userId: 'u1', role: 'admin' } });
+      const addRes = await app.inject({ method: 'POST', url: `/api/orgs/${created.id}/members`, payload: { userId: 'u1', role: 'editor' } });
       expect(addRes.statusCode).toBe(201);
       const listRes = await app.inject({ method: 'GET', url: `/api/orgs/${created.id}/members` });
       const body = listRes.json() as { members: Array<unknown> };
       expect(body.members.length).toBe(1);
       const delRes = await app.inject({ method: 'DELETE', url: `/api/orgs/${created.id}/members/u1` });
       expect(delRes.statusCode).toBe(204);
+    });
+
+    describe('last admin', () => {
+      /** Seeds users homed in `orgId`, each a member with the given role. */
+      const seedMembers = (orgId: string, members: Record<string, 'admin' | 'editor' | 'viewer'>): void => {
+        for (const [userId, role] of Object.entries(members)) {
+          db.prepare("INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES (?, ?, ?, ?, 'reader', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+            .run(userId, orgId, `${userId}@org.test`, userId);
+          membershipRepo.addOrgMember(orgId, userId, role);
+        }
+      };
+      const LAST_ADMIN = { error: { code: 'LAST_ADMIN', message: expect.stringContaining('without an admin') } };
+
+      it('refuses to remove the last admin, and keeps their membership', async () => {
+        const created = await createOrgAsCaller('a');
+        seedMembers(created.id, { 'u-admin': 'admin', 'u-editor': 'editor' });
+
+        const removed = await app.inject({ method: 'DELETE', url: `/api/orgs/${created.id}/members/u-admin` });
+
+        expect(removed.statusCode).toBe(409);
+        expect(removed.json()).toEqual(LAST_ADMIN);
+        expect(membershipRepo.findOrgRole(created.id, 'u-admin')).toBe('admin');
+      });
+
+      it('refuses to demote the last admin to any lower role', async () => {
+        const created = await createOrgAsCaller('a');
+        seedMembers(created.id, { 'u-admin': 'admin' });
+
+        for (const role of ['approver', 'editor', 'viewer'] as const) {
+          const demoted = await app.inject({ method: 'POST', url: `/api/orgs/${created.id}/members`, payload: { userId: 'u-admin', role } });
+          expect(demoted.statusCode).toBe(409);
+          expect(demoted.json()).toEqual(LAST_ADMIN);
+        }
+        expect(membershipRepo.findOrgRole(created.id, 'u-admin')).toBe('admin');
+      });
+
+      it('lets an admin be removed or demoted while another admin remains', async () => {
+        const created = await createOrgAsCaller('a');
+        seedMembers(created.id, { 'u-first': 'admin', 'u-second': 'admin' });
+
+        const demoted = await app.inject({ method: 'POST', url: `/api/orgs/${created.id}/members`, payload: { userId: 'u-first', role: 'viewer' } });
+        expect(demoted.statusCode).toBe(201);
+        expect(demoted.json()).toMatchObject({ orgId: created.id, userId: 'u-first', role: 'viewer' });
+
+        // u-second is now the last admin.
+        const removed = await app.inject({ method: 'DELETE', url: `/api/orgs/${created.id}/members/u-second` });
+        expect(removed.statusCode).toBe(409);
+        expect((await app.inject({ method: 'DELETE', url: `/api/orgs/${created.id}/members/u-first` })).statusCode).toBe(204);
+      });
     });
 
     it('refuses to pull in a user whose home is another organization', async () => {

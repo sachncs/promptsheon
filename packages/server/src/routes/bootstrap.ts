@@ -82,7 +82,8 @@ function issueE2eSessionKey(
 /**
  * Registers the bootstrap HTTP routes on the Fastify app. Serves `GET /api/bootstrap/status`, `GET
  * /api/bootstrap/admin`, `POST /api/bootstrap/admin`, `POST /api/bootstrap/validate-llm` and 1
- * more. Before an admin exists they are open, because onboarding runs with no
+ * more. Before the install is onboarded (its first admin was created; see
+ * `UserRepo.isInstallOnboarded`) they are open, because onboarding runs with no
  * credential. Afterwards the status names no admin and no provider to an
  * anonymous caller, the first admin's identity is served only to a platform
  * operator (or in the end-to-end harness, which issues its test session
@@ -108,7 +109,9 @@ export function registerBootstrapRoutes(
     platformOperator: (request: FastifyRequest) => boolean;
   },
 ): void {
-  const onboarded = (): boolean => deps.userRepo.list().some((u) => u.role === 'admin');
+  // Persisted and one-way (migration 128): demoting or removing every admin later must not reopen
+  // onboarding to anonymous callers.
+  const onboarded = (): boolean => deps.userRepo.isInstallOnboarded();
   const authEnabled = deps.authEnabled ?? true;
   /** Allows a platform operator, or anyone before onboarding or with authentication off; refuses everyone else. */
   const allowOperator = (request: FastifyRequest, reply: FastifyReply, refusal: string): boolean => {
@@ -122,21 +125,20 @@ export function registerBootstrapRoutes(
   };
 
   app.get('/api/bootstrap/status', async (request, reply) => {
-    const users = deps.userRepo.list();
-    const adminExists = users.some((u) => u.role === 'admin');
+    const isOnboarded = onboarded();
     const provider = await deps.llmSettings.provider().catch(() => undefined);
     const model = await deps.llmSettings.model().catch(() => undefined);
     const hasKey = await deps.llmSettings.hasCredentials(provider).catch(() => false);
     // Once onboarded, the provider is for signed-in callers and the admin's address for operators.
-    const signedIn = !authEnabled || !adminExists || request.principal !== undefined;
-    const operator = !authEnabled || !adminExists || deps.platformOperator(request);
+    const signedIn = !authEnabled || !isOnboarded || request.principal !== undefined;
+    const operator = !authEnabled || !isOnboarded || deps.platformOperator(request);
 
     return reply.send({
-      needsAdmin: !adminExists,
+      needsAdmin: !isOnboarded,
       needsLlm: !provider || !hasKey,
       provider: signedIn ? provider ?? null : null,
       model: signedIn ? model ?? null : null,
-      adminEmail: operator ? users.find((u) => u.role === 'admin')?.email ?? null : null,
+      adminEmail: operator ? deps.userRepo.list().find((u) => u.role === 'admin')?.email ?? null : null,
       authEnabled,
     });
   });
@@ -178,12 +180,12 @@ export function registerBootstrapRoutes(
     const browserApiKey = deps.apiKeyRepo
       ? `pk_${randomBytes(24).toString('hex')}`
       : undefined;
-    // Null when an admin already exists. With an audit chain the check, the
-    // organization, its admin, the session key and the audit entry commit
-    // together, so a refused POST leaves no half-made install and two
-    // concurrent bootstraps cannot both create an admin.
+    // Null once onboarded. With an audit chain the check, the organization,
+    // its admin, the session key and the audit entry commit together, so a
+    // refused POST leaves no half-made install and two concurrent bootstraps
+    // cannot both create an admin. Creating the admin latches onboarding.
     const createAdmin = () => {
-      if (deps.userRepo.list().some((u) => u.role === 'admin')) return null;
+      if (onboarded()) return null;
       const org = deps.orgRepo.create({ name: parsed.data.orgName, slug });
       const user = deps.userRepo.createInOrg({
         email: parsed.data.adminEmail,

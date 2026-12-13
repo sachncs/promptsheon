@@ -132,6 +132,11 @@ export function validateConfig(config: AppConfig): void {
   if (isProduction && !config.auth.enabled) {
     throw new Error('PROMPTSHEON_AUTH must be enabled in production');
   }
+  // With authentication on, a SCIM token provisions admins, so SCIM never runs on a fallback
+  // token guessable from the source tree, in any environment.
+  if (config.auth.enabled && config.auth.scimOrganizationId && !config.auth.scimBearerToken) {
+    throw new Error('PROMPTSHEON_SCIM_TOKEN is required when PROMPTSHEON_SCIM_ORG_ID is set and auth is enabled');
+  }
   if (isProduction && config.auth.scimBearerToken && !config.auth.scimOrganizationId) {
     throw new Error('PROMPTSHEON_SCIM_ORG_ID is required when SCIM is configured in production');
   }
@@ -210,10 +215,28 @@ export function validateConfig(config: AppConfig): void {
     throw new Error(`PROMPTSHEON_DB_BUSY_TIMEOUT_MS must be an integer from 0 to ${MAX_DB_BUSY_TIMEOUT_MS}`);
   }
   if (config.server.migrationLockTimeoutMs !== undefined) validateMigrationLockTimeout(config.server.migrationLockTimeoutMs);
+  validateSseLimits(config.server);
   validateExecutionTiming(config.execution);
   validateAuditReplica(config.auditReplica, isProduction);
   if (config.metrics !== undefined && config.metrics.token.length < MIN_SECRET_LENGTH) {
     throw new Error(`PROMPTSHEON_METRICS_TOKEN must be at least ${MIN_SECRET_LENGTH} characters`);
+  }
+}
+
+/**
+ * Rejects event-stream caps that are not positive integers, or a per-principal cap above the
+ * process-wide one, which could never be reached.
+ */
+function validateSseLimits(server: AppConfig['server']): void {
+  const { sseMaxConnectionsPerPrincipal: perPrincipal, sseMaxConnections: total } = server;
+  if (perPrincipal !== undefined && (!Number.isInteger(perPrincipal) || perPrincipal < 1)) {
+    throw new Error('PROMPTSHEON_SSE_MAX_CONNECTIONS_PER_PRINCIPAL must be a positive integer');
+  }
+  if (total !== undefined && (!Number.isInteger(total) || total < 1)) {
+    throw new Error('PROMPTSHEON_SSE_MAX_CONNECTIONS must be a positive integer');
+  }
+  if (perPrincipal !== undefined && total !== undefined && perPrincipal > total) {
+    throw new Error('PROMPTSHEON_SSE_MAX_CONNECTIONS_PER_PRINCIPAL must not exceed PROMPTSHEON_SSE_MAX_CONNECTIONS');
   }
 }
 
