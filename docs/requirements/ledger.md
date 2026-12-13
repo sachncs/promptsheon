@@ -12,10 +12,10 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (52 fully evidenced, 14 with known gaps)
-- Endpoints exercised: 335 of 360
+- Endpoints exercised: 340 of 360
 - Pages with a journey: 66 of 83
-- Known gaps: 42
-- Test files: 367; journey files: 32; eval reports cited: 8
+- Known gaps: 37
+- Test files: 368; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -60,7 +60,7 @@ and must exist.
 | [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 4 | 4 | 0 | 0 |
 | [REQ-EVAL-SUITES](#req-eval-suites) | evidenced | 15/15 | 25 | 3 | 1 | 0 |
 | [REQ-EVAL-RUNS](#req-eval-runs) | evidenced | 9/9 | 5 | 5 | 1 | 0 |
-| [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 4 | 0 | 6 |
+| [REQ-TRACES](#req-traces) | partial | 8/8 | 2 | 4 | 0 | 1 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
 | [REQ-RELEASES](#req-releases) | partial | 9/13 | 10 | 5 | 0 | 5 |
 | [REQ-AUTONOMY](#req-autonomy) | evidenced | 5/5 | 3 | 4 | 0 | 0 |
@@ -652,18 +652,13 @@ Traces are listed, summarized, rolled up and inspected, with prompt-risk analysi
 
 Status: **partial**
 
-- `api:trace` in `packages/server/src/routes/trace.ts`: 1 tests, 1 journeys
-  - no evidence: `GET /api/traces/rollup`
-  - no evidence: `GET /api/traces/summary`
-  - no evidence: `GET /api/traces/:id`
-- `api:trace-score` in `packages/server/src/routes/trace-score.ts`: 1 tests, 0 journeys
-  - no evidence: `GET /api/traces/:id/scores`
-  - no evidence: `GET /api/scores/summary`
+- `api:trace` in `packages/server/src/routes/trace.ts`: 2 tests, 1 journeys
+- `api:trace-score` in `packages/server/src/routes/trace-score.ts`: 2 tests, 0 journeys
 - `page:/app/traces` in `frontend/src/app/app/traces/page.tsx`: 0 tests, 3 journeys
 - `page:/app/traces/:id` in `frontend/src/app/app/traces/[id]/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/traces/:id`
 
-Tests: `packages/server/test/trace-routes.test.ts`
+Tests: `packages/server/test/trace-read-routes.test.ts`, `packages/server/test/trace-routes.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 

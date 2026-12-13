@@ -6,11 +6,11 @@
     "partial": 14,
     "surfaces": 179,
     "endpoints": 360,
-    "endpointsEvidenced": 335,
+    "endpointsEvidenced": 340,
     "pages": 83,
     "pagesEvidenced": 66,
-    "gaps": 42,
-    "testFiles": 367,
+    "gaps": 37,
+    "testFiles": 368,
     "journeyFiles": 32,
     "evalReports": 8
   },
@@ -4128,18 +4128,13 @@
       "counts": {
         "surfaces": 4,
         "endpoints": 8,
-        "endpointsEvidenced": 3,
-        "tests": 1,
+        "endpointsEvidenced": 8,
+        "tests": 2,
         "journeys": 4,
         "evals": 0,
-        "gaps": 6
+        "gaps": 1
       },
       "gaps": [
-        "GET /api/traces/rollup",
-        "GET /api/traces/summary",
-        "GET /api/traces/:id",
-        "GET /api/traces/:id/scores",
-        "GET /api/scores/summary",
         "page:/app/traces/:id"
       ],
       "surfaces": [
@@ -4150,11 +4145,11 @@
           "endpoints": [
             {
               "endpoint": "GET /api/traces/rollup",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "GET /api/traces/summary",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "GET /api/traces/prompt-risk",
@@ -4166,15 +4161,12 @@
             },
             {
               "endpoint": "GET /api/traces/:id",
-              "evidenced": false
+              "evidenced": true
             }
           ],
-          "gaps": [
-            "GET /api/traces/rollup",
-            "GET /api/traces/summary",
-            "GET /api/traces/:id"
-          ],
+          "gaps": [],
           "tests": [
+            "packages/server/test/trace-read-routes.test.ts",
             "packages/server/test/trace-routes.test.ts"
           ],
           "journeys": [
@@ -4188,7 +4180,7 @@
           "endpoints": [
             {
               "endpoint": "GET /api/traces/:id/scores",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/traces/:id/auto-eval",
@@ -4196,14 +4188,12 @@
             },
             {
               "endpoint": "GET /api/scores/summary",
-              "evidenced": false
+              "evidenced": true
             }
           ],
-          "gaps": [
-            "GET /api/traces/:id/scores",
-            "GET /api/scores/summary"
-          ],
+          "gaps": [],
           "tests": [
+            "packages/server/test/trace-read-routes.test.ts",
             "packages/server/test/trace-routes.test.ts"
           ],
           "journeys": []
@@ -4232,6 +4222,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/trace-read-routes.test.ts",
         "packages/server/test/trace-routes.test.ts"
       ],
       "journeys": [

@@ -454,11 +454,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/traces/rollup",
-        "GET /api/traces/summary",
-        "GET /api/traces/:id",
-        "GET /api/traces/:id/scores",
-        "GET /api/scores/summary",
         "page:/app/traces/:id"
       ]
     },

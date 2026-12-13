@@ -437,7 +437,7 @@ export class TraceRepo {
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
     const totals = this.db.prepare(`
       SELECT COUNT(*) AS runs,
-             SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS errors,
+             COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS errors,
              COALESCE(AVG(CASE WHEN end_time IS NOT NULL THEN (julianday(end_time) - julianday(start_time)) * 86400000.0 END), 0) AS average_latency_ms,
              COALESCE(SUM(total_tokens), 0) AS tokens,
              COALESCE(SUM(total_cost_usd), 0) AS cost
