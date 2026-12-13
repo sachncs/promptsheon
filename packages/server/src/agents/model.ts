@@ -4,8 +4,16 @@ import { AnthropicModel, type AnthropicModelOptions } from '@strands-agents/sdk/
 import type { CacheConfig } from '@strands-agents/sdk';
 import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import type { AppConfig } from '@promptsheon/shared';
-import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
+import type { Dispatcher } from 'undici';
+import {
+  DEFAULT_MAX_TOKENS,
+  endpointDispatcher,
+  providerConnectionPolicy,
+  providerOutboundPolicy,
+  type ProviderConnectionPolicy,
+} from '../llm/router.js';
 import { endpointKind, isAzureOpenAiEndpoint, providerBaseUrl, sdkEndpoint } from '../llm/provider-endpoint.js';
+import { withDispatcher } from '../security/outbound-url.js';
 
 /** Per-node override of the configured default provider and model. */
 export interface ModelPolicyOverride {
@@ -39,22 +47,56 @@ const PREFIX_CACHE: CacheConfig = { messagesTTL: false };
 const CONVERSATION_CACHE: CacheConfig = {};
 
 /**
+ * The `fetch` of a provider SDK client, matching the router's provider
+ * calls: a redirect fails the request instead of being followed, because
+ * following one replays the prompt and the key (undici strips only
+ * `Authorization` across origins, never `x-api-key` or `api-key`) to the host
+ * the endpoint names. Connections go through `dispatcher` when one is given
+ * (see {@link endpointDispatcher}).
+ */
+function providerFetch(dispatcher: Dispatcher | undefined): typeof fetch {
+  return (input, init) => fetch(input, withDispatcher({ ...init, redirect: 'error' }, dispatcher));
+}
+
+/**
+ * Connection policies, one per value of the private-network switch, so every
+ * model built under a policy shares one pinned dispatcher and its connection
+ * pool rather than opening one per agent.
+ */
+const connectionPolicies = new Map<boolean, ProviderConnectionPolicy>();
+
+/** The connection policy of the server's provider calls; see {@link providerOutboundPolicy}. */
+function connectionPolicyOf(config: AppConfig): ProviderConnectionPolicy {
+  const policy = providerOutboundPolicy(config.server);
+  const allowPrivate = policy.allowPrivateNetworks === true;
+  let connection = connectionPolicies.get(allowPrivate);
+  if (!connection) {
+    connection = providerConnectionPolicy(policy);
+    connectionPolicies.set(allowPrivate, connection);
+  }
+  return connection;
+}
+
+/**
  * Strands' Anthropic model whose HTTP requests stop when the call is
  * cancelled. Strands 1.28 passes a stream's `cancelSignal` to the agent loop
  * but not to the Anthropic client, so a cancelled or timed-out call kept its
  * request open (and its caller waiting) until Claude finished answering. The
- * client's `fetch` here carries the signal of the call in flight.
+ * client's `fetch` here carries the signal of the call in flight. Like every
+ * agent model's, it never follows a redirect, and connects through
+ * `dispatcher` when one is given (see {@link providerFetch}).
  *
  * One instance serves one agent, whose model calls never overlap.
  */
 export class CancellableAnthropicModel extends AnthropicModel {
   private readonly inFlight: { signal: AbortSignal | undefined };
 
-  constructor(options: AnthropicModelOptions) {
+  constructor(options: AnthropicModelOptions, dispatcher?: Dispatcher) {
     const inFlight: { signal: AbortSignal | undefined } = { signal: undefined };
+    const send = providerFetch(dispatcher);
     const cancellableFetch: typeof fetch = (input, init) => {
       const signals = [init?.signal, inFlight.signal].filter((signal): signal is AbortSignal => signal instanceof AbortSignal);
-      return fetch(input, signals.length > 0 ? { ...init, signal: AbortSignal.any(signals) } : init);
+      return send(input, signals.length > 0 ? { ...init, signal: AbortSignal.any(signals) } : init);
     };
     super({ cacheConfig: PREFIX_CACHE, ...options, clientConfig: { ...options.clientConfig, fetch: cancellableFetch } });
     this.inFlight = inFlight;
@@ -134,7 +176,14 @@ const OPENAI_NO_ACCOUNT = { organization: null, project: null } as const;
  * ({@link OPENAI_NO_ACCOUNT}, {@link customEndpointHeaders}); the `openai`
  * provider's own endpoint keeps them.
  */
-function azureOpenAiModel(modelId: string, maxTokens: number, apiKey: string | undefined, baseUrl: string, provider: 'openai' | 'custom'): OpenAIModel {
+function azureOpenAiModel(
+  modelId: string,
+  maxTokens: number,
+  apiKey: string | undefined,
+  baseUrl: string,
+  provider: 'openai' | 'custom',
+  dispatcher: Dispatcher | undefined,
+): OpenAIModel {
   const keyHeaders = { ...(apiKey ? { 'api-key': apiKey } : {}), Authorization: null };
   return new OpenAIModel({
     api: 'chat',
@@ -143,6 +192,7 @@ function azureOpenAiModel(modelId: string, maxTokens: number, apiKey: string | u
     ...(apiKey ? { apiKey } : {}),
     clientConfig: {
       ...sdkEndpoint(baseUrl, 'openai'),
+      fetch: providerFetch(dispatcher),
       ...(provider === 'custom'
         ? { ...OPENAI_NO_ACCOUNT, defaultHeaders: customEndpointHeaders('openai', keyHeaders) }
         : { defaultHeaders: keyHeaders }),
@@ -161,11 +211,12 @@ function azureOpenAiModel(modelId: string, maxTokens: number, apiKey: string | u
  * from the environment: the headers of `ANTHROPIC_CUSTOM_HEADERS` (such as an
  * `anthropic-beta` default) or `OPENAI_CUSTOM_HEADERS`, or the OpenAI
  * organization and project, which belong to the vendor's own endpoint.
+ * Connections go through `dispatcher` ({@link endpointDispatcher}).
  */
-function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl: string): Model<BaseModelConfig> {
+function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl: string, dispatcher: Dispatcher | undefined): Model<BaseModelConfig> {
   switch (endpointKind(baseUrl)) {
     case 'azure-openai':
-      return azureOpenAiModel(modelId, maxTokens, apiKey, baseUrl, 'custom');
+      return azureOpenAiModel(modelId, maxTokens, apiKey, baseUrl, 'custom', dispatcher);
     case 'anthropic':
       // The router and its connection test send the key as x-api-key; the
       // SDK would send it as a bearer token, which a gateway may not accept.
@@ -177,7 +228,7 @@ function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl
           ...sdkEndpoint(baseUrl, 'anthropic'),
           defaultHeaders: customEndpointHeaders('anthropic', { 'x-api-key': apiKey, Authorization: null }),
         },
-      });
+      }, dispatcher);
     case 'openai':
       return new OpenAIModel({
         api: 'chat',
@@ -186,6 +237,7 @@ function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl
         apiKey,
         clientConfig: {
           ...sdkEndpoint(baseUrl, 'openai'),
+          fetch: providerFetch(dispatcher),
           ...OPENAI_NO_ACCOUNT,
           defaultHeaders: customEndpointHeaders('openai', { Authorization: `Bearer ${apiKey}` }),
         },
@@ -211,11 +263,15 @@ function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl
  * protocol the router calls every OpenAI endpoint with, which Azure and
  * OpenAI-compatible gateways serve where many do not serve the Responses API.
  * A custom endpoint gets no vendor setting from the environment (see
- * {@link customModel}).
+ * {@link customModel}). Calls never follow a redirect, and an endpoint other
+ * than a vendor's own API is held to the server's outbound policy, through
+ * the same pinned dispatcher as the router's ({@link endpointDispatcher}).
  *
  * @throws Error when the custom provider has no base URL or no custom key:
  *   like the router, the agent path never calls a custom endpoint without
  *   its own key.
+ * @throws ProviderError of kind `configuration` when the endpoint fails the
+ *   outbound policy, such as a private address in production.
  */
 export function createModel(config: AppConfig, override?: ModelPolicyOverride): Model<BaseModelConfig> {
   const provider = override?.provider ?? config.llm.defaultProvider;
@@ -225,35 +281,38 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
   const maxTokens = override?.maxTokens ?? DEFAULT_MAX_TOKENS;
   const credentials = config.llm.credentials;
   const configuredBases = { configured: config.llm.baseUrls };
+  const dispatcherOf = (baseUrl: string): Dispatcher | undefined => endpointDispatcher(provider, baseUrl, connectionPolicyOf(config));
 
   switch (provider) {
     case 'openai': {
       const baseUrl = providerBaseUrl('openai', configuredBases);
+      const dispatcher = dispatcherOf(baseUrl);
       if (isAzureOpenAiEndpoint(baseUrl)) {
-        return azureOpenAiModel(modelId, maxTokens, credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'], baseUrl, 'openai');
+        return azureOpenAiModel(modelId, maxTokens, credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'], baseUrl, 'openai', dispatcher);
       }
       return new OpenAIModel({
         api: 'chat',
         modelId,
         maxTokens,
         ...(credentials?.openaiApiKey ? { apiKey: credentials.openaiApiKey } : {}),
-        clientConfig: sdkEndpoint(baseUrl, 'openai'),
+        clientConfig: { ...sdkEndpoint(baseUrl, 'openai'), fetch: providerFetch(dispatcher) },
       });
     }
     case 'anthropic': {
+      const baseUrl = providerBaseUrl('anthropic', configuredBases);
       return new CancellableAnthropicModel({
         modelId,
         maxTokens,
         ...(credentials?.anthropicApiKey ? { apiKey: credentials.anthropicApiKey } : {}),
-        clientConfig: sdkEndpoint(providerBaseUrl('anthropic', configuredBases), 'anthropic'),
-      });
+        clientConfig: sdkEndpoint(baseUrl, 'anthropic'),
+      }, dispatcherOf(baseUrl));
     }
     case 'custom': {
       const baseUrl = providerBaseUrl('custom', configuredBases);
       if (!baseUrl) throw new Error("provider 'custom' requires llm.baseUrls.custom or LLM_BASE_URL");
       const apiKey = credentials?.customApiKey;
       if (!apiKey) throw new Error("provider 'custom' requires llm.credentials.customApiKey");
-      return customModel(modelId, maxTokens, apiKey, baseUrl);
+      return customModel(modelId, maxTokens, apiKey, baseUrl, dispatcherOf(baseUrl));
     }
     case 'bedrock':
       return new BedrockModel({

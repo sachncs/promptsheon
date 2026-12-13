@@ -72,7 +72,7 @@ function redactValue(value: unknown, ancestors: WeakSet<object>, depth: number):
   try {
     if (Array.isArray(value)) return value.map((item) => redactValue(item, ancestors, depth + 1));
     const output: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) {
+    for (const [key, item] of Object.entries(value instanceof Error ? errorFields(value) : value)) {
       if (item === undefined) continue;
       const isCounter = typeof item === 'number' && TOKEN_COUNT_KEY.test(key);
       output[key] = SENSITIVE_KEY.test(key) && !isCounter ? '[REDACTED]' : redactValue(item, ancestors, depth + 1);
@@ -81,6 +81,45 @@ function redactValue(value: unknown, ancestors: WeakSet<object>, depth: number):
   } finally {
     ancestors.delete(value);
   }
+}
+
+/**
+ * An Error as the plain fields a log line carries, the shape of pino's error
+ * serializer. Its message and stack are not enumerable, so walking the Error
+ * itself would drop them, and a serializer running after redaction would then
+ * have nothing left to show; as plain fields they are kept and redacted.
+ */
+function errorFields(error: Error): Record<string, unknown> {
+  return {
+    type: error.name,
+    message: error.message,
+    stack: error.stack,
+    ...Object.fromEntries(Object.entries(error)),
+    ...(error.cause === undefined ? {} : { cause: error.cause }),
+  };
+}
+
+/**
+ * Arguments of one log call with every message redacted. A string is
+ * redacted in place. Pino takes the message of an Error logged on its own, or
+ * of a fields object whose `err` is an Error and that has no message, from
+ * `error.message`, which no formatter sees; such a call is given that message
+ * redacted, and the Error goes under `err`, where the fields formatter
+ * redacts it.
+ */
+function redactLogArguments(args: readonly unknown[]): unknown[] {
+  const redacted = args.map((arg) => (typeof arg === 'string' ? redactText(arg) : arg));
+  const [first] = redacted;
+  if (first instanceof Error) redacted[0] = { err: first };
+  const fields = redacted[0];
+  if (redacted.length === 1 && isRecord(fields) && fields['err'] instanceof Error && fields['msg'] === undefined) {
+    redacted.push(redactText(fields['err'].message));
+  }
+  return redacted;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Stable JSON encoding used for evidence hashes and export verification. */
@@ -102,17 +141,23 @@ export function hashTelemetry(value: unknown): string {
  * and its message pass through {@link redactTelemetry}: credential-named keys
  * at any depth (request headers, provider error configs, request bodies, where
  * a caller's or provider's key ends up when a call fails), credential shapes
- * such as `sk-...` keys and bearer tokens in free text, and common PII.
+ * such as `sk-...` keys and bearer tokens in free text, and common PII. A
+ * logged Error, on its own or in the fields, keeps its type, message and
+ * stack, all redacted, and the line's message taken from it is redacted too.
  */
 export function redactingLoggerOptions(level: string): LoggerOptions {
   return {
     level,
+    // The fields formatter has already turned every Error into its redacted
+    // fields; pino's error serializer, which runs after it, would take that
+    // plain object for an Error and rename its type to `Object`.
+    serializers: { err: (value: unknown) => value },
     formatters: {
       log: (fields) => redactTelemetry(fields) as Record<string, unknown>,
     },
     hooks: {
       logMethod(args, method) {
-        method.apply(this, args.map((arg) => (typeof arg === 'string' ? redactTelemetry(arg) : arg)) as Parameters<typeof method>);
+        method.apply(this, redactLogArguments(args) as Parameters<typeof method>);
       },
     },
   };

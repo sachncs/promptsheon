@@ -4,7 +4,7 @@ import {
   ConverseCommand,
   type ConverseCommandOutput,
 } from '@aws-sdk/client-bedrock-runtime';
-import { LlmProviderSchema, type LlmBaseUrls, type LlmCredentials } from '@promptsheon/shared';
+import { LlmProviderSchema, type AppConfig, type LlmBaseUrls, type LlmCredentials } from '@promptsheon/shared';
 import { computeCostUsd, isPriced, unpricedModelMessage } from './pricing.js';
 import {
   estimateTokens,
@@ -141,9 +141,11 @@ export interface LlmRouterOptions {
    */
   allowUnpricedModels?: boolean;
   /**
-   * Policy for a base URL supplied on a request rather than configured: it
-   * must pass the outbound URL check, and its connections refuse private
-   * addresses at connect time. Omit to trust request base URLs (tests).
+   * Policy for every endpoint other than a vendor's own API (see
+   * {@link endpointDispatcher}): a base URL supplied on a request and a
+   * configured one alike must pass the outbound URL check, and their
+   * connections refuse private addresses at connect time. Omit to trust every
+   * base URL (tests).
    */
   outboundPolicy?: OutboundUrlPolicy;
   /**
@@ -199,7 +201,7 @@ interface WireTarget {
   label: string;
   url: string;
   headers: Record<string, string>;
-  /** Set for a request-supplied base URL under an outbound policy. */
+  /** Set for an endpoint other than a vendor's own API under an outbound policy; see {@link endpointDispatcher}. */
   dispatcher?: Dispatcher;
 }
 
@@ -222,6 +224,50 @@ function providerUrl(provider: string, baseUrl: string, resource: ProviderResour
 
 function configurationError(provider: string, message: string): ProviderError {
   return new ProviderError({ provider, kind: 'configuration', message });
+}
+
+/** The origins of the vendors' own APIs ({@link VENDOR_API_BASES}). */
+const VENDOR_API_ORIGINS: ReadonlySet<string> = new Set(Object.values(VENDOR_API_BASES).map((base) => new URL(base).origin));
+
+/** An outbound policy and the pinned dispatcher that enforces it at connect time. */
+export interface ProviderConnectionPolicy {
+  readonly policy: OutboundUrlPolicy;
+  readonly dispatcher: Dispatcher;
+}
+
+/**
+ * The outbound policy of the server's provider calls: private networks are
+ * allowed where `server.allowPrivateNetworks` says so, and by default
+ * everywhere but production, so a local gateway works in development.
+ */
+export function providerOutboundPolicy(server: Pick<AppConfig['server'], 'allowPrivateNetworks' | 'nodeEnv'>): OutboundUrlPolicy {
+  return { allowPrivateNetworks: server.allowPrivateNetworks ?? server.nodeEnv !== 'production' };
+}
+
+/** Builds the {@link ProviderConnectionPolicy} of `policy`, with one pinned dispatcher whose connections are pooled. */
+export function providerConnectionPolicy(policy: OutboundUrlPolicy): ProviderConnectionPolicy {
+  return { policy, dispatcher: pinnedDispatcher(policy) };
+}
+
+/**
+ * The dispatcher a provider call to `url` (a base URL or a resource under
+ * one) connects through. A vendor's own API, whose host the server names
+ * itself, keeps the default dispatcher. Every other endpoint, whether a
+ * caller supplied it or an operator configured it (a custom gateway, an
+ * Azure OpenAI or Foundry resource), must pass the literal policy check (an
+ * IP literal is never looked up) and connects through the pinned dispatcher,
+ * so a host checked when its URL was saved cannot later be rebound to a
+ * private address and receive the key. Without a policy, every endpoint
+ * keeps the default dispatcher.
+ *
+ * @throws ProviderError of kind `configuration` when the URL fails the policy.
+ */
+export function endpointDispatcher(provider: string, url: string, connection: ProviderConnectionPolicy | undefined): Dispatcher | undefined {
+  if (!connection) return undefined;
+  if (URL.canParse(url) && VENDOR_API_ORIGINS.has(new URL(url).origin)) return undefined;
+  const checked = validateOutboundUrl(url, connection.policy);
+  if (!checked.ok) throw configurationError(provider, `baseUrl refused: ${checked.reason}`);
+  return connection.dispatcher;
 }
 
 function parseCompletion<T>(raw: unknown, schema: z.ZodType<T>, provider: string, label: string): T {
@@ -298,8 +344,7 @@ export class LlmRouter {
   private readonly timeoutMs: number;
   private readonly retry: RetryPolicy;
   private readonly allowUnpricedModels: boolean;
-  private readonly outboundPolicy: OutboundUrlPolicy | undefined;
-  private readonly pinned: Dispatcher | undefined;
+  private readonly connection: ProviderConnectionPolicy | undefined;
   private readonly configured: LlmRouterOptions['configured'];
 
   constructor(
@@ -311,8 +356,7 @@ export class LlmRouter {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.retry = options.retry ?? DEFAULT_RETRY_POLICY;
     this.allowUnpricedModels = options.allowUnpricedModels ?? false;
-    this.outboundPolicy = options.outboundPolicy;
-    this.pinned = options.outboundPolicy ? pinnedDispatcher(options.outboundPolicy) : undefined;
+    this.connection = options.outboundPolicy ? providerConnectionPolicy(options.outboundPolicy) : undefined;
     this.configured = options.configured;
   }
 
@@ -331,17 +375,9 @@ export class LlmRouter {
     return providerBaseUrl(provider, { override, configured: this.liveBaseUrls });
   }
 
-  /**
-   * The dispatcher for a base URL supplied on the request: under an outbound
-   * policy the URL must pass the literal check (an IP literal is never looked
-   * up) and its connections refuse private addresses. Configured endpoints
-   * and requests without a base URL use the default dispatcher.
-   */
-  private dispatcherFor(provider: string, callerBaseUrl: string | undefined): Dispatcher | undefined {
-    if (callerBaseUrl === undefined || !this.outboundPolicy) return undefined;
-    const checked = validateOutboundUrl(callerBaseUrl, this.outboundPolicy);
-    if (!checked.ok) throw configurationError(provider, `baseUrl refused: ${checked.reason}`);
-    return this.pinned;
+  /** The dispatcher of a call to `url` under this router's outbound policy; see {@link endpointDispatcher}. */
+  private dispatcherFor(provider: string, url: string): Dispatcher | undefined {
+    return endpointDispatcher(provider, url, this.connection);
   }
 
   async probe(req: LlmProbeRequest): Promise<LlmProbeResult> {
@@ -355,7 +391,7 @@ export class LlmRouter {
           url: providerUrl('openai', base, 'models'),
           method: 'GET',
           headers: openAiKeyHeader(req.apiKey ?? '', base),
-        }, req.baseUrl);
+        });
         return { latencyMs: Date.now() - started, model: req.model };
       }
       case 'anthropic': {
@@ -370,10 +406,10 @@ export class LlmRouter {
             url: `${VENDOR_API_BASES.anthropic}/v1/models/${encodeURIComponent(req.model)}`,
             method: 'GET',
             headers: anthropicHeaders(req.apiKey ?? ''),
-          }, undefined);
+          });
         } else {
           // Compatible endpoints may not serve the model lookup, so they get a one-message probe.
-          await this.probeHttp(this.anthropicProbe('anthropic', 'Anthropic', providerUrl('anthropic', compatibleBase, 'messages'), req), req.baseUrl);
+          await this.probeHttp(this.anthropicProbe('anthropic', 'Anthropic', providerUrl('anthropic', compatibleBase, 'messages'), req));
         }
         return { latencyMs: Date.now() - started, model: req.model };
       }
@@ -512,10 +548,15 @@ export class LlmRouter {
     return estimateTokens(text);
   }
 
-  /** Resolves endpoint, credentials and wire format for an HTTP provider. */
+  /**
+   * Resolves endpoint, credentials, wire format and connection policy for an
+   * HTTP provider. A caller's base URL is checked before anything else, so a
+   * refused one is reported as refused whatever else the request lacks.
+   */
   private target(req: LlmCompleteRequest): WireTarget {
-    const dispatcher = this.dispatcherFor(req.provider, req.baseUrl);
+    if (req.baseUrl !== undefined) this.dispatcherFor(req.provider, req.baseUrl);
     const target = this.endpoint(req);
+    const dispatcher = this.dispatcherFor(req.provider, target.url);
     return dispatcher ? { ...target, dispatcher } : target;
   }
 
@@ -652,9 +693,8 @@ export class LlmRouter {
 
   private probeHttp(
     request: { provider: string; label: string; url: string; method?: 'GET' | 'POST'; headers: Record<string, string>; body?: string },
-    callerBaseUrl: string | undefined,
   ): Promise<Response> {
-    return fetchProvider({ ...request, timeoutMs: PROBE_TIMEOUT_MS, dispatcher: this.dispatcherFor(request.provider, callerBaseUrl) });
+    return fetchProvider({ ...request, timeoutMs: PROBE_TIMEOUT_MS, dispatcher: this.dispatcherFor(request.provider, request.url) });
   }
 
   private anthropicProbe(provider: string, label: string, url: string, req: LlmProbeRequest) {
@@ -687,7 +727,7 @@ export class LlmRouter {
     // with x-api-key) or the OpenAI-compatible model-list probe; see
     // providerUrl for the base URLs accepted.
     if (endpointProtocol(base) === 'anthropic') {
-      await this.probeHttp(this.anthropicProbe('custom', 'Custom endpoint', providerUrl('custom', base, 'messages'), req), req.baseUrl);
+      await this.probeHttp(this.anthropicProbe('custom', 'Custom endpoint', providerUrl('custom', base, 'messages'), req));
     } else {
       await this.probeHttp({
         provider: 'custom',
@@ -695,7 +735,7 @@ export class LlmRouter {
         url: providerUrl('custom', base, 'models'),
         method: 'GET',
         headers: openAiKeyHeader(req.apiKey ?? '', base),
-      }, req.baseUrl);
+      });
     }
     return { latencyMs: Date.now() - started, model: req.model };
   }

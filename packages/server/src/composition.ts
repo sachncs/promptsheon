@@ -6,7 +6,7 @@ import { DEFAULT_COST_CAPS } from './config/env.js';
 import type { CostLimitConfig } from './hardening/cost-caps.js';
 import { ChaosConfig } from './hardening/chaos.js';
 import { SqliteCostLedger } from './repos/cost-ledger.js';
-import { LlmRouter } from './llm/router.js';
+import { LlmRouter, providerOutboundPolicy } from './llm/router.js';
 import { DEFAULT_RETRY_POLICY } from './llm/provider-error.js';
 import type { Repos } from './repos/factory.js';
 import { ReleaseService, type ReleaseAudit, type ReleaseServiceDependencies } from './application/release-service.js';
@@ -42,7 +42,7 @@ export function buildLlmRouter(config: AppConfig): LlmRouter {
     allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
     retry: { ...DEFAULT_RETRY_POLICY, maxAttempts: config.llm.maxRetries + 1 },
     // Base URLs sent on requests (playground, bootstrap) follow the server-wide private-network switch.
-    outboundPolicy: { allowPrivateNetworks: config.server.allowPrivateNetworks ?? config.server.nodeEnv !== 'production' },
+    outboundPolicy: providerOutboundPolicy(config.server),
     // Settings saved at runtime replace config.llm's credentials; read them per call.
     configured: () => ({ credentials: config.llm.credentials, baseUrls: config.llm.baseUrls }),
   });
