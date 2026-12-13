@@ -22,13 +22,6 @@ const SignCommitSchema = z.object({
   signedAt: z.string().datetime({ offset: true }),
 });
 
-const SignHelperSchema = z.object({
-  commitOid: z.string().min(1).max(200),
-  ref: z.string().min(1).max(200),
-  approverId: z.string().min(1).max(200),
-  timestamp: z.string().datetime({ offset: true }),
-});
-
 const OrganizationParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 const SigningKeyParamsSchema = z.object({
   id: z.string().trim().min(1).max(255),
@@ -330,15 +323,5 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     path: '/api/commits/:oid/verify',
     summary: 'Re-derive the signed payload and verify',
     tags: ['signing'],
-  });
-
-  app.post('/api/commits/_sign-helper', async (request, reply) => {
-    const parsed = parseBody(reply, SignHelperSchema, request.body);
-    if (!parsed.ok) return;
-    const { commitOid, ref, approverId, timestamp } = parsed.data;
-    return reply.send({
-      message: signedMessage({ commitOid, ref, approverId, timestamp }).toString('base64'),
-      algorithm: 'ed25519',
-    });
   });
 }

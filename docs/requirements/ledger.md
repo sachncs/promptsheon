@@ -11,10 +11,10 @@ journey sends a request with its method to a URL matching its path; a page when 
 to its URL or waits for it; a module when a test imports it. Eval reports are cited per requirement
 and must exist.
 
-- Requirements: 66 (42 fully evidenced, 24 with known gaps)
-- Endpoints exercised: 317 of 362
+- Requirements: 66 (43 fully evidenced, 23 with known gaps)
+- Endpoints exercised: 317 of 360
 - Pages with a journey: 66 of 83
-- Known gaps: 62
+- Known gaps: 60
 - Test files: 357; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
@@ -35,7 +35,7 @@ and must exist.
 | [REQ-ANALYTICS](#req-analytics) | partial | 4/4 | 2 | 0 | 0 | 1 |
 | [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 7/9 | 4 | 5 | 0 | 2 |
 | [REQ-RETENTION](#req-retention) | partial | 1/3 | 3 | 2 | 0 | 2 |
-| [REQ-SIGNING](#req-signing) | partial | 5/6 | 3 | 2 | 0 | 1 |
+| [REQ-SIGNING](#req-signing) | evidenced | 5/5 | 3 | 2 | 0 | 0 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 7 | 7 | 0 | 0 |
 | [REQ-EVIDENCE](#req-evidence) | evidenced | 5/5 | 3 | 4 | 0 | 0 |
 | [REQ-SECURITY-SCANS](#req-security-scans) | evidenced | 4/4 | 1 | 3 | 0 | 0 |
@@ -62,7 +62,7 @@ and must exist.
 | [REQ-EVAL-RUNS](#req-eval-runs) | evidenced | 9/9 | 5 | 5 | 1 | 0 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 4 | 0 | 6 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
-| [REQ-RELEASES](#req-releases) | partial | 9/14 | 10 | 5 | 0 | 6 |
+| [REQ-RELEASES](#req-releases) | partial | 9/13 | 10 | 5 | 0 | 5 |
 | [REQ-AUTONOMY](#req-autonomy) | partial | 4/5 | 2 | 4 | 0 | 1 |
 | [REQ-GOAL-EVOLUTION](#req-goal-evolution) | evidenced | 6/6 | 13 | 4 | 0 | 0 |
 | [REQ-SELF-EVOLVE](#req-self-evolve) | evidenced | 6/6 | 2 | 3 | 0 | 0 |
@@ -306,10 +306,9 @@ Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-1
 
 Organizations manage signing keys, and commits are signed and verified against them.
 
-Status: **partial**
+Status: **evidenced**
 
 - `api:signing` in `packages/server/src/routes/signing.ts`: 3 tests, 0 journeys
-  - no evidence: `POST /api/commits/_sign-helper`
 - `page:/app/settings/signing-keys` in `frontend/src/app/app/settings/signing-keys/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/commit-signing-scope.test.ts`, `packages/server/test/mr-maker-checker.test.ts`, `packages/server/test/signing-key-routes.test.ts`
@@ -700,7 +699,6 @@ Status: **partial**
 - `api:release` in `packages/server/src/routes/release.ts`: 5 tests, 2 journeys
   - no evidence: `GET /api/releases/:id`
   - no evidence: `GET /api/releases/:id/transitions`
-  - no evidence: `GET /api/releases/:id/notes`
   - no evidence: `PUT /api/releases/:id/canary-rule`
   - no evidence: `POST /api/releases/:id/auto-rollback`
 - `page:/app/releases` in `frontend/src/app/app/releases/page.tsx`: 0 tests, 3 journeys

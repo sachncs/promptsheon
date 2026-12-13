@@ -1203,6 +1203,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spend; they are now scoped to the requesting organization.
 
 ### Removed
+- `POST /api/commits/_sign-helper` and `GET /api/releases/:id/notes`, which no
+  client called. The SDK's `signCommit` builds the signed message itself.
 - `packages/shared/db/migrations/000_down.sql`, which nothing read and which
   dropped only part of the schema, and the stale hand-kept migration list
   `packages/shared/db/schema.ts`. Migrations only go forward; roll back by

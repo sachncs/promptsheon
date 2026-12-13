@@ -1246,11 +1246,6 @@
     },
     {
       "file": "packages/server/src/routes/release.ts",
-      "method": "GET",
-      "path": "/api/releases/:id/notes"
-    },
-    {
-      "file": "packages/server/src/routes/release.ts",
       "method": "POST",
       "path": "/api/releases"
     },
@@ -1503,11 +1498,6 @@
       "file": "packages/server/src/routes/signing.ts",
       "method": "GET",
       "path": "/api/commits/:oid/verify"
-    },
-    {
-      "file": "packages/server/src/routes/signing.ts",
-      "method": "POST",
-      "path": "/api/commits/_sign-helper"
     },
     {
       "file": "packages/server/src/routes/snapshots.ts",

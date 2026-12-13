@@ -357,7 +357,6 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'GET /api/releases': READERS,
   'GET /api/releases/:id': READERS,
   'GET /api/releases/:id/transitions': READERS,
-  'GET /api/releases/:id/notes': READERS,
   'POST /api/releases': CONTRIBUTORS,
   'POST /api/releases/:id/transition': APPROVERS,
   'POST /api/releases/:id/sign': APPROVERS,
@@ -418,7 +417,6 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'DELETE /api/orgs/:id/signing-keys/:keyId': ADMINS,
   'POST /api/commits/:oid/sign': APPROVERS,
   'GET /api/commits/:oid/verify': READERS,
-  'POST /api/commits/_sign-helper': CONTRIBUTORS,
   // snapshots.ts
   'POST /api/snapshots': CONTRIBUTORS,
   'GET /api/snapshots': READERS,

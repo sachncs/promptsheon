@@ -148,38 +148,6 @@ export function registerReleaseRoutes(
     return reply.send(repo.listTransitions(id));
   });
 
-  app.get('/api/releases/:id/notes', async (request, reply) => {
-    const organizationId = requireOrganizationId(request, reply);
-    if (!organizationId) return;
-    const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
-    if (!parsedParams.ok) return;
-    const { id } = parsedParams.data;
-    const item = repo.findByIdInOrg(id, organizationId);
-    if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
-    const previous = repo.findPreviousActiveInOrg(
-      item.capabilityId,
-      item.environment,
-      item.capabilityVersion,
-      organizationId,
-    );
-    return reply.send({
-      releaseId: id,
-      title: `${item.capabilityId}@v${item.capabilityVersion}`,
-      environment: item.environment,
-      status: item.status,
-      fromVersion: previous?.capabilityVersion ?? null,
-      fromRelease: previous?.id ?? null,
-      createdAt: item.createdAt,
-      createdBy: item.createdBy,
-      sections: [
-        {
-          title: 'Environment',
-          lines: [`- env: ${item.environment}`, `- canary: ${item.canaryPercent}%`],
-        },
-      ],
-    });
-  });
-
   app.post('/api/releases', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;

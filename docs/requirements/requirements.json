@@ -189,9 +189,7 @@
         "page:/app/settings/signing-keys"
       ],
       "evals": [],
-      "unevidenced": [
-        "POST /api/commits/_sign-helper"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-AUDIT",
@@ -512,7 +510,6 @@
       "unevidenced": [
         "GET /api/releases/:id",
         "GET /api/releases/:id/transitions",
-        "GET /api/releases/:id/notes",
         "PUT /api/releases/:id/canary-rule",
         "POST /api/releases/:id/auto-rollback",
         "page:/app/capabilities/:capabilityId/releases"
