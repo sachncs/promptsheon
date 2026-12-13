@@ -14,78 +14,78 @@ These are local, manual runs; CI does not run them.
 
 | Run | Command | Captured | Checks passed | Result |
 |---|---|---|---|---|
-| Load | `pnpm -s load` | 2026-12-12T05:13:56.678Z | 18/18 | pass |
+| Load | `pnpm -s load` | 2026-12-13T00:07:54.743Z | 18/18 | pass |
 | Soak | `pnpm -s soak` | 2026-12-12T05:31:42.051Z | 16/16 | pass |
 | Fault | `pnpm -s fault` | 2026-12-12T22:58:42.719Z | 44/44 | pass |
 
 ## Load
 
-Captured 2026-12-12T05:13:56.678Z at commit `96994ef1` (with uncommitted changes) on darwin 25.6.0 arm64, Apple M3 Pro × 12, 18 GB RAM, Node.js v26.11.0, pnpm 11.23.0.
+Captured 2026-12-13T00:07:54.743Z at commit `fea62af7` on darwin 25.6.0 arm64, Apple M3 Pro × 12, 18 GB RAM, Node.js v26.11.0, pnpm 11.23.0.
 
 Command: `pnpm -s load`. 32 concurrent clients for 60 s after 300 warm-up requests, on a fixed request mix (seed 1) of 18 operations across health, workspaces, datasets and cases, manifests, agent specifications, executions, autonomy, decisions, inbox and durable-job admission. Admitted jobs are claimed by the server's own durable worker and fail closed for want of a model key, which exercises claim, run and transition without a model.
 
 | Measure | Value |
 |---|---|
-| Requests | 42638 |
-| Duration (ms) | 60122.76 |
+| Requests | 138418 |
+| Duration (ms) | 60016.64 |
 | Concurrency | 32 |
-| Throughput (req/s) | 709.18 |
+| Throughput (req/s) | 2306.33 |
 | Non-2xx rate | 0 |
 | 5xx responses | 0 |
-| Read latency p50 / p95 / p99 (ms) | 35.82 / 106.28 / 142.48 |
-| Write latency p50 / p95 / p99 (ms) | 36.67 / 109.59 / 144.23 |
-| Durable jobs admitted / settled | 1718 / 1718 |
-| Job queue wait p50 / p95 at saturation (ms) | 103 / 494 |
-| Job run p50 / p95 (ms) | 5 / 32 |
-| Durable worker drain rate (jobs/s) | 28.54 |
-| Job outcomes | failed×1718 |
+| Read latency p50 / p95 / p99 (ms) | 10.79 / 26.1 / 30.66 |
+| Write latency p50 / p95 / p99 (ms) | 10.91 / 26.28 / 30.81 |
+| Durable jobs admitted / settled | 5567 / 5567 |
+| Job queue wait p50 / p95 at saturation (ms) | 26830 / 29862 |
+| Job run p50 / p95 (ms) | 34 / 49 |
+| Durable worker drain rate (jobs/s) | 63.23 |
+| Job outcomes | failed×5567 |
 | Rate-limit probe | 100 allowed, 150 answered 429, 0 5xx |
 
 ### Per operation
 
 | Operation | Kind | Requests | Statuses | p50 ms | p95 ms | p99 ms |
 |---|---|---|---|---|---|---|
-| GET /api/autonomy | read | 2899 | 200×2899 | 37.77 | 109.24 | 145.37 |
-| GET /api/capabilities | read | 2319 | 200×2319 | 36.14 | 107.5 | 140.64 |
-| GET /api/datasets | read | 3462 | 200×3462 | 35.33 | 106.19 | 145.63 |
-| GET /api/datasets/:id | read | 2952 | 200×2952 | 35.58 | 100.46 | 137.97 |
-| GET /api/datasets/:id/cases | read | 3361 | 200×3361 | 35.06 | 103.81 | 139.18 |
-| GET /api/decisions | read | 2897 | 200×2897 | 35.39 | 103.26 | 136.73 |
-| GET /api/execution-jobs/metrics | read | 1765 | 200×1765 | 35.22 | 100.85 | 144.28 |
-| GET /api/executions | read | 1729 | 200×1729 | 35.63 | 105.87 | 148.7 |
-| GET /api/health | read | 2278 | 200×2278 | 35.88 | 106.4 | 143.84 |
-| GET /api/inbox | read | 1734 | 200×1734 | 34.25 | 107.4 | 141.08 |
-| GET /api/manifests/:hash | read | 2303 | 200×2303 | 35.18 | 104.58 | 133.47 |
-| GET /api/ready | read | 1202 | 200×1202 | 35.81 | 102.69 | 142.5 |
-| GET /api/workspaces | read | 3487 | 200×3487 | 36.23 | 105.78 | 144.17 |
-| GET /api/workspaces/:id | read | 2819 | 200×2819 | 35.45 | 112.97 | 146.15 |
-| GET agent-specifications | read | 1746 | 200×1746 | 38.35 | 108.51 | 144.6 |
-| POST /api/datasets | write | 589 | 201×589 | 35.97 | 111.78 | 150.6 |
-| POST /api/datasets/:id/cases | write | 3392 | 201×3392 | 36.55 | 107.7 | 144.71 |
-| POST execution-jobs | write | 1704 | 202×1704 | 36.88 | 110.69 | 142.61 |
+| GET /api/autonomy | read | 9174 | 200×9174 | 10.8 | 26.04 | 30.62 |
+| GET /api/capabilities | read | 7548 | 200×7548 | 10.79 | 26.21 | 30.64 |
+| GET /api/datasets | read | 11131 | 200×11131 | 10.83 | 26.1 | 30.65 |
+| GET /api/datasets/:id | read | 9528 | 200×9528 | 10.79 | 26.18 | 30.91 |
+| GET /api/datasets/:id/cases | read | 11198 | 200×11198 | 10.94 | 26.24 | 31.1 |
+| GET /api/decisions | read | 9456 | 200×9456 | 10.72 | 26.05 | 30.37 |
+| GET /api/execution-jobs/metrics | read | 5714 | 200×5714 | 10.88 | 25.97 | 31.24 |
+| GET /api/executions | read | 5584 | 200×5584 | 10.82 | 26.06 | 30.31 |
+| GET /api/health | read | 7430 | 200×7430 | 10.67 | 25.71 | 30.32 |
+| GET /api/inbox | read | 5644 | 200×5644 | 10.86 | 26.1 | 30.51 |
+| GET /api/manifests/:hash | read | 7427 | 200×7427 | 10.72 | 26.08 | 30.48 |
+| GET /api/ready | read | 3772 | 200×3772 | 10.7 | 26.33 | 31.09 |
+| GET /api/workspaces | read | 11279 | 200×11279 | 10.75 | 26.06 | 30.55 |
+| GET /api/workspaces/:id | read | 9337 | 200×9337 | 10.69 | 26.05 | 30.47 |
+| GET agent-specifications | read | 5606 | 200×5606 | 10.77 | 26.33 | 31.18 |
+| POST /api/datasets | write | 1881 | 201×1881 | 10.83 | 26.09 | 30.71 |
+| POST /api/datasets/:id/cases | write | 11156 | 201×11156 | 10.82 | 26.21 | 30.72 |
+| POST execution-jobs | write | 5553 | 202×5553 | 11.11 | 26.49 | 31.34 |
 
 ### Thresholds
 
-Latency and error objectives are the initial reliability objectives in [the reliability baseline](../baseline/reliability.md): read p95 < 250 ms, mutation p95 < 750 ms, execution admission p95 < 500 ms and a non-LLM error rate < 1%. This run admits durable jobs faster than one organization may run them (two at a time), so it measures the queue at saturation: queue wait and drain rate are reported as capacity, and the queue-wait objective (p95 < 2 s under designed load) is checked by the soak run, whose job rate is within capacity. The throughput floor (330 req/s) is half the first full 60 s run on the capture machine (677 req/s), so it catches a large regression without failing on machine noise. Throughput falls as the run goes on because the mix keeps adding cases to one dataset and datasets to one capability, and both list routes return every row (see the open findings below); the same mix without those writes sustained 2,052 req/s. Correctness checks have no headroom: zero 5xx, zero network errors, every admitted job settled exactly once, zero model calls, zero leaks.
+Latency and error objectives are the initial reliability objectives in [the reliability baseline](../baseline/reliability.md): read p95 < 250 ms, mutation p95 < 750 ms, execution admission p95 < 500 ms and a non-LLM error rate < 1%. This run admits durable jobs faster than one organization may run them (two at a time), so it measures the queue at saturation: queue wait and drain rate are reported as capacity, and the queue-wait objective (p95 < 2 s under designed load) is checked by the soak run, whose job rate is within capacity. The throughput floor (1000 req/s) is about half the first full 60 s run on the capture machine after the dataset lists were paged (2,175 req/s), so it catches a large regression without failing on machine noise. The mix keeps adding cases to one dataset and datasets to one capability; both list routes return one page (at most 100 rows), so throughput no longer falls as the data grows. Before they were paged the same mix reached only 677 req/s, which this floor fails. Correctness checks have no headroom: zero 5xx, zero network errors, every admitted job settled exactly once, zero model calls, zero leaks.
 
 | Check | Result | Measured | Threshold |
 |---|---|---|---|
-| Read p95 latency | pass | 106.28 ms | < 250 ms |
-| Write p95 latency | pass | 109.59 ms | < 750 ms |
-| Durable-job admission p95 latency | pass | 110.69 ms | < 500 ms |
+| Read p95 latency | pass | 26.1 ms | < 250 ms |
+| Write p95 latency | pass | 26.28 ms | < 750 ms |
+| Durable-job admission p95 latency | pass | 26.49 ms | < 500 ms |
 | Non-2xx rate | pass | 0 | < 0.01 |
 | 5xx responses under load | pass | 0 | 0 |
 | Network errors under load | pass | 0 | 0 |
-| Throughput | pass | 709.18 req/s | >= 330 req/s |
-| Every admitted job settled | pass | 1718/1718 settled, 0 pending | all settled, 0 pending |
+| Throughput | pass | 2306.33 req/s | >= 1000 req/s |
+| Every admitted job settled | pass | 5567/5567 settled, 0 pending | all settled, 0 pending |
 | Every job ran exactly once | pass | 0 re-run, 0 duplicate keys | 0 and 0 |
 | Job errors leak nothing | pass | 0 | 0 |
 | Idempotent re-submission returns the same job | pass | same job: true, changed body: 409 | same job; 409 on changed body |
 | Rate limit answers 429, never 5xx | pass | 100 allowed, 150 limited, 0 5xx | <= 100 allowed per minute, rest 429, 0 5xx |
 | Every 429 carries Retry-After | pass | 0 missing | 0 missing |
 | Address limit answers 429 to unauthenticated floods | pass | 351 limited, 0 5xx | > 0 limited, 0 5xx |
-| Graceful stop after load (SIGTERM) | pass | exit 0 in 14.24 ms, shutdown completed | shutdown completes, exit 0 |
-| No leak or non-envelope error in any response | pass | 0 of 42967 responses | 0 |
+| Graceful stop after load (SIGTERM) | pass | exit 0 in 43.86 ms, shutdown completed | shutdown completes, exit 0 |
+| No leak or non-envelope error in any response | pass | 0 of 138747 responses | 0 |
 | No run secret in server logs | pass | 0 | 0 |
 | No model call | pass | 0 | 0 |
 
@@ -257,10 +257,10 @@ Defects these runs found, each fixed in the server with a regression test in `pa
 - **A full log disk hung the server.** pino's default destination threw the write error as an uncaught exception and its exit hook then retried the unwritten lines forever. The server now logs through a destination that handles write errors and bounds what it holds (`log-destination.test.ts`).
 - **Some errors were not the envelope.** Unknown routes answered with Fastify's default body, and a malformed URL echoed the URL back. Both now answer `{ error: { code, message } }` (`wiring-error-handler.test.ts`).
 - **A job handed back before it ran kept a start time.** It now reports none, so queue-wait figures are not understated (`execution-job.test.ts`).
+- **The dataset lists returned every row.** `GET /api/datasets/:id/cases` and `GET /api/datasets?capabilityId=` grew with the data: the load run fell to 677 req/s as the mix filled one dataset, and the first full soak, which sent every case to one dataset, saw p95 rise from 3.2 ms to 36.4 ms as it reached about 4,200 cases. Both now return one page of at most 100 rows with the total (`dataset-pagination.test.ts`); the same load mix now sustains over 2,000 req/s with every route at the same latency.
 
 Open findings (not changed here):
 
-- `GET /api/datasets/:id/cases` and `GET /api/datasets?capabilityId=` return every row with no page bound, so their cost grows with the data. In the load run this is what lowers throughput over time (2,052 req/s without those writes, 677 req/s with them). The first full soak, which sent every case to one dataset, saw p95 latency rise from 3.2 ms to 36.4 ms over 10 minutes as that dataset reached about 4,200 cases, with heap and RSS flat; the soak now rotates datasets at 200 cases so it measures leaks and drift rather than this. Paginating these routes changes the API contract for the frontend, so it needs its own change.
 - better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, 250 ms by default) on the event loop, and every other request waits behind it; the lock scenario measures that stall. The write is then refused with `503 DATABASE_BUSY` and `Retry-After: 1`, which the console, SDK and CLI retry when repeating it cannot do anything twice ([the contract](evidence.md#a-locked-database-503-database_busy); `database-busy.test.ts`, and the retries in `frontend/src/lib/busy-retry.test.mjs`, `packages/sdk/test/busy-retry.test.ts` and `packages/cli/test/busy-retry.test.ts`). Evidence refused by the lock is kept and written in order once it is released, within the sink's bound (`evidence-sink.test.ts`). Migrations at boot wait for the lock up to `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` instead, so a second server waits and then finds nothing pending ([migration rollback](migration-rollback.md#how-migrations-are-applied); `migration-lock.test.ts`).
 - After `kill -9`, a running job is reclaimed only when its lease expires: 30 s by default (`PROMPTSHEON_EXECUTION_LEASE_MS`), renewed every 10 s while the job runs, so recovery takes up to one lease plus a queue poll, and a live job's lease is never taken (`execution-lease-heartbeat.test.ts`). A graceful stop hands the job back at once.
 

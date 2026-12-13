@@ -1,8 +1,8 @@
 {
   "environment": {
-    "capturedAt": "2026-12-12T05:13:56.678Z",
-    "commit": "96994ef1",
-    "workingTreeClean": false,
+    "capturedAt": "2026-12-13T00:07:54.743Z",
+    "commit": "fea62af7",
+    "workingTreeClean": true,
     "node": "v26.11.0",
     "pnpm": "11.23.0",
     "os": "darwin 25.6.0 arm64",
@@ -13,326 +13,326 @@
   "description": "32 concurrent clients for 60 s after 300 warm-up requests, on a fixed request mix (seed 1) of 18 operations across health, workspaces, datasets and cases, manifests, agent specifications, executions, autonomy, decisions, inbox and durable-job admission. Admitted jobs are claimed by the server's own durable worker and fail closed for want of a model key, which exercises claim, run and transition without a model.",
   "concurrency": 32,
   "load": {
-    "elapsedMs": 60122.76,
-    "requests": 42638,
-    "throughputPerSecond": 709.18,
+    "elapsedMs": 60016.64,
+    "requests": 138418,
+    "throughputPerSecond": 2306.33,
     "errorRate": 0,
     "serverErrors": 0,
     "networkErrors": 0,
     "latencyMs": {
-      "count": 42638,
-      "p50": 35.91,
-      "p95": 106.74,
-      "p99": 142.65,
-      "max": 243.35
+      "count": 138418,
+      "p50": 10.8,
+      "p95": 26.12,
+      "p99": 30.7,
+      "max": 87.43
     },
     "readLatencyMs": {
-      "count": 36953,
-      "p50": 35.82,
-      "p95": 106.28,
-      "p99": 142.48,
-      "max": 243.35
+      "count": 119828,
+      "p50": 10.79,
+      "p95": 26.1,
+      "p99": 30.66,
+      "max": 87.43
     },
     "writeLatencyMs": {
-      "count": 5685,
-      "p50": 36.67,
-      "p95": 109.59,
-      "p99": 144.23,
-      "max": 238.11
+      "count": 18590,
+      "p50": 10.91,
+      "p95": 26.28,
+      "p99": 30.81,
+      "max": 77.73
     },
     "operations": {
       "GET /api/autonomy": {
         "kind": "read",
-        "requests": 2899,
+        "requests": 9174,
         "statuses": {
-          "200": 2899
+          "200": 9174
         },
         "latencyMs": {
-          "count": 2899,
-          "p50": 37.77,
-          "p95": 109.24,
-          "p99": 145.37,
-          "max": 182.62
+          "count": 9174,
+          "p50": 10.8,
+          "p95": 26.04,
+          "p99": 30.62,
+          "max": 77.96
         }
       },
       "GET /api/capabilities": {
         "kind": "read",
-        "requests": 2319,
+        "requests": 7548,
         "statuses": {
-          "200": 2319
+          "200": 7548
         },
         "latencyMs": {
-          "count": 2319,
-          "p50": 36.14,
-          "p95": 107.5,
-          "p99": 140.64,
-          "max": 201.79
+          "count": 7548,
+          "p50": 10.79,
+          "p95": 26.21,
+          "p99": 30.64,
+          "max": 78.04
         }
       },
       "GET /api/datasets": {
         "kind": "read",
-        "requests": 3462,
+        "requests": 11131,
         "statuses": {
-          "200": 3462
+          "200": 11131
         },
         "latencyMs": {
-          "count": 3462,
-          "p50": 35.33,
-          "p95": 106.19,
-          "p99": 145.63,
-          "max": 213.59
+          "count": 11131,
+          "p50": 10.83,
+          "p95": 26.1,
+          "p99": 30.65,
+          "max": 87.43
         }
       },
       "GET /api/datasets/:id": {
         "kind": "read",
-        "requests": 2952,
+        "requests": 9528,
         "statuses": {
-          "200": 2952
+          "200": 9528
         },
         "latencyMs": {
-          "count": 2952,
-          "p50": 35.58,
-          "p95": 100.46,
-          "p99": 137.97,
-          "max": 171.43
+          "count": 9528,
+          "p50": 10.79,
+          "p95": 26.18,
+          "p99": 30.91,
+          "max": 77.36
         }
       },
       "GET /api/datasets/:id/cases": {
         "kind": "read",
-        "requests": 3361,
+        "requests": 11198,
         "statuses": {
-          "200": 3361
+          "200": 11198
         },
         "latencyMs": {
-          "count": 3361,
-          "p50": 35.06,
-          "p95": 103.81,
-          "p99": 139.18,
-          "max": 218.73
+          "count": 11198,
+          "p50": 10.94,
+          "p95": 26.24,
+          "p99": 31.1,
+          "max": 77.88
         }
       },
       "GET /api/decisions": {
         "kind": "read",
-        "requests": 2897,
+        "requests": 9456,
         "statuses": {
-          "200": 2897
+          "200": 9456
         },
         "latencyMs": {
-          "count": 2897,
-          "p50": 35.39,
-          "p95": 103.26,
-          "p99": 136.73,
-          "max": 243.35
+          "count": 9456,
+          "p50": 10.72,
+          "p95": 26.05,
+          "p99": 30.37,
+          "max": 77.99
         }
       },
       "GET /api/execution-jobs/metrics": {
         "kind": "read",
-        "requests": 1765,
+        "requests": 5714,
         "statuses": {
-          "200": 1765
+          "200": 5714
         },
         "latencyMs": {
-          "count": 1765,
-          "p50": 35.22,
-          "p95": 100.85,
-          "p99": 144.28,
-          "max": 176.95
+          "count": 5714,
+          "p50": 10.88,
+          "p95": 25.97,
+          "p99": 31.24,
+          "max": 75.03
         }
       },
       "GET /api/executions": {
         "kind": "read",
-        "requests": 1729,
+        "requests": 5584,
         "statuses": {
-          "200": 1729
+          "200": 5584
         },
         "latencyMs": {
-          "count": 1729,
-          "p50": 35.63,
-          "p95": 105.87,
-          "p99": 148.7,
-          "max": 208.6
+          "count": 5584,
+          "p50": 10.82,
+          "p95": 26.06,
+          "p99": 30.31,
+          "max": 78.03
         }
       },
       "GET /api/health": {
         "kind": "read",
-        "requests": 2278,
+        "requests": 7430,
         "statuses": {
-          "200": 2278
+          "200": 7430
         },
         "latencyMs": {
-          "count": 2278,
-          "p50": 35.88,
-          "p95": 106.4,
-          "p99": 143.84,
-          "max": 177.22
+          "count": 7430,
+          "p50": 10.67,
+          "p95": 25.71,
+          "p99": 30.32,
+          "max": 78.01
         }
       },
       "GET /api/inbox": {
         "kind": "read",
-        "requests": 1734,
+        "requests": 5644,
         "statuses": {
-          "200": 1734
+          "200": 5644
         },
         "latencyMs": {
-          "count": 1734,
-          "p50": 34.25,
-          "p95": 107.4,
-          "p99": 141.08,
-          "max": 187.1
+          "count": 5644,
+          "p50": 10.86,
+          "p95": 26.1,
+          "p99": 30.51,
+          "max": 55.02
         }
       },
       "GET /api/manifests/:hash": {
         "kind": "read",
-        "requests": 2303,
+        "requests": 7427,
         "statuses": {
-          "200": 2303
+          "200": 7427
         },
         "latencyMs": {
-          "count": 2303,
-          "p50": 35.18,
-          "p95": 104.58,
-          "p99": 133.47,
-          "max": 171.14
+          "count": 7427,
+          "p50": 10.72,
+          "p95": 26.08,
+          "p99": 30.48,
+          "max": 41.08
         }
       },
       "GET /api/ready": {
         "kind": "read",
-        "requests": 1202,
+        "requests": 3772,
         "statuses": {
-          "200": 1202
+          "200": 3772
         },
         "latencyMs": {
-          "count": 1202,
-          "p50": 35.81,
-          "p95": 102.69,
-          "p99": 142.5,
-          "max": 180.83
+          "count": 3772,
+          "p50": 10.7,
+          "p95": 26.33,
+          "p99": 31.09,
+          "max": 40.22
         }
       },
       "GET /api/workspaces": {
         "kind": "read",
-        "requests": 3487,
+        "requests": 11279,
         "statuses": {
-          "200": 3487
+          "200": 11279
         },
         "latencyMs": {
-          "count": 3487,
-          "p50": 36.23,
-          "p95": 105.78,
-          "p99": 144.17,
-          "max": 201.79
+          "count": 11279,
+          "p50": 10.75,
+          "p95": 26.06,
+          "p99": 30.55,
+          "max": 73.36
         }
       },
       "GET /api/workspaces/:id": {
         "kind": "read",
-        "requests": 2819,
+        "requests": 9337,
         "statuses": {
-          "200": 2819
+          "200": 9337
         },
         "latencyMs": {
-          "count": 2819,
-          "p50": 35.45,
-          "p95": 112.97,
-          "p99": 146.15,
-          "max": 208.58
+          "count": 9337,
+          "p50": 10.69,
+          "p95": 26.05,
+          "p99": 30.47,
+          "max": 77.92
         }
       },
       "GET agent-specifications": {
         "kind": "read",
-        "requests": 1746,
+        "requests": 5606,
         "statuses": {
-          "200": 1746
+          "200": 5606
         },
         "latencyMs": {
-          "count": 1746,
-          "p50": 38.35,
-          "p95": 108.51,
-          "p99": 144.6,
-          "max": 179.15
+          "count": 5606,
+          "p50": 10.77,
+          "p95": 26.33,
+          "p99": 31.18,
+          "max": 77.78
         }
       },
       "POST /api/datasets": {
         "kind": "write",
-        "requests": 589,
+        "requests": 1881,
         "statuses": {
-          "201": 589
+          "201": 1881
         },
         "latencyMs": {
-          "count": 589,
-          "p50": 35.97,
-          "p95": 111.78,
-          "p99": 150.6,
-          "max": 186.28
+          "count": 1881,
+          "p50": 10.83,
+          "p95": 26.09,
+          "p99": 30.71,
+          "max": 77.65
         }
       },
       "POST /api/datasets/:id/cases": {
         "kind": "write",
-        "requests": 3392,
+        "requests": 11156,
         "statuses": {
-          "201": 3392
+          "201": 11156
         },
         "latencyMs": {
-          "count": 3392,
-          "p50": 36.55,
-          "p95": 107.7,
-          "p99": 144.71,
-          "max": 238.11
+          "count": 11156,
+          "p50": 10.82,
+          "p95": 26.21,
+          "p99": 30.72,
+          "max": 77.73
         }
       },
       "POST execution-jobs": {
         "kind": "write",
-        "requests": 1704,
+        "requests": 5553,
         "statuses": {
-          "202": 1704
+          "202": 5553
         },
         "latencyMs": {
-          "count": 1704,
-          "p50": 36.88,
-          "p95": 110.69,
-          "p99": 142.61,
-          "max": 187.09
+          "count": 5553,
+          "p50": 11.11,
+          "p95": 26.49,
+          "p99": 31.34,
+          "max": 42.25
         }
       }
     }
   },
   "queue": {
-    "admitted": 1718,
-    "settled": 1718,
+    "admitted": 5567,
+    "settled": 5567,
     "pending": 0,
     "states": {
-      "failed": 1718
+      "failed": 5567
     },
     "multipleAttempts": 0,
     "duplicateKeys": 0,
     "settleLatencyMs": {
-      "count": 1718,
-      "p50": 115,
-      "p95": 513,
-      "p99": 675,
-      "max": 843
+      "count": 5567,
+      "p50": 26855,
+      "p95": 29877,
+      "p99": 30781,
+      "max": 31083
     },
     "queueWaitMs": {
-      "count": 1718,
-      "p50": 103,
-      "p95": 494,
-      "p99": 656,
-      "max": 832
+      "count": 5567,
+      "p50": 26830,
+      "p95": 29862,
+      "p99": 30757,
+      "max": 31074
     },
     "runMs": {
-      "count": 1718,
-      "p50": 5,
-      "p95": 32,
-      "p99": 36,
-      "max": 47
+      "count": 5567,
+      "p50": 34,
+      "p95": 49,
+      "p99": 54,
+      "max": 101
     },
-    "drainPerSecond": 28.54,
+    "drainPerSecond": 63.23,
     "errors": {
-      "node root failed: Anthropic API key missing": 1718
+      "node root failed: Anthropic API key missing": 5567
     },
     "errorLeaks": []
   },
   "rateLimit": {
-    "elapsedMs": 308.45,
+    "elapsedMs": 316.57,
     "statuses": {
       "200": 100,
       "429": 150
@@ -349,24 +349,24 @@
     "missingRetryAfter": 0,
     "violations": 0
   },
-  "thresholdRationale": "Latency and error objectives are the initial reliability objectives in [the reliability baseline](../baseline/reliability.md): read p95 < 250 ms, mutation p95 < 750 ms, execution admission p95 < 500 ms and a non-LLM error rate < 1%. This run admits durable jobs faster than one organization may run them (two at a time), so it measures the queue at saturation: queue wait and drain rate are reported as capacity, and the queue-wait objective (p95 < 2 s under designed load) is checked by the soak run, whose job rate is within capacity. The throughput floor (330 req/s) is half the first full 60 s run on the capture machine (677 req/s), so it catches a large regression without failing on machine noise. Throughput falls as the run goes on because the mix keeps adding cases to one dataset and datasets to one capability, and both list routes return every row (see the open findings below); the same mix without those writes sustained 2,052 req/s. Correctness checks have no headroom: zero 5xx, zero network errors, every admitted job settled exactly once, zero model calls, zero leaks.",
+  "thresholdRationale": "Latency and error objectives are the initial reliability objectives in [the reliability baseline](../baseline/reliability.md): read p95 < 250 ms, mutation p95 < 750 ms, execution admission p95 < 500 ms and a non-LLM error rate < 1%. This run admits durable jobs faster than one organization may run them (two at a time), so it measures the queue at saturation: queue wait and drain rate are reported as capacity, and the queue-wait objective (p95 < 2 s under designed load) is checked by the soak run, whose job rate is within capacity. The throughput floor (1000 req/s) is about half the first full 60 s run on the capture machine after the dataset lists were paged (2,175 req/s), so it catches a large regression without failing on machine noise. The mix keeps adding cases to one dataset and datasets to one capability; both list routes return one page (at most 100 rows), so throughput no longer falls as the data grows. Before they were paged the same mix reached only 677 req/s, which this floor fails. Correctness checks have no headroom: zero 5xx, zero network errors, every admitted job settled exactly once, zero model calls, zero leaks.",
   "checks": [
     {
       "name": "Read p95 latency",
       "passed": true,
-      "measured": "106.28 ms",
+      "measured": "26.1 ms",
       "threshold": "< 250 ms"
     },
     {
       "name": "Write p95 latency",
       "passed": true,
-      "measured": "109.59 ms",
+      "measured": "26.28 ms",
       "threshold": "< 750 ms"
     },
     {
       "name": "Durable-job admission p95 latency",
       "passed": true,
-      "measured": "110.69 ms",
+      "measured": "26.49 ms",
       "threshold": "< 500 ms"
     },
     {
@@ -390,13 +390,13 @@
     {
       "name": "Throughput",
       "passed": true,
-      "measured": "709.18 req/s",
-      "threshold": ">= 330 req/s"
+      "measured": "2306.33 req/s",
+      "threshold": ">= 1000 req/s"
     },
     {
       "name": "Every admitted job settled",
       "passed": true,
-      "measured": "1718/1718 settled, 0 pending",
+      "measured": "5567/5567 settled, 0 pending",
       "threshold": "all settled, 0 pending"
     },
     {
@@ -438,13 +438,13 @@
     {
       "name": "Graceful stop after load (SIGTERM)",
       "passed": true,
-      "measured": "exit 0 in 14.24 ms, shutdown completed",
+      "measured": "exit 0 in 43.86 ms, shutdown completed",
       "threshold": "shutdown completes, exit 0"
     },
     {
       "name": "No leak or non-envelope error in any response",
       "passed": true,
-      "measured": "0 of 42967 responses",
+      "measured": "0 of 138747 responses",
       "threshold": "0"
     },
     {
