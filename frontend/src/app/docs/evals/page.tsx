@@ -15,7 +15,7 @@ export default function EvalsPage() {
         carries its own <code>graderConfig</code>, <code>passThreshold</code>, <code>borderlineBand</code>,
         and the k/n pair used for pass@k.</p>
 
-      <h2>Graders</h2>
+      <h2 id="graders" className="scroll-mt-20">Graders</h2>
       <ul>
         <li><strong>regex_match</strong> — pattern + flags, applied to a field.</li>
         <li><strong>schema_state_check</strong> — JSON-schema + optional jq over the final state.</li>

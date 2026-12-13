@@ -11,7 +11,7 @@ const sections = [
     title: 'Quickstart',
     links: [
       { href: '/docs/quickstart', label: 'Set up your workspace' },
-      { href: '/docs/onboarding', label: 'Connect a model provider' },
+      { href: '/docs/quickstart#model-provider', label: 'Connect a model provider' },
     ],
   },
   {
@@ -19,7 +19,6 @@ const sections = [
     links: [
       { href: '/docs/agents', label: 'Agent specifications' },
       { href: '/docs/repos', label: 'Repositories' },
-      { href: '/docs/dag', label: 'Multi-agent DAG' },
       { href: '/docs/releases', label: 'Release workflow' },
     ],
   },
@@ -27,8 +26,7 @@ const sections = [
     title: 'Quality',
     links: [
       { href: '/docs/evals', label: 'Evaluation engine' },
-      { href: '/docs/grading', label: 'Graders' },
-      { href: '/docs/calibration', label: 'Human review & calibration' },
+      { href: '/docs/evals#graders', label: 'Graders' },
     ],
   },
   {
