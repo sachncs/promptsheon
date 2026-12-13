@@ -893,6 +893,7 @@ async function main() {
       orgSettingsRepo: repos.orgSettings,
       vaultRepo: repos.vault,
       adminOnly,
+      auditChain,
     },
   });
 

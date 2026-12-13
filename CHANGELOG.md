@@ -279,6 +279,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Changing organization settings was not audited, and the settings accepted
+  key providers (AWS Secrets Manager, HashiCorp Vault, Doppler) that have no
+  adapter and turning encryption at rest off, which the vault never honoured.
+  Each change is now audited, and the settings refuse a provider other than
+  `local` (422 `KMS_PROVIDER_UNAVAILABLE`) and turning encryption off (422
+  `ENCRYPTION_ALWAYS_ON`).
 - Listing and registering an organization's signing keys skipped the
   organization check when the request had no organization context. Both now
   answer 404 unless the caller belongs to that organization.
