@@ -2066,7 +2066,8 @@
     "packages/shared/db/migrations/122_cost_ledger_estimated_spend.up.sql",
     "packages/shared/db/migrations/123_eval_run_fresh_start_reason.up.sql",
     "packages/shared/db/migrations/124_seal_review_tool_calls.up.sql",
-    "packages/shared/db/migrations/125_search_index_organization.up.sql"
+    "packages/shared/db/migrations/125_search_index_organization.up.sql",
+    "packages/shared/db/migrations/126_audit_entry_organization.up.sql"
   ],
   "frontendRoutes": [
     {
