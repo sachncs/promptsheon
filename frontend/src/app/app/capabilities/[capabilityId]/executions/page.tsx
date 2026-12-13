@@ -2,7 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { executionApi } from '@/lib/api';
+import { executionApi, versionApi } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -19,18 +19,32 @@ export default function ExecutionsPage() {
   const capabilityId = params.capabilityId;
   const session = useRequireSession();
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['executions', capabilityId],
-    queryFn: () => executionApi.list(capabilityId!).then((r) => r.data),
+  // Executions are recorded per capability version, so the capability's runs
+  // are those of each of its versions, newest first.
+  const versions = useQuery({
+    queryKey: ['versions', capabilityId],
+    queryFn: () => versionApi.list(capabilityId).then((r) => r.data),
     enabled: Boolean(capabilityId) && Boolean(session),
   });
+  const versionList = versions.data ?? [];
+  const versionNumberById = new Map(versionList.map((v) => [v.id, v.version]));
+  const executions = useQuery({
+    queryKey: ['executions', 'capability', capabilityId, versionList.map((v) => v.id)],
+    queryFn: async () => {
+      const pages = await Promise.all(versionList.map((v) => executionApi.list(v.id).then((r) => r.data.items)));
+      return pages.flat().sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    },
+    enabled: Boolean(session) && versions.isSuccess,
+  });
 
-  const rows = data?.items ?? [];
+  const rows = executions.data ?? [];
+  const isLoading = versions.isPending || executions.isPending;
+  const failed = versions.isError ? versions : executions.isError ? executions : null;
 
   if (!session) return null;
 
-  if (isError) {
-    return <QueryError message={error} onRetry={() => void refetch()} />;
+  if (failed) {
+    return <QueryError message={failed.error} onRetry={() => void failed.refetch()} />;
   }
 
   return (
@@ -64,6 +78,14 @@ export default function ExecutionsPage() {
                     {r.id.slice(0, 12)}…
                   </Link>
                 ),
+              },
+              {
+                key: 'version',
+                header: 'Version',
+                render: (r) => {
+                  const version = r.capabilityVersionId ? versionNumberById.get(r.capabilityVersionId) : undefined;
+                  return <span className="font-mono text-xs">{version === undefined ? '—' : `v${version}`}</span>;
+                },
               },
               {
                 key: 'status',

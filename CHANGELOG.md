@@ -279,6 +279,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A capability's executions page always said "No executions yet": it asked for
+  runs by capability id where the API takes a version id. It now lists the
+  runs of every version, newest first.
 - `GET /api/traces/:id/scores` validated `page` and `pageSize` but returned
   every score of the run. It now returns that page, oldest first, with `total`
   the run's full score count (the first 50 without parameters), and the trace
