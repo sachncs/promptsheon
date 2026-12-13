@@ -165,7 +165,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "POST /api/orgs/:id/export",
         "POST /api/analytics/rollups",
         "GET /api/analytics/cost"
       ]
@@ -630,9 +629,7 @@
       ],
       "evals": [],
       "unevidenced": [
-        "POST /api/repos/:id/branches",
         "GET /api/repos/:id/tags",
-        "POST /api/repos/:id/tags",
         "DELETE /api/repos/:id/tags/:name",
         "GET /api/commits/:oid",
         "DELETE /api/repos/:id/contents/*"

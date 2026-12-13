@@ -12,14 +12,14 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (41 fully evidenced, 25 with known gaps)
-- Endpoints exercised: 308 of 362
+- Endpoints exercised: 311 of 362
 - Pages with a journey: 65 of 83
-- Known gaps: 72
-- Test files: 346; journey files: 31; eval reports cited: 8
+- Known gaps: 69
+- Test files: 349; journey files: 31; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
-| [REQ-BOOTSTRAP](#req-bootstrap) | evidenced | 5/5 | 3 | 31 | 0 | 0 |
+| [REQ-BOOTSTRAP](#req-bootstrap) | evidenced | 5/5 | 4 | 31 | 0 | 0 |
 | [REQ-AUTH-SESSION](#req-auth-session) | partial | 1/2 | 0 | 29 | 0 | 1 |
 | [REQ-USERS](#req-users) | partial | 3/5 | 3 | 3 | 0 | 2 |
 | [REQ-TEAMS-AND-SSO](#req-teams-and-sso) | partial | 9/10 | 3 | 0 | 0 | 2 |
@@ -33,16 +33,16 @@ and must exist.
 | [REQ-USER-QUOTAS](#req-user-quotas) | evidenced | 4/4 | 1 | 1 | 0 | 0 |
 | [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 4/4 | 2 | 0 | 0 | 1 |
-| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 6/9 | 2 | 5 | 0 | 3 |
+| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 7/9 | 3 | 5 | 0 | 2 |
 | [REQ-RETENTION](#req-retention) | partial | 1/3 | 3 | 2 | 0 | 2 |
 | [REQ-SIGNING](#req-signing) | partial | 5/6 | 2 | 2 | 0 | 1 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 7 | 7 | 0 | 0 |
-| [REQ-EVIDENCE](#req-evidence) | evidenced | 5/5 | 2 | 4 | 0 | 0 |
+| [REQ-EVIDENCE](#req-evidence) | evidenced | 5/5 | 3 | 4 | 0 | 0 |
 | [REQ-SECURITY-SCANS](#req-security-scans) | evidenced | 4/4 | 1 | 3 | 0 | 0 |
 | [REQ-CHAOS](#req-chaos) | evidenced | 3/3 | 1 | 0 | 0 | 0 |
-| [REQ-HEALTH-AND-OPERATIONS](#req-health-and-operations) | evidenced | 3/3 | 3 | 3 | 0 | 0 |
+| [REQ-HEALTH-AND-OPERATIONS](#req-health-and-operations) | evidenced | 3/3 | 4 | 3 | 0 | 0 |
 | [REQ-LIVE-EVENTS](#req-live-events) | evidenced | 1/1 | 2 | 0 | 0 | 0 |
-| [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 7/9 | 3 | 3 | 0 | 2 |
+| [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 7/9 | 4 | 3 | 0 | 2 |
 | [REQ-INTENTS](#req-intents) | evidenced | 20/20 | 8 | 7 | 2 | 0 |
 | [REQ-IDEA-PLANNING](#req-idea-planning) | evidenced | 1/1 | 8 | 0 | 1 | 0 |
 | [REQ-COMPILER](#req-compiler) | evidenced | 5/5 | 6 | 3 | 1 | 0 |
@@ -71,14 +71,14 @@ and must exist.
 | [REQ-KNOWLEDGE](#req-knowledge) | evidenced | 16/16 | 7 | 2 | 2 | 0 |
 | [REQ-RED-TEAM-CAMPAIGNS](#req-red-team-campaigns) | evidenced | 7/7 | 3 | 4 | 2 | 0 |
 | [REQ-RED-TEAM-PACKS](#req-red-team-packs) | evidenced | 5/5 | 1 | 0 | 0 | 0 |
-| [REQ-REPOSITORIES](#req-repositories) | partial | 11/17 | 1 | 2 | 0 | 6 |
+| [REQ-REPOSITORIES](#req-repositories) | partial | 13/17 | 1 | 2 | 0 | 4 |
 | [REQ-MERGE-REQUESTS](#req-merge-requests) | partial | 3/7 | 1 | 2 | 0 | 5 |
 | [REQ-SNAPSHOTS](#req-snapshots) | evidenced | 3/3 | 2 | 0 | 0 | 0 |
 | [REQ-SCHEDULES](#req-schedules) | evidenced | 5/5 | 4 | 3 | 0 | 0 |
-| [REQ-ALERTS](#req-alerts) | evidenced | 7/7 | 2 | 3 | 0 | 0 |
+| [REQ-ALERTS](#req-alerts) | evidenced | 7/7 | 3 | 3 | 0 | 0 |
 | [REQ-INCIDENTS](#req-incidents) | evidenced | 3/3 | 1 | 0 | 0 | 0 |
 | [REQ-INBOX](#req-inbox) | evidenced | 3/3 | 2 | 2 | 0 | 0 |
-| [REQ-FEATURE-FLAGS](#req-feature-flags) | evidenced | 3/3 | 2 | 4 | 0 | 0 |
+| [REQ-FEATURE-FLAGS](#req-feature-flags) | evidenced | 3/3 | 3 | 4 | 0 | 0 |
 | [REQ-WEBHOOKS](#req-webhooks) | evidenced | 4/4 | 3 | 5 | 0 | 0 |
 | [REQ-INCOMING-WEBHOOKS](#req-incoming-webhooks) | evidenced | 7/7 | 2 | 0 | 0 | 0 |
 | [REQ-CONSOLE-HOME](#req-console-home) | evidenced | - | 0 | 11 | 0 | 0 |
@@ -92,10 +92,10 @@ A fresh install is set up through first-run onboarding: create the first adminis
 
 Status: **evidenced**
 
-- `api:bootstrap` in `packages/server/src/routes/bootstrap.ts`: 3 tests, 30 journeys
+- `api:bootstrap` in `packages/server/src/routes/bootstrap.ts`: 4 tests, 30 journeys
 - `page:/onboarding` in `frontend/src/app/onboarding/page.tsx`: 0 tests, 11 journeys
 
-Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/bootstrap-routes.test.ts`, `packages/server/test/busy-atomic-writes.test.ts`
+Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/bootstrap-routes.test.ts`, `packages/server/test/busy-atomic-writes.test.ts`, `packages/server/test/security/access-middleware.test.ts`
 
 Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-22-openai-gateway.spec.ts`, `frontend/tests/e2e/tier-23-cancel-cycles.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
@@ -276,14 +276,13 @@ Secrets are stored in the vault with key rotation, organization data is exported
 
 Status: **partial**
 
-- `api:vault` in `packages/server/src/routes/vault.ts`: 2 tests, 2 journeys
-  - no evidence: `POST /api/orgs/:id/export`
+- `api:vault` in `packages/server/src/routes/vault.ts`: 3 tests, 2 journeys
   - no evidence: `POST /api/analytics/rollups`
   - no evidence: `GET /api/analytics/cost`
 - `page:/app/vault` in `frontend/src/app/app/vault/page.tsx`: 0 tests, 5 journeys
 - `page:/app/search` in `frontend/src/app/app/search/page.tsx`: 0 tests, 2 journeys
 
-Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/vault-route.test.ts`
+Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/org-export.test.ts`, `packages/server/test/vault-route.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
@@ -338,10 +337,10 @@ Run evidence is recorded per trace, listed and exported.
 
 Status: **evidenced**
 
-- `api:evidence` in `packages/server/src/routes/evidence.ts`: 2 tests, 1 journeys
+- `api:evidence` in `packages/server/src/routes/evidence.ts`: 3 tests, 1 journeys
 - `page:/app/evidence` in `frontend/src/app/app/evidence/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/evidence.test.ts`, `packages/server/test/export-signing.test.ts`
+Tests: `packages/server/test/evidence.test.ts`, `packages/server/test/export-signing.test.ts`, `packages/server/test/security/access-middleware.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
@@ -374,10 +373,10 @@ Liveness, readiness and schema status are reported, and operators see health, qu
 
 Status: **evidenced**
 
-- `api:health` in `packages/server/src/routes/health.ts`: 3 tests, 0 journeys
+- `api:health` in `packages/server/src/routes/health.ts`: 4 tests, 0 journeys
 - `page:/app/operations` in `frontend/src/app/app/operations/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/db-health.test.ts`, `packages/server/test/routes.test.ts`
+Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/db-health.test.ts`, `packages/server/test/routes.test.ts`, `packages/server/test/security/access-middleware.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
@@ -400,12 +399,12 @@ Status: **partial**
 - `api:agent-specification` in `packages/server/src/routes/agent-specification.ts`: 2 tests, 0 journeys
   - no evidence: `GET /api/workspaces/:workspaceId/agent-specifications/:hash`
   - no evidence: `GET /api/workspaces/:workspaceId/agent-specifications/:hash/lineage`
-- `api:agent-memory` in `packages/server/src/routes/agent-memory.ts`: 1 tests, 0 journeys
+- `api:agent-memory` in `packages/server/src/routes/agent-memory.ts`: 2 tests, 0 journeys
 - `page:/app/agents` in `frontend/src/app/app/agents/page.tsx`: 0 tests, 1 journeys
 - `page:/app/agents/:hash` in `frontend/src/app/app/agents/[hash]/page.tsx`: 0 tests, 1 journeys
 - `page:/app/agents/new` in `frontend/src/app/app/agents/new/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/agent-specification-route.test.ts`, `packages/server/test/inspectors.test.ts`, `packages/server/test/security/access-matrix.test.ts`
+Tests: `packages/server/test/agent-specification-route.test.ts`, `packages/server/test/inspectors.test.ts`, `packages/server/test/security/access-matrix.test.ts`, `packages/server/test/security/access-middleware.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
@@ -837,9 +836,7 @@ Prompt repositories hold branches, tags, commits and file contents.
 Status: **partial**
 
 - `api:repo` in `packages/server/src/routes/repo.ts`: 1 tests, 0 journeys
-  - no evidence: `POST /api/repos/:id/branches`
   - no evidence: `GET /api/repos/:id/tags`
-  - no evidence: `POST /api/repos/:id/tags`
   - no evidence: `DELETE /api/repos/:id/tags/:name`
 - `api:commits` in `packages/server/src/routes/commits.ts`: 1 tests, 0 journeys
   - no evidence: `GET /api/commits/:oid`
@@ -902,12 +899,12 @@ Alert rules are managed, a monitor evaluates them, and fired alerts are listed a
 
 Status: **evidenced**
 
-- `api:alert` in `packages/server/src/routes/alert.ts`: 1 tests, 1 journeys
+- `api:alert` in `packages/server/src/routes/alert.ts`: 2 tests, 1 journeys
 - `page:/app/alerts/active` in `frontend/src/app/app/alerts/active/page.tsx`: 0 tests, 2 journeys
 - `page:/app/alerts/rules` in `frontend/src/app/app/alerts/rules/page.tsx`: 0 tests, 3 journeys
 - `module:server/scheduler/alert-rule-monitor` in `packages/server/src/scheduler/alert-rule-monitor.ts`: 1 tests, 0 journeys
 
-Tests: `packages/server/test/alert-evaluator.test.ts`, `packages/server/test/tenancy-alerts.test.ts`
+Tests: `packages/server/test/alert-evaluator.test.ts`, `packages/server/test/security/access-middleware.test.ts`, `packages/server/test/tenancy-alerts.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`
 
@@ -940,10 +937,10 @@ Feature flags are listed, set and removed.
 
 Status: **evidenced**
 
-- `api:feature-flag` in `packages/server/src/routes/feature-flag.ts`: 2 tests, 1 journeys
+- `api:feature-flag` in `packages/server/src/routes/feature-flag.ts`: 3 tests, 1 journeys
 - `page:/app/feature-flags` in `frontend/src/app/app/feature-flags/page.tsx`: 0 tests, 4 journeys
 
-Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/feature-flag-routes.test.ts`
+Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/feature-flag-routes.test.ts`, `packages/server/test/security/access-middleware.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 

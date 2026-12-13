@@ -6,11 +6,11 @@
     "partial": 25,
     "surfaces": 179,
     "endpoints": 362,
-    "endpointsEvidenced": 308,
+    "endpointsEvidenced": 311,
     "pages": 83,
     "pagesEvidenced": 65,
-    "gaps": 72,
-    "testFiles": 346,
+    "gaps": 69,
+    "testFiles": 349,
     "journeyFiles": 31,
     "evalReports": 8
   },
@@ -23,7 +23,7 @@
         "surfaces": 2,
         "endpoints": 5,
         "endpointsEvidenced": 5,
-        "tests": 3,
+        "tests": 4,
         "journeys": 31,
         "evals": 0,
         "gaps": 0
@@ -60,7 +60,8 @@
           "tests": [
             "packages/server/test/auth-middleware.test.ts",
             "packages/server/test/bootstrap-routes.test.ts",
-            "packages/server/test/busy-atomic-writes.test.ts"
+            "packages/server/test/busy-atomic-writes.test.ts",
+            "packages/server/test/security/access-middleware.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/smoke.spec.ts",
@@ -119,7 +120,8 @@
       "tests": [
         "packages/server/test/auth-middleware.test.ts",
         "packages/server/test/bootstrap-routes.test.ts",
-        "packages/server/test/busy-atomic-writes.test.ts"
+        "packages/server/test/busy-atomic-writes.test.ts",
+        "packages/server/test/security/access-middleware.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/smoke.spec.ts",
@@ -1226,14 +1228,13 @@
       "counts": {
         "surfaces": 3,
         "endpoints": 9,
-        "endpointsEvidenced": 6,
-        "tests": 2,
+        "endpointsEvidenced": 7,
+        "tests": 3,
         "journeys": 5,
         "evals": 0,
-        "gaps": 3
+        "gaps": 2
       },
       "gaps": [
-        "POST /api/orgs/:id/export",
         "POST /api/analytics/rollups",
         "GET /api/analytics/cost"
       ],
@@ -1261,7 +1262,7 @@
             },
             {
               "endpoint": "POST /api/orgs/:id/export",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/orgs/:id/purge",
@@ -1281,12 +1282,12 @@
             }
           ],
           "gaps": [
-            "POST /api/orgs/:id/export",
             "POST /api/analytics/rollups",
             "GET /api/analytics/cost"
           ],
           "tests": [
             "packages/server/test/audit-gaps-atomic.test.ts",
+            "packages/server/test/org-export.test.ts",
             "packages/server/test/vault-route.test.ts"
           ],
           "journeys": [
@@ -1322,6 +1323,7 @@
       ],
       "tests": [
         "packages/server/test/audit-gaps-atomic.test.ts",
+        "packages/server/test/org-export.test.ts",
         "packages/server/test/vault-route.test.ts"
       ],
       "journeys": [
@@ -1618,7 +1620,7 @@
         "surfaces": 2,
         "endpoints": 5,
         "endpointsEvidenced": 5,
-        "tests": 2,
+        "tests": 3,
         "journeys": 4,
         "evals": 0,
         "gaps": 0
@@ -1654,7 +1656,8 @@
           "gaps": [],
           "tests": [
             "packages/server/test/evidence.test.ts",
-            "packages/server/test/export-signing.test.ts"
+            "packages/server/test/export-signing.test.ts",
+            "packages/server/test/security/access-middleware.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-10-claude-execution.spec.ts"
@@ -1675,7 +1678,8 @@
       ],
       "tests": [
         "packages/server/test/evidence.test.ts",
-        "packages/server/test/export-signing.test.ts"
+        "packages/server/test/export-signing.test.ts",
+        "packages/server/test/security/access-middleware.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-10-claude-execution.spec.ts",
@@ -1805,7 +1809,7 @@
         "surfaces": 2,
         "endpoints": 3,
         "endpointsEvidenced": 3,
-        "tests": 3,
+        "tests": 4,
         "journeys": 3,
         "evals": 0,
         "gaps": 0
@@ -1834,7 +1838,8 @@
           "tests": [
             "packages/server/test/auth-middleware.test.ts",
             "packages/server/test/db-health.test.ts",
-            "packages/server/test/routes.test.ts"
+            "packages/server/test/routes.test.ts",
+            "packages/server/test/security/access-middleware.test.ts"
           ],
           "journeys": []
         },
@@ -1854,7 +1859,8 @@
       "tests": [
         "packages/server/test/auth-middleware.test.ts",
         "packages/server/test/db-health.test.ts",
-        "packages/server/test/routes.test.ts"
+        "packages/server/test/routes.test.ts",
+        "packages/server/test/security/access-middleware.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
@@ -1911,7 +1917,7 @@
         "surfaces": 5,
         "endpoints": 9,
         "endpointsEvidenced": 7,
-        "tests": 3,
+        "tests": 4,
         "journeys": 3,
         "evals": 0,
         "gaps": 2
@@ -1981,7 +1987,8 @@
           ],
           "gaps": [],
           "tests": [
-            "packages/server/test/inspectors.test.ts"
+            "packages/server/test/inspectors.test.ts",
+            "packages/server/test/security/access-middleware.test.ts"
           ],
           "journeys": []
         },
@@ -2021,7 +2028,8 @@
       "tests": [
         "packages/server/test/agent-specification-route.test.ts",
         "packages/server/test/inspectors.test.ts",
-        "packages/server/test/security/access-matrix.test.ts"
+        "packages/server/test/security/access-matrix.test.ts",
+        "packages/server/test/security/access-middleware.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
@@ -5206,16 +5214,14 @@
       "counts": {
         "surfaces": 5,
         "endpoints": 17,
-        "endpointsEvidenced": 11,
+        "endpointsEvidenced": 13,
         "tests": 1,
         "journeys": 2,
         "evals": 0,
-        "gaps": 6
+        "gaps": 4
       },
       "gaps": [
-        "POST /api/repos/:id/branches",
         "GET /api/repos/:id/tags",
-        "POST /api/repos/:id/tags",
         "DELETE /api/repos/:id/tags/:name",
         "GET /api/commits/:oid",
         "DELETE /api/repos/:id/contents/*"
@@ -5248,7 +5254,7 @@
             },
             {
               "endpoint": "POST /api/repos/:id/branches",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "DELETE /api/repos/:id/branches/:name",
@@ -5260,7 +5266,7 @@
             },
             {
               "endpoint": "POST /api/repos/:id/tags",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "DELETE /api/repos/:id/tags/:name",
@@ -5268,9 +5274,7 @@
             }
           ],
           "gaps": [
-            "POST /api/repos/:id/branches",
             "GET /api/repos/:id/tags",
-            "POST /api/repos/:id/tags",
             "DELETE /api/repos/:id/tags/:name"
           ],
           "tests": [
@@ -5613,7 +5617,7 @@
         "surfaces": 4,
         "endpoints": 7,
         "endpointsEvidenced": 7,
-        "tests": 2,
+        "tests": 3,
         "journeys": 3,
         "evals": 0,
         "gaps": 0
@@ -5656,6 +5660,7 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/security/access-middleware.test.ts",
             "packages/server/test/tenancy-alerts.test.ts"
           ],
           "journeys": [
@@ -5698,6 +5703,7 @@
       ],
       "tests": [
         "packages/server/test/alert-evaluator.test.ts",
+        "packages/server/test/security/access-middleware.test.ts",
         "packages/server/test/tenancy-alerts.test.ts"
       ],
       "journeys": [
@@ -5823,7 +5829,7 @@
         "surfaces": 2,
         "endpoints": 3,
         "endpointsEvidenced": 3,
-        "tests": 2,
+        "tests": 3,
         "journeys": 4,
         "evals": 0,
         "gaps": 0
@@ -5851,7 +5857,8 @@
           "gaps": [],
           "tests": [
             "packages/server/test/admin-gating.test.ts",
-            "packages/server/test/feature-flag-routes.test.ts"
+            "packages/server/test/feature-flag-routes.test.ts",
+            "packages/server/test/security/access-middleware.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
@@ -5873,7 +5880,8 @@
       ],
       "tests": [
         "packages/server/test/admin-gating.test.ts",
-        "packages/server/test/feature-flag-routes.test.ts"
+        "packages/server/test/feature-flag-routes.test.ts",
+        "packages/server/test/security/access-middleware.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
