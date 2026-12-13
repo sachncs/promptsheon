@@ -11,11 +11,11 @@ journey sends a request with its method to a URL matching its path; a page when 
 to its URL or waits for it; a module when a test imports it. Eval reports are cited per requirement
 and must exist.
 
-- Requirements: 66 (51 fully evidenced, 15 with known gaps)
-- Endpoints exercised: 332 of 360
+- Requirements: 66 (52 fully evidenced, 14 with known gaps)
+- Endpoints exercised: 335 of 360
 - Pages with a journey: 66 of 83
-- Known gaps: 45
-- Test files: 366; journey files: 32; eval reports cited: 8
+- Known gaps: 42
+- Test files: 367; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -58,7 +58,7 @@ and must exist.
 | [REQ-OPENAI-GATEWAY](#req-openai-gateway) | evidenced | 2/2 | 103 | 1 | 0 | 0 |
 | [REQ-MODEL-RUNTIME](#req-model-runtime) | evidenced | - | 76 | 0 | 0 | 0 |
 | [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 4 | 4 | 0 | 0 |
-| [REQ-EVAL-SUITES](#req-eval-suites) | partial | 12/15 | 24 | 3 | 1 | 3 |
+| [REQ-EVAL-SUITES](#req-eval-suites) | evidenced | 15/15 | 25 | 3 | 1 | 0 |
 | [REQ-EVAL-RUNS](#req-eval-runs) | evidenced | 9/9 | 5 | 5 | 1 | 0 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 4 | 0 | 6 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
@@ -616,17 +616,14 @@ Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-1
 
 Eval suites with graders are defined, run, calibrated against human labels and used as a repository eval gate, with a human-review queue.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:eval-suite` in `packages/server/src/routes/eval-suite.ts`: 6 tests, 1 journeys
-  - no evidence: `GET /api/eval-suites`
-  - no evidence: `GET /api/eval-suites/:id`
-  - no evidence: `GET /api/human-review`
+- `api:eval-suite` in `packages/server/src/routes/eval-suite.ts`: 7 tests, 1 journeys
 - `page:/app/eval/suites` in `frontend/src/app/app/eval/suites/page.tsx`: 0 tests, 2 journeys
 - `page:/app/eval/suites/:id` in `frontend/src/app/app/eval/suites/[id]/page.tsx`: 0 tests, 1 journeys
-- `module:server/agents/evaluation` in `packages/server/src/agents/evaluation`: 22 tests, 0 journeys
+- `module:server/agents/evaluation` in `packages/server/src/agents/evaluation`: 23 tests, 0 journeys
 
-Tests: `packages/server/test/bounded-regex.test.ts`, `packages/server/test/cost-agents.test.ts`, `packages/server/test/cost-judge-billing.test.ts`, `packages/server/test/eval-evaluators-route.test.ts`, `packages/server/test/eval-grader-runner.test.ts`, `packages/server/test/eval-judge.test.ts`, `packages/server/test/eval-judges-unbilled.test.ts`, `packages/server/test/eval-run-lifecycle.test.ts`, `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/eval-sealed-dataset.test.ts`, `packages/server/test/eval-suite-grading.test.ts`, `packages/server/test/eval-suite-routes.test.ts`, `packages/server/test/evaluation-agent.test.ts`, `packages/server/test/evaluator-registry.test.ts`, `packages/server/test/evaluators.test.ts`, `packages/server/test/executor-trajectory.test.ts`, `packages/server/test/goal-evolver.test.ts`, `packages/server/test/intent-fidelity.test.ts`, `packages/server/test/judge-calibration-routes.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/rubric-judge.test.ts`, `packages/server/test/security/access-matrix.test.ts`, `packages/server/test/suite-runner.test.ts`, `packages/server/test/suite-subject-runner.test.ts`
+Tests: `packages/server/test/bounded-regex.test.ts`, `packages/server/test/cost-agents.test.ts`, `packages/server/test/cost-judge-billing.test.ts`, `packages/server/test/eval-evaluators-route.test.ts`, `packages/server/test/eval-grader-runner.test.ts`, `packages/server/test/eval-judge.test.ts`, `packages/server/test/eval-judges-unbilled.test.ts`, `packages/server/test/eval-run-lifecycle.test.ts`, `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/eval-sealed-dataset.test.ts`, `packages/server/test/eval-suite-grading.test.ts`, `packages/server/test/eval-suite-read-routes.test.ts`, `packages/server/test/eval-suite-routes.test.ts`, `packages/server/test/evaluation-agent.test.ts`, `packages/server/test/evaluator-registry.test.ts`, `packages/server/test/evaluators.test.ts`, `packages/server/test/executor-trajectory.test.ts`, `packages/server/test/goal-evolver.test.ts`, `packages/server/test/intent-fidelity.test.ts`, `packages/server/test/judge-calibration-routes.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/rubric-judge.test.ts`, `packages/server/test/security/access-matrix.test.ts`, `packages/server/test/suite-runner.test.ts`, `packages/server/test/suite-subject-runner.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`
 

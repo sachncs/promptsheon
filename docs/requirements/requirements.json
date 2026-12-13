@@ -427,11 +427,7 @@
       "evals": [
         "packages/server/evals/results/judge-detection.md"
       ],
-      "unevidenced": [
-        "GET /api/eval-suites",
-        "GET /api/eval-suites/:id",
-        "GET /api/human-review"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-EVAL-RUNS",

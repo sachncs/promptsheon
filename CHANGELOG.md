@@ -735,6 +735,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Review-queue rows for a sealed dataset's run that were queued before such
+  runs were kept out of the queue were still listed to every member by
+  `GET /api/human-review` and, with the trial's output, by a suite's
+  calibration queue. Both now leave out every trial of a run on a sealed
+  dataset, or on one no longer found.
 - Sealed datasets still leaked through three paths. A suite run on a sealed
   dataset returned every trial, with the held-out expected answer, to any
   member, and its trials could be queued for labelling; the agent-facing

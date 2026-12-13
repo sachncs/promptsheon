@@ -567,6 +567,19 @@ interface ReviewRow {
   notes: string | null;
 }
 
+/**
+ * SQL condition true when the suite run whose id is `runId` (an SQL
+ * expression) executed the cases of a sealed dataset, or of one no longer
+ * found. Every member reads the review queue, so such a run's trials are
+ * neither queued nor, if queued before this rule, listed.
+ */
+function sealedRun(runId: string): string {
+  return `EXISTS (
+    SELECT 1 FROM eval_suite_runs r LEFT JOIN datasets d ON d.id = r.dataset_id
+    WHERE r.id = ${runId} AND r.dataset_id IS NOT NULL AND COALESCE(d.sealed, 1) = 1
+  )`;
+}
+
 /** SQLite repository for the `human_review_queue` table, using prepared statements. */
 export class HumanReviewRepo {
   constructor(private db: Database.Database) {}
@@ -579,7 +592,7 @@ export class HumanReviewRepo {
          JOIN capabilities c ON c.id = s.capability_id
          JOIN projects p ON p.id = c.project_id
          JOIN workspaces w ON w.id = p.workspace_id
-         WHERE h.decided_at IS NULL AND w.org_id = ?
+         WHERE h.decided_at IS NULL AND w.org_id = ? AND NOT ${sealedRun('h.suite_run_id')}
          ORDER BY h.submitted_at ASC`,
       )
       .all(organizationId) as ReviewRow[];
@@ -597,10 +610,7 @@ export class HumanReviewRepo {
       .prepare(
         `INSERT INTO human_review_queue (id, case_id, suite_id, suite_run_id, submitted_at)
          SELECT ?, ?, ?, ?, ${SQL_NOW}
-         WHERE NOT EXISTS (
-           SELECT 1 FROM eval_suite_runs r LEFT JOIN datasets d ON d.id = r.dataset_id
-           WHERE r.id = ? AND r.dataset_id IS NOT NULL AND COALESCE(d.sealed, 1) = 1
-         )`,
+         WHERE NOT ${sealedRun('?')}`,
       )
       .run(id, caseId, suiteId, suiteRunId, suiteRunId);
     if (queued.changes === 0) return null;
@@ -707,7 +717,7 @@ export class HumanReviewRepo {
        JOIN capabilities c ON c.id = s.capability_id
        JOIN projects p ON p.id = c.project_id
        JOIN workspaces w ON w.id = p.workspace_id
-       WHERE h.suite_id = ? AND w.org_id = ? AND h.decided_at IS NULL
+       WHERE h.suite_id = ? AND w.org_id = ? AND h.decided_at IS NULL AND NOT ${sealedRun('h.suite_run_id')}
        GROUP BY h.id
        ORDER BY h.submitted_at`,
     ).all(suiteId, organizationId) as Array<{ id: string; case_id: string; run_id: string; output: string }>)
