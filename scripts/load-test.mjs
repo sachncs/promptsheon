@@ -28,24 +28,26 @@ const UNTHROTTLED_RATE_LIMIT = 10_000_000;
 
 /**
  * Thresholds. The latency and error objectives are the initial reliability
- * objectives of docs/baseline/reliability.md; the throughput floor is half the
- * throughput of the first full run on the capture machine (677 req/s at
- * concurrency 32 over 60 s), so only a large regression fails it.
+ * objectives of docs/baseline/reliability.md; the throughput floor is about
+ * half the throughput of the first full run on the capture machine after the
+ * dataset lists were paged (2,175 req/s at concurrency 32 over 60 s), so only
+ * a large regression fails it, such as lists that again return every row
+ * (677 req/s before they were paged).
  */
 const THRESHOLDS = {
   readP95Ms: 250,
   writeP95Ms: 750,
   admissionP95Ms: 500,
   errorRate: 0.01,
-  minThroughputPerSecond: 330,
+  minThroughputPerSecond: 1_000,
 };
 
 const THRESHOLD_RATIONALE = [
   `Latency and error objectives are the initial reliability objectives in [the reliability baseline](../baseline/reliability.md): read p95 < ${THRESHOLDS.readP95Ms} ms,`,
   `mutation p95 < ${THRESHOLDS.writeP95Ms} ms, execution admission p95 < ${THRESHOLDS.admissionP95Ms} ms and a non-LLM error rate < ${THRESHOLDS.errorRate * 100}%.`,
   'This run admits durable jobs faster than one organization may run them (two at a time), so it measures the queue at saturation: queue wait and drain rate are reported as capacity, and the queue-wait objective (p95 < 2 s under designed load) is checked by the soak run, whose job rate is within capacity.',
-  `The throughput floor (${THRESHOLDS.minThroughputPerSecond} req/s) is half the first full 60 s run on the capture machine (677 req/s), so it catches a large regression without failing on machine noise.`,
-  'Throughput falls as the run goes on because the mix keeps adding cases to one dataset and datasets to one capability, and both list routes return every row (see the open findings below); the same mix without those writes sustained 2,052 req/s.',
+  `The throughput floor (${THRESHOLDS.minThroughputPerSecond} req/s) is about half the first full 60 s run on the capture machine after the dataset lists were paged (2,175 req/s), so it catches a large regression without failing on machine noise.`,
+  'The mix keeps adding cases to one dataset and datasets to one capability; both list routes return one page (at most 100 rows), so throughput no longer falls as the data grows. Before they were paged the same mix reached only 677 req/s, which this floor fails.',
   'Correctness checks have no headroom: zero 5xx, zero network errors, every admitted job settled exactly once, zero model calls, zero leaks.',
 ].join(' ');
 

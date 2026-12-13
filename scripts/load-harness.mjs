@@ -177,6 +177,8 @@ export class ServerProcess {
       PROMPTSHEON_LLM_MAX_RETRIES: '0',
       ANTHROPIC_BASE_URL: tripwireUrl,
       OPENAI_BASE_URL: tripwireUrl,
+      // The custom provider's own base, so no provider can reach a real model.
+      LLM_BASE_URL: tripwireUrl,
       ...(rateLimitMax === undefined ? {} : { PROMPTSHEON_RATE_LIMIT_MAX: String(rateLimitMax) }),
       ...extraEnv,
     };
@@ -948,10 +950,10 @@ const FINDINGS = [
   '- **A full log disk hung the server.** pino\'s default destination threw the write error as an uncaught exception and its exit hook then retried the unwritten lines forever. The server now logs through a destination that handles write errors and bounds what it holds (`log-destination.test.ts`).',
   '- **Some errors were not the envelope.** Unknown routes answered with Fastify\'s default body, and a malformed URL echoed the URL back. Both now answer `{ error: { code, message } }` (`wiring-error-handler.test.ts`).',
   '- **A job handed back before it ran kept a start time.** It now reports none, so queue-wait figures are not understated (`execution-job.test.ts`).',
+  '- **The dataset lists returned every row.** `GET /api/datasets/:id/cases` and `GET /api/datasets?capabilityId=` grew with the data: the load run fell to 677 req/s as the mix filled one dataset, and the first full soak, which sent every case to one dataset, saw p95 rise from 3.2 ms to 36.4 ms as it reached about 4,200 cases. Both now return one page of at most 100 rows with the total (`dataset-pagination.test.ts`); the same load mix now sustains over 2,000 req/s with every route at the same latency.',
   '',
   'Open findings (not changed here):',
   '',
-  '- `GET /api/datasets/:id/cases` and `GET /api/datasets?capabilityId=` return every row with no page bound, so their cost grows with the data. In the load run this is what lowers throughput over time (2,052 req/s without those writes, 677 req/s with them). The first full soak, which sent every case to one dataset, saw p95 latency rise from 3.2 ms to 36.4 ms over 10 minutes as that dataset reached about 4,200 cases, with heap and RSS flat; the soak now rotates datasets at 200 cases so it measures leaks and drift rather than this. Paginating these routes changes the API contract for the frontend, so it needs its own change.',
   '- better-sqlite3 is synchronous: while another process holds the write lock, a write waits out the busy timeout (`PROMPTSHEON_DB_BUSY_TIMEOUT_MS`, 250 ms by default) on the event loop, and every other request waits behind it; the lock scenario measures that stall. The write is then refused with `503 DATABASE_BUSY` and `Retry-After: 1`, which the console, SDK and CLI retry when repeating it cannot do anything twice ([the contract](evidence.md#a-locked-database-503-database_busy); `database-busy.test.ts`, and the retries in `frontend/src/lib/busy-retry.test.mjs`, `packages/sdk/test/busy-retry.test.ts` and `packages/cli/test/busy-retry.test.ts`). Evidence refused by the lock is kept and written in order once it is released, within the sink\'s bound (`evidence-sink.test.ts`). Migrations at boot wait for the lock up to `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` instead, so a second server waits and then finds nothing pending ([migration rollback](migration-rollback.md#how-migrations-are-applied); `migration-lock.test.ts`).',
   '- After `kill -9`, a running job is reclaimed only when its lease expires: 30 s by default (`PROMPTSHEON_EXECUTION_LEASE_MS`), renewed every 10 s while the job runs, so recovery takes up to one lease plus a queue poll, and a live job\'s lease is never taken (`execution-lease-heartbeat.test.ts`). A graceful stop hands the job back at once.',
   '',

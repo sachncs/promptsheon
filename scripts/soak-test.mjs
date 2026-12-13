@@ -33,8 +33,9 @@ const MEGABYTE = 1024 * 1024;
 const WRITE_WEIGHTS = { cases: 5, datasets: 0, jobs: 2 };
 /**
  * Cases per dataset before the mix moves to a new one. A soak looks for leaks
- * and drift at a steady data shape; the cost of one list that grows without
- * bound is a separate finding the load run shows (see the report's findings).
+ * and drift at a steady data shape. The dataset lists return one page, but a
+ * dataset's size still sets what its count and writes touch, so rotating keeps
+ * that constant and growth in a measure points at the server, not the data.
  */
 const CASES_PER_DATASET = 200;
 
@@ -178,7 +179,7 @@ async function main() {
     const passed = publishResult('soak', {
       environment: environmentInfo(),
       command: 'pnpm -s soak',
-      description: `${DURATION_MS / 60_000} minutes at a steady ${RATE_PER_SECOND} requests per second from ${CONCURRENCY} clients, on the load run's request mix (seed ${SEED}) with fewer writes, sampled every ${WINDOW_MS / 1_000} s. Cases go to one dataset until it holds ${CASES_PER_DATASET}, then to a new one, so the data each request reads stays the same size and growth means a leak or drift in the server rather than a longer list. ${total.requests} requests in total; ${queue.admitted} durable jobs admitted. Heap is read after a forced GC at the end of each window.`,
+      description: `${DURATION_MS / 60_000} minutes at a steady ${RATE_PER_SECOND} requests per second from ${CONCURRENCY} clients, on the load run's request mix (seed ${SEED}) with fewer writes, sampled every ${WINDOW_MS / 1_000} s. Cases go to one dataset until it holds ${CASES_PER_DATASET}, then to a new one, so the data each request reads stays the same size and growth means a leak or drift in the server rather than a larger dataset. ${total.requests} requests in total; ${queue.admitted} durable jobs admitted. Heap is read after a forced GC at the end of each window.`,
       totals: total,
       queue,
       windows,
