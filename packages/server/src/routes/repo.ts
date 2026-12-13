@@ -8,10 +8,12 @@ import { RepositoryExistsError } from '../repos/repo.js';
 import type { BranchRepo } from '../repos/branch.js';
 import type { TagRepo } from '../repos/tag.js';
 import type { CommitRepo } from '../repos/commit.js';
+import type { SigningKeyRepo } from '../repos/signing-key.js';
+import { unsignedCommitError, verifyCommitSignature } from './signing.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
 import type { FastifyRequest } from 'fastify';
-import type { RepositoryService } from '../application/repository-service.js';
+import { branchMovesOnlyByMerge, type RepositoryService } from '../application/repository-service.js';
 import { organizationIdOf } from '../middleware/org-context.js';
 
 const CreateRepoSchema = z.object({
@@ -71,6 +73,8 @@ export interface RepoDeps {
   tagRepo: TagRepo;
   /** Resolves caller-supplied commit oids within the repository the request names. */
   commitRepo: CommitRepo;
+  /** Verifies a commit's signature before it is tagged in a repository that requires signed releases. */
+  signingKeyRepo: Pick<SigningKeyRepo, 'findByIdInOrg'>;
 }
 
 const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not found' } } as const;
@@ -234,6 +238,11 @@ export function registerRepoRoutes(app: FastifyInstance, deps: RepoDeps): void {
     if (name === repo.defaultBranch) {
       return reply.code(422).send({ error: { code: 'PROTECTED', message: 'cannot delete default branch' } });
     }
+    // Deleting a protected branch and recreating it unprotected would move its head with no review.
+    const branch = deps.branchRepo.findByName(id, name);
+    if (branch && branchMovesOnlyByMerge(repo, branch)) {
+      return reply.code(422).send({ error: { code: 'PROTECTED', message: `cannot delete protected branch '${name}'` } });
+    }
     const ok = deps.branchRepo.delete(id, name);
     if (!ok) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'branch not found' } });
     return reply.code(204).send();
@@ -271,8 +280,13 @@ export function registerRepoRoutes(app: FastifyInstance, deps: RepoDeps): void {
     if (!parsed.ok) return;
     const repo = repositoryForRequest(deps.repositoryService, request, id);
     if (!repo) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
-    if (!deps.commitRepo.findInRepository(id, parsed.data.commitOid)) {
-      return reply.code(404).send(COMMIT_NOT_FOUND);
+    const commit = deps.commitRepo.findInRepository(id, parsed.data.commitOid);
+    if (!commit) return reply.code(404).send(COMMIT_NOT_FOUND);
+    // A tag names a release, so under requireSignedReleases only a validly signed commit is tagged.
+    const organizationId = orgId(request);
+    if (repo.requireSignedReleases && organizationId) {
+      const { failure } = verifyCommitSignature(commit, organizationId, deps.signingKeyRepo);
+      if (failure) return reply.code(422).send(unsignedCommitError(commit.oid, failure));
     }
     const taggerId =
       request.userId ?? 'system';

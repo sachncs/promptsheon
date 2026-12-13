@@ -29,7 +29,7 @@ export default function SdkDoc() {
 
       <h2>Signing</h2>
       <DocCurl cmd="await client.uploadSigningKey(orgId, label, pem);" />
-      <DocCurl cmd="await client.signCommit(oid, keyId, signature);" />
+      <DocCurl cmd="await client.signCommit(oid, keyId, signature, signedAt);" />
       <DocCurl cmd="await client.verifyCommit(oid);" />
 
       <h2>Eval</h2>

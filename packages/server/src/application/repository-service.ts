@@ -1,8 +1,26 @@
 import type {
+  Branch,
   Repository,
   RepositoryCreateInput,
   RepositoryUpdateInput,
 } from '@promptsheon/shared';
+
+/**
+ * True when `branch` of `repository` may move only by merging a reviewed merge request.
+ *
+ * A branch is protected when it is flagged so or is the repository's default branch (which can
+ * be repointed after creation, so the flag alone would miss it). Protection binds only while the
+ * repository asks for review (`minApprovers > 0`) or for signed releases: a direct commit is new
+ * and therefore both unreviewed and unsigned, so letting one land would make either setting
+ * advisory. Every route that moves or removes a branch head consults this one rule.
+ */
+export function branchMovesOnlyByMerge(
+  repository: Pick<Repository, 'defaultBranch' | 'minApprovers' | 'requireSignedReleases'>,
+  branch: Pick<Branch, 'name' | 'isProtected'>,
+): boolean {
+  const protectedBranch = branch.isProtected || branch.name === repository.defaultBranch;
+  return protectedBranch && (repository.minApprovers > 0 || repository.requireSignedReleases);
+}
 
 /** Persistence boundary required by repository use cases. */
 export interface RepositoryStore {

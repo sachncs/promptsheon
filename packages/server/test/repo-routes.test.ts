@@ -10,6 +10,7 @@ import { BranchRepo } from '../src/repos/branch.js';
 import { TagRepo } from '../src/repos/tag.js';
 import { RepoStore } from '../src/repos/repo-store.js';
 import { CommitRepo } from '../src/repos/commit.js';
+import { SigningKeyRepo } from '../src/repos/signing-key.js';
 import { registerRepoRoutes } from '../src/routes/repo.js';
 import { registerContentsRoutes } from '../src/routes/contents.js';
 import { registerCommitRoutes } from '../src/routes/commits.js';
@@ -86,6 +87,7 @@ describe('repository / branch / file / commit round-trip', () => {
         branchRepo,
         tagRepo,
         commitRepo,
+        signingKeyRepo: new SigningKeyRepo(db),
       });
       await registerContentsRoutes(instance, {
         repositoryService: new RepositoryService(repoRepo),
@@ -200,7 +202,8 @@ describe('repository / branch / file / commit round-trip', () => {
       await app.inject({
         method: 'POST',
         url: '/api/repos',
-        payload: { workspaceId: WS_ID, name: 'r' },
+        // No review required, so the default branch takes direct commits.
+        payload: { workspaceId: WS_ID, name: 'r', minApprovers: 0 },
       })
     ).json() as { id: string };
 
@@ -309,7 +312,7 @@ describe('repository / branch / file / commit round-trip', () => {
     }
 
     async function repoWithCommit(): Promise<{ id: string; oid: string }> {
-      const { id } = (await app.inject({ method: 'POST', url: '/api/repos', payload: { workspaceId: WS_ID, name: 'mine' } })).json() as { id: string };
+      const { id } = (await app.inject({ method: 'POST', url: '/api/repos', payload: { workspaceId: WS_ID, name: 'mine', minApprovers: 0 } })).json() as { id: string };
       const { oid } = (await app.inject({ method: 'POST', url: `/api/repos/${id}/commits`, payload: { ref: 'main', message: 'first' } })).json() as { oid: string };
       return { id, oid };
     }
@@ -349,6 +352,61 @@ describe('repository / branch / file / commit round-trip', () => {
       const child = await app.inject({ method: 'POST', url: `/api/repos/${id}/commits`, payload: { ref: 'main', message: 'second', parents: [oid] } });
       expect(child.statusCode).toBe(201);
       expect((child.json() as { parents: string[] }).parents).toEqual([oid]);
+    });
+  });
+
+  describe('protected branches move only through a merge', () => {
+    async function createRepo(settings: { minApprovers?: number; requireSignedReleases?: boolean }): Promise<string> {
+      const res = await app.inject({ method: 'POST', url: '/api/repos', payload: { workspaceId: WS_ID, name: `r-${Math.random()}`, ...settings } });
+      expect(res.statusCode).toBe(201);
+      return (res.json() as { id: string }).id;
+    }
+    const commitTo = (id: string, ref: string) =>
+      app.inject({ method: 'POST', url: `/api/repos/${id}/commits`, payload: { ref, message: 'direct' } });
+
+    it('refuses a direct commit to the default branch of a repository that requires approvals', async () => {
+      const id = await createRepo({ minApprovers: 1 });
+      const res = await commitTo(id, 'main');
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ error: { code: 'PROTECTED_BRANCH' } });
+      expect(branchRepo.findByName(id, 'main')?.headCommitOid).toBeNull();
+      expect(commitRepo.listForRef(id, 'main')).toEqual([]);
+    });
+
+    it('refuses a direct commit to the default branch of a repository that requires signed releases', async () => {
+      const id = await createRepo({ minApprovers: 0, requireSignedReleases: true });
+      expect((await commitTo(id, 'main')).statusCode).toBe(409);
+    });
+
+    it('refuses a direct commit to a protected branch that is not the default', async () => {
+      const id = await createRepo({ minApprovers: 1 });
+      branchRepo.create({ repositoryId: id, name: 'release', headCommitOid: null, isProtected: true });
+      expect((await commitTo(id, 'release')).statusCode).toBe(409);
+    });
+
+    it('accepts commits to an unprotected branch, the path work takes to a merge request', async () => {
+      const id = await createRepo({ minApprovers: 1 });
+      expect((await app.inject({ method: 'POST', url: `/api/repos/${id}/branches`, payload: { name: 'feat', fromBranch: 'main' } })).statusCode).toBe(201);
+      const res = await commitTo(id, 'feat');
+      expect(res.statusCode).toBe(201);
+      expect(branchRepo.findByName(id, 'feat')?.headCommitOid).toBe((res.json() as { oid: string }).oid);
+    });
+
+    it('refuses to delete a protected branch, which could then be recreated unprotected', async () => {
+      const id = await createRepo({ minApprovers: 1 });
+      branchRepo.create({ repositoryId: id, name: 'release', headCommitOid: null, isProtected: true });
+      const res = await app.inject({ method: 'DELETE', url: `/api/repos/${id}/branches/release` });
+      expect(res.statusCode).toBe(422);
+      expect(branchRepo.findByName(id, 'release')).not.toBeNull();
+    });
+
+    it('refuses to tag an unsigned commit in a repository that requires signed releases', async () => {
+      const id = await createRepo({ minApprovers: 0, requireSignedReleases: true });
+      const oid = commitRepo.create({ repositoryId: id, ref: 'feat', treeOid: 't', parents: [], authorId: 'system', message: 'unsigned' }).oid;
+      const res = await app.inject({ method: 'POST', url: `/api/repos/${id}/tags`, payload: { name: 'v1', commitOid: oid } });
+      expect(res.statusCode).toBe(422);
+      expect(res.json()).toMatchObject({ error: { code: 'UNSIGNED_COMMIT' } });
+      expect(tagRepo.list(id)).toEqual([]);
     });
   });
 });

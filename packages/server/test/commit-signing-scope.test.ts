@@ -62,7 +62,8 @@ describe('commit signing routes are scoped to the caller organization', () => {
     app = Fastify({ logger: false });
     app.addHook('preHandler', (request, _reply, done) => {
       if (callerOrg) {
-        request.userId = AUTHOR;
+        const asUser = request.headers['x-test-user'];
+        request.userId = typeof asUser === 'string' ? asUser : AUTHOR;
         request.orgContext = testOrgContext(callerOrg, 'approver', AUTHOR);
       }
       done();
@@ -82,7 +83,7 @@ describe('commit signing routes are scoped to the caller organization', () => {
   });
 
   const verifyCommit = (oid: string) => app.inject({ method: 'GET', url: `/api/commits/${oid}/verify` });
-  const signCommit = (oid: string) => app.inject({ method: 'POST', url: `/api/commits/${oid}/sign`, payload: { keyId: 'no-such-key', signature: 'c2ln' } });
+  const signCommit = (oid: string) => app.inject({ method: 'POST', url: `/api/commits/${oid}/sign`, payload: { keyId: 'no-such-key', signature: 'c2ln', signedAt: NOW } });
 
   it("verifies the caller's own signed commit", async () => {
     const response = await verifyCommit(signedCommit(ORG_A, 'own'));
@@ -110,6 +111,37 @@ describe('commit signing routes are scoped to the caller organization', () => {
     // Within the caller's own organization the commit resolves and the unknown key is what is reported.
     const own = await signCommit(unsignedCommit(ORG_A, 'own'));
     expect(own.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'signing key not found' } });
+  });
+
+  it('verifies a signature attached through the sign route, whoever signs it', async () => {
+    const oid = unsignedCommit(ORG_A, 'to sign');
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const key = keys.create({ organizationId: ORG_A, label: 'release key', publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(), createdBy: AUTHOR });
+    const signedAt = '2026-02-03T04:05:06.789Z';
+    // The operator signs what verify re-derives: the commit's own ref and author, and their timestamp.
+    const signature = sign(null, signedMessage({ commitOid: oid, ref: 'main', approverId: AUTHOR, timestamp: signedAt }), privateKey).toString('base64');
+    const signer = 'u-release-manager';
+    const signed = await app.inject({
+      method: 'POST',
+      url: `/api/commits/${oid}/sign`,
+      headers: { 'x-test-user': signer },
+      payload: { keyId: key.id, signature, signedAt },
+    });
+    expect(signed.statusCode).toBe(200);
+    expect(signed.json()).toMatchObject({ signedKeyId: key.id, signedAt });
+    const verified = await verifyCommit(oid);
+    expect(verified.json()).toMatchObject({ valid: true, reason: null, keyId: key.id, signedAt });
+  });
+
+  it('refuses a signature over a different timestamp than the one sent', async () => {
+    const oid = unsignedCommit(ORG_A, 'mismatch');
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const key = keys.create({ organizationId: ORG_A, label: 'k', publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(), createdBy: AUTHOR });
+    const signature = sign(null, signedMessage({ commitOid: oid, ref: 'main', approverId: AUTHOR, timestamp: NOW }), privateKey).toString('base64');
+    const res = await app.inject({ method: 'POST', url: `/api/commits/${oid}/sign`, payload: { keyId: key.id, signature, signedAt: '2026-01-01T00:00:01Z' } });
+    expect(res.statusCode).toBe(422);
+    expect((res.json() as { error: { code: string } }).error.code).toBe('BAD_SIGNATURE');
+    expect(commits.findByOid(oid)?.signature).toBeNull();
   });
 
   it('shows no commit to a caller without an organization', async () => {

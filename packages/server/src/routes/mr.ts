@@ -1,10 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { MergeRequest, MergeRequestApproval } from '@promptsheon/shared';
 import type { BranchRepo } from '../repos/branch.js';
 import type { CommitRepo } from '../repos/commit.js';
 import type { MergeRequestRepo } from '../repos/mr.js';
 import type { RepositoryService } from '../application/repository-service.js';
+import { countingApprovers } from '../application/release-service.js';
+import type { MemberRoleLookup } from '../middleware/effective-role.js';
+import type { SigningKeyRepo } from '../repos/signing-key.js';
+import { unsignedCommitError, verifyCommitSignature } from './signing.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
 import { organizationIdOf } from '../middleware/org-context.js';
@@ -29,8 +34,12 @@ const CommentSchema = z.object({
   path: z.string().optional(),
 });
 
+/**
+ * A merge lands the reviewed source commit. `mergeCommitOid` is optional and, when sent, must name
+ * that commit: it lets a caller assert what it believes it is merging.
+ */
 const MergeSchema = z.object({
-  mergeCommitOid: z.string().regex(/^[a-f0-9]{64}$/),
+  mergeCommitOid: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 
 const MergeRequestListQuerySchema = z.object({
@@ -46,6 +55,59 @@ export interface MRDeps {
   mrRepo: MergeRequestRepo;
   /** Resolves caller-supplied commit oids within the merge request's repository. */
   commitRepo: CommitRepo;
+  /** Each voter's current organization role; only approvers and admins count or block. */
+  voterRole: MemberRoleLookup;
+  /** Verifies the merged commit's signature when the repository requires signed releases. */
+  signingKeyRepo: Pick<SigningKeyRepo, 'findByIdInOrg'>;
+}
+
+/** Why a merge request's reviews do not allow it to merge, or null when they do. */
+interface ReviewRefusal {
+  code: 'CHANGES_REQUESTED' | 'INSUFFICIENT_APPROVALS';
+  message: string;
+}
+
+/**
+ * The review gate of a merge: whether `mr`'s votes let it merge under `minApprovers`.
+ *
+ * Votes are weighed with the release gate's rule ({@link countingApprovers}): a vote counts only
+ * while its voter holds the approver or admin role in `organizationId` now, so an editor's, a
+ * demoted member's or a removed member's vote neither approves nor blocks. The author's own vote
+ * never counts (the decision route refuses it; this keeps a vote seeded any other way out too).
+ * A `request_changes` from any counting voter blocks the merge until they change their vote,
+ * whatever the approval count. Votes bind to the request's `sourceCommitOid`, which never changes,
+ * and the merge lands exactly that commit, so an approval always covers what is merged.
+ */
+function reviewGate(
+  mr: Pick<MergeRequest, 'authorId'>,
+  votes: ReadonlyArray<Pick<MergeRequestApproval, 'userId' | 'decision'>>,
+  minApprovers: number,
+  organizationId: string,
+  voterRole: MemberRoleLookup,
+): ReviewRefusal | null {
+  const reviewers = votes.filter((vote) => vote.userId !== mr.authorId);
+  // countingApprovers keeps the voters whose vote carries weight; asking it about the
+  // request_changes voters as if they approved finds the objections that carry weight.
+  const objectors = countingApprovers(
+    reviewers.filter((vote) => vote.decision === 'request_changes').map((vote) => ({ userId: vote.userId, vote: 'approve' })),
+    organizationId,
+    voterRole,
+  );
+  if (objectors.length > 0) {
+    return { code: 'CHANGES_REQUESTED', message: `changes requested by ${objectors.length} approver(s); they must approve before this merges` };
+  }
+  const approvers = countingApprovers(
+    reviewers.map((vote) => ({ userId: vote.userId, vote: vote.decision })),
+    organizationId,
+    voterRole,
+  );
+  if (approvers.length < minApprovers) {
+    return {
+      code: 'INSUFFICIENT_APPROVALS',
+      message: `at least ${minApprovers} approvals from current approvers or admins required (${approvers.length} so far)`,
+    };
+  }
+  return null;
 }
 
 const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not found' } } as const;
@@ -192,31 +254,62 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
     const parsedParams = parseParams(reply, MergeRequestParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    const parsed = parseBody(reply, MergeSchema, request.body);
+    const parsed = parseBody(reply, MergeSchema, request.body ?? {});
     if (!parsed.ok) return;
     const mr = deps.mrRepo.findById(id);
-    if (!mr) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'merge request not found' } });
-    if (!repositoryForRequest(deps.repositoryService, request, mr.repositoryId)) {
+    const organizationId = organizationIdOf(request);
+    const repo = mr && organizationId ? deps.repositoryService.get(mr.repositoryId, organizationId) : null;
+    if (!mr || !organizationId || !repo) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'merge request not found' } });
     }
-    const approvals = deps.mrRepo.listApprovals(id).filter((a) => a.decision === 'approve');
-    const repo = deps.repositoryService.get(mr.repositoryId, organizationIdOf(request));
-    if (!repo) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
-    if (approvals.length < repo.minApprovers) {
+    if (mr.status !== 'open') {
+      return reply.code(422).send({ error: { code: 'INVALID_STATUS', message: `merge request is ${mr.status}, not open` } });
+    }
+    if (parsed.data.mergeCommitOid !== undefined && parsed.data.mergeCommitOid !== mr.sourceCommitOid) {
       return reply.code(422).send({
-        error: { code: 'INSUFFICIENT_APPROVALS', message: `at least ${repo.minApprovers} approvals required` },
+        error: {
+          code: 'COMMIT_NOT_REVIEWED',
+          message: `a merge lands the reviewed source commit ${mr.sourceCommitOid}; open a new merge request to merge a different commit`,
+        },
       });
     }
-    // Oids are global: without this a caller could point the target branch at a commit of another
-    // repository, possibly another organization's.
-    if (!deps.commitRepo.findInRepository(mr.repositoryId, parsed.data.mergeCommitOid)) {
-      return reply.code(404).send(COMMIT_NOT_FOUND);
+    const target = deps.branchRepo.findByName(mr.repositoryId, mr.targetBranch);
+    if (!target) {
+      return reply.code(422).send({
+        error: { code: 'TARGET_BRANCH_MISSING', message: `target branch '${mr.targetBranch}' does not exist` },
+      });
     }
-    // Signing check is enforced by callers via /api/commits/:oid/verify
-    // (Phase 1.16) before merge when require_signed_releases is set.
-    deps.branchRepo.setHead(mr.repositoryId, mr.targetBranch, parsed.data.mergeCommitOid);
-    const updated = deps.mrRepo.setStatus(id, 'merged', parsed.data.mergeCommitOid);
-    return reply.send(updated);
+    const refusal = reviewGate(mr, deps.mrRepo.listApprovals(id), repo.minApprovers, organizationId, deps.voterRole);
+    if (refusal) return reply.code(422).send({ error: refusal });
+    const source = deps.commitRepo.findInRepository(mr.repositoryId, mr.sourceCommitOid);
+    if (!source) return reply.code(404).send(COMMIT_NOT_FOUND);
+    // Moving the target onto a commit that does not descend from its head would drop the target's
+    // newer commits without anyone reviewing their removal.
+    if (target.headCommitOid !== null && !deps.commitRepo.isAncestor(mr.repositoryId, target.headCommitOid, source.oid)) {
+      return reply.code(409).send({
+        error: {
+          code: 'NOT_FAST_FORWARD',
+          message: `target branch '${mr.targetBranch}' has moved past the source commit; rebase the source onto it and open a new merge request`,
+        },
+      });
+    }
+    if (repo.requireSignedReleases) {
+      const { failure } = verifyCommitSignature(source, organizationId, deps.signingKeyRepo);
+      if (failure) return reply.code(422).send(unsignedCommitError(source.oid, failure));
+    }
+    const merged = deps.mrRepo.completeMerge({
+      id,
+      repositoryId: mr.repositoryId,
+      targetBranch: mr.targetBranch,
+      expectedTargetHead: target.headCommitOid,
+      commitOid: source.oid,
+    });
+    if (!merged) {
+      return reply.code(409).send({
+        error: { code: 'MERGE_CONFLICT', message: 'the merge request or its target branch changed while merging; reload and retry' },
+      });
+    }
+    return reply.send(merged);
   });
 
   app.post('/api/merge-requests/:id/close', async (request, reply) => {
@@ -228,7 +321,10 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
     if (!repositoryForRequest(deps.repositoryService, request, mr.repositoryId)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'merge request not found' } });
     }
-    const updated = deps.mrRepo.setStatus(id, 'closed', null);
+    const updated = deps.mrRepo.close(id, mr.repositoryId);
+    if (!updated) {
+      return reply.code(422).send({ error: { code: 'INVALID_STATUS', message: `merge request is ${mr.status}, not open` } });
+    }
     return reply.send(updated);
   });
 }

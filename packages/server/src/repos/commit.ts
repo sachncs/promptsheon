@@ -84,6 +84,29 @@ export class CommitRepo {
     return row ? toCommit(row) : null;
   }
 
+  /**
+   * True when `ancestorOid` is `descendantOid` itself or is reachable from it through parent links
+   * of `repositoryId`'s commits. A merge uses this to refuse a move that is not a fast-forward,
+   * which would silently drop the target branch's newer commits. `UNION` (not `UNION ALL`) keeps
+   * the walk finite even over a malformed parent cycle.
+   */
+  isAncestor(repositoryId: string, ancestorOid: string, descendantOid: string): boolean {
+    const row = this.db
+      .prepare(
+        `WITH RECURSIVE lineage(oid) AS (
+           SELECT oid FROM repo_commits WHERE repository_id = ? AND oid = ?
+           UNION
+           SELECT parent.value
+             FROM lineage
+             JOIN repo_commits c ON c.repository_id = ? AND c.oid = lineage.oid
+             JOIN json_each(c.parents) parent
+         )
+         SELECT 1 AS present FROM lineage WHERE oid = ? LIMIT 1`,
+      )
+      .get(repositoryId, descendantOid, repositoryId, ancestorOid) as { present: number } | undefined;
+    return row !== undefined;
+  }
+
   create(input: RepoCommitInput): RepoCommit {
     const timestamp = new Date().toISOString();
     const oid = deriveCommitOid({

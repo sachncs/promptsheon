@@ -223,11 +223,16 @@ export class PromptsheonClient {
     });
   }
 
-  signCommit(oid: string, keyId: string, signature: string): Promise<unknown> {
+  /**
+   * Attach a detached ed25519 signature to a commit. `signature` must sign
+   * sha256(oid | commit.ref | commit.authorId | signedAt) joined by U+001F, with the
+   * same `signedAt` passed here, so the server can re-derive and verify it later.
+   */
+  signCommit(oid: string, keyId: string, signature: string, signedAt: string): Promise<unknown> {
     return this.call({
       method: 'POST',
       path: `/commits/${oid}/sign`,
-      body: { keyId, signature },
+      body: { keyId, signature, signedAt },
     });
   }
 

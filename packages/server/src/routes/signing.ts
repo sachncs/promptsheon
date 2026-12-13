@@ -4,7 +4,7 @@ import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto
 import type { CommitRepo } from '../repos/commit.js';
 import { SigningKeyRepo, fingerprintSpki } from '../repos/signing-key.js';
 import type { RepositoryService } from '../application/repository-service.js';
-import { commitInputPayload, type RepoCommit } from '@promptsheon/shared';
+import { commitInputPayload, type RepoCommit, type SigningKey } from '@promptsheon/shared';
 import { parseBody, parseParams } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
 import { organizationIdOf } from '../middleware/org-context.js';
@@ -18,6 +18,8 @@ const UploadKeySchema = z.object({
 const SignCommitSchema = z.object({
   keyId: z.string(),
   signature: z.string().min(1),
+  /** The timestamp the signer put in the signed message; stored as is so verify re-derives it. */
+  signedAt: z.string().datetime({ offset: true }),
 });
 
 const SignHelperSchema = z.object({
@@ -65,11 +67,15 @@ export function signPayload(input: {
 }
 
 /**
- * Strict payload used by /api/commits/:oid/verify. Operators'
+ * Strict payload used by /api/commits/:oid/sign and /verify. Operators'
  * signing tooling must reproduce exactly:
  *
  *   msg = sha256(commitOid + '\x1f' + ref + '\x1f' + approverId + '\x1f' + timestamp)
  *   sig = ed25519_sign(operator_private_key, msg)
+ *
+ * where `ref` and `approverId` are the commit's own `ref` and `authorId` and `timestamp` is the
+ * `signedAt` sent with the signature. Every field is one the server can re-derive from the stored
+ * commit, which is what lets a signature verify after it is attached.
  */
 export function signedMessage(input: {
   commitOid: string;
@@ -87,6 +93,62 @@ function loadPublicKey(pem: string): KeyObject {
 }
 
 const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not found' } } as const;
+
+/** Why a commit's signature does not verify, or null when it does. */
+export type CommitSignatureFailure = 'unsigned' | 'key_deactivated' | 'bad_signature';
+
+/** Outcome of {@link verifyCommitSignature}: the signing key when one was found, and the failure if any. */
+export interface CommitSignatureCheck {
+  failure: CommitSignatureFailure | null;
+  key: SigningKey | null;
+}
+
+/**
+ * Verify the signature attached to `commit` against `organizationId`'s active signing keys.
+ *
+ * Only that organization's keys are consulted, so a commit signed with another organization's key
+ * reads as signed by no active key. The signed message is re-derived from the stored commit (see
+ * {@link signedMessage}). This is the single verifier behind the verify endpoint and every gate that
+ * requires a signed commit, so they cannot disagree.
+ */
+export function verifyCommitSignature(
+  commit: RepoCommit,
+  organizationId: string,
+  keys: Pick<SigningKeyRepo, 'findByIdInOrg'>,
+): CommitSignatureCheck {
+  if (!commit.signature || !commit.signedKeyId || !commit.signedAt) return { failure: 'unsigned', key: null };
+  const key = keys.findByIdInOrg(commit.signedKeyId, organizationId);
+  if (!key || key.deactivatedAt) return { failure: 'key_deactivated', key: null };
+  const msg = signedMessage({
+    commitOid: commit.oid,
+    ref: commit.ref,
+    approverId: commit.authorId,
+    timestamp: commit.signedAt,
+  });
+  return { failure: signatureVerifies(key.publicKeyPem, msg, commit.signature) ? null : 'bad_signature', key };
+}
+
+/**
+ * The `{ error }` body refusing to promote (merge or tag) commit `oid` in a repository that requires
+ * signed releases, saying why its signature does not verify and what to do about it.
+ */
+export function unsignedCommitError(oid: string, failure: CommitSignatureFailure) {
+  return {
+    error: {
+      code: 'UNSIGNED_COMMIT',
+      message: `this repository requires signed releases: commit ${oid} does not carry a valid signature (${failure}); sign it with an active organization key first`,
+    },
+  } as const;
+}
+
+/** True when `signatureBase64` is a valid ed25519 signature of `msg`; false for any malformed input. */
+function signatureVerifies(publicKeyPem: string, msg: Buffer, signatureBase64: string): boolean {
+  try {
+    return verify(null, msg, loadPublicKey(publicKeyPem), Buffer.from(signatureBase64, 'base64'));
+  } catch {
+    return false;
+  }
+}
 
 /** A commit resolved inside the caller's organization. */
 interface ScopedCommit {
@@ -214,25 +276,24 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     if (!key || key.deactivatedAt) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'signing key not found' } });
     }
-    const userId = request.userId ?? 'system';
-    const timestamp = new Date().toISOString();
+    // The message is built exactly as verify rebuilds it: from the commit's own ref and author and
+    // the signer's timestamp. A caller id or a server clock here would make a stored signature
+    // unverifiable, because neither is recorded on the commit.
     const msg = signedMessage({
       commitOid: oid,
       ref: commit.ref,
-      approverId: userId,
-      timestamp,
+      approverId: commit.authorId,
+      timestamp: parsed.data.signedAt,
     });
-    let valid = false;
-    try {
-      const publicKey = loadPublicKey(key.publicKeyPem);
-      valid = verify(null, msg, publicKey, Buffer.from(parsed.data.signature, 'base64'));
-    } catch {
-      valid = false;
+    if (!signatureVerifies(key.publicKeyPem, msg, parsed.data.signature)) {
+      return reply.code(422).send({
+        error: {
+          code: 'BAD_SIGNATURE',
+          message: "signature failed verification: sign sha256(oid|ref|authorId|signedAt) with the commit's ref and authorId and the signedAt you send",
+        },
+      });
     }
-    if (!valid) {
-      return reply.code(422).send({ error: { code: 'BAD_SIGNATURE', message: 'signature failed verification' } });
-    }
-    const updated = deps.commitRepo.attachSignature(oid, parsed.data.signature, parsed.data.keyId, timestamp);
+    const updated = deps.commitRepo.attachSignature(oid, parsed.data.signature, parsed.data.keyId, parsed.data.signedAt);
     return reply.send(updated);
   });
   registerRouteDoc({
@@ -250,30 +311,11 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     const scoped = commitInCallerOrg(deps, request, reply, oid);
     if (!scoped) return;
     const { commit, organizationId } = scoped;
-    if (!commit.signature || !commit.signedKeyId || !commit.signedAt) {
-      return reply.send({ valid: false, reason: 'unsigned' });
-    }
-    // Only the caller's own keys are consulted, so a commit signed with
-    // another organization's key reads as signed by no active key.
-    const key = deps.signingKeyRepo.findByIdInOrg(commit.signedKeyId, organizationId);
-    if (!key || key.deactivatedAt) {
-      return reply.send({ valid: false, reason: 'key_deactivated' });
-    }
-    const msg = signedMessage({
-      commitOid: oid,
-      ref: commit.ref,
-      approverId: commit.authorId,
-      timestamp: commit.signedAt,
-    });
-    let valid = false;
-    try {
-      valid = verify(null, msg, loadPublicKey(key.publicKeyPem), Buffer.from(commit.signature, 'base64'));
-    } catch {
-      valid = false;
-    }
+    const { failure, key } = verifyCommitSignature(commit, organizationId, deps.signingKeyRepo);
+    if (!key) return reply.send({ valid: false, reason: failure });
     return reply.send({
-      valid,
-      reason: valid ? null : 'bad_signature',
+      valid: failure === null,
+      reason: failure,
       signer: key.label,
       keyId: key.id,
       fingerprint: key.fingerprint,

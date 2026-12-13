@@ -279,6 +279,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Commit signing could never succeed: the sign route built the signed message
+  from the caller and the server's clock, verification from the commit's
+  author and stored time. Both now use the commit's ref and author and the
+  signer's `signedAt`, which `signCommit` in the SDK now takes.
 - `POST /api/releases` accepted any `capabilityVersionId`, including another
   organization's, and a foreign or missing one silently skipped the release's
   automatic red-team run. The id must now be the named capability's version
@@ -680,6 +684,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Merge-request review was advisory. A merged or closed request could be
+  merged again; the merge could land any commit rather than the reviewed one;
+  `reject` votes did not block; anyone's vote counted; a missing target branch
+  was marked merged; and contributors could commit straight to the default
+  branch, so `minApprovers` and `requireSignedReleases` protected nothing.
+  A merge now lands exactly the reviewed source commit, fast-forward only,
+  once; it needs the required approvals from current approvers or admins other
+  than the author, and a change request from one of them blocks it. While a
+  repository requires approvals or signed releases, its default and protected
+  branches move only through a merge, and a merged or tagged commit must carry
+  a valid signature when signed releases are required.
 - Sealed (held-out) datasets leaked to editors: an eval run on a sealed
   dataset sent every held-out input to a caller-supplied URL and returned a
   per-case pass bit that revealed the expected answers. Eval runs against a

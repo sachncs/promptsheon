@@ -43,6 +43,14 @@ interface CommentRow {
   created_at: string;
 }
 
+/** Thrown inside a merge transaction to roll back the branch move when the request is no longer open. */
+class MergeConflictError extends Error {
+  constructor() {
+    super('merge request is no longer open');
+    this.name = 'MergeConflictError';
+  }
+}
+
 /** SQLite repository for the `merge_requests` table, using prepared statements. */
 export class MergeRequestRepo {
   constructor(private db: Database.Database) {}
@@ -107,16 +115,59 @@ export class MergeRequestRepo {
     return this.findById(id)!;
   }
 
-  setStatus(id: string, status: MergeRequest['status'], mergedCommitOid: string | null): MergeRequest | null {
-    const now = new Date().toISOString();
-    this.db
+  /**
+   * Close an open merge request. Returns null, changing nothing, when the request is not open: a
+   * merged request must keep its merge record, so it can never be closed afterwards.
+   */
+  close(id: string, repositoryId: string): MergeRequest | null {
+    const res = this.db
       .prepare(
-        `UPDATE merge_requests SET status = ?, merge_commit_oid = ?,
-           updated_at = ?, merged_at = CASE WHEN ? = 'merged' THEN ? ELSE merged_at END
-         WHERE id = ?`,
+        `UPDATE merge_requests SET status = 'closed', updated_at = ? WHERE id = ? AND repository_id = ? AND status = 'open'`,
       )
-      .run(status, mergedCommitOid, now, status, now, id);
-    return this.findById(id);
+      .run(new Date().toISOString(), id, repositoryId);
+    return res.changes > 0 ? this.findById(id) : null;
+  }
+
+  /**
+   * Mark an open merge request merged and move its target branch to `commitOid`, atomically.
+   *
+   * Both writes are compare-and-set: the request must still be open and the target branch head
+   * must still be `expectedTargetHead`, the value the caller checked its gates against. If either
+   * changed in between (a concurrent merge, a replay, another merge moving the branch) nothing is
+   * written and null is returned, so a request is merged at most once and never over a head the
+   * caller did not inspect.
+   */
+  completeMerge(input: {
+    id: string;
+    repositoryId: string;
+    targetBranch: string;
+    expectedTargetHead: string | null;
+    commitOid: string;
+  }): MergeRequest | null {
+    const merged = this.db.transaction((): boolean => {
+      const now = new Date().toISOString();
+      const moved = this.db
+        .prepare(
+          `UPDATE branches SET head_commit_oid = ?, updated_at = ?
+            WHERE repository_id = ? AND name = ? AND head_commit_oid IS ?`,
+        )
+        .run(input.commitOid, now, input.repositoryId, input.targetBranch, input.expectedTargetHead);
+      if (moved.changes === 0) return false;
+      const marked = this.db
+        .prepare(
+          `UPDATE merge_requests SET status = 'merged', merge_commit_oid = ?, updated_at = ?, merged_at = ?
+            WHERE id = ? AND repository_id = ? AND status = 'open'`,
+        )
+        .run(input.commitOid, now, now, input.id, input.repositoryId);
+      if (marked.changes === 0) throw new MergeConflictError();
+      return true;
+    });
+    try {
+      return merged() ? this.findById(input.id) : null;
+    } catch (err) {
+      if (err instanceof MergeConflictError) return null;
+      throw err;
+    }
   }
 
   decide(mrId: string, input: MergeRequestDecisionInput, comment: MergeRequestComment | null): MergeRequestApproval {

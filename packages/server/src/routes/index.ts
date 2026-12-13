@@ -207,10 +207,10 @@ export interface AppDeps {
   orgRepo: import('../repos/org.js').OrgRepo;
   llmRouter: LlmRouter;
   gateway: import('../llm/gateway.js').Gateway;
-  repoDeps: Omit<RepoDeps, 'commitRepo'>;
+  repoDeps: Omit<RepoDeps, 'commitRepo' | 'signingKeyRepo'>;
   contentsDeps: Omit<ContentsDeps, 'repositoryService'>;
   commitDeps: Omit<CommitDeps, 'repositoryService'>;
-  mrDeps: Omit<MRDeps, 'repositoryService' | 'commitRepo'>;
+  mrDeps: Omit<MRDeps, 'repositoryService' | 'commitRepo' | 'signingKeyRepo' | 'voterRole'>;
   signingDeps: SigningDeps;
   knowledgeDeps: KnowledgeDeps;
   /** Drafting, answering, reviewing, confirming and planning intents. */
@@ -408,6 +408,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerRepoRoutes(app, {
     ...deps.repoDeps,
     commitRepo: deps.commitDeps.commitRepo,
+    signingKeyRepo: deps.signingDeps.signingKeyRepo,
   });
   registerContentsRoutes(app, {
     ...deps.contentsDeps,
@@ -421,6 +422,8 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     ...deps.mrDeps,
     repositoryService: deps.repoDeps.repositoryService,
     commitRepo: deps.commitDeps.commitRepo,
+    signingKeyRepo: deps.signingDeps.signingKeyRepo,
+    voterRole,
   });
   registerSigningRoutes(app, deps.signingDeps);
   registerKnowledgeRoutes(app, deps.knowledgeDeps);

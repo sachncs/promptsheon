@@ -18,8 +18,10 @@ export default function SigningDoc() {
       <ol>
         <li>Operator generates an ed25519 keypair locally.</li>
         <li><code>POST /api/orgs/:id/signing-keys</code> with the PEM public key. Fingerprint is computed as sha256(SPKI DER).</li>
-        <li>After a merge, the operator signs <code>sha256(oid | ref | approver | timestamp)</code> with their private key.</li>
-        <li><code>POST /api/commits/:oid/sign</code> with the signature.</li>
+        <li>Before the merge, the operator signs <code>sha256(oid | ref | authorId | signedAt)</code> with their private key,
+          using the commit&apos;s own <code>ref</code> and <code>authorId</code> and a <code>signedAt</code> timestamp of their choosing.</li>
+        <li><code>POST /api/commits/:oid/sign</code> with <code>keyId</code>, <code>signature</code> and the same <code>signedAt</code>.</li>
+        <li>A repository that requires signed releases merges, and tags, only commits whose signature verifies.</li>
         <li><code>GET /api/commits/:oid/verify</code> re-derives and checks.</li>
       </ol>
 

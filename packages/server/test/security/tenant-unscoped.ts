@@ -471,12 +471,6 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     reason: 'mrRepo.findById callers routes/mr.ts:93,145,176,197,226 each check repositoryService.get(mr.repositoryId, org) and return 404 on a miss',
   },
   {
-    at: 'src/repos/mr.ts:114',
-    sql: 'UPDATE merge_requests SET status = ?, merge_commit_oid = ?, updated_at = ?, merged_at = CASE WHEN ? = \'merged\' THEN ? ELSE merged_at END WHERE id = ?',
-    basis: 'caller-scoped',
-    reason: 'setStatus is called at routes/mr.ts:205 (merge) and :218 (close), each after the repositoryForRequest org check',
-  },
-  {
     at: 'src/repos/mutation-proposal.ts:87',
     sql: 'SELECT * FROM mutation_proposals WHERE ${clauses.join(\' AND \')} ORDER BY created_at DESC',
     basis: 'caller-scoped',
