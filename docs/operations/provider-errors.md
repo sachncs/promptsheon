@@ -75,10 +75,30 @@ except an Azure OpenAI endpoint, which gets it in the `api-key` header that
 Azure documents for keys; an Anthropic-protocol custom endpoint gets it as
 `x-api-key`. Microsoft Entra ID bearer tokens are not supported: they expire
 within hours and the provider settings hold a static key. An agent model on
-an Azure endpoint uses Chat Completions. Agent models resolve their base URL
-from `llm.baseUrl`, then `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` for those
-providers, so an Azure base set only in `OPENAI_BASE_URL` is still
-recognised.
+an Azure endpoint uses Chat Completions, as does an agent model on any other
+OpenAI endpoint: it is what the gateway calls every OpenAI endpoint with, and
+what OpenAI-compatible gateways serve where many do not serve the Responses
+API.
+
+Each provider has its own base URL, and a provider's key is only ever sent
+to its own. Gateway calls, connection tests and agent models resolve it the
+same way: a base given on the request (the playground, onboarding's
+connection test), then the provider's configured base, then its environment
+variable, then its vendor API:
+
+| Provider | Configured base | Environment variable | Vendor API |
+|---|---|---|---|
+| `anthropic` | `llm.baseUrls.anthropic` | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` |
+| `openai` | `llm.baseUrls.openai` | `OPENAI_BASE_URL` | `https://api.openai.com` |
+| `custom` | the `llm.customBaseUrl` setting | `LLM_BASE_URL` | none |
+
+So an Azure base set only in `OPENAI_BASE_URL` is still recognised, a custom
+gateway never receives the Anthropic or OpenAI key (whether the default
+provider was switched back or one agent node overrides it), and setting both
+`ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` sends each provider to its own.
+Older releases kept the custom base in the `llm.baseUrl` setting; it is moved
+to `llm.customBaseUrl` when the server next reads its settings, and a write to
+`llm.baseUrl` is refused with 422 `SETTING_RENAMED`.
 
 The custom provider needs its own key (`llm.credentials.customApiKey`). With
 none, gateway calls and agent models both refuse the call rather than let a

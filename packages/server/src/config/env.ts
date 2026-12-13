@@ -164,7 +164,9 @@ export function loadConfig(): AppConfig {
       timeoutMs: envInt('PROMPTSHEON_LLM_TIMEOUT_MS', 120000),
       allowUnpricedModels: envBool('PROMPTSHEON_ALLOW_UNPRICED_MODELS', false),
       judgeVotes: envInt('PROMPTSHEON_JUDGE_VOTES', 3),
-      baseUrl: process.env['LLM_BASE_URL'] || process.env['ANTHROPIC_BASE_URL'] || process.env['OPENAI_BASE_URL'] || undefined,
+      // ANTHROPIC_BASE_URL, OPENAI_BASE_URL and LLM_BASE_URL (custom) are each
+      // read per call for their own provider only (providerBaseUrl); folding
+      // them into one base sent every provider's key to whichever was set.
     },
     ...costReconciliationFromEnv(),
     costCaps: {

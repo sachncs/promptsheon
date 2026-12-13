@@ -261,8 +261,9 @@ sudo systemctl start promptsheon
    customer's security team which provider endpoints are
    permitted. The hardened on-prem play is to point promptsheon
    at a self-hosted inference endpoint (vLLM, TGI) that lives
-   inside the perimeter — the gateway supports any
-   OpenAI-compatible URL via `LLM_BASE_URL`.
+   inside the perimeter — the `custom` provider calls any
+   OpenAI-compatible URL set in `LLM_BASE_URL` (or the
+   `llm.customBaseUrl` setting).
 4. **Incoming webhooks are the only unauthenticated ingress.** A
    delivery to `POST /api/webhooks/incoming/:id` must carry an HMAC
    signature made with that webhook's own secret, which an

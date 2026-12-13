@@ -107,9 +107,9 @@ test.describe('tier 22: OpenAI-compatible gateway and provider settings', () => 
     await seedSession(page, admin);
     await page.goto('/app/settings');
 
-    await page.getByLabel('LLM base URL', { exact: true }).fill('not a url');
-    const saved = page.waitForResponse((response) => response.url().endsWith('/api/settings/llm.baseUrl') && response.request().method() === 'PUT');
-    await page.getByRole('button', { name: 'Save LLM base URL' }).click();
+    await page.getByLabel('Custom provider base URL', { exact: true }).fill('not a url');
+    const saved = page.waitForResponse((response) => response.url().endsWith('/api/settings/llm.customBaseUrl') && response.request().method() === 'PUT');
+    await page.getByRole('button', { name: 'Save Custom provider base URL' }).click();
     expect((await saved).status()).toBe(422);
     await expect(page.getByText(/validation failed/i)).toBeVisible();
   });

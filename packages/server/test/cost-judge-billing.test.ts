@@ -38,7 +38,7 @@ afterEach(() => { for (const db of openDbs.splice(0)) db.close(); });
 const liveConfig = () => buildTestConfig({
   defaultProvider: 'anthropic',
   defaultModel: CLAUDE_MODEL_ID,
-  baseUrl: replay.url,
+  baseUrls: { anthropic: replay.url },
   credentials: { anthropicApiKey: 'replayed' },
 });
 

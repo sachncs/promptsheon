@@ -50,7 +50,7 @@ async function collect(source: AsyncIterable<LlmStreamChunk>): Promise<LlmStream
 
 /** A router whose `custom` provider is the local endpoint, as an operator would configure it. */
 function customRouter(options: ConstructorParameters<typeof LlmRouter>[3] = {}): LlmRouter {
-  return new LlmRouter({ customApiKey: PROVIDER_KEY }, `${wire.url}/v1`, undefined, { retry: NO_RETRY, ...options });
+  return new LlmRouter({ customApiKey: PROVIDER_KEY }, { custom: `${wire.url}/v1` }, undefined, { retry: NO_RETRY, ...options });
 }
 
 const ask = (overrides: Partial<LlmCompleteRequest> = {}): LlmCompleteRequest => ({
@@ -73,7 +73,7 @@ async function savedProviderConfig(input: { provider: 'openai' | 'custom'; baseU
   const resolver = new SettingsResolver({}, {}, new SystemConfigRepo(db));
   const settings = new LlmSettingsService(resolver, new VaultRepo(db, new LocalKms(db)), users, memberships);
   const config = buildTestConfig({ credentials: {}, maxRetries: 0 });
-  delete config.llm.baseUrl;
+  delete config.llm.baseUrls;
   await settings.hydrateConfig(config);
   await settings.save({ provider: input.provider, model: MODEL, apiKey: PROVIDER_KEY, ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}) });
   return { config, settings: resolver, llm: settings, close: () => db.close() };

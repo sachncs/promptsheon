@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The custom provider's base URL setting is now `llm.customBaseUrl`. A value
+  stored under `llm.baseUrl` is moved on the next settings read, and `PUT
+  /api/settings/llm.baseUrl` answers 422 `SETTING_RENAMED`.
+  `AppConfig.llm.baseUrl` is replaced by `llm.baseUrls { anthropic?, openai?,
+  custom? }`, and `LlmRouter`'s second constructor argument takes that object.
+  A custom provider that relied on `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL`
+  as its base must now set `LLM_BASE_URL` or `llm.customBaseUrl`.
+- OpenAI agent models use Chat Completions on every endpoint, the protocol
+  the gateway uses, instead of the Responses API on non-Azure bases.
 - The `vault.key_rotate` audit entry records `scope: "platform"`, the
   operator's organization and how many organizations' secrets moved, and the
   rotate response adds `organizations`. The console's Vault page tells
@@ -236,6 +245,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Agent nodes on the `anthropic` or `openai` provider no longer send that
+  vendor's key to a custom provider's base URL. A custom base saved once was
+  used by every provider, through a per-node `model.provider` override or
+  after switching the default provider back. Agent models and the gateway now
+  pick each provider's base the same way: request override, that provider's
+  configured base, its own environment variable, then the vendor API.
+- With both `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` set, OpenAI agent models
+  used the Anthropic base; each provider now uses its own variable.
+- A gateway or playground request naming its own `baseUrl` without an
+  `apiKey` no longer sends the server's stored or environment key to that
+  URL; it is refused before any network call.
 - `GET /api/search` reads only the caller's organization's rows and answers
   401 `NO_ORG_CONTEXT` without an organization. Migration 125 rebuilds
   `search_index` with an `organization_id` column; rows written before it

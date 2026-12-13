@@ -281,7 +281,7 @@ describe('bootstrap routes', () => {
     expect(response.statusCode).toBe(422);
     expect(response.json()).toMatchObject({ error: { code: 'OUTBOUND_URL_BLOCKED' } });
     expect(probe).not.toHaveBeenCalled();
-    expect(await settingsResolver.get('llm.baseUrl')).toBeUndefined();
+    expect(await settingsResolver.get('llm.customBaseUrl')).toBeUndefined();
     await app.close();
     db.close();
   });

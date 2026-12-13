@@ -5,7 +5,7 @@ import type { CacheConfig } from '@strands-agents/sdk';
 import { OpenAIModel } from '@strands-agents/sdk/models/openai';
 import type { AppConfig } from '@promptsheon/shared';
 import { DEFAULT_MAX_TOKENS } from '../llm/router.js';
-import { endpointKind, isAzureOpenAiEndpoint, sdkEndpoint } from '../llm/provider-endpoint.js';
+import { endpointKind, isAzureOpenAiEndpoint, providerBaseUrl, sdkEndpoint } from '../llm/provider-endpoint.js';
 
 /** Per-node override of the configured default provider and model. */
 export interface ModelPolicyOverride {
@@ -133,12 +133,17 @@ function customModel(modelId: string, maxTokens: number, apiKey: string, baseUrl
  * Provider SDKs are imported statically so a missing dependency fails at
  * boot rather than silently routing traffic to a different provider. An
  * unknown provider throws {@link UnsupportedProviderError} instead of
- * falling back to Bedrock. The base URL is `llm.baseUrl`, or for OpenAI and
- * Anthropic the SDK's own environment variable (`OPENAI_BASE_URL`,
- * `ANTHROPIC_BASE_URL`), resolved here so it is classified and normalised the
- * way the router does: a base URL's query is sent on every request, an Azure
- * OpenAI base gets its key in the `api-key` header, and an Anthropic base
- * ending in `/v1` is not given a second one.
+ * falling back to Bedrock. The base URL is the provider's own, resolved by
+ * {@link providerBaseUrl} exactly as the router resolves it: the provider's
+ * entry in `llm.baseUrls`, then its environment variable, then its vendor
+ * API. Another provider's base is never used, so a custom gateway configured
+ * once never receives the Anthropic or OpenAI key of a node that overrides
+ * the provider. The base is classified and normalised the way the router
+ * does: a base URL's query is sent on every request, an Azure OpenAI base
+ * gets its key in the `api-key` header, and an Anthropic base ending in
+ * `/v1` is not given a second one. OpenAI models use Chat Completions, the
+ * protocol the router calls every OpenAI endpoint with, which Azure and
+ * OpenAI-compatible gateways serve where many do not serve the Responses API.
  *
  * @throws Error when the custom provider has no base URL or no custom key:
  *   like the router, the agent path never calls a custom endpoint without
@@ -151,32 +156,33 @@ export function createModel(config: AppConfig, override?: ModelPolicyOverride): 
   // between versions, which would make per-call cost unbounded.
   const maxTokens = override?.maxTokens ?? DEFAULT_MAX_TOKENS;
   const credentials = config.llm.credentials;
+  const configuredBases = { configured: config.llm.baseUrls };
 
   switch (provider) {
     case 'openai': {
-      const baseUrl = config.llm.baseUrl ?? process.env['OPENAI_BASE_URL'];
-      if (baseUrl && isAzureOpenAiEndpoint(baseUrl)) {
+      const baseUrl = providerBaseUrl('openai', configuredBases);
+      if (isAzureOpenAiEndpoint(baseUrl)) {
         return azureOpenAiModel(modelId, maxTokens, credentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'], baseUrl);
       }
       return new OpenAIModel({
+        api: 'chat',
         modelId,
         maxTokens,
         ...(credentials?.openaiApiKey ? { apiKey: credentials.openaiApiKey } : {}),
-        ...(baseUrl ? { clientConfig: sdkEndpoint(baseUrl, 'openai') } : {}),
+        clientConfig: sdkEndpoint(baseUrl, 'openai'),
       });
     }
     case 'anthropic': {
-      const baseUrl = config.llm.baseUrl ?? process.env['ANTHROPIC_BASE_URL'];
       return new CancellableAnthropicModel({
         modelId,
         maxTokens,
         ...(credentials?.anthropicApiKey ? { apiKey: credentials.anthropicApiKey } : {}),
-        ...(baseUrl ? { clientConfig: sdkEndpoint(baseUrl, 'anthropic') } : {}),
+        clientConfig: sdkEndpoint(providerBaseUrl('anthropic', configuredBases), 'anthropic'),
       });
     }
     case 'custom': {
-      const baseUrl = config.llm.baseUrl;
-      if (!baseUrl) throw new Error("provider 'custom' requires llm.baseUrl");
+      const baseUrl = providerBaseUrl('custom', configuredBases);
+      if (!baseUrl) throw new Error("provider 'custom' requires llm.baseUrls.custom or LLM_BASE_URL");
       const apiKey = credentials?.customApiKey;
       if (!apiKey) throw new Error("provider 'custom' requires llm.credentials.customApiKey");
       return customModel(modelId, maxTokens, apiKey, baseUrl);

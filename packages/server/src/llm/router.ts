@@ -4,7 +4,7 @@ import {
   ConverseCommand,
   type ConverseCommandOutput,
 } from '@aws-sdk/client-bedrock-runtime';
-import { LlmProviderSchema, type LlmCredentials } from '@promptsheon/shared';
+import { LlmProviderSchema, type LlmBaseUrls, type LlmCredentials } from '@promptsheon/shared';
 import { computeCostUsd, isPriced, unpricedModelMessage } from './pricing.js';
 import {
   estimateTokens,
@@ -27,7 +27,7 @@ import {
 import type { Dispatcher } from 'undici';
 import { pinnedDispatcher, validateOutboundUrl, type OutboundUrlPolicy } from '../security/outbound-url.js';
 import { parseAnthropicStream, parseOpenAiStream } from './streams.js';
-import { endpointProtocol, openAiKeyHeader, providerResourceUrl, type ProviderResource } from './provider-endpoint.js';
+import { endpointProtocol, openAiKeyHeader, providerBaseUrl, providerResourceUrl, VENDOR_API_BASES, type ProviderResource } from './provider-endpoint.js';
 
 export type { ChatTurn, LlmStopReason, LlmStreamChunk } from './completion-types.js';
 
@@ -43,8 +43,8 @@ export const LlmProbeRequestSchema = z.object({
       secretAccessKey: z.string().min(1),
     })
     .optional(),
-  // For the 'custom' provider, baseUrl overrides the hardcoded
-  // OpenAI / Anthropic endpoints. Required when provider === 'custom'.
+  // The endpoint to test, in place of the provider's configured one (see
+  // providerBaseUrl). Required when provider === 'custom'.
   baseUrl: z.string().url().optional(),
 }).superRefine((value, context) => {
   if (value.provider !== 'bedrock' && !value.apiKey) {
@@ -147,12 +147,12 @@ export interface LlmRouterOptions {
    */
   outboundPolicy?: OutboundUrlPolicy;
   /**
-   * Reads the configured credentials and base URL at call time instead of
+   * Reads the configured credentials and base URLs at call time instead of
    * once at construction, so settings saved while the server runs (such as
    * the key entered during onboarding) take effect without a restart. Takes
-   * precedence over the constructor's `credentials` and `baseUrl`.
+   * precedence over the constructor's `credentials` and `baseUrls`.
    */
-  configured?: () => { credentials?: LlmCredentials | undefined; baseUrl?: string | undefined };
+  configured?: () => { credentials?: LlmCredentials | undefined; baseUrls?: LlmBaseUrls | undefined };
 }
 
 interface ProviderCompletion {
@@ -292,6 +292,7 @@ function bedrockError(cause: unknown, signal?: AbortSignal): ProviderError {
 /**
  * Dispatches completions, streams and probes to the configured provider. Provider failures are
  * raised as typed `ProviderError`s, and transient ones are retried within the configured limits.
+ * Each call goes to its provider's own base URL ({@link providerBaseUrl}), as agent models do.
  */
 export class LlmRouter {
   private readonly timeoutMs: number;
@@ -303,7 +304,7 @@ export class LlmRouter {
 
   constructor(
     private readonly credentials?: LlmCredentials,
-    private readonly baseUrl?: string,
+    private readonly baseUrls?: LlmBaseUrls,
     private readonly bedrockClient?: Pick<BedrockRuntimeClient, 'send'>,
     options: LlmRouterOptions = {},
   ) {
@@ -320,9 +321,14 @@ export class LlmRouter {
     return this.configured ? this.configured().credentials : this.credentials;
   }
 
-  /** Configured base URL, read live when the router was given a `configured` source. */
-  private get liveBaseUrl(): string | undefined {
-    return this.configured ? this.configured().baseUrl : this.baseUrl;
+  /** Configured base URLs, read live when the router was given a `configured` source. */
+  private get liveBaseUrls(): LlmBaseUrls | undefined {
+    return this.configured ? this.configured().baseUrls : this.baseUrls;
+  }
+
+  /** The base URL of a call to `provider`; see {@link providerBaseUrl}. */
+  private baseFor(provider: 'anthropic' | 'openai', override: string | undefined): string {
+    return providerBaseUrl(provider, { override, configured: this.liveBaseUrls });
   }
 
   /**
@@ -342,7 +348,7 @@ export class LlmRouter {
     const started = Date.now();
     switch (req.provider) {
       case 'openai': {
-        const base = req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? OPENAI_API_BASE;
+        const base = this.baseFor('openai', req.baseUrl);
         await this.probeHttp({
           provider: 'openai',
           label: 'OpenAI',
@@ -353,15 +359,15 @@ export class LlmRouter {
         return { latencyMs: Date.now() - started, model: req.model };
       }
       case 'anthropic': {
-        // baseUrl lets operators point at any Anthropic-compatible endpoint
-        // (LiteLLM, MiniMax, custom proxy); then ANTHROPIC_BASE_URL, then the API.
-        const compatibleBase = req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'];
-        if (compatibleBase === undefined) {
+        // A base URL lets operators point at any Anthropic-compatible endpoint
+        // (LiteLLM, MiniMax, custom proxy); without one the call goes to the API.
+        const compatibleBase = this.baseFor('anthropic', req.baseUrl);
+        if (compatibleBase === VENDOR_API_BASES.anthropic) {
           // The API's model lookup checks the key and the model without billing a message.
           await this.probeHttp({
             provider: 'anthropic',
             label: 'Anthropic',
-            url: `${ANTHROPIC_API_BASE}/v1/models/${encodeURIComponent(req.model)}`,
+            url: `${VENDOR_API_BASES.anthropic}/v1/models/${encodeURIComponent(req.model)}`,
             method: 'GET',
             headers: anthropicHeaders(req.apiKey ?? ''),
           }, undefined);
@@ -517,20 +523,20 @@ export class LlmRouter {
   private endpoint(req: LlmCompleteRequest): WireTarget {
     switch (req.provider) {
       case 'openai': {
-        const base = req.baseUrl ?? process.env['OPENAI_BASE_URL'] ?? OPENAI_API_BASE;
-        const apiKey = req.apiKey ?? this.liveCredentials?.openaiApiKey ?? process.env['OPENAI_API_KEY'] ?? '';
+        const base = this.baseFor('openai', req.baseUrl);
+        const apiKey = callKey(req, () => this.liveCredentials?.openaiApiKey ?? process.env['OPENAI_API_KEY']);
         if (!apiKey) throw configurationError('openai', 'OpenAI API key missing');
         return { provider: 'openai', format: 'openai', label: 'OpenAI', url: providerUrl('openai', base, 'chat/completions'), headers: openAiHeaders(apiKey, base) };
       }
       case 'anthropic': {
-        const base = req.baseUrl ?? process.env['ANTHROPIC_BASE_URL'] ?? ANTHROPIC_API_BASE;
-        const apiKey = req.apiKey ?? this.liveCredentials?.anthropicApiKey ?? process.env['ANTHROPIC_API_KEY'] ?? '';
+        const base = this.baseFor('anthropic', req.baseUrl);
+        const apiKey = callKey(req, () => this.liveCredentials?.anthropicApiKey ?? process.env['ANTHROPIC_API_KEY']);
         if (!apiKey) throw configurationError('anthropic', 'Anthropic API key missing');
         return { provider: 'anthropic', format: 'anthropic', label: 'Anthropic', url: providerUrl('anthropic', base, 'messages'), headers: anthropicHeaders(apiKey) };
       }
       default: {
-        const base = req.baseUrl ?? this.liveBaseUrl ?? '';
-        const apiKey = req.apiKey ?? this.liveCredentials?.customApiKey ?? '';
+        const base = providerBaseUrl('custom', { override: req.baseUrl, configured: this.liveBaseUrls }) ?? '';
+        const apiKey = callKey(req, () => this.liveCredentials?.customApiKey);
         if (!base || !apiKey) throw configurationError('custom', 'Custom provider requires baseUrl + apiKey');
         return endpointProtocol(base) === 'anthropic'
           ? { provider: 'custom', format: 'anthropic', label: 'Custom', url: providerUrl('custom', base, 'messages'), headers: anthropicHeaders(apiKey) }
@@ -694,11 +700,17 @@ export class LlmRouter {
   }
 }
 
-/** Anthropic's own API, used when no compatible endpoint is configured. */
-const ANTHROPIC_API_BASE = 'https://api.anthropic.com';
-
-/** OpenAI's own API, used when no compatible endpoint is configured. */
-const OPENAI_API_BASE = 'https://api.openai.com';
+/**
+ * The key a call sends: the caller's own, or else the server's stored or
+ * environment key, but only when the call goes to the provider's own
+ * endpoint. A caller-supplied `baseUrl` gets only a caller-supplied key, so
+ * a caller cannot point the server's key at a host of its choosing. Empty
+ * when there is none, which the caller refuses as a configuration error.
+ */
+function callKey(req: LlmCompleteRequest, serverKey: () => string | undefined): string {
+  if (req.apiKey !== undefined) return req.apiKey;
+  return req.baseUrl === undefined ? serverKey() ?? '' : '';
+}
 
 /** Headers of an OpenAI-format call: the key in the header `baseUrl`'s endpoint takes it in, and a JSON body. */
 function openAiHeaders(apiKey: string, baseUrl: string): Record<string, string> {

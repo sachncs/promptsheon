@@ -157,8 +157,8 @@ export function validateConfig(config: AppConfig): void {
     throw new Error('PROMPTSHEON_LOG_LEVEL must be a valid structured log level');
   }
   validateOrigin(config.server.corsOrigin);
-  if (config.llm.baseUrl !== undefined) {
-    validateEndpointUrl('LLM_BASE_URL', config.llm.baseUrl, { production: isProduction, carriesCredential: true });
+  for (const [provider, baseUrl] of Object.entries(config.llm.baseUrls ?? {})) {
+    if (baseUrl !== undefined) validateEndpointUrl(`llm.baseUrls.${provider}`, baseUrl, { production: isProduction, carriesCredential: true });
   }
   if (config.server.otelEndpoint !== undefined) {
     // Telemetry is redacted before export and the exporter sends no credential.

@@ -98,7 +98,7 @@ describe('provider URLs built from a base URL', () => {
   });
 
   it('uses the configured custom base URL the same way', async () => {
-    const configured = new LlmRouter({ customApiKey: KEY }, `${origin}/openai/deployments/d1?${AZURE_QUERY}`, undefined, { allowUnpricedModels: true });
+    const configured = new LlmRouter({ customApiKey: KEY }, { custom: `${origin}/openai/deployments/d1?${AZURE_QUERY}` }, undefined, { allowUnpricedModels: true });
 
     await configured.complete({ prompt: 'ping', model: MODEL, temperature: 0, provider: 'custom' });
 

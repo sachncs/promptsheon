@@ -7,15 +7,15 @@ import { createModel, UnsupportedProviderError } from '../src/agents/model.js';
 import { DEFAULT_MAX_TOKENS } from '../src/llm/router.js';
 import { buildTestConfig } from './helpers/config.js';
 
-/** Config on `provider` with only the given base URL: the test default (the replay endpoint) is dropped. */
-function configFor(provider: AppConfig['llm']['defaultProvider'], baseUrl?: string): AppConfig {
+/** Config on `provider` with only the given custom base URL: the test default (the replay endpoint) is dropped. */
+function configFor(provider: AppConfig['llm']['defaultProvider'], customBaseUrl?: string): AppConfig {
   const config = buildTestConfig({
     defaultProvider: provider,
     defaultModel: 'test-model',
     credentials: { anthropicApiKey: 'test-key', openaiApiKey: 'test-key', customApiKey: 'test-key' },
   });
-  const { baseUrl: _replayUrl, ...llm } = config.llm;
-  return { ...config, llm: baseUrl ? { ...llm, baseUrl } : llm };
+  const { baseUrls: _replayUrl, ...llm } = config.llm;
+  return { ...config, llm: customBaseUrl ? { ...llm, baseUrls: { custom: customBaseUrl } } : llm };
 }
 
 describe('createModel', () => {
@@ -51,7 +51,7 @@ describe('createModel', () => {
   });
 
   it('requires a base URL for the custom provider', () => {
-    expect(() => createModel(configFor('custom'))).toThrow(/requires llm.baseUrl/);
+    expect(() => createModel(configFor('custom'))).toThrow(/requires llm.baseUrls.custom or LLM_BASE_URL/);
   });
 
   it('requires its own key for the custom provider', () => {

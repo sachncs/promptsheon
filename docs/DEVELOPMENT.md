@@ -90,7 +90,8 @@ organization under the `openai-gateway` capability.
 Provider credentials remain server-side, in the vault; the endpoint does not
 accept upstream API keys or base URLs from callers. A provider, model or base
 URL saved through `PUT /api/settings/llm.*` applies to the next call, and
-`llm.baseUrl` must pass the outbound URL policy.
+`llm.customBaseUrl`, the custom provider's endpoint and no other provider's,
+must pass the outbound URL policy.
 
 ### Credential-free built-in tools
 

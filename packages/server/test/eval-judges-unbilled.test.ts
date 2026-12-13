@@ -31,9 +31,9 @@ afterAll(async () => { await new Promise<void>((resolve) => server.close(() => r
 beforeEach(() => { requests = 0; });
 
 const configs: Array<[string, () => AppConfig]> = [
-  ['anthropic', () => buildTestConfig({ defaultProvider: 'anthropic', defaultModel: 'claude-haiku-5-5', baseUrl: origin, credentials: { anthropicApiKey: 'fake' } })],
-  ['openai', () => buildTestConfig({ defaultProvider: 'openai', defaultModel: 'gpt-4o-mini', baseUrl: `${origin}/v1`, credentials: { openaiApiKey: 'fake' } })],
-  ['custom', () => buildTestConfig({ defaultProvider: 'custom', defaultModel: 'claude-haiku-5-5', baseUrl: origin, credentials: { customApiKey: 'fake' } })],
+  ['anthropic', () => buildTestConfig({ defaultProvider: 'anthropic', defaultModel: 'claude-haiku-5-5', baseUrls: { anthropic: origin }, credentials: { anthropicApiKey: 'fake' } })],
+  ['openai', () => buildTestConfig({ defaultProvider: 'openai', defaultModel: 'gpt-4o-mini', baseUrls: { openai: `${origin}/v1` }, credentials: { openaiApiKey: 'fake' } })],
+  ['custom', () => buildTestConfig({ defaultProvider: 'custom', defaultModel: 'claude-haiku-5-5', baseUrls: { custom: origin }, credentials: { customApiKey: 'fake' } })],
 ];
 const input = { actual: 'Paris', expected: 'Paris', inputs: { question: 'Capital of France?' } };
 

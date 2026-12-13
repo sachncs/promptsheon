@@ -35,8 +35,8 @@ describe('router usage estimation flag', () => {
 
   it('does not flag the usage Claude reports, on complete and stream', async () => {
     // Real Claude answers, replayed from recorded exchanges at the run-wide endpoint.
-    const router = new LlmRouter({ anthropicApiKey: 'replayed' });
-    const request = { prompt: 'Reply with the single word: ready', model: CLAUDE_MODEL_ID, temperature: 0, provider: 'anthropic', maxTokens: CLAUDE_MAX_TOKENS, baseUrl: sharedClaudeUrl() };
+    const router = new LlmRouter({ anthropicApiKey: 'replayed' }, { anthropic: sharedClaudeUrl() });
+    const request = { prompt: 'Reply with the single word: ready', model: CLAUDE_MODEL_ID, temperature: 0, provider: 'anthropic', maxTokens: CLAUDE_MAX_TOKENS };
 
     await expect(router.completeWithEstimateFlag(request)).resolves.toMatchObject({ usageEstimated: false });
     const chunks: LlmStreamChunk[] = [];

@@ -89,7 +89,7 @@ export type { Recommendation, Decision } from './recommendation.js';
 export type { LineageEdge, LineageSource } from './lineage.js';
 export type { FeatureFlag } from './feature-flag.js';
 export type { SystemConfig } from './system-config.js';
-export type { AppConfig, LlmCredentials, LlmProvider } from './config.js';
+export type { AppConfig, LlmBaseUrls, LlmCredentials, LlmProvider } from './config.js';
 export {
   DEFAULT_DB_BUSY_TIMEOUT_MS,
   DEFAULT_EXECUTION_HEARTBEAT_MS,

@@ -86,7 +86,7 @@ export function manifestRunWorker(dbPath: string, workerId: string, markerPath: 
   };
   const executor = new ManifestGraphExecutor({
     // The model adapter answers every call, so no endpoint is reached; a closed port makes that certain.
-    config: buildTestConfig({ baseUrl: 'http://127.0.0.1:9' }),
+    config: buildTestConfig({ baseUrls: { anthropic: 'http://127.0.0.1:9' } }),
     hub: new SseHub(),
     modelAdapter: model,
   });

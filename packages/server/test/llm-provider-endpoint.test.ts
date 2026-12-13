@@ -232,7 +232,7 @@ describe('the gateway upstream on a configured Azure deployment', () => {
     const db = buildTestDb();
     const configured = new LlmRouter(undefined, undefined, undefined, {
       allowUnpricedModels: true,
-      configured: () => ({ credentials: { customApiKey: KEY }, baseUrl: azureBase() }),
+      configured: () => ({ credentials: { customApiKey: KEY }, baseUrls: { custom: azureBase() } }),
     });
     const gateway = new Gateway({
       cache: new ResponseCache(),
@@ -254,14 +254,14 @@ describe('the gateway upstream on a configured Azure deployment', () => {
   });
 });
 
-/** Config on `provider` with `baseUrl` and every key set to {@link KEY}. */
-function configFor(provider: AppConfig['llm']['defaultProvider'], baseUrl: string): AppConfig {
-  const config = buildTestConfig({
+/** Config on `provider` with `baseUrl` as that provider's own, and every key set to {@link KEY}. */
+function configFor(provider: 'anthropic' | 'openai' | 'custom', baseUrl: string): AppConfig {
+  return buildTestConfig({
     defaultProvider: provider,
     defaultModel: MODEL,
+    baseUrls: { [provider]: baseUrl },
     credentials: { anthropicApiKey: KEY, openaiApiKey: KEY, customApiKey: KEY },
   });
-  return { ...config, llm: { ...config.llm, baseUrl } };
 }
 
 async function streamText(model: ReturnType<typeof createModel>): Promise<void> {
@@ -287,7 +287,7 @@ describe('agent models on a base URL with a query', () => {
 
     await streamText(model).catch(() => undefined);
 
-    expect(recorded.map(({ url }) => url)).toEqual(['/oa/v1/responses?team=a']);
+    expect(recorded.map(({ url }) => url)).toEqual(['/oa/v1/chat/completions?team=a']);
     expect(keyHeaders()).toEqual([{ apiKey: undefined, authorization: `Bearer ${KEY}` }]);
   });
 
@@ -363,9 +363,9 @@ describe('agent models and the router on the same custom endpoint', () => {
 describe('agent models on a base URL from the provider environment variable', () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  /** Config on `provider` with no `llm.baseUrl`, so the provider's own variable is the base. */
-  function withoutBase(provider: AppConfig['llm']['defaultProvider']): AppConfig {
-    const { baseUrl: _replay, ...llm } = configFor(provider, origin).llm;
+  /** Config on `provider` with no configured base, so the provider's own variable is the base. */
+  function withoutBase(provider: 'anthropic' | 'openai'): AppConfig {
+    const { baseUrls: _replay, ...llm } = configFor(provider, origin).llm;
     return { ...configFor(provider, origin), llm };
   }
 

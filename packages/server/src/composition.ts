@@ -34,17 +34,17 @@ export function buildChaosConfig(config: AppConfig): ChaosConfig | undefined {
 
 /**
  * Builds the provider router so `llm.timeoutMs` and `llm.maxRetries` take
- * effect, reading credentials and base URL from `config` on every call.
+ * effect, reading credentials and base URLs from `config` on every call.
  */
 export function buildLlmRouter(config: AppConfig): LlmRouter {
-  return new LlmRouter(config.llm.credentials, config.llm.baseUrl, undefined, {
+  return new LlmRouter(config.llm.credentials, config.llm.baseUrls, undefined, {
     timeoutMs: config.llm.timeoutMs,
     allowUnpricedModels: config.llm.allowUnpricedModels ?? false,
     retry: { ...DEFAULT_RETRY_POLICY, maxAttempts: config.llm.maxRetries + 1 },
     // Base URLs sent on requests (playground, bootstrap) follow the server-wide private-network switch.
     outboundPolicy: { allowPrivateNetworks: config.server.allowPrivateNetworks ?? config.server.nodeEnv !== 'production' },
     // Settings saved at runtime replace config.llm's credentials; read them per call.
-    configured: () => ({ credentials: config.llm.credentials, baseUrl: config.llm.baseUrl }),
+    configured: () => ({ credentials: config.llm.credentials, baseUrls: config.llm.baseUrls }),
   });
 }
 

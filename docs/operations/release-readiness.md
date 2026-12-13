@@ -192,7 +192,11 @@ Evaluation:
   OpenAI endpoints get their key in the `api-key` header everywhere, and agent
   models pass a base URL's query to the SDK and call a custom endpoint with
   the gateway's protocol, URL and key header, refusing one with no key of its
-  own (`llm-provider-endpoint.test.ts`);
+  own (`llm-provider-endpoint.test.ts`). Each provider's key goes only to its
+  own base URL, chosen by one function for the gateway and agent models; a
+  configured custom gateway receives nothing when a node or the default
+  switches back to anthropic or openai, and a caller-supplied base gets only
+  a caller-supplied key (`llm-provider-base-isolation.test.ts`);
   a live Azure resource and Entra ID tokens are unverified. The SDK's Vercel AI SDK,
   LlamaIndex and Haystack
   adapters are tested against gateway responses recorded from the route, and

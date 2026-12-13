@@ -128,8 +128,8 @@ describe('validateConfig (issue #47 — boot-time validation gate)', () => {
     })).toThrow(/PROMPTSHEON_CORS_ORIGIN/);
     expect(() => validateConfig({
       ...baseConfig,
-      llm: { ...baseConfig.llm, baseUrl: 'ftp://llm.internal' },
-    })).toThrow(/LLM_BASE_URL/);
+      llm: { ...baseConfig.llm, baseUrls: { custom: 'ftp://llm.internal' } },
+    })).toThrow(/llm.baseUrls.custom/);
   });
 
   it('rejects a non-boolean allowUnpricedModels', () => {
@@ -280,7 +280,7 @@ describe('validateEndpointUrl', () => {
 
   it('is applied to the LLM base URL and the OTLP endpoint at boot', () => {
     const productionConfig: AppConfig = { ...baseConfig, server: { ...baseConfig.server, nodeEnv: 'production', corsOrigin: 'https://app.example.com' }, auth: { enabled: true, jwtSecret: 'j'.repeat(32) } };
-    expect(() => validateConfig({ ...productionConfig, llm: { ...baseConfig.llm, baseUrl: 'http://llm.internal' } })).toThrow('LLM_BASE_URL must use https in production');
+    expect(() => validateConfig({ ...productionConfig, llm: { ...baseConfig.llm, baseUrls: { openai: 'http://llm.internal' } } })).toThrow('llm.baseUrls.openai must use https in production');
     expect(() => validateConfig({ ...baseConfig, server: { ...baseConfig.server, otelEndpoint: 'https://u:p@collector' } })).toThrow('PROMPTSHEON_OTEL_ENDPOINT must not embed');
     expect(() => validateConfig({ ...productionConfig, server: { ...productionConfig.server, otelEndpoint: 'http://otel-collector:4318' } })).not.toThrow();
   });

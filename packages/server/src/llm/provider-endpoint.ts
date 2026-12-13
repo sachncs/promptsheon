@@ -1,9 +1,11 @@
+import type { LlmBaseUrls } from '@promptsheon/shared';
+
 /**
  * What a provider base URL says about the endpoint behind it: which wire
  * protocol a custom endpoint speaks, how an OpenAI-compatible endpoint takes
- * its key, and where its API resources live. The router and the Strands model
- * factory both decide from here, so a base URL means the same thing on every
- * call path.
+ * its key, where its API resources live, and which base URL each provider's
+ * calls go to. The router and the Strands model factory both decide from
+ * here, so a base URL means the same thing on every call path.
  */
 
 /** Host suffixes of Azure OpenAI and Azure AI Foundry resources. */
@@ -154,7 +156,7 @@ export interface SdkEndpoint {
  */
 export function sdkEndpoint(baseUrl: string, protocol: EndpointProtocol): SdkEndpoint {
   const url = parsed(baseUrl);
-  if (!url) throw new Error('llm.baseUrl is not a valid URL');
+  if (!url) throw new Error('baseUrl is not a valid URL');
   const root = apiRoot(url);
   const defaultQuery = Object.fromEntries(root.searchParams);
   root.search = '';
@@ -163,4 +165,56 @@ export function sdkEndpoint(baseUrl: string, protocol: EndpointProtocol): SdkEnd
   }
   const baseURL = root.href.replace(/\/+$/, '');
   return Object.keys(defaultQuery).length > 0 ? { baseURL, defaultQuery } : { baseURL };
+}
+
+/** A provider reached over HTTP at a base URL. */
+export type HttpProvider = keyof LlmBaseUrls;
+
+/** A provider with a vendor API to fall back to when no endpoint is configured. */
+export type VendorProvider = Exclude<HttpProvider, 'custom'>;
+
+/** Each vendor's own API, used when no endpoint of that provider is configured. */
+export const VENDOR_API_BASES: Readonly<Record<VendorProvider, string>> = {
+  anthropic: 'https://api.anthropic.com',
+  openai: 'https://api.openai.com',
+};
+
+/**
+ * The environment variable naming each provider's endpoint: the provider
+ * SDKs' own for Anthropic and OpenAI, and `LLM_BASE_URL` for the custom
+ * provider, which no SDK reads.
+ */
+export const PROVIDER_BASE_URL_ENV: Readonly<Record<HttpProvider, string>> = {
+  anthropic: 'ANTHROPIC_BASE_URL',
+  openai: 'OPENAI_BASE_URL',
+  custom: 'LLM_BASE_URL',
+};
+
+/** Where a call may take its base URL from, besides the environment. */
+export interface BaseUrlSources {
+  /** A base URL given for this one call (a playground or onboarding request), where the caller may give one. */
+  override?: string | undefined;
+  /** The configured base URL of every provider; only the called provider's own is read. */
+  configured?: LlmBaseUrls | undefined;
+}
+
+/**
+ * The base URL a call to `provider` goes to, the same on every call path
+ * (the router, its connection test and agent models): the call's own
+ * override, then the provider's configured base, then its environment
+ * variable ({@link PROVIDER_BASE_URL_ENV}), then its vendor API. An empty
+ * value counts as unset. Only `provider`'s own entries are ever read, so a
+ * provider's key never goes to another provider's endpoint, such as the
+ * Anthropic key to a custom gateway. The environment is read per call, like
+ * the SDKs read it.
+ *
+ * @returns the base URL; for the custom provider, which has no vendor API,
+ *   undefined when none is set.
+ */
+export function providerBaseUrl(provider: VendorProvider, sources?: BaseUrlSources): string;
+export function providerBaseUrl(provider: HttpProvider, sources?: BaseUrlSources): string | undefined;
+export function providerBaseUrl(provider: HttpProvider, sources: BaseUrlSources = {}): string | undefined {
+  const chosen = sources.override || sources.configured?.[provider] || process.env[PROVIDER_BASE_URL_ENV[provider]];
+  if (chosen) return chosen;
+  return provider === 'custom' ? undefined : VENDOR_API_BASES[provider];
 }

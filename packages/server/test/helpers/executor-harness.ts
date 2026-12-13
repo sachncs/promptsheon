@@ -136,13 +136,14 @@ export function claudeNode(
 
 /**
  * The production model adapter (the {@link LlmRouter} behind a
- * {@link RouterModelAdapter}) sending every request to `replay`, with router
+ * {@link RouterModelAdapter}) with `replay` as its configured Anthropic base,
+ * so every Anthropic request goes there with the replay key, and router
  * retries off. `provider` is the provider the adapter claims; `'*'` serves
  * every node.
  */
 export function claudeAdapter(replay: ClaudeReplay, provider = 'anthropic'): ModelAdapter {
-  const router = new LlmRouter({ anthropicApiKey: REPLAY_API_KEY }, undefined, undefined, { retry: NO_RETRY });
-  return new RouterModelAdapter({ complete: (request) => router.complete({ ...request, baseUrl: replay.url }) }, provider);
+  const router = new LlmRouter({ anthropicApiKey: REPLAY_API_KEY }, { anthropic: replay.url }, undefined, { retry: NO_RETRY });
+  return new RouterModelAdapter({ complete: (request) => router.complete(request) }, provider);
 }
 
 /**
@@ -153,7 +154,7 @@ export function claudeAdapter(replay: ClaudeReplay, provider = 'anthropic'): Mod
  */
 export function claudeDeps(replay: ClaudeReplay): { config: AppConfig; modelFactory: (node: SubCapabilityManifest) => Model<BaseModelConfig> } {
   return {
-    config: buildTestConfig({ baseUrl: replay.url, credentials: { anthropicApiKey: REPLAY_API_KEY } }),
+    config: buildTestConfig({ baseUrls: { anthropic: replay.url }, credentials: { anthropicApiKey: REPLAY_API_KEY } }),
     modelFactory: (node) => claudeModel(replay, node.manifest.model.maxTokens ?? CLAUDE_NODE_MAX_TOKENS),
   };
 }

@@ -57,6 +57,21 @@ export const DEFAULT_DB_BUSY_TIMEOUT_MS = 250;
  */
 export const DEFAULT_MIGRATION_LOCK_TIMEOUT_MS = 120_000;
 
+/**
+ * Configured base URL of each HTTP provider, one per provider. A provider's
+ * key is only ever sent to its own base (or, absent one, its own environment
+ * variable or vendor API), never to another provider's: the custom endpoint's
+ * base is a third-party host that must not receive the Anthropic or OpenAI key.
+ */
+export interface LlmBaseUrls {
+  /** Anthropic-compatible endpoint for the `anthropic` provider; unset means `ANTHROPIC_BASE_URL`, then the Anthropic API. */
+  anthropic?: string;
+  /** OpenAI-compatible endpoint for the `openai` provider; unset means `OPENAI_BASE_URL`, then the OpenAI API. */
+  openai?: string;
+  /** Endpoint of the `custom` provider (the `llm.customBaseUrl` setting); unset means `LLM_BASE_URL`. */
+  custom?: string;
+}
+
 /** Provider credentials held in memory; never logged or returned by the API. */
 export interface LlmCredentials {
   openaiApiKey?: string;
@@ -146,7 +161,8 @@ export interface AppConfig {
      * records how many calls agreed. Defaults to 1 when unset.
      */
     judgeVotes?: number;
-    baseUrl?: string;
+    /** Each provider's configured endpoint; see {@link LlmBaseUrls}. */
+    baseUrls?: LlmBaseUrls;
     credentials?: LlmCredentials;
   };
   /**

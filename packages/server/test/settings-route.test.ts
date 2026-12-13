@@ -69,16 +69,34 @@ describe('settings routes', () => {
     ['a cloud metadata address', 'http://169.254.169.254/latest'],
     ['localhost', 'http://localhost:11434/v1'],
   ])('refuses %s as the provider base URL, which the provider key is sent to', async (_label, url) => {
-    const response = await put('llm.baseUrl', url);
+    const response = await put('llm.customBaseUrl', url);
 
     expect(response.statusCode).toBe(422);
     expect(response.json()).toMatchObject({ error: { code: 'OUTBOUND_URL_BLOCKED' } });
-    expect(await resolver.get('llm.baseUrl')).toBeUndefined();
+    expect(await resolver.get('llm.customBaseUrl')).toBeUndefined();
     expect(refreshed).not.toHaveBeenCalled();
   });
 
   it('refuses a provider base URL that is not a URL, and an empty model', async () => {
-    expect((await put('llm.baseUrl', 'not a url')).statusCode).toBe(422);
+    expect((await put('llm.customBaseUrl', 'not a url')).statusCode).toBe(422);
     expect((await put('llm.model', '')).statusCode).toBe(422);
+  });
+
+  it('refuses the retired shared base URL setting, naming the custom provider setting that replaced it', async () => {
+    const response = await put('llm.baseUrl', 'https://gateway.example.com/v1');
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toEqual({ error: { code: 'SETTING_RENAMED', message: 'llm.baseUrl is now llm.customBaseUrl' } });
+    expect(await resolver.get('llm.baseUrl')).toBeUndefined();
+    expect(refreshed).not.toHaveBeenCalled();
+  });
+
+  it('saves a custom provider base URL that passes the outbound policy', async () => {
+    // A public address literal, so the policy check needs no DNS lookup; nothing is called.
+    const response = await put('llm.customBaseUrl', 'https://1.1.1.1/v1');
+
+    expect(response.statusCode).toBe(200);
+    expect(await resolver.get('llm.customBaseUrl')).toBe('https://1.1.1.1/v1');
+    expect(refreshed).toHaveBeenCalledTimes(1);
   });
 });

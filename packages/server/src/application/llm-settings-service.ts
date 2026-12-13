@@ -16,6 +16,23 @@ export interface LlmSettingsInput {
   baseUrl?: string;
 }
 
+/**
+ * The setting holding the custom provider's base URL. It is the custom
+ * provider's alone: the Anthropic and OpenAI providers never read it, so
+ * their keys never go to the custom host.
+ */
+export const CUSTOM_BASE_URL_SETTING = 'llm.customBaseUrl';
+
+/**
+ * The setting older releases kept the custom base URL in. Its name read as
+ * every provider's base, and agent models used it as one; a value found
+ * there is moved to {@link CUSTOM_BASE_URL_SETTING} when it is read.
+ */
+export const RETIRED_BASE_URL_SETTING = 'llm.baseUrl';
+
+/** Who the settings audit trail records for a value moved from a retired setting. */
+const MIGRATION_ACTOR = 'settings-migration';
+
 interface SecretDefinition {
   settingKey: string;
   vaultName: string;
@@ -53,7 +70,7 @@ export class LlmSettingsService {
       await this.saveSecret('llm.anthropicApiKey', input.apiKey, orgId, actorId);
     } else if (input.provider === 'custom' && input.apiKey && input.baseUrl) {
       await this.saveSecret('llm.customApiKey', input.apiKey, orgId, actorId);
-      await this.settings.set('llm.baseUrl', input.baseUrl, actorId);
+      await this.settings.set(CUSTOM_BASE_URL_SETTING, input.baseUrl, actorId);
     } else if (input.provider === 'bedrock' && input.bedrock) {
       await this.saveSecret('llm.bedrockAccessKeyId', input.bedrock.accessKeyId, orgId, actorId);
       await this.saveSecret('llm.bedrockSecretAccessKey', input.bedrock.secretAccessKey, orgId, actorId);
@@ -106,9 +123,26 @@ export class LlmSettingsService {
     const model = await this.model();
     if (provider) config.llm.defaultProvider = provider;
     if (model) config.llm.defaultModel = model;
-    const baseUrl = await this.settings.get<string>('llm.baseUrl');
-    if (baseUrl) config.llm.baseUrl = baseUrl;
+    const customBaseUrl = await this.customBaseUrl();
+    if (customBaseUrl) config.llm.baseUrls = { ...config.llm.baseUrls, custom: customBaseUrl };
     config.llm.credentials = await this.readCredentials();
+  }
+
+  /**
+   * The custom provider's stored base URL, or undefined when none is stored.
+   * A value stored by an older release under {@link RETIRED_BASE_URL_SETTING}
+   * is moved to {@link CUSTOM_BASE_URL_SETTING} first; only the custom
+   * provider flow and the settings page, which named it the custom
+   * provider's endpoint, ever wrote it.
+   */
+  async customBaseUrl(): Promise<string | undefined> {
+    const stored = await this.settings.get<unknown>(CUSTOM_BASE_URL_SETTING);
+    if (typeof stored === 'string' && stored) return stored;
+    const retired = await this.settings.get<unknown>(RETIRED_BASE_URL_SETTING);
+    if (typeof retired !== 'string' || !retired) return undefined;
+    await this.settings.set(CUSTOM_BASE_URL_SETTING, retired, MIGRATION_ACTOR);
+    await this.settings.delete(RETIRED_BASE_URL_SETTING, MIGRATION_ACTOR);
+    return retired;
   }
 
   async hasCredentials(provider: string | undefined): Promise<boolean> {
@@ -159,8 +193,8 @@ export class LlmSettingsService {
     // Migrate credentials written by pre-vault versions on first startup.
     const orgId = this.adminOrganizationId();
     if (!orgId) return stored;
-    this.vault.set(orgId, definition.vaultName, stored, this.adminUserId() ?? 'settings-migration');
-    await this.settings.set(settingKey, `vault://${orgId}/${definition.vaultName}`, this.adminUserId() ?? 'settings-migration');
+    this.vault.set(orgId, definition.vaultName, stored, this.adminUserId() ?? MIGRATION_ACTOR);
+    await this.settings.set(settingKey, `vault://${orgId}/${definition.vaultName}`, this.adminUserId() ?? MIGRATION_ACTOR);
     return stored;
   }
 
