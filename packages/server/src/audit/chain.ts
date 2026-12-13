@@ -25,6 +25,18 @@ export function computeHash(data: string, fipsMode: boolean): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
+/** Which page of an organization's audit log {@link AuditChain.recentPageForOrganization} returns. */
+export interface RecentAuditPage {
+  /** Only entries whose resource is exactly this. */
+  resource?: string;
+  /** Only entries whose action is exactly this. */
+  action?: string;
+  /** Most entries returned. */
+  limit: number;
+  /** Matching entries skipped, counted from the newest. */
+  offset: number;
+}
+
 /** What a caller supplies for one audit entry; the chain adds its id, time and hashes. */
 export interface AuditEntryInput {
   userId: string;
@@ -380,6 +392,40 @@ export class AuditChain {
       entries: page.map(({ position: _position, ...entry }) => entry),
       nextCursor: rows.length > limit && last ? encodeAuditCursor(last.position) : null,
     };
+  }
+
+  /**
+   * One offset page of an organization's audit entries, newest first, optionally narrowed to an
+   * exact `resource` and `action`. Filtering, ordering and paging all happen in SQL, so a request
+   * reads at most `offset + limit` matching rows however large the organization's log is.
+   */
+  recentPageForOrganization(organizationId: string, page: RecentAuditPage): AuditEntry[] {
+    return this.db
+      .prepare(
+        `SELECT ae.id,
+                ae.user_id AS userId,
+                ae.action,
+                ae.resource,
+                ae.details,
+                ae.timestamp,
+                ae.previous_hash AS previousHash,
+                ae.entry_hash AS entryHash,
+                ae.timestamp_str AS timestampStr,
+                ae.resource_kind AS resourceKind,
+                ae.resource_id AS resourceId
+         FROM audit_entries ae
+         WHERE ae.organization_id = ?
+           AND (? IS NULL OR ae.resource = ?)
+           AND (? IS NULL OR ae.action = ?)
+         ORDER BY ae.rowid DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(
+        organizationId,
+        page.resource ?? null, page.resource ?? null,
+        page.action ?? null, page.action ?? null,
+        page.limit, page.offset,
+      ) as AuditEntry[];
   }
 
   /** Hash of the newest audit entry of an action taken in `organizationId`, or '' when it has none. */

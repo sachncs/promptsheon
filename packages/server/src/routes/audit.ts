@@ -91,11 +91,13 @@ export function registerAuditRoutes(
     const { limit, offset, resource, action } = parsed.data;
 
     const rows = deps.auditChain
-      .entriesForOrganization(organizationId)
-      .filter((entry) => !resource || entry.resource === resource)
-      .filter((entry) => !action || entry.action === action)
-      .reverse()
-      .slice(offset, offset + limit)
+      .recentPageForOrganization(organizationId, {
+        // An empty filter matched everything before paging moved into SQL, and still does.
+        ...(resource ? { resource } : {}),
+        ...(action ? { action } : {}),
+        limit,
+        offset,
+      })
       .map((entry) => ({ ...entry, details: visibleAuditDetails(request, entry.details) }));
 
     return reply.send({ entries: rows, limit, offset });

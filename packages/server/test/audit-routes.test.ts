@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerAuditRoutes } from '../src/routes/audit.js';
 import { AuditReplicationService } from '../src/application/audit-replication-service.js';
@@ -91,5 +91,45 @@ describe('audit routes', () => {
     const body = res.json() as { entries: Array<{ action: string }> };
     expect(body.entries.length).toBe(1);
     expect(body.entries[0]!.action).toBe('alpha');
+  });
+
+  it('reads one page from SQL, newest first, however large the organization\'s log is', async () => {
+    db.prepare(`INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-2', 'Other', 'other', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
+    const seeded = 2_000;
+    const ids: string[] = [];
+    for (let i = 0; i < seeded; i += 1) {
+      const action = i % 2 === 0 ? 'even' : 'odd';
+      const entry = audit.append({ userId: 'u-test', action, resource: `r${i % 4}`, details: '{}', resourceKind: 'r', resourceId: String(i), organizationId: 'org-1' });
+      if (action === 'even' && i % 4 === 0) ids.push(entry.id);
+      audit.append({ userId: 'u-test', action, resource: `r${i % 4}`, details: '{}', resourceKind: 'r', resourceId: String(i), organizationId: 'org-2' });
+    }
+    // Every row any statement hands back to JavaScript while the request is served.
+    const rowsRead: number[] = [];
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
+      const statement = prepare(sql);
+      const all = statement.all.bind(statement);
+      statement.all = (...params: unknown[]) => {
+        const rows = all(...params);
+        rowsRead.push(rows.length);
+        return rows;
+      };
+      return statement;
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/api/audit?action=even&resource=r0&limit=7&offset=20' });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { entries: Array<{ id: string }>; limit: number; offset: number };
+    expect(body.limit).toBe(7);
+    expect(body.offset).toBe(20);
+    expect(body.entries.map((entry) => entry.id)).toEqual([...ids].reverse().slice(20, 27));
+    expect(Math.max(0, ...rowsRead)).toBeLessThanOrEqual(7);
+  });
+
+  it('returns an empty page past the end of the log', async () => {
+    audit.append({ userId: 'u-test', action: 'alpha', resource: 'r', details: '{}', resourceKind: 'r', resourceId: '1' });
+    const res = await app.inject({ method: 'GET', url: '/api/audit?offset=5' });
+    expect(res.json()).toEqual({ entries: [], limit: 100, offset: 5 });
   });
 });

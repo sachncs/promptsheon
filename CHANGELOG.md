@@ -279,6 +279,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- `GET /api/audit` loaded every audit entry of the organization to return
+  one page. It now reads only the requested page.
 - The approver count shown on a release and a manifest counted every approve
   vote, while the release gate counts only members who now hold approver or
   admin, so the screen could show two approvers for a release the gate
