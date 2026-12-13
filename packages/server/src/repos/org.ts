@@ -17,10 +17,14 @@ export class OrgRepo extends BaseRepo<Org> {
     return this.db.prepare('SELECT * FROM orgs WHERE slug = ?').get(slug) as Org | null;
   }
 
-  /** Return the most recently created organization for local system sessions. */
+  /**
+   * Return the most recently created organization for local system sessions.
+   * Organizations created within one millisecond share `created_at` and have
+   * random ids, so the tiebreak is insertion order (`rowid`).
+   */
   findLatest(): Org | null {
     const row = this.db
-      .prepare('SELECT * FROM orgs ORDER BY created_at DESC, id DESC LIMIT 1')
+      .prepare('SELECT * FROM orgs ORDER BY created_at DESC, rowid DESC LIMIT 1')
       .get() as Record<string, unknown> | undefined;
     return row ? this.mapRow(row) : null;
   }
@@ -133,8 +137,9 @@ export class MembershipRepo {
     }));
   }
 
+  /** The organizations a user belongs to, in the order they joined; callers that take the first rely on it. */
   findOrgsForUser(userId: string): string[] {
-    return (this.db.prepare('SELECT org_id FROM org_members WHERE user_id = ?')
+    return (this.db.prepare('SELECT org_id FROM org_members WHERE user_id = ? ORDER BY joined_at ASC, rowid ASC')
       .all(userId) as Array<{ org_id: string }>).map((r) => r.org_id);
   }
 

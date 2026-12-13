@@ -285,21 +285,23 @@ export class ExecutionRepo extends BaseRepo<Execution> {
   /**
    * The newest replay of `originalId` that the replay run `runId` recorded:
    * its execution records carry the run's id as their trace id. Null while
-   * the run has recorded none.
+   * the run has recorded none. Replays recorded within one millisecond share
+   * `created_at` and have random ids, so they are ordered by insertion (`rowid`).
    */
   findReplayOfRun(originalId: string, runId: string): ExecutionReplay | null {
     const row = this.db.prepare(
       `SELECT r.* FROM execution_replays r
        JOIN executions e ON e.id = r.replay_execution_id
        WHERE r.original_execution_id = ? AND e.trace_id = ?
-       ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
+       ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1`,
     ).get(originalId, runId);
     return row ? replayRowToObject(row) : null;
   }
 
+  /** The replays of `originalId`, newest first in the order they were recorded; at most `limit`. */
   findReplaysByOriginal(originalId: string, limit = 100): ExecutionReplay[] {
     const rows = this.db.prepare(
-      `SELECT * FROM execution_replays WHERE original_execution_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
+      `SELECT * FROM execution_replays WHERE original_execution_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`,
     ).all(originalId, limit);
     return rows.map((r) => replayRowToObject(r));
   }

@@ -392,7 +392,11 @@ export class ReleaseRepo extends BaseRepo<Release> {
     return row ? toRelease(row) : null;
   }
 
-  /** Return the current active peer used as the deterministic rollback target. */
+  /**
+   * Return the current active peer used as the deterministic rollback target:
+   * the newest, with releases created in the same millisecond ordered by
+   * insertion (`rowid`), since their ids are random.
+   */
   findActivePeerInOrg(current: Release, organizationId: string): Release | null {
     const row = this.db.prepare(
       `SELECT r.* FROM releases r
@@ -401,7 +405,7 @@ export class ReleaseRepo extends BaseRepo<Release> {
        JOIN workspaces w ON w.id = p.workspace_id
        WHERE r.capability_id = ? AND r.environment = ? AND r.status = 'active'
          AND r.id <> ? AND w.org_id = ?
-       ORDER BY r.created_at DESC LIMIT 1`,
+       ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1`,
     ).get(current.capabilityId, current.environment, current.id, organizationId);
     return row ? toRelease(row) : null;
   }

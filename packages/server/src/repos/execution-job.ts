@@ -527,6 +527,8 @@ export class ExecutionJobRepo {
 
   /**
    * Claim the oldest job that is due, or whose lease expired, for `workerId`.
+   * Jobs enqueued within one millisecond share `created_at` and have random
+   * ids, so "oldest" breaks ties on enqueue order (`rowid`): claims are FIFO.
    * Jobs of `excludedOrganizations` and of `excludedKinds` are left for later.
    */
   claimNext(
@@ -550,19 +552,20 @@ export class ExecutionJobRepo {
       // grow with queue depth. Each branch reads its oldest row from
       // idx_execution_jobs_state_created; the older of the two is claimed.
       // Left to itself the planner prefers the (state, available_at) index and sorts every available job.
+      // An index entry ends in its rowid, so ordering on rowid after created_at needs no sort.
       const queued = this.db.prepare(`
-        SELECT * FROM execution_jobs INDEXED BY idx_execution_jobs_state_created
+        SELECT rowid AS enqueue_order, * FROM execution_jobs INDEXED BY idx_execution_jobs_state_created
         WHERE state = 'queued' AND available_at <= ?${exclusion}
-        ORDER BY created_at ASC
+        ORDER BY created_at ASC, rowid ASC
         LIMIT 1
-      `).get(nowIso, ...excluded) as JobRow | undefined;
+      `).get(nowIso, ...excluded) as ClaimCandidateRow | undefined;
       const expired = this.db.prepare(`
-        SELECT * FROM execution_jobs
+        SELECT rowid AS enqueue_order, * FROM execution_jobs
         WHERE state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?${exclusion}
-        ORDER BY created_at ASC
+        ORDER BY created_at ASC, rowid ASC
         LIMIT 1
-      `).get(nowIso, ...excluded) as JobRow | undefined;
-      const row = queued && expired ? (expired.created_at < queued.created_at ? expired : queued) : queued ?? expired;
+      `).get(nowIso, ...excluded) as ClaimCandidateRow | undefined;
+      const row = queued && expired ? (enqueuedBefore(expired, queued) ? expired : queued) : queued ?? expired;
       if (!row) return null;
       const result = this.db.prepare(`
         UPDATE execution_jobs
@@ -819,6 +822,16 @@ export class ExecutionJobRepo {
       return requeued;
     })();
   }
+}
+
+/** A job row read by a claim, with its enqueue order: the job's `rowid`. */
+interface ClaimCandidateRow extends JobRow {
+  enqueue_order: number;
+}
+
+/** Whether `a` was enqueued before `b`: an earlier `created_at`, or the same one and an earlier insert. */
+function enqueuedBefore(a: ClaimCandidateRow, b: ClaimCandidateRow): boolean {
+  return a.created_at < b.created_at || (a.created_at === b.created_at && a.enqueue_order < b.enqueue_order);
 }
 
 function toJob(row: JobRow): ExecutionJob {

@@ -18,9 +18,10 @@ interface UserRow {
 export class UserRepo {
   constructor(private db: Database.Database) {}
 
+  /** Every user, oldest first; users created in the same millisecond keep insertion order, so "the first admin" is stable. */
   list(): User[] {
     const rows = this.db
-      .prepare('SELECT * FROM users ORDER BY created_at ASC')
+      .prepare('SELECT * FROM users ORDER BY created_at ASC, rowid ASC')
       .all() as UserRow[];
     return rows.map(this.toUser);
   }

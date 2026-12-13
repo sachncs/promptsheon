@@ -146,13 +146,18 @@ export class DecisionStore {
     return result.changes === 1;
   }
 
-  /** The organization's decisions, newest first, optionally about one subject. */
+  /**
+   * The organization's decisions, newest first, optionally about one subject.
+   * Callers take the first match as the latest decision of a kind, so
+   * decisions recorded within one millisecond (same `created_at`, random ids)
+   * are ordered by insertion (`rowid`).
+   */
   list(organizationId: string, options: { subjectKind?: string; subjectId?: string; limit: number }): DecisionRecord[] {
     const filters = ['organization_id = ?'];
     const values: unknown[] = [organizationId];
     if (options.subjectKind !== undefined) { filters.push('subject_kind = ?'); values.push(options.subjectKind); }
     if (options.subjectId !== undefined) { filters.push('subject_id = ?'); values.push(options.subjectId); }
-    return this.db.prepare(`SELECT ${DECISION_COLUMNS} FROM decision_records WHERE ${filters.join(' AND ')} ORDER BY created_at DESC, id LIMIT ?`)
+    return this.db.prepare(`SELECT ${DECISION_COLUMNS} FROM decision_records WHERE ${filters.join(' AND ')} ORDER BY created_at DESC, rowid DESC LIMIT ?`)
       .all(...values, options.limit).map((row) => DecisionRowSchema.parse(row));
   }
 

@@ -273,6 +273,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- When rows share a millisecond timestamp, the newest or oldest row is chosen
+  by insertion order instead of by random UUID or arbitrarily: the latest
+  organization for system sessions, decision history, the replay a run
+  recorded, the active release a canary rolls back to (which had no
+  tiebreak), the trace run attached to an execution, the first admin, and the
+  organization a user joined first.
+- Durable job claims are first in, first out across queued jobs and expired
+  leases: a lease that expired on a job enqueued earlier in the same
+  millisecond is no longer passed over for a queued job.
 - An intent rebuilt within the same millisecond could serve outcomes from the
   older build: builds were ordered by timestamp with a random-id tiebreak.
   Ties now break on insertion order. This was the cause of an intermittent
