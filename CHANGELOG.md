@@ -279,6 +279,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A release's creator came from the request body, so its author could approve
+  it; the creator is now the signed-in caller (a body `createdBy` is refused
+  with 422), and a release whose creator is recorded nowhere cannot be
+  approved.
 - Any member could disable or delete their own user quota, and editors could
   change budgets; quotas are now admin-only and budgets follow the Cedar
   policy (approvers and admins).

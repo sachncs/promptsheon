@@ -480,6 +480,14 @@ export class ReleaseRepo extends BaseRepo<Release> {
     return { ...existing, canaryPercent: percent };
   }
 
+  /** The actor of the release's creation transition (the one from no status), or null when none is recorded. */
+  creationActorOf(releaseId: string): string | null {
+    const row = this.db
+      .prepare('SELECT actor_id FROM release_transitions WHERE release_id = ? AND from_status IS NULL ORDER BY created_at ASC LIMIT 1')
+      .get(releaseId) as { actor_id: string } | undefined;
+    return row?.actor_id || null;
+  }
+
   listTransitions(releaseId: string): Array<{
     id: string;
     releaseId: string;

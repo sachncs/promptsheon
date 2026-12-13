@@ -13,6 +13,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { storeManifest } from './helpers/manifest.js';
+import { computeManifestHashFromJson } from '../src/repos/manifest.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -57,6 +58,11 @@ describe('approvalGate (pure logic)', () => {
     expect(result).toContain('insufficient');
   });
 
+  it('blocks a release whose creator is unknown', () => {
+    const result = approvalGate({ createdBy: '', manifest: '{}' }, makeMockRepo(['bob', 'carol']), 'org-1');
+    expect(result).toContain('no recorded creator');
+  });
+
   it('blocks when no approvers', () => {
     const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo([]), 'org-1');
     expect(result).toContain('insufficient');
@@ -85,8 +91,11 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
     manifestRepo = new ManifestRepo(db);
 
     app = Fastify({ logger: false });
+    db.prepare(`INSERT INTO capabilities (id, project_id, name, description, created_at, updated_at) VALUES ('${CAPABILITY_UUID}', 'proj1', 'c2', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
     app.addHook('onRequest', async (request) => {
       request.agentOrgId = 'legacy';
+      const user = request.headers['x-test-user'];
+      if (typeof user === 'string') request.userId = user;
     });
     registerErrorHandler(app);
     await app.register(async (instance) => {
@@ -106,8 +115,10 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
     db.close();
   });
 
-  function seedApprovedRelease(creator: string, approvers: string[]): string {
-    const manifest = {
+  const CAPABILITY_UUID = '00000000-0000-4000-8000-0000000000c2';
+
+  function testManifest() {
+    return {
       id: 'm1', version: 1,
       prompt: { systemPrompt: 'x', userTemplate: '{{input}}' },
       model: { provider: 'openai', modelId: 'gpt-4', temperature: 0.7, maxTokens: 100 },
@@ -122,6 +133,10 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
       createdAt: '2026-01-01T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z',
     };
+  }
+
+  function seedApprovedRelease(creator: string, approvers: string[]): string {
+    const manifest = testManifest();
     const manifestHash = storeManifest(manifestRepo, manifest, 'legacy', { goal: 'g', createdBy: creator });
     for (const approver of approvers) {
       manifestRepo.upsertApproval(manifestHash, 'legacy', approver, 'approve');
@@ -158,6 +173,60 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
     expect(response.statusCode).toBe(200);
     const body = response.json() as { status: string };
     expect(body.status).toBe('active');
+  });
+
+  /** Creates a release as `creator` through the route and returns its id and manifest hash. */
+  async function createReleaseAs(creator: string): Promise<{ id: string; createdBy: string; manifestHash: string }> {
+    const manifest = JSON.stringify(testManifest());
+    const response = await app.inject({
+      method: 'POST', url: '/api/releases', headers: { 'x-test-user': creator },
+      payload: { capabilityId: CAPABILITY_UUID, capabilityVersion: 1, capabilityVersionId: null, manifest, environment: 'prod' },
+    });
+    expect(response.statusCode).toBe(201);
+    const body = response.json() as { id: string; createdBy: string };
+    return { ...body, manifestHash: computeManifestHashFromJson(manifest) };
+  }
+
+  it('records the authenticated caller as the creator, so their own approval blocks activation', async () => {
+    const release = await createReleaseAs('alice');
+    expect(release.createdBy).toBe('alice');
+    manifestRepo.upsertApproval(release.manifestHash, 'legacy', 'alice', 'approve');
+    manifestRepo.upsertApproval(release.manifestHash, 'legacy', 'bob', 'approve');
+    releaseRepo.updateStatus(release.id, 'canary');
+    const response = await app.inject({ method: 'POST', url: `/api/releases/${release.id}/transition`, headers: { 'x-test-user': 'bob' }, payload: { to: 'active' } });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.message).toContain('creator cannot approve their own release');
+  });
+
+  it('rejects a release body that names its creator and stores nothing', async () => {
+    const response = await app.inject({
+      method: 'POST', url: '/api/releases', headers: { 'x-test-user': 'alice' },
+      payload: { capabilityId: CAPABILITY_UUID, capabilityVersion: 1, capabilityVersionId: null, manifest: JSON.stringify(testManifest()), environment: 'prod', createdBy: 'carol' },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM releases WHERE capability_id = ?').get(CAPABILITY_UUID)).toEqual({ n: 0 });
+  });
+
+  it('judges a legacy release with no recorded creator by the actor of its creation transition', async () => {
+    const id = seedApprovedRelease('', ['alice', 'bob']);
+    releaseRepo.appendTransition({ id: 'creation', releaseId: id, fromStatus: null, toStatus: 'draft', actorId: 'alice', reason: 'release created', createdAt: '2026-01-01T00:00:00Z' });
+    const response = await app.inject({ method: 'POST', url: `/api/releases/${id}/transition`, headers: { 'x-test-user': 'bob' }, payload: { to: 'active' } });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.message).toContain('creator cannot approve their own release');
+  });
+
+  it('activates a legacy release once two people other than its creation actor approve', async () => {
+    const id = seedApprovedRelease('', ['bob', 'carol']);
+    releaseRepo.appendTransition({ id: 'creation', releaseId: id, fromStatus: null, toStatus: 'draft', actorId: 'alice', reason: 'release created', createdAt: '2026-01-01T00:00:00Z' });
+    const response = await app.inject({ method: 'POST', url: `/api/releases/${id}/transition`, headers: { 'x-test-user': 'bob' }, payload: { to: 'active' } });
+    expect(response.statusCode).toBe(200);
+  });
+
+  it('refuses to activate a legacy release whose creator is recorded nowhere', async () => {
+    const id = seedApprovedRelease('', ['bob', 'carol']);
+    const response = await app.inject({ method: 'POST', url: `/api/releases/${id}/transition`, headers: { 'x-test-user': 'bob' }, payload: { to: 'active' } });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.message).toContain('no recorded creator');
   });
 
   it('returns 404 for unknown release', async () => {

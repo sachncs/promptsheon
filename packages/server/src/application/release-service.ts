@@ -75,6 +75,12 @@ export interface ReleaseStore {
     reason: string | null;
     createdAt: string;
   }): void;
+  /**
+   * The actor recorded on the release's creation transition, or null when it
+   * has none. Names the maker of a release stored before its creator was
+   * recorded on the release itself.
+   */
+  creationActorOf(releaseId: string): string | null;
 }
 
 /** Approval lookup port required by the maker-checker gate. */
@@ -124,13 +130,18 @@ export interface ReleaseSignatureGate {
  * of the manifest, and the creator may not be one of them. Only `approve`
  * votes count: a rejection is a voter's objection, never an approval. Votes
  * are cast by organization members only, so nothing the platform does on its
- * own can satisfy this gate. The rule is deliberately independent of HTTP concerns.
+ * own can satisfy this gate. A release whose creator is unknown (empty) is
+ * refused outright: without a maker the gate could not tell a self-approval
+ * from an independent one. The rule is deliberately independent of HTTP concerns.
  */
 export function approvalGate(
   release: Pick<Release, 'createdBy' | 'manifest'>,
   manifestRepo: ManifestApprovalStore,
   organizationId: string,
 ): string | null {
+  if (release.createdBy === '') {
+    return 'release has no recorded creator, so maker-checker cannot be enforced; create the release again';
+  }
   const manifestHash = manifestRepo.computeManifestHash(release.manifest);
   const approvers = manifestRepo.findApprovals(manifestHash, organizationId).filter((approval) => approval.vote === 'approve');
   const distinct = new Set(approvers.map((approver) => approver.userId));
@@ -177,7 +188,10 @@ export class ReleaseService {
   }
 
   private gateFailureOf(release: Release, organizationId: string): string | null {
-    const approval = approvalGate(release, this.manifestRepo, organizationId);
+    // Releases created before the creator was recorded carry '' and are judged
+    // against the actor of their creation transition instead.
+    const createdBy = release.createdBy || (this.repo.creationActorOf(release.id) ?? '');
+    const approval = approvalGate({ createdBy, manifest: release.manifest }, this.manifestRepo, organizationId);
     if (approval) return approval;
     if (this.evaluationGate && !this.evaluationGate.hasPassingEvaluation(release.id, organizationId)) {
       return 'a passing evaluation run is required before release promotion';

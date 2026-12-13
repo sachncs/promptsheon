@@ -60,7 +60,7 @@ function seedOrg(db: Database.Database, suffix: string): { workspaceId: string; 
 }
 
 function seedRelease(repos: Repos, capabilityId: string, status: 'draft' | 'canary', manifest: string, canaryPercent = 0) {
-  const release = repos.release.create({ capabilityId, capabilityVersion: 1, capabilityVersionId: null, manifest, environment: 'prod', canaryPercent });
+  const release = repos.release.create({ capabilityId, capabilityVersion: 1, capabilityVersionId: null, manifest, environment: 'prod', createdBy: 'maker', canaryPercent });
   if (status === 'canary') repos.release.updateStatusInOrg(release.id, release.id.length ? orgOfCapability(capabilityId) : '', 'canary');
   return repos.release.findById(release.id)!;
 }

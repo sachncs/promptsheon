@@ -33,10 +33,16 @@ const ListQuerySchema = PaginationSchema.extend({
   workspaceId: z.string().uuid().optional(),
 });
 
+/**
+ * The release's creator is always the authenticated caller, the maker the
+ * approval gate keeps from approving it. A body naming a creator is rejected
+ * rather than ignored, so a client that still sends one learns it no longer
+ * counts instead of believing it chose the maker.
+ */
 const CreateBodySchema = CreateReleaseSchema.extend({
   capabilityVersionId: z.string().uuid().nullable(),
   manifest: z.string().min(1),
-  createdBy: z.string().optional(),
+  createdBy: z.never({ error: 'createdBy is the authenticated caller and may not be supplied' }).optional(),
 });
 
 const CanaryBodySchema = z.object({
@@ -187,9 +193,10 @@ export function registerReleaseRoutes(
     }
     // The release, its manifest, its first transition and the audit entry commit together,
     // so a refused POST leaves no unaudited draft behind its retry.
+    const creator = actorOf(request);
     const item = deps.auditChain.recordChange(
       () => {
-        const created = repo.createInOrg(parsed.data, organizationId);
+        const created = repo.createInOrg({ ...parsed.data, createdBy: creator }, organizationId);
         if (!created) return null;
         // Register the release manifest under its content-addressed identity so
         // maker-checker approvals, activation, and signing use the same hash.
@@ -200,7 +207,7 @@ export function registerReleaseRoutes(
             version: parsed.data.capabilityVersion,
             manifestHash,
             manifestJson: parsed.data.manifest,
-            createdBy: parsed.data.createdBy,
+            createdBy: creator,
           });
         } catch (err) {
           app.log.error({ err }, 'release manifest_dag upsert failed (non-fatal)');
@@ -210,14 +217,14 @@ export function registerReleaseRoutes(
           releaseId: created.id,
           fromStatus: null,
           toStatus: 'draft',
-          actorId: actorOf(request),
+          actorId: creator,
           reason: 'release created',
           createdAt: new Date().toISOString(),
         });
         return created;
       },
       (created) => created
-        ? { userId: actorOf(request), action: 'release.create', resource: 'release', details: JSON.stringify({ releaseId: created.id, capabilityId: created.capabilityId, environment: created.environment }), resourceKind: 'release', resourceId: created.id, organizationId }
+        ? { userId: creator, action: 'release.create', resource: 'release', details: JSON.stringify({ releaseId: created.id, capabilityId: created.capabilityId, environment: created.environment }), resourceKind: 'release', resourceId: created.id, organizationId }
         : null,
     );
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'capability not found' } });

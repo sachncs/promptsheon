@@ -34,6 +34,7 @@ function makeService(approvers: string[] = ['reviewer-a', 'reviewer-b'], evaluat
     findByIdInOrg: vi.fn(() => current),
     updateStatusInOrg: vi.fn((_id, _org, status) => ({ ...current, status })),
     appendTransition: vi.fn(),
+    creationActorOf: vi.fn(() => null),
   };
   const approvals: ManifestApprovalStore = {
     computeManifestHash: vi.fn(() => 'manifest-hash'),
