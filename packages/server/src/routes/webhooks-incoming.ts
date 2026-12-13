@@ -153,7 +153,8 @@ export async function registerIncomingWebhookRoutes(
       done(null, body);
     });
 
-    scope.post(`${INCOMING_WEBHOOK_RECEIVE_PREFIX}:id`, async (request, reply) => {
+    // A literal path, so the route inventory and the access matrix name it as registered.
+    scope.post('/api/webhooks/incoming/:id', async (request, reply) => {
       const params = IdParamsSchema.safeParse(request.params);
       if (!params.success) return refuse(reply, 'not_found');
       const signatureHeader = headerOf(request, 'x-webhook-signature');

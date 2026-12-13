@@ -21,10 +21,15 @@ export function filesUnder(relativeDirectory, extension) {
   return visit(root).map((absolute) => relative(repositoryRoot, absolute)).sort();
 }
 
-/** Every Fastify route registered in `packages/server/src/routes`, with its method, path and file. */
+/**
+ * Every Fastify route the server registers, with its method, path and file:
+ * the route modules plus the OpenAPI document route. Routes are registered on
+ * the app or on an encapsulated scope; the server's access-matrix test checks
+ * this list against the routes Fastify actually registers.
+ */
 export function routeInventory() {
-  const routeFiles = filesUnder('packages/server/src/routes', '.ts');
-  const routePattern = /app\.(get|post|put|patch|delete|options|head)\(\s*(['"])([^'"\n]+)\2/g;
+  const routeFiles = [...filesUnder('packages/server/src/routes', '.ts'), 'packages/server/src/openapi.ts'];
+  const routePattern = /\b(?:app|scope)\.(get|post|put|patch|delete|options|head)\(\s*(['"])([^'"\n]+)\2/g;
   return routeFiles.flatMap((file) => {
     const source = readFileSync(join(repositoryRoot, file), 'utf8');
     return [...source.matchAll(routePattern)].map((match) => ({

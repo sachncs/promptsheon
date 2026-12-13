@@ -1785,6 +1785,11 @@
       "path": "/api/incoming-webhooks/:id/deliveries"
     },
     {
+      "file": "packages/server/src/routes/webhooks-incoming.ts",
+      "method": "POST",
+      "path": "/api/webhooks/incoming/:id"
+    },
+    {
       "file": "packages/server/src/routes/workspace.ts",
       "method": "GET",
       "path": "/api/workspaces"
@@ -1808,6 +1813,11 @@
       "file": "packages/server/src/routes/workspace.ts",
       "method": "DELETE",
       "path": "/api/workspaces/:id"
+    },
+    {
+      "file": "packages/server/src/openapi.ts",
+      "method": "GET",
+      "path": "/api/openapi.json"
     }
   ],
   "applicationServices": [
