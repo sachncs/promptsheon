@@ -84,13 +84,19 @@ test.describe('tier 22: OpenAI-compatible gateway and provider settings', () => 
   test('a provider chosen in settings applies to the next gateway call without a restart', async ({ page }) => {
     await clearClientState(page);
     await seedSession(page, admin);
+    // Fill only once the stored settings have loaded: their arrival re-renders the fields, and a
+    // fill that lands at the same moment can be merged with the loaded value (seen in Firefox).
+    const loaded = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/settings' && response.request().method() === 'GET');
     await page.goto('/app/settings');
+    await loaded;
 
     const provider = page.getByLabel('LLM provider', { exact: true });
     await provider.fill('openai');
+    await expect(provider).toHaveValue('openai');
     const saved = page.waitForResponse((response) => response.url().endsWith('/api/settings/llm.provider') && response.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Save LLM provider' }).click();
-    expect((await saved).status()).toBe(200);
+    const savedResponse = await saved;
+    expect(savedResponse.status(), `${savedResponse.request().postData()} -> ${await savedResponse.text()}`).toBe(200);
 
     // No OpenAI key is configured, so the call is refused before any request is sent.
     const refused = await backend.post('/v1/chat/completions', { headers: auth(), data: READY });
@@ -105,7 +111,11 @@ test.describe('tier 22: OpenAI-compatible gateway and provider settings', () => 
   test('settings refuse a provider base URL that is not a URL', async ({ page }) => {
     await clearClientState(page);
     await seedSession(page, admin);
+    // Fill only once the stored settings have loaded: their arrival re-renders the fields, and a
+    // fill that lands at the same moment can be merged with the loaded value (seen in Firefox).
+    const loaded = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/settings' && response.request().method() === 'GET');
     await page.goto('/app/settings');
+    await loaded;
 
     await page.getByLabel('Custom provider base URL', { exact: true }).fill('not a url');
     const saved = page.waitForResponse((response) => response.url().endsWith('/api/settings/llm.customBaseUrl') && response.request().method() === 'PUT');
