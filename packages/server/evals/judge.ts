@@ -4,6 +4,10 @@
  *
  *   pnpm eval:judge        reads results/<latest>.json, writes labels/to-label.jsonl
  *
+ * The file holds recorded outputs from the latest live run, which pass almost
+ * always, and the clean and defective answers of seeded-defects.json, so it has
+ * failing examples and kappa measures whether the judge catches them.
+ *
  * Judge calls go through the spend ledger like every other live call.
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -18,6 +22,7 @@ import type { LabelRow } from './calibration.js';
 import type { Report } from './report.js';
 import { buildEvalConfig, EVAL_MAX_TOKENS, EVAL_MODEL_ID } from './run-case.js';
 import { loadCases } from './schema.js';
+import { loadSeededLabelSubjects } from './seeded-labels.js';
 
 const EVALS_DIR = fileURLToPath(new URL('.', import.meta.url));
 const RESULTS_DIR = join(EVALS_DIR, 'results');
@@ -60,6 +65,12 @@ async function main(): Promise<void> {
       judgeScore: verdict.score, judgePassed: verdict.passed, judgeReasoning: verdict.reasoning, humanLabel: null,
     });
     console.log(`${rows.length}/${candidates.length} ${record.caseId} score=${verdict.score}`);
+  }
+  const seeded = loadSeededLabelSubjects();
+  for (const subject of seeded) {
+    const verdict = await judge.evaluate({ actual: subject.output, expected: subject.rubric, inputs: { input: subject.input } });
+    rows.push({ ...subject, judgeScore: verdict.score, judgePassed: verdict.passed, judgeReasoning: verdict.reasoning, humanLabel: null });
+    console.log(`${rows.length}/${candidates.length + seeded.length} ${subject.id} score=${verdict.score}`);
   }
   mkdirSync(LABELS_DIR, { recursive: true });
   writeFileSync(join(LABELS_DIR, 'to-label.jsonl'), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);

@@ -187,6 +187,11 @@ Operations:
 Evaluation:
 - The rubric judge has not been calibrated against human verdicts: the labelling
   file in `packages/server/evals/labels` has none, so agreement is unmeasured.
+  The file is ready for a person to label (`pnpm eval:calibrate` then reports
+  kappa): 40 recorded outputs from the live run on Strands 1.28.0 and the 40
+  clean and defective answers of the seeded-defect fixture, so it holds failing
+  examples. The judge passed 2 of the 30 planted defects, both omissions
+  (`seeded:medication:omission`, `seeded:shipping-delay:omission`).
 - Only Claude is called, and only from recordings. The OpenAI-compatible
   surface is tested without any OpenAI model: the gateway's
   `/v1/chat/completions` (buffered and streamed) runs through the real gateway
