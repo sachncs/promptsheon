@@ -279,6 +279,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Verifying or signing a commit by its id answered differently for another
+  organization's commit than for an unknown one, revealing that it existed and
+  whether it was signed; both now answer 404 alike.
 - A maker-checker vote counted whatever the voter's role, so votes editors
   cast before approvals were restricted, and votes of members since demoted
   or removed, still approved releases. Only votes of members who hold approver

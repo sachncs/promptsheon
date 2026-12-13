@@ -1,10 +1,10 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
-import { CommitRepo, deriveCommitOid } from '../repos/commit.js';
+import type { CommitRepo } from '../repos/commit.js';
 import { SigningKeyRepo, fingerprintSpki } from '../repos/signing-key.js';
 import type { RepositoryService } from '../application/repository-service.js';
-import { commitInputPayload } from '@promptsheon/shared';
+import { commitInputPayload, type RepoCommit } from '@promptsheon/shared';
 import { parseBody, parseParams } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
 import { organizationIdOf } from '../middleware/org-context.js';
@@ -84,6 +84,32 @@ export function signedMessage(input: {
 
 function loadPublicKey(pem: string): KeyObject {
   return createPublicKey(pem);
+}
+
+const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not found' } } as const;
+
+/** A commit resolved inside the caller's organization. */
+interface ScopedCommit {
+  commit: RepoCommit;
+  organizationId: string;
+}
+
+/**
+ * The commit `oid` with the caller's organization when the commit lives in a
+ * repository of that organization; otherwise replies 404 and returns null.
+ * Another organization's commit is answered exactly like an oid that does not
+ * exist, before anything about it (its signature, its key) is consulted, so
+ * the reply reveals neither that it exists nor whether it is signed. A caller
+ * without an organization sees no commit.
+ */
+function commitInCallerOrg(deps: SigningDeps, request: FastifyRequest, reply: FastifyReply, oid: string): ScopedCommit | null {
+  const organizationId = organizationIdOf(request);
+  const commit = organizationId ? deps.commitRepo.findByOid(oid) : null;
+  if (!organizationId || !commit || !deps.repositoryService.get(commit.repositoryId, organizationId)) {
+    void reply.code(404).send(COMMIT_NOT_FOUND);
+    return null;
+  }
+  return { commit, organizationId };
 }
 
 /**
@@ -181,17 +207,12 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     const { oid } = parsedParams.data;
     const parsed = parseBody(reply, SignCommitSchema, request.body);
     if (!parsed.ok) return;
-    const commit = deps.commitRepo.findByOid(oid);
-    if (!commit) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'commit not found' } });
-    const organizationId = organizationIdOf(request);
-    const key = organizationId
-      ? deps.signingKeyRepo.findByIdInOrg(parsed.data.keyId, organizationId)
-      : deps.signingKeyRepo.findById(parsed.data.keyId);
+    const scoped = commitInCallerOrg(deps, request, reply, oid);
+    if (!scoped) return;
+    const { commit, organizationId } = scoped;
+    const key = deps.signingKeyRepo.findByIdInOrg(parsed.data.keyId, organizationId);
     if (!key || key.deactivatedAt) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'signing key not found' } });
-    }
-    if (!deps.repositoryService.get(commit.repositoryId, key.organizationId)) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'commit not found' } });
     }
     const userId = request.userId ?? 'system';
     const timestamp = new Date().toISOString();
@@ -212,7 +233,6 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
       return reply.code(422).send({ error: { code: 'BAD_SIGNATURE', message: 'signature failed verification' } });
     }
     const updated = deps.commitRepo.attachSignature(oid, parsed.data.signature, parsed.data.keyId, timestamp);
-    void deriveCommitOid;
     return reply.send(updated);
   });
   registerRouteDoc({
@@ -227,23 +247,17 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     const parsedParams = parseParams(reply, CommitOidParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { oid } = parsedParams.data;
-    const commit = deps.commitRepo.findByOid(oid);
-    if (!commit) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'commit not found' } });
+    const scoped = commitInCallerOrg(deps, request, reply, oid);
+    if (!scoped) return;
+    const { commit, organizationId } = scoped;
     if (!commit.signature || !commit.signedKeyId || !commit.signedAt) {
       return reply.send({ valid: false, reason: 'unsigned' });
     }
-    const organizationId = organizationIdOf(request);
-    const key = organizationId
-      ? deps.signingKeyRepo.findByIdInOrg(commit.signedKeyId, organizationId)
-      : deps.signingKeyRepo.findById(commit.signedKeyId);
+    // Only the caller's own keys are consulted, so a commit signed with
+    // another organization's key reads as signed by no active key.
+    const key = deps.signingKeyRepo.findByIdInOrg(commit.signedKeyId, organizationId);
     if (!key || key.deactivatedAt) {
       return reply.send({ valid: false, reason: 'key_deactivated' });
-    }
-    if (organizationId && key.organizationId !== organizationId) {
-      return reply.send({ valid: false, reason: 'key_scope_mismatch' });
-    }
-    if (!deps.repositoryService.get(commit.repositoryId, key.organizationId)) {
-      return reply.send({ valid: false, reason: 'key_scope_mismatch' });
     }
     const msg = signedMessage({
       commitOid: oid,
