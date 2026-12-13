@@ -279,6 +279,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A partial update overwrote the fields it left out with their defaults:
+  renaming a project or capability cleared its description, renaming a
+  workspace cleared its organization label, and renaming an alert rule
+  re-enabled it and reset its threshold, duration and window to 0. Fields left
+  out of a `PUT` now keep their stored values.
 - Adding, re-roling and removing an organization member, changing a
   repository's settings and writing an organization export were not audited.
   Each now appends an entry in the same transaction as the change; a refused

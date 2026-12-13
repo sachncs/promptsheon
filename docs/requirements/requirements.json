@@ -67,9 +67,7 @@
         "page:/app/workspaces/:workspaceId/projects"
       ],
       "evals": [],
-      "unevidenced": [
-        "PUT /api/workspaces/:id"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-PROJECTS",
@@ -80,11 +78,7 @@
         "page:/app/projects/:projectId/capabilities"
       ],
       "evals": [],
-      "unevidenced": [
-        "GET /api/projects/:id",
-        "PUT /api/projects/:id",
-        "DELETE /api/projects/:id"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-API-KEYS",

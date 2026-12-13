@@ -55,6 +55,15 @@ describe('alert rules and alerts across organizations', () => {
     expect(repo.findRuleByIdInOrg(id, 'org-a')?.type).toBe('latency');
   });
 
+  it('keeps every field a partial update leaves out', async () => {
+    const id = await createRuleAs(asA);
+    const tuned = { enabled: false, threshold: 750, duration: 120, window: 300 };
+    expect((await app.inject({ method: 'PUT', url: `/api/alert-rules/${id}`, payload: tuned })).statusCode).toBe(200);
+    const renamed = await app.inject({ method: 'PUT', url: `/api/alert-rules/${id}`, payload: { name: 'p95 latency' } });
+    expect(renamed.statusCode).toBe(200);
+    expect(repo.findRuleByIdInOrg(id, 'org-a')).toMatchObject({ name: 'p95 latency', ...tuned });
+  });
+
   it('lists only the caller organization\'s rules', async () => {
     await createRuleAs(asA);
     caller = asB;

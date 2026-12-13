@@ -6,7 +6,6 @@ import { ALERT_RULE_TYPES } from './types/alert.js';
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 import { RELATION_TYPES, isValidActor, isValidConceptId } from './knowledge/okf.js';
 
-/** Zod schema validating the request body that creates a workspace. */
 /** The longest branch name a repository accepts. */
 export const BRANCH_NAME_MAX_LENGTH = 120;
 
@@ -21,30 +20,46 @@ export const BranchNameSchema = z
   .max(BRANCH_NAME_MAX_LENGTH, `Use at most ${BRANCH_NAME_MAX_LENGTH} characters.`)
   .regex(/^[A-Za-z0-9._/-]+$/, 'Use only letters, digits, ".", "_", "-" and "/".');
 
-export const CreateWorkspaceSchema = z.object({
+/*
+ * An update schema is built from these default-free fields rather than from
+ * its create schema: `.partial()` keeps a field's `.default()`, so a body that
+ * leaves the field out would parse with the default and overwrite the stored
+ * value.
+ */
+const WorkspaceFields = {
   name: z.string().min(1).max(255),
-  organization: z.string().max(255).optional().default(''),
+  organization: z.string().max(255),
+};
+const DescribedFields = {
+  name: z.string().min(1).max(255),
+  description: z.string().max(2000),
+};
+
+/** Zod schema validating the request body that creates a workspace. */
+export const CreateWorkspaceSchema = z.object({
+  ...WorkspaceFields,
+  organization: WorkspaceFields.organization.optional().default(''),
 });
-/** Zod schema validating the request body that updates a workspace. */
-export const UpdateWorkspaceSchema = CreateWorkspaceSchema.partial();
+/** Zod schema validating the request body that updates a workspace; a field left out keeps its stored value. */
+export const UpdateWorkspaceSchema = z.object(WorkspaceFields).partial();
 
 /** Zod schema validating the request body that creates a project. */
 export const CreateProjectSchema = z.object({
   workspaceId: z.string().uuid(),
-  name: z.string().min(1).max(255),
-  description: z.string().max(2000).optional().default(''),
+  ...DescribedFields,
+  description: DescribedFields.description.optional().default(''),
 });
-/** Zod schema validating the request body that updates a project. */
-export const UpdateProjectSchema = CreateProjectSchema.omit({ workspaceId: true }).partial();
+/** Zod schema validating the request body that updates a project; a field left out keeps its stored value. */
+export const UpdateProjectSchema = z.object(DescribedFields).partial();
 
 /** Zod schema validating the request body that creates a capability. */
 export const CreateCapabilitySchema = z.object({
   projectId: z.string().uuid(),
-  name: z.string().min(1).max(255),
-  description: z.string().max(2000).optional().default(''),
+  ...DescribedFields,
+  description: DescribedFields.description.optional().default(''),
 });
-/** Zod schema validating the request body that updates a capability. */
-export const UpdateCapabilitySchema = CreateCapabilitySchema.omit({ projectId: true }).partial().extend({
+/** Zod schema validating the request body that updates a capability; a field left out keeps its stored value. */
+export const UpdateCapabilitySchema = z.object(DescribedFields).partial().extend({
   selfEvolveEnabled: z.boolean().optional(),
   selfEvolveMinScore: z.number().min(0).max(1).optional(),
   selfEvolveMaxRevisions: z.number().int().min(1).max(20).optional(),
@@ -351,19 +366,27 @@ export const CreateEvalRunSchema = z.object({
   scorer: z.string().min(1),
 });
 
-/** Zod schema validating the request body that creates an alert rule. */
-export const CreateAlertRuleSchema = z.object({
+/* Default-free alert rule fields; the update schema is built from them so a field left out keeps its stored value. */
+const AlertRuleFields = {
   name: z.string().min(1).max(255),
   type: z.enum(ALERT_RULE_TYPES),
   severity: z.enum(['info', 'warning', 'critical']),
-  enabled: z.boolean().default(true),
-  threshold: z.number().default(0),
-  duration: z.number().int().default(0),
-  window: z.number().int().default(0),
+  enabled: z.boolean(),
+  threshold: z.number(),
+  duration: z.number().int(),
+  window: z.number().int(),
   config: z.record(z.string(), z.unknown()).optional(),
+};
+/** Zod schema validating the request body that creates an alert rule. */
+export const CreateAlertRuleSchema = z.object({
+  ...AlertRuleFields,
+  enabled: AlertRuleFields.enabled.default(true),
+  threshold: AlertRuleFields.threshold.default(0),
+  duration: AlertRuleFields.duration.default(0),
+  window: AlertRuleFields.window.default(0),
 });
-/** Zod schema validating the request body that updates an alert rule. */
-export const UpdateAlertRuleSchema = CreateAlertRuleSchema.partial();
+/** Zod schema validating the request body that updates an alert rule; a field left out keeps its stored value. */
+export const UpdateAlertRuleSchema = z.object(AlertRuleFields).partial();
 
 /** Zod schema validating the request body that creates a precondition. */
 export const CreatePreconditionSchema = z.object({
@@ -382,15 +405,6 @@ export const CreateScheduleSchema = z.object({
   cron: z.string().min(1),
   enabled: z.boolean().default(true),
 });
-
-/** Zod schema validating the request body that creates an user. */
-export const CreateUserSchema = z.object({
-  email: z.string().email(),
-  name: z.string().min(1).max(255),
-  role: z.enum(['admin', 'editor', 'reader']).default('reader'),
-});
-/** Zod schema validating the request body that updates an user. */
-export const UpdateUserSchema = CreateUserSchema.partial();
 
 /** Zod schema validating the request body that creates an api key. */
 export const CreateApiKeySchema = z.object({
