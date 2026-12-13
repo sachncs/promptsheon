@@ -470,10 +470,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/releases/:id",
-        "GET /api/releases/:id/transitions",
-        "PUT /api/releases/:id/canary-rule",
-        "POST /api/releases/:id/auto-rollback",
         "page:/app/capabilities/:capabilityId/releases"
       ]
     },
@@ -521,7 +517,6 @@
       "evals": [],
       "unevidenced": [
         "GET /api/mutation-proposals",
-        "GET /api/mutation-proposals/:id",
         "page:/app/mutation-proposals"
       ]
     },
@@ -580,11 +575,7 @@
         "page:/app/repos/:id"
       ],
       "evals": [],
-      "unevidenced": [
-        "GET /api/repos/:id/tags",
-        "DELETE /api/repos/:id/tags/:name",
-        "GET /api/commits/:oid"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-MERGE-REQUESTS",
@@ -596,9 +587,7 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/repos/:id/merge-requests",
-        "GET /api/merge-requests/:id",
-        "POST /api/merge-requests/:id/comments"
+        "GET /api/repos/:id/merge-requests"
       ]
     },
     {

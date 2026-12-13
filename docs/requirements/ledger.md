@@ -11,11 +11,11 @@ journey sends a request with its method to a URL matching its path; a page when 
 to its URL or waits for it; a module when a test imports it. Eval reports are cited per requirement
 and must exist.
 
-- Requirements: 66 (54 fully evidenced, 12 with known gaps)
-- Endpoints exercised: 346 of 360
+- Requirements: 66 (55 fully evidenced, 11 with known gaps)
+- Endpoints exercised: 356 of 360
 - Pages with a journey: 66 of 83
-- Known gaps: 31
-- Test files: 371; journey files: 32; eval reports cited: 8
+- Known gaps: 21
+- Test files: 375; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -62,17 +62,17 @@ and must exist.
 | [REQ-EVAL-RUNS](#req-eval-runs) | evidenced | 9/9 | 5 | 5 | 1 | 0 |
 | [REQ-TRACES](#req-traces) | partial | 8/8 | 2 | 4 | 0 | 1 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
-| [REQ-RELEASES](#req-releases) | partial | 9/13 | 10 | 5 | 0 | 5 |
+| [REQ-RELEASES](#req-releases) | partial | 13/13 | 11 | 5 | 0 | 1 |
 | [REQ-AUTONOMY](#req-autonomy) | evidenced | 5/5 | 3 | 4 | 0 | 0 |
 | [REQ-GOAL-EVOLUTION](#req-goal-evolution) | evidenced | 6/6 | 13 | 4 | 0 | 0 |
 | [REQ-SELF-EVOLVE](#req-self-evolve) | evidenced | 6/6 | 2 | 3 | 0 | 0 |
-| [REQ-MUTATION-PROPOSALS](#req-mutation-proposals) | partial | 5/7 | 1 | 0 | 0 | 3 |
+| [REQ-MUTATION-PROPOSALS](#req-mutation-proposals) | partial | 6/7 | 2 | 0 | 0 | 2 |
 | [REQ-OBSERVER](#req-observer) | evidenced | - | 1 | 0 | 0 | 0 |
 | [REQ-KNOWLEDGE](#req-knowledge) | evidenced | 16/16 | 7 | 2 | 2 | 0 |
 | [REQ-RED-TEAM-CAMPAIGNS](#req-red-team-campaigns) | evidenced | 7/7 | 3 | 4 | 2 | 0 |
 | [REQ-RED-TEAM-PACKS](#req-red-team-packs) | evidenced | 5/5 | 1 | 0 | 0 | 0 |
-| [REQ-REPOSITORIES](#req-repositories) | partial | 14/17 | 2 | 3 | 0 | 3 |
-| [REQ-MERGE-REQUESTS](#req-merge-requests) | partial | 4/7 | 2 | 3 | 0 | 3 |
+| [REQ-REPOSITORIES](#req-repositories) | evidenced | 17/17 | 3 | 3 | 0 | 0 |
+| [REQ-MERGE-REQUESTS](#req-merge-requests) | partial | 6/7 | 3 | 3 | 0 | 1 |
 | [REQ-SNAPSHOTS](#req-snapshots) | evidenced | 3/3 | 2 | 0 | 0 | 0 |
 | [REQ-SCHEDULES](#req-schedules) | evidenced | 5/5 | 4 | 3 | 0 | 0 |
 | [REQ-ALERTS](#req-alerts) | evidenced | 7/7 | 3 | 3 | 0 | 0 |
@@ -672,11 +672,7 @@ Releases move through a signed, evaluated lifecycle with overlays, canaries, aut
 
 Status: **partial**
 
-- `api:release` in `packages/server/src/routes/release.ts`: 5 tests, 2 journeys
-  - no evidence: `GET /api/releases/:id`
-  - no evidence: `GET /api/releases/:id/transitions`
-  - no evidence: `PUT /api/releases/:id/canary-rule`
-  - no evidence: `POST /api/releases/:id/auto-rollback`
+- `api:release` in `packages/server/src/routes/release.ts`: 6 tests, 2 journeys
 - `page:/app/releases` in `frontend/src/app/app/releases/page.tsx`: 0 tests, 3 journeys
 - `page:/app/releases/:id` in `frontend/src/app/app/releases/[id]/page.tsx`: 0 tests, 2 journeys
 - `page:/app/capabilities/:capabilityId/releases` in `frontend/src/app/app/capabilities/[capabilityId]/releases/page.tsx`: 0 tests, 0 journeys
@@ -684,7 +680,7 @@ Status: **partial**
 - `module:server/scheduler/canary-rollback-monitor` in `packages/server/src/scheduler/canary-rollback-monitor.ts`: 2 tests, 0 journeys
 - `module:server/scheduler/release-schedules` in `packages/server/src/scheduler/release-schedules.ts`: 3 tests, 0 journeys
 
-Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/canary-rollback-monitor.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/release-approval-gate.test.ts`, `packages/server/test/release-evaluate-route.test.ts`, `packages/server/test/release-route.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/scheduler/canary-rollback-monitor.test.ts`, `packages/server/test/score-drift.test.ts`, `packages/server/test/tenancy-composition.test.ts`
+Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/canary-rollback-monitor.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/release-approval-gate.test.ts`, `packages/server/test/release-evaluate-route.test.ts`, `packages/server/test/release-read-routes.test.ts`, `packages/server/test/release-route.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/scheduler/canary-rollback-monitor.test.ts`, `packages/server/test/score-drift.test.ts`, `packages/server/test/tenancy-composition.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 
@@ -739,13 +735,12 @@ Mutation proposals are filed, validated, evaluated, decided and promoted.
 
 Status: **partial**
 
-- `api:mutation-proposals` in `packages/server/src/routes/mutation-proposals.ts`: 1 tests, 0 journeys
+- `api:mutation-proposals` in `packages/server/src/routes/mutation-proposals.ts`: 2 tests, 0 journeys
   - no evidence: `GET /api/mutation-proposals`
-  - no evidence: `GET /api/mutation-proposals/:id`
 - `page:/app/mutation-proposals` in `frontend/src/app/app/mutation-proposals/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/mutation-proposals`
 
-Tests: `packages/server/test/mutation-proposal-route.test.ts`
+Tests: `packages/server/test/mutation-proposal-read-routes.test.ts`, `packages/server/test/mutation-proposal-route.test.ts`
 
 ## REQ-OBSERVER
 
@@ -804,18 +799,15 @@ Tests: `packages/server/test/redteam-packs-route.test.ts`
 
 Prompt repositories hold branches, tags, commits and file contents.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:repo` in `packages/server/src/routes/repo.ts`: 2 tests, 0 journeys
-  - no evidence: `GET /api/repos/:id/tags`
-  - no evidence: `DELETE /api/repos/:id/tags/:name`
-- `api:commits` in `packages/server/src/routes/commits.ts`: 1 tests, 0 journeys
-  - no evidence: `GET /api/commits/:oid`
+- `api:repo` in `packages/server/src/routes/repo.ts`: 3 tests, 0 journeys
+- `api:commits` in `packages/server/src/routes/commits.ts`: 2 tests, 0 journeys
 - `api:contents` in `packages/server/src/routes/contents.ts`: 1 tests, 0 journeys
 - `page:/app/repos` in `frontend/src/app/app/repos/page.tsx`: 0 tests, 3 journeys
 - `page:/app/repos/:id` in `frontend/src/app/app/repos/[id]/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/repo-routes.test.ts`
+Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/repo-routes.test.ts`, `packages/server/test/repo-tag-routes.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`
 
@@ -825,14 +817,12 @@ Merge requests are opened, commented on, decided by a checker other than the mak
 
 Status: **partial**
 
-- `api:mr` in `packages/server/src/routes/mr.ts`: 2 tests, 0 journeys
+- `api:mr` in `packages/server/src/routes/mr.ts`: 3 tests, 0 journeys
   - no evidence: `GET /api/repos/:id/merge-requests`
-  - no evidence: `GET /api/merge-requests/:id`
-  - no evidence: `POST /api/merge-requests/:id/comments`
 - `page:/app/merge-requests` in `frontend/src/app/app/merge-requests/page.tsx`: 0 tests, 2 journeys
 - `page:/app/merge-requests/:id` in `frontend/src/app/app/merge-requests/[id]/page.tsx`: 0 tests, 1 journeys
 
-Tests: `packages/server/test/mr-maker-checker.test.ts`, `packages/server/test/repo-routes.test.ts`
+Tests: `packages/server/test/mr-maker-checker.test.ts`, `packages/server/test/mr-read-routes.test.ts`, `packages/server/test/repo-routes.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`
 
