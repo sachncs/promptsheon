@@ -24,10 +24,11 @@ import { repoApi } from '@/lib/api';
 const CreateRepositorySchema = z.object({
   workspaceId: z.string().uuid({ message: 'pick a workspace' }),
   name: z.string().min(1, 'name is required').max(120),
+  // Left empty, the slug is not sent and the server derives it from the name.
   slug: z
     .string()
     .max(60)
-    .regex(/^[a-z0-9-]+$/, { message: 'lowercase letters, digits, hyphens only' })
+    .regex(/^[a-z0-9-]*$/, { message: 'lowercase letters, digits, hyphens only' })
     .optional(),
   description: z.string().max(500).optional(),
   defaultBranch: z.string().min(1).max(60).optional(),
@@ -117,7 +118,7 @@ export function NewRepositoryDialog({ workspaceId, workspaces, disabled }: NewRe
             <Field label="Name" htmlFor="repo-name" error={form.formState.errors.name?.message} required>
               <Input id="repo-name" {...form.register('name')} placeholder="capability-prompts" />
             </Field>
-            <Field label="Slug" htmlFor="repo-slug" hint="lowercase letters, digits, hyphens" error={form.formState.errors.slug?.message}>
+            <Field label="Slug" htmlFor="repo-slug" hint="optional; lowercase letters, digits, hyphens; derived from the name when empty" error={form.formState.errors.slug?.message}>
               <Input id="repo-slug" {...form.register('slug')} placeholder="capability-prompts" />
             </Field>
             <Field label="Description" htmlFor="repo-desc" error={form.formState.errors.description?.message}>

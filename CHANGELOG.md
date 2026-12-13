@@ -279,6 +279,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The repository page could not save a change once a repository required
+  approvals, because its default branch is then protected. The commit form now
+  says the branch is protected and why, creates a branch, commits there and
+  opens a merge request; the merge-request page shows approval progress, a
+  Merge button and readable refusals. A new repository no longer needs a slug
+  typed in: left empty, the server derives it from the name.
 - Merging a merge request moved only the target branch's head: the merged
   files never reached the target, and a new branch started with no files even
   from a branch that had some, so the next merge replaced the target's files

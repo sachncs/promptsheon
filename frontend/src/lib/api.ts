@@ -2820,8 +2820,25 @@ const OrgSchema = z.object({
 /** The most organizations `GET /api/orgs` returns in one page. */
 const ORG_LIST_LIMIT = 100;
 
+const OrgMemberSchema = z.object({
+  orgId: z.string().min(1),
+  userId: z.string().min(1),
+  role: z.enum(['admin', 'approver', 'editor', 'viewer']),
+  joinedAt: z.string(),
+});
+
+/** A member of an organization and their role there now. */
+export type OrgMember = z.infer<typeof OrgMemberSchema>;
+
 /** Organizations the signed-in user belongs to. */
 export const orgApi = {
+  /** The members of the caller's organization `id`, each with their current role. */
+  members: async (id: string): Promise<OrgMember[]> => {
+    const r = await client.get<unknown>(`/orgs/${encodeURIComponent(id)}/members`);
+    const parsed = z.object({ members: z.array(OrgMemberSchema) }).safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid organization member data.', { code: 'INVALID_RESPONSE' });
+    return parsed.data.members;
+  },
   /** The organizations the caller is a member of, the active one among them. */
   list: async (): Promise<Org[]> => {
     const r = await client.get<unknown>('/orgs', { params: { limit: ORG_LIST_LIMIT } });
@@ -3030,6 +3047,16 @@ export const repoApi = {
     const r = await client.get<unknown>(`/repos/${repoId}/branches`);
     return parseBranchList(r.data);
   },
+  /**
+   * Create a branch. It starts at `fromBranch`'s head commit, with that commit's files, when given,
+   * else empty. The server refuses an existing name with 409 `EXISTS`.
+   */
+  createBranch: async (repoId: string, input: { name: string; fromBranch?: string }): Promise<BranchItem> => {
+    const r = await client.post<unknown>(`/repos/${repoId}/branches`, input);
+    const parsed = BranchItemSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid branch data.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
   listTags: async (repoId: string): Promise<TagItem[]> => {
     const r = await client.get<unknown>(`/repos/${repoId}/tags`);
     return parseTagList(r.data);
@@ -3092,8 +3119,12 @@ export const repoApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid merge request comment data.', { code: 'INVALID_RESPONSE' });
     return parsed.data;
   },
-  mergeMR: async (id: string, mergeCommitOid: string): Promise<MergeRequest> => {
-    const r = await client.post<unknown>(`/merge-requests/${id}/merge`, { mergeCommitOid });
+  /**
+   * Merge a merge request: the server fast-forwards the target to the reviewed source commit.
+   * `mergeCommitOid`, when given, asserts which commit the caller believes it merges.
+   */
+  mergeMR: async (id: string, mergeCommitOid?: string): Promise<MergeRequest> => {
+    const r = await client.post<unknown>(`/merge-requests/${id}/merge`, mergeCommitOid === undefined ? {} : { mergeCommitOid });
     return parseMergeRequest(r.data);
   },
 };

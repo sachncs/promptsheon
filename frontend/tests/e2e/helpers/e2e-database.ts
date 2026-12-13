@@ -1,3 +1,4 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { DB_PATH_ENV } from '../../../playwright.shared';
@@ -74,4 +75,25 @@ export function leaveEvalRunAsIfItsServerDied(runId: string): void {
   } finally {
     db.close();
   }
+}
+
+/**
+ * Issues an API key for an existing member, as an operator's provisioning tool
+ * would: the API mints a key only for the caller, so a second person in a
+ * journey (an approver reviewing an admin's change) has no other way to sign
+ * in. `role` is the key's ceiling; the member's organization role still
+ * bounds what they may do. Returns the plaintext key.
+ */
+export function issueMemberApiKey(userId: string, organizationId: string, role: 'admin' | 'editor' | 'reader'): string {
+  const key = `pk_${randomBytes(24).toString('hex')}`;
+  const db = openE2eDatabase();
+  try {
+    db.prepare(
+      `INSERT INTO api_keys (id, user_id, organization_id, name, key_hash, key_prefix, role, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+    ).run(randomUUID(), userId, organizationId, 'e2e member key', createHash('sha256').update(key).digest('hex'), key.slice(0, 12), role, new Date().toISOString());
+  } finally {
+    db.close();
+  }
+  return key;
 }

@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Save, Plus, History } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, Plus, History, ShieldCheck } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
 import { repoApi, type BranchItem } from '@/lib/api';
 import { PageHeader } from '@/components/brand/page-header';
@@ -16,8 +16,10 @@ import { Drawer, DrawerContent, DrawerTrigger } from '@/components/brand/drawer'
 import { ThemedSelect } from '@/components/brand/themed-select';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/brand/tabs';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { QueryError } from '@/components/brand/query-error';
+import { CommitForm } from '@/components/repos/commit-form';
+import { NewBranchDialog } from '@/components/repos/new-branch-dialog';
+import { branchProtection, protectionExplanation } from '@/lib/repo-workflow';
 
 type Tab = 'tree' | 'branches' | 'merge-requests' | 'commits';
 
@@ -27,7 +29,6 @@ export default function RepositoryDetail() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const [tab, setTab] = useState<Tab>('tree');
-  const qc = useQueryClient();
 
   const repo = useQuery({
     queryKey: ['repo', id],
@@ -35,7 +36,9 @@ export default function RepositoryDetail() {
     enabled: Boolean(session && id),
   });
 
-  const [ref, setRef] = useState<string>('main');
+  // Null until the person picks a branch: the repository's default branch is selected until then.
+  const [pickedRef, setPickedRef] = useState<string | null>(null);
+  const ref = pickedRef ?? repo.data?.defaultBranch ?? '';
   const branches = useQuery({
     queryKey: ['branches', id],
     queryFn: () => repoApi.listBranches(id),
@@ -44,12 +47,12 @@ export default function RepositoryDetail() {
   const contents = useQuery({
     queryKey: ['contents', id, ref],
     queryFn: () => repoApi.listContents(id, ref),
-    enabled: Boolean(session && id),
+    enabled: Boolean(session && id && ref),
   });
   const commits = useQuery({
     queryKey: ['commits', id, ref],
     queryFn: () => repoApi.listCommits(id, ref),
-    enabled: Boolean(session && id),
+    enabled: Boolean(session && id && ref),
   });
   const mrs = useQuery({
     queryKey: ['mr', id],
@@ -57,20 +60,18 @@ export default function RepositoryDetail() {
     enabled: Boolean(session && id),
   });
 
-  const [newPath, setNewPath] = useState('prompts/main.md');
-  const [newContent, setNewContent] = useState('You are a careful assistant.');
-  const [commitMsg, setCommitMsg] = useState('');
-  const [viewPath, setViewPath] = useState<string | null>(null);
-  const [viewContent, setViewContent] = useState<string | null>(null);
-  const [viewOid, setViewOid] = useState<string | null>(null);
+  const [viewed, setViewed] = useState<{ path: string; blobOid: string } | null>(null);
+  const viewedFile = useQuery({
+    queryKey: ['contents', id, ref, 'file', viewed?.path],
+    queryFn: () => repoApi.getFile(id, viewed?.path ?? '', ref),
+    enabled: Boolean(session && id && ref && viewed),
+  });
 
-  const putFile = useMutation({
-    mutationFn: () => repoApi.putFile(id, newPath, newContent, ref),
-  });
-  const commitMut = useMutation({
-    mutationFn: () => repoApi.commit(id, ref, commitMsg || `Update ${newPath}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['commits', id] }),
-  });
+  const branchNames = useMemo(() => {
+    const names = (branches.data ?? []).map((b: BranchItem) => b.name);
+    const defaultBranch = repo.data?.defaultBranch;
+    return defaultBranch && !names.includes(defaultBranch) ? [defaultBranch, ...names] : names;
+  }, [branches.data, repo.data?.defaultBranch]);
 
   if (!session) return null;
 
@@ -83,6 +84,7 @@ export default function RepositoryDetail() {
   );
 
   const r = repo.data;
+  const protection = branchProtection(r, ref, branches.data ?? []);
 
   return (
     <div className="space-y-6">
@@ -101,18 +103,26 @@ export default function RepositoryDetail() {
       <div className="flex flex-wrap items-center gap-2">
         <ThemedSelect
           value={ref}
-          onValueChange={setRef}
-          options={[
-            ...(branches.data ?? []).map((b: BranchItem) => ({ value: b.name, label: b.name })),
-            { value: 'main', label: 'main' },
-          ]}
+          onValueChange={setPickedRef}
+          options={branchNames.map((name) => ({ value: name, label: name }))}
           ariaLabel="Branch"
           triggerClassName="h-8 text-xs w-44"
         />
         <span className="text-xs text-text-subtle">
-          {String((branches.data ?? []).length)} branch(es)
+          {String(branchNames.length)} branch(es)
         </span>
       </div>
+      {protection.movesOnlyByMerge ? (
+        <p
+          data-testid="branch-protection"
+          className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-text-default"
+        >
+          <ShieldCheck aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+          <span>
+            <span className="font-medium">{ref} is protected.</span> {protectionExplanation(protection, r)}
+          </span>
+        </p>
+      ) : null}
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList>
@@ -134,18 +144,7 @@ export default function RepositoryDetail() {
                 <DataTable
                   rows={contents.data ?? []}
                   rowKey={(r) => r.path}
-                  onRowClick={async (r) => {
-                    const path = r.path;
-                    setViewPath(path);
-                    setViewContent(null);
-                    setViewOid(r.blobOid);
-                    try {
-                      const r2 = await repoApi.getFile(id, path, ref);
-                      setViewContent(r2.data.content ?? '(binary)');
-                    } catch {
-                      setViewContent('(failed to load)');
-                    }
-                  }}
+                  onRowClick={(row) => setViewed({ path: row.path, blobOid: row.blobOid })}
                   columns={[
                     {
                       key: 'path',
@@ -164,63 +163,62 @@ export default function RepositoryDetail() {
             </Surface>
 
             <Surface>
-              <Drawer open={viewPath !== null} onOpenChange={(o) => !o && setViewPath(null)}>
+              <Drawer open={viewed !== null} onOpenChange={(o) => !o && setViewed(null)}>
                 <DrawerTrigger asChild>
                   <span className="hidden" />
                 </DrawerTrigger>
                 <DrawerContent
-                  title={viewPath ?? ''}
-                  description={viewOid ? `blob ${viewOid.slice(0, 16)}…` : undefined}
+                  title={viewed?.path ?? ''}
+                  description={viewed ? `blob ${viewed.blobOid.slice(0, 16)}…` : undefined}
                 >
-                  <pre tabIndex={0} className="max-h-[60vh] overflow-auto rounded-md border border-border-subtle bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
-{viewContent ?? 'loading…'}
-                  </pre>
+                  {viewedFile.isError ? (
+                    <QueryError message={viewedFile.error} onRetry={() => void viewedFile.refetch()} />
+                  ) : (
+                    <pre tabIndex={0} className="max-h-[60vh] overflow-auto rounded-md border border-border-subtle bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
+                      {viewedFile.data ? (viewedFile.data.data.content ?? '(binary)') : 'loading…'}
+                    </pre>
+                  )}
                   <div className="mt-3 text-xs text-text-muted">
                     Read-only view. Edit by staging a new version of this file on the left.
                   </div>
                 </DrawerContent>
               </Drawer>
-              <SurfaceHeader title="Stage a file" description="Files written here are pinned the next time you commit." />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="repo-file-path" className="text-xs uppercase tracking-wider text-text-subtle">Path</label>
-                  <Input id="repo-file-path" value={newPath} onChange={(e) => setNewPath(e.target.value)} className="mt-2" />
-                </div>
-                <div className="sm:col-span-2">
-                  <label htmlFor="repo-file-content" className="text-xs uppercase tracking-wider text-text-subtle">Content</label>
-                  <textarea id="repo-file-content"
-                    value={newContent}
-                    onChange={(e) => setNewContent(e.target.value)}
-                    className="mt-2 w-full rounded-md border border-border-subtle bg-surface-1 p-3 font-mono text-xs text-text-default focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
-                    rows={4}
-                  />
-                </div>
-              </div>
-              <div className="mt-4 flex items-center gap-2">
-                <Input
-                  placeholder="Commit message…"
-                  value={commitMsg}
-                  onChange={(e) => setCommitMsg(e.target.value)}
-                  className="flex-1"
-                />
-                <Button
-                  onClick={async () => {
-                    await putFile.mutateAsync();
-                    await commitMut.mutateAsync();
-                  }}
-                  disabled={putFile.isPending || commitMut.isPending}
-                >
-                  <Save className="mr-1.5 h-3.5 w-3.5" />
-                  Stage + commit
-                </Button>
-              </div>
+              <SurfaceHeader
+                title={protection.movesOnlyByMerge ? 'Propose a change' : 'Stage a file'}
+                description={
+                  protection.movesOnlyByMerge
+                    ? `${ref} accepts changes only through a merge request, so your file is committed to a new branch.`
+                    : 'Files written here are pinned the next time you commit.'
+                }
+              />
+              <CommitForm
+                repositoryId={id}
+                branch={ref}
+                protection={protection}
+                branchNames={branchNames}
+                onSelectBranch={setPickedRef}
+              />
             </Surface>
           </div>
         </TabsContent>
 
         <TabsContent value="branches">
           <Surface padded={false}>
-            <SurfaceHeader className="px-5 pt-5" title="Branches" description="Movable refs with optional protection." />
+            <SurfaceHeader
+              className="px-5 pt-5"
+              title="Branches"
+              description="Movable refs with optional protection."
+              actions={
+                <NewBranchDialog
+                  repositoryId={id}
+                  branchNames={branchNames}
+                  defaultFrom={ref}
+                  onCreated={(name) => {
+                    setPickedRef(name);
+                  }}
+                />
+              }
+            />
             {branches.isError ? (
               <QueryError message={branches.error} onRetry={() => void branches.refetch()} />
             ) : <DataTable
@@ -239,7 +237,9 @@ export default function RepositoryDetail() {
                 {
                   key: 'protected',
                   header: 'Protected',
-                  render: (r) => (r.isProtected ? <StatusPill kind="approved" /> : <StatusPill kind="neutral" label="—" />),
+                  render: (row) => (branchProtection(r, row.name, [row]).movesOnlyByMerge
+                    ? <StatusPill kind="approved" label="Merge only" />
+                    : <StatusPill kind="neutral" label="—" />),
                 },
               ]}
             />}

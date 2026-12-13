@@ -6,12 +6,12 @@
     "partial": 24,
     "surfaces": 179,
     "endpoints": 362,
-    "endpointsEvidenced": 315,
+    "endpointsEvidenced": 316,
     "pages": 83,
-    "pagesEvidenced": 65,
-    "gaps": 65,
+    "pagesEvidenced": 66,
+    "gaps": 63,
     "testFiles": 356,
-    "journeyFiles": 31,
+    "journeyFiles": 32,
     "evalReports": 8
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 4,
-        "journeys": 31,
+        "journeys": 32,
         "evals": 0,
         "gaps": 0
       },
@@ -86,6 +86,7 @@
             "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
             "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -147,6 +148,7 @@
         "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
         "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
         "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -167,7 +169,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 1,
         "tests": 0,
-        "journeys": 29,
+        "journeys": 30,
         "evals": 0,
         "gaps": 1
       },
@@ -216,6 +218,7 @@
             "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
             "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -250,6 +253,7 @@
         "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
         "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
         "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -269,7 +273,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 3,
         "tests": 3,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 0,
         "gaps": 2
       },
@@ -313,7 +317,9 @@
             "packages/server/test/busy-atomic-writes.test.ts",
             "packages/server/test/users-routes.test.ts"
           ],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
+          ]
         },
         {
           "id": "page:/app/users",
@@ -336,6 +342,7 @@
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
       "evals": []
@@ -439,7 +446,7 @@
         "endpoints": 11,
         "endpointsEvidenced": 10,
         "tests": 6,
-        "journeys": 0,
+        "journeys": 1,
         "evals": 0,
         "gaps": 1
       },
@@ -497,7 +504,9 @@
             "packages/server/test/team-routes.test.ts",
             "packages/server/test/tenancy-identity.test.ts"
           ],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
+          ]
         },
         {
           "id": "api:org-settings",
@@ -530,7 +539,9 @@
         "packages/server/test/team-routes.test.ts",
         "packages/server/test/tenancy-identity.test.ts"
       ],
-      "journeys": [],
+      "journeys": [
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
+      ],
       "evals": []
     },
     {
@@ -542,7 +553,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 4,
         "tests": 2,
-        "journeys": 16,
+        "journeys": 17,
         "evals": 0,
         "gaps": 1
       },
@@ -593,6 +604,7 @@
             "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
             "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
             "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -641,6 +653,7 @@
         "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
         "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
         "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -5222,17 +5235,16 @@
       "counts": {
         "surfaces": 5,
         "endpoints": 17,
-        "endpointsEvidenced": 13,
+        "endpointsEvidenced": 14,
         "tests": 1,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
-        "gaps": 4
+        "gaps": 3
       },
       "gaps": [
         "GET /api/repos/:id/tags",
         "DELETE /api/repos/:id/tags/:name",
-        "GET /api/commits/:oid",
-        "DELETE /api/repos/:id/contents/*"
+        "GET /api/commits/:oid"
       ],
       "surfaces": [
         {
@@ -5335,12 +5347,10 @@
             },
             {
               "endpoint": "DELETE /api/repos/:id/contents/*",
-              "evidenced": false
+              "evidenced": true
             }
           ],
-          "gaps": [
-            "DELETE /api/repos/:id/contents/*"
-          ],
+          "gaps": [],
           "tests": [
             "packages/server/test/repo-routes.test.ts"
           ],
@@ -5354,7 +5364,8 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
-            "frontend/tests/e2e/tier-16-axe.spec.ts"
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
           ]
         },
         {
@@ -5365,7 +5376,8 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-1-routes.spec.ts",
-            "frontend/tests/e2e/tier-16-axe.spec.ts"
+            "frontend/tests/e2e/tier-16-axe.spec.ts",
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
           ]
         }
       ],
@@ -5374,7 +5386,8 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
-        "frontend/tests/e2e/tier-16-axe.spec.ts"
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
       ],
       "evals": []
     },
@@ -5386,16 +5399,15 @@
         "surfaces": 3,
         "endpoints": 7,
         "endpointsEvidenced": 4,
-        "tests": 1,
-        "journeys": 2,
+        "tests": 2,
+        "journeys": 3,
         "evals": 0,
-        "gaps": 4
+        "gaps": 3
       },
       "gaps": [
         "GET /api/repos/:id/merge-requests",
         "GET /api/merge-requests/:id",
-        "POST /api/merge-requests/:id/comments",
-        "page:/app/merge-requests/:id"
+        "POST /api/merge-requests/:id/comments"
       ],
       "surfaces": [
         {
@@ -5438,7 +5450,8 @@
             "POST /api/merge-requests/:id/comments"
           ],
           "tests": [
-            "packages/server/test/mr-maker-checker.test.ts"
+            "packages/server/test/mr-maker-checker.test.ts",
+            "packages/server/test/repo-routes.test.ts"
           ],
           "journeys": []
         },
@@ -5457,19 +5470,21 @@
           "id": "page:/app/merge-requests/:id",
           "kind": "page",
           "location": "frontend/src/app/app/merge-requests/[id]/page.tsx",
-          "gaps": [
-            "page:/app/merge-requests/:id"
-          ],
+          "gaps": [],
           "tests": [],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
+          ]
         }
       ],
       "tests": [
-        "packages/server/test/mr-maker-checker.test.ts"
+        "packages/server/test/mr-maker-checker.test.ts",
+        "packages/server/test/repo-routes.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
-        "frontend/tests/e2e/tier-16-axe.spec.ts"
+        "frontend/tests/e2e/tier-16-axe.spec.ts",
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
       ],
       "evals": []
     },
@@ -6098,7 +6113,7 @@
         "endpoints": 1,
         "endpointsEvidenced": 1,
         "tests": 2,
-        "journeys": 26,
+        "journeys": 27,
         "evals": 0,
         "gaps": 10
       },
@@ -6160,6 +6175,7 @@
             "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
             "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -6317,6 +6333,7 @@
         "frontend/tests/e2e/tier-25-signed-exports.spec.ts",
         "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
         "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",

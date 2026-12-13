@@ -627,8 +627,7 @@
       "unevidenced": [
         "GET /api/repos/:id/tags",
         "DELETE /api/repos/:id/tags/:name",
-        "GET /api/commits/:oid",
-        "DELETE /api/repos/:id/contents/*"
+        "GET /api/commits/:oid"
       ]
     },
     {
@@ -643,8 +642,7 @@
       "unevidenced": [
         "GET /api/repos/:id/merge-requests",
         "GET /api/merge-requests/:id",
-        "POST /api/merge-requests/:id/comments",
-        "page:/app/merge-requests/:id"
+        "POST /api/merge-requests/:id/comments"
       ]
     },
     {
