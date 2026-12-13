@@ -94,12 +94,16 @@ describe('migrations under a database lock', () => {
     expect(report.busyTimeoutAfter).toBe(SERVING_BUSY_TIMEOUT_MS);
   }, 30_000);
 
-  it('serialises two servers migrating a fresh database at the same instant: one applies everything, the other nothing', async () => {
+  it('serialises two servers migrating a fresh database at the same instant: together they apply each migration once', async () => {
     const startAt = Date.now() + START_LEAD_MS;
     const reports = await Promise.all([migrateInChild(dbPath, startAt).report, migrateInChild(dbPath, startAt).report]);
 
     expect(reports.map((report) => report.ok)).toEqual([true, true]);
-    expect(reports.map((report) => report.applied ?? -1).sort((a, b) => a - b)).toEqual([0, MIGRATION_COUNT]);
+    // The lock is released between batches (around a migration that turns foreign keys off), so the
+    // other server may apply the remaining batches; what must hold is that no migration runs twice.
+    const applied = reports.map((report) => report.applied ?? -1);
+    expect(applied.every((count) => count >= 0)).toBe(true);
+    expect(applied.reduce((sum, count) => sum + count, 0)).toBe(MIGRATION_COUNT);
     expect(schemaVersion(holder)).toBe(NEWEST_VERSION);
     const recorded = holder.prepare('SELECT count(*) AS count FROM _migrations').get() as { count: number };
     expect(recorded.count).toBe(MIGRATION_COUNT);
