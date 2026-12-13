@@ -82,6 +82,17 @@ describe('the Claude rubric grader', () => {
     expect(grade).toMatchObject({ passed: false, evaluated: true });
   });
 
+  it('fails a run the judge places at the "partial" anchor, which misses part of the rubric, and passes one above it', async () => {
+    const verdict = (score: number) => () => async () => JSON.stringify({ score, passed: true, reasoning: 'placed against the anchors' });
+    const partial = await new ClaudeRubricGrader(verdict(0.5)).grade(refundRubric, goodRun);
+    expect(partial).toMatchObject({ passed: false, score: 0.5, evaluated: true });
+    expect(partial.reason).toMatch(/misses part of the rubric \(0\.5\)/);
+    expect(await new ClaudeRubricGrader(verdict(0.6)).grade(refundRubric, goodRun)).toMatchObject({ passed: true, score: 0.6 });
+    expect(await new ClaudeRubricGrader(verdict(1)).grade(refundRubric, goodRun)).toMatchObject({ passed: true, score: 1 });
+    // Without anchors the judge's own threshold stands.
+    expect(await new ClaudeRubricGrader(verdict(0.5)).grade({ ...refundRubric, anchors: [] }, goodRun)).toMatchObject({ passed: true, score: 0.5 });
+  });
+
   it('leaves the run not evaluated when the provider fails', async () => {
     replay.injectFault({ status: 529 });
     const grade = await new ClaudeRubricGrader(recorded().transportFor).grade(refundRubric, goodRun);

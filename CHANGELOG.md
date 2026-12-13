@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- A rubric with two or more score anchors passes a run only when it scores
+  above the second-highest anchor. A run the judge placed at "partial: misses
+  a requirement" used to pass, because the judge's pass threshold is 0.5; it
+  now fails. On the seeded defects the judge now catches 30 of 30 (all 7
+  omissions, up from 5), at the cost of one false alarm in 10 clean runs: a
+  clean answer the judge itself rated partial now fails instead of passing.
 - A drift objection to a step a run has just completed no longer stops the
   whole run. Steps that depend on the objected step are held; independent
   steps finish and are kept, and the run then pauses with the objection as

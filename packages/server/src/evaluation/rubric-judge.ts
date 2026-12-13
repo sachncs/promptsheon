@@ -75,6 +75,15 @@ function payloadOf(config: LlmRubricConfig, subject: RubricSubject, ordering: Or
   };
 }
 
+/**
+ * The score of the rubric's second-highest anchor: the best placement for a run that still misses
+ * part of the rubric. Undefined with fewer than two distinct anchor scores.
+ */
+function failingAnchorScore(config: LlmRubricConfig): number | undefined {
+  const scores = [...new Set(config.anchors.map((anchor) => anchor.score))].sort((left, right) => right - left);
+  return scores[1];
+}
+
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -83,8 +92,13 @@ function describe(error: unknown): string {
  * A rubric grader on a Claude judge. Each grade is two judge calls with the
  * anchors and the run's sections presented in opposite orders, so the order
  * of what the judge reads cannot decide the grade: the run passes only when
- * both calls pass, and its score is the lower of the two. A call that fails,
- * or a reply that does not parse, leaves the run not evaluated (fail closed).
+ * both calls pass, and its score is the lower of the two. When the rubric has
+ * two or more score anchors, a run passes only when it scores above the
+ * second-highest: that anchor and those below it (such as "partial: misses a
+ * requirement") describe runs that do not meet the rubric, whatever the
+ * judge's own pass/fail says, while a score between it and the top anchor is
+ * the judge placing a run that meets it. A call that fails, or a
+ * reply that does not parse, leaves the run not evaluated (fail closed).
  */
 export class ClaudeRubricGrader implements RubricGrader {
   constructor(private readonly transportFor: RubricTransportFactory) {}
@@ -106,14 +120,12 @@ export class ClaudeRubricGrader implements RubricGrader {
     const [forward, reversed] = votes;
     if (!forward || !reversed) return { passed: false, score: 0, evaluated: false, reason: 'rubric judge returned too few votes' };
     const lower = forward.score <= reversed.score ? forward : reversed;
-    const passed = forward.passed && reversed.passed;
-    return {
-      passed,
-      score: lower.score,
-      evaluated: true,
-      reason: forward.passed === reversed.passed
-        ? lower.reasoning
-        : `the verdict changed with presentation order, so the run does not pass. ${lower.reasoning}`,
-    };
+    const bothPassed = forward.passed && reversed.passed;
+    const bar = failingAnchorScore(config);
+    const atFailingAnchor = bar !== undefined && lower.score <= bar;
+    let reason = lower.reasoning;
+    if (forward.passed !== reversed.passed) reason = `the verdict changed with presentation order, so the run does not pass. ${reason}`;
+    else if (bothPassed && atFailingAnchor) reason = `scored ${lower.score}, at or below the anchor for a run that misses part of the rubric (${bar}), so the run does not pass. ${reason}`;
+    return { passed: bothPassed && !atFailingAnchor, score: lower.score, evaluated: true, reason };
   }
 }

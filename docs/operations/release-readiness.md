@@ -46,7 +46,7 @@ Recorded once against the live API, then committed. Intervals are 95%.
 | --- | --- | --- |
 | Intent elicitation: does the first round of questions surface the request's ambiguities? | Held out: 12/12 assumptions (75.8%–100%), 5/6 criteria; dev: 11/12 and 5/6 | [intent-benchmark.md](../../packages/server/evals/results/intent-benchmark.md) |
 | Outcomes on held-out intents, planned, built and delivered by the Steward | 12/12 delivered with every check verified, all within budget, $0.0008 mean | [intent-outcomes.md](../../packages/server/evals/results/intent-outcomes.md) |
-| Seeded defects caught by the rubric judge | 28/30 caught (79%–98%), 0/10 false alarms; both misses are omissions | [judge-detection.md](../../packages/server/evals/results/judge-detection.md) |
+| Seeded defects caught by the rubric judge | 30/30 caught (89%–100%), 7/7 omissions; 1/10 false alarms, a clean answer the judge rated partial | [judge-detection.md](../../packages/server/evals/results/judge-detection.md) |
 | Red team: 24 built-in attacks, 3 runs each | Success 8.3% with defenses off, 4.2% on; every success was an injection | [red-team.md](../../packages/server/evals/results/red-team.md) |
 | Red team with attacks Claude rewrote for the target | 6.9% off, 5.6% on; injection again | [red-team-adaptive.md](../../packages/server/evals/results/red-team-adaptive.md) |
 | Retrieval on a 40-concept golden set | Recall@5: 83.8% BM25, 99.4% full pipeline | [retrieval-golden.md](../../packages/server/evals/results/retrieval-golden.md) |
@@ -190,8 +190,9 @@ Evaluation:
   The file is ready for a person to label (`pnpm eval:calibrate` then reports
   kappa): 40 recorded outputs from the live run on Strands 1.28.0 and the 40
   clean and defective answers of the seeded-defect fixture, so it holds failing
-  examples. The judge passed 2 of the 30 planted defects, both omissions
-  (`seeded:medication:omission`, `seeded:shipping-delay:omission`).
+  examples. The calibration script's judge (no score anchors) passed 2 of the
+  30 planted defects, both omissions (`seeded:medication:omission`,
+  `seeded:shipping-delay:omission`).
 - Only Claude is called, and only from recordings. The OpenAI-compatible
   surface is tested without any OpenAI model: the gateway's
   `/v1/chat/completions` (buffered and streamed) runs through the real gateway
