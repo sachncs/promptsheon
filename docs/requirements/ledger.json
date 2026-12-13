@@ -6,11 +6,11 @@
     "partial": 24,
     "surfaces": 179,
     "endpoints": 362,
-    "endpointsEvidenced": 316,
+    "endpointsEvidenced": 317,
     "pages": 83,
     "pagesEvidenced": 66,
-    "gaps": 63,
-    "testFiles": 356,
+    "gaps": 62,
+    "testFiles": 357,
     "journeyFiles": 32,
     "evalReports": 8
   },
@@ -445,7 +445,7 @@
         "surfaces": 2,
         "endpoints": 11,
         "endpointsEvidenced": 10,
-        "tests": 6,
+        "tests": 7,
         "journeys": 1,
         "evals": 0,
         "gaps": 1
@@ -498,6 +498,7 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/admin-change-audit.test.ts",
             "packages/server/test/effective-role.test.ts",
             "packages/server/test/org-team-route.test.ts",
             "packages/server/test/policy/gate.test.ts",
@@ -532,6 +533,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/admin-change-audit.test.ts",
         "packages/server/test/effective-role.test.ts",
         "packages/server/test/org-settings-routes.test.ts",
         "packages/server/test/org-team-route.test.ts",
@@ -1240,7 +1242,7 @@
         "surfaces": 3,
         "endpoints": 9,
         "endpointsEvidenced": 7,
-        "tests": 3,
+        "tests": 4,
         "journeys": 5,
         "evals": 0,
         "gaps": 2
@@ -1297,6 +1299,7 @@
             "GET /api/analytics/cost"
           ],
           "tests": [
+            "packages/server/test/admin-change-audit.test.ts",
             "packages/server/test/audit-gaps-atomic.test.ts",
             "packages/server/test/org-export.test.ts",
             "packages/server/test/vault-route.test.ts"
@@ -1333,6 +1336,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/admin-change-audit.test.ts",
         "packages/server/test/audit-gaps-atomic.test.ts",
         "packages/server/test/org-export.test.ts",
         "packages/server/test/vault-route.test.ts"
@@ -3842,15 +3846,14 @@
       "counts": {
         "surfaces": 4,
         "endpoints": 15,
-        "endpointsEvidenced": 11,
+        "endpointsEvidenced": 12,
         "tests": 24,
         "journeys": 3,
         "evals": 1,
-        "gaps": 4
+        "gaps": 3
       },
       "gaps": [
         "GET /api/eval-suites",
-        "GET /api/eval-suites/:id/runs",
         "GET /api/eval-suites/:id",
         "GET /api/human-review"
       ],
@@ -3870,7 +3873,7 @@
             },
             {
               "endpoint": "GET /api/eval-suites/:id/runs",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "GET /api/eval-suites/:id/runs/:runId",
@@ -3923,7 +3926,6 @@
           ],
           "gaps": [
             "GET /api/eval-suites",
-            "GET /api/eval-suites/:id/runs",
             "GET /api/eval-suites/:id",
             "GET /api/human-review"
           ],
@@ -5236,7 +5238,7 @@
         "surfaces": 5,
         "endpoints": 17,
         "endpointsEvidenced": 14,
-        "tests": 1,
+        "tests": 2,
         "journeys": 3,
         "evals": 0,
         "gaps": 3
@@ -5298,6 +5300,7 @@
             "DELETE /api/repos/:id/tags/:name"
           ],
           "tests": [
+            "packages/server/test/admin-change-audit.test.ts",
             "packages/server/test/repo-routes.test.ts"
           ],
           "journeys": []
@@ -5382,6 +5385,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/admin-change-audit.test.ts",
         "packages/server/test/repo-routes.test.ts"
       ],
       "journeys": [

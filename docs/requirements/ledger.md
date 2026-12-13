@@ -12,10 +12,10 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (42 fully evidenced, 24 with known gaps)
-- Endpoints exercised: 316 of 362
+- Endpoints exercised: 317 of 362
 - Pages with a journey: 66 of 83
-- Known gaps: 63
-- Test files: 356; journey files: 32; eval reports cited: 8
+- Known gaps: 62
+- Test files: 357; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -23,7 +23,7 @@ and must exist.
 | [REQ-AUTH-SESSION](#req-auth-session) | partial | 1/2 | 0 | 30 | 0 | 1 |
 | [REQ-USERS](#req-users) | partial | 3/5 | 3 | 4 | 0 | 2 |
 | [REQ-TEAMS-AND-SSO](#req-teams-and-sso) | partial | 10/10 | 3 | 0 | 0 | 1 |
-| [REQ-ORGANIZATIONS](#req-organizations) | partial | 10/11 | 6 | 1 | 0 | 1 |
+| [REQ-ORGANIZATIONS](#req-organizations) | partial | 10/11 | 7 | 1 | 0 | 1 |
 | [REQ-WORKSPACES](#req-workspaces) | partial | 4/5 | 2 | 17 | 0 | 1 |
 | [REQ-PROJECTS](#req-projects) | partial | 2/5 | 0 | 13 | 0 | 3 |
 | [REQ-API-KEYS](#req-api-keys) | evidenced | 3/3 | 2 | 4 | 0 | 0 |
@@ -33,7 +33,7 @@ and must exist.
 | [REQ-USER-QUOTAS](#req-user-quotas) | evidenced | 4/4 | 1 | 1 | 0 | 0 |
 | [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 4/4 | 2 | 0 | 0 | 1 |
-| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 7/9 | 3 | 5 | 0 | 2 |
+| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 7/9 | 4 | 5 | 0 | 2 |
 | [REQ-RETENTION](#req-retention) | partial | 1/3 | 3 | 2 | 0 | 2 |
 | [REQ-SIGNING](#req-signing) | partial | 5/6 | 3 | 2 | 0 | 1 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 7 | 7 | 0 | 0 |
@@ -58,7 +58,7 @@ and must exist.
 | [REQ-OPENAI-GATEWAY](#req-openai-gateway) | evidenced | 2/2 | 103 | 1 | 0 | 0 |
 | [REQ-MODEL-RUNTIME](#req-model-runtime) | evidenced | - | 76 | 0 | 0 | 0 |
 | [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 4 | 4 | 0 | 0 |
-| [REQ-EVAL-SUITES](#req-eval-suites) | partial | 11/15 | 24 | 3 | 1 | 4 |
+| [REQ-EVAL-SUITES](#req-eval-suites) | partial | 12/15 | 24 | 3 | 1 | 3 |
 | [REQ-EVAL-RUNS](#req-eval-runs) | evidenced | 9/9 | 5 | 5 | 1 | 0 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 4 | 0 | 6 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
@@ -71,7 +71,7 @@ and must exist.
 | [REQ-KNOWLEDGE](#req-knowledge) | evidenced | 16/16 | 7 | 2 | 2 | 0 |
 | [REQ-RED-TEAM-CAMPAIGNS](#req-red-team-campaigns) | evidenced | 7/7 | 3 | 4 | 2 | 0 |
 | [REQ-RED-TEAM-PACKS](#req-red-team-packs) | evidenced | 5/5 | 1 | 0 | 0 | 0 |
-| [REQ-REPOSITORIES](#req-repositories) | partial | 14/17 | 1 | 3 | 0 | 3 |
+| [REQ-REPOSITORIES](#req-repositories) | partial | 14/17 | 2 | 3 | 0 | 3 |
 | [REQ-MERGE-REQUESTS](#req-merge-requests) | partial | 4/7 | 2 | 3 | 0 | 3 |
 | [REQ-SNAPSHOTS](#req-snapshots) | evidenced | 3/3 | 2 | 0 | 0 | 0 |
 | [REQ-SCHEDULES](#req-schedules) | evidenced | 5/5 | 4 | 3 | 0 | 0 |
@@ -143,11 +143,11 @@ Organizations, their members, teams and settings are managed, and every request 
 
 Status: **partial**
 
-- `api:org-team` in `packages/server/src/routes/org-team.ts`: 5 tests, 1 journeys
+- `api:org-team` in `packages/server/src/routes/org-team.ts`: 6 tests, 1 journeys
 - `api:org-settings` in `packages/server/src/routes/org-settings.ts`: 1 tests, 0 journeys
   - no evidence: `GET /api/orgs/:id/settings`
 
-Tests: `packages/server/test/effective-role.test.ts`, `packages/server/test/org-settings-routes.test.ts`, `packages/server/test/org-team-route.test.ts`, `packages/server/test/policy/gate.test.ts`, `packages/server/test/team-routes.test.ts`, `packages/server/test/tenancy-identity.test.ts`
+Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/effective-role.test.ts`, `packages/server/test/org-settings-routes.test.ts`, `packages/server/test/org-team-route.test.ts`, `packages/server/test/policy/gate.test.ts`, `packages/server/test/team-routes.test.ts`, `packages/server/test/tenancy-identity.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`
 
@@ -276,13 +276,13 @@ Secrets are stored in the vault with key rotation, organization data is exported
 
 Status: **partial**
 
-- `api:vault` in `packages/server/src/routes/vault.ts`: 3 tests, 2 journeys
+- `api:vault` in `packages/server/src/routes/vault.ts`: 4 tests, 2 journeys
   - no evidence: `POST /api/analytics/rollups`
   - no evidence: `GET /api/analytics/cost`
 - `page:/app/vault` in `frontend/src/app/app/vault/page.tsx`: 0 tests, 5 journeys
 - `page:/app/search` in `frontend/src/app/app/search/page.tsx`: 0 tests, 2 journeys
 
-Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/org-export.test.ts`, `packages/server/test/vault-route.test.ts`
+Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/org-export.test.ts`, `packages/server/test/vault-route.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
@@ -631,7 +631,6 @@ Status: **partial**
 
 - `api:eval-suite` in `packages/server/src/routes/eval-suite.ts`: 6 tests, 1 journeys
   - no evidence: `GET /api/eval-suites`
-  - no evidence: `GET /api/eval-suites/:id/runs`
   - no evidence: `GET /api/eval-suites/:id`
   - no evidence: `GET /api/human-review`
 - `page:/app/eval/suites` in `frontend/src/app/app/eval/suites/page.tsx`: 0 tests, 2 journeys
@@ -834,7 +833,7 @@ Prompt repositories hold branches, tags, commits and file contents.
 
 Status: **partial**
 
-- `api:repo` in `packages/server/src/routes/repo.ts`: 1 tests, 0 journeys
+- `api:repo` in `packages/server/src/routes/repo.ts`: 2 tests, 0 journeys
   - no evidence: `GET /api/repos/:id/tags`
   - no evidence: `DELETE /api/repos/:id/tags/:name`
 - `api:commits` in `packages/server/src/routes/commits.ts`: 1 tests, 0 journeys
@@ -843,7 +842,7 @@ Status: **partial**
 - `page:/app/repos` in `frontend/src/app/app/repos/page.tsx`: 0 tests, 3 journeys
 - `page:/app/repos/:id` in `frontend/src/app/app/repos/[id]/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/repo-routes.test.ts`
+Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/repo-routes.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`
 

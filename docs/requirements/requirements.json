@@ -452,7 +452,6 @@
       ],
       "unevidenced": [
         "GET /api/eval-suites",
-        "GET /api/eval-suites/:id/runs",
         "GET /api/eval-suites/:id",
         "GET /api/human-review"
       ]
