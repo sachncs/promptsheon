@@ -11,10 +11,10 @@ journey sends a request with its method to a URL matching its path; a page when 
 to its URL or waits for it; a module when a test imports it. Eval reports are cited per requirement
 and must exist.
 
-- Requirements: 66 (55 fully evidenced, 11 with known gaps)
-- Endpoints exercised: 356 of 360
+- Requirements: 66 (58 fully evidenced, 8 with known gaps)
+- Endpoints exercised: 360 of 360
 - Pages with a journey: 66 of 83
-- Known gaps: 21
+- Known gaps: 17
 - Test files: 375; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
@@ -34,7 +34,7 @@ and must exist.
 | [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 4/4 | 2 | 0 | 0 | 1 |
 | [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | evidenced | 9/9 | 5 | 5 | 0 | 0 |
-| [REQ-RETENTION](#req-retention) | partial | 2/3 | 4 | 2 | 0 | 1 |
+| [REQ-RETENTION](#req-retention) | evidenced | 3/3 | 4 | 2 | 0 | 0 |
 | [REQ-SIGNING](#req-signing) | evidenced | 5/5 | 3 | 2 | 0 | 0 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 7 | 7 | 0 | 0 |
 | [REQ-EVIDENCE](#req-evidence) | evidenced | 5/5 | 3 | 4 | 0 | 0 |
@@ -42,7 +42,7 @@ and must exist.
 | [REQ-CHAOS](#req-chaos) | evidenced | 3/3 | 1 | 0 | 0 | 0 |
 | [REQ-HEALTH-AND-OPERATIONS](#req-health-and-operations) | evidenced | 3/3 | 4 | 3 | 0 | 0 |
 | [REQ-LIVE-EVENTS](#req-live-events) | evidenced | 1/1 | 2 | 0 | 0 | 0 |
-| [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | partial | 8/9 | 5 | 3 | 0 | 1 |
+| [REQ-AGENT-SPECIFICATIONS](#req-agent-specifications) | evidenced | 9/9 | 5 | 3 | 0 | 0 |
 | [REQ-INTENTS](#req-intents) | evidenced | 20/20 | 8 | 7 | 2 | 0 |
 | [REQ-IDEA-PLANNING](#req-idea-planning) | evidenced | 1/1 | 8 | 0 | 1 | 0 |
 | [REQ-COMPILER](#req-compiler) | evidenced | 5/5 | 6 | 3 | 1 | 0 |
@@ -66,13 +66,13 @@ and must exist.
 | [REQ-AUTONOMY](#req-autonomy) | evidenced | 5/5 | 3 | 4 | 0 | 0 |
 | [REQ-GOAL-EVOLUTION](#req-goal-evolution) | evidenced | 6/6 | 13 | 4 | 0 | 0 |
 | [REQ-SELF-EVOLVE](#req-self-evolve) | evidenced | 6/6 | 2 | 3 | 0 | 0 |
-| [REQ-MUTATION-PROPOSALS](#req-mutation-proposals) | partial | 6/7 | 2 | 0 | 0 | 2 |
+| [REQ-MUTATION-PROPOSALS](#req-mutation-proposals) | partial | 7/7 | 2 | 0 | 0 | 1 |
 | [REQ-OBSERVER](#req-observer) | evidenced | - | 1 | 0 | 0 | 0 |
 | [REQ-KNOWLEDGE](#req-knowledge) | evidenced | 16/16 | 7 | 2 | 2 | 0 |
 | [REQ-RED-TEAM-CAMPAIGNS](#req-red-team-campaigns) | evidenced | 7/7 | 3 | 4 | 2 | 0 |
 | [REQ-RED-TEAM-PACKS](#req-red-team-packs) | evidenced | 5/5 | 1 | 0 | 0 | 0 |
 | [REQ-REPOSITORIES](#req-repositories) | evidenced | 17/17 | 3 | 3 | 0 | 0 |
-| [REQ-MERGE-REQUESTS](#req-merge-requests) | partial | 6/7 | 3 | 3 | 0 | 1 |
+| [REQ-MERGE-REQUESTS](#req-merge-requests) | evidenced | 7/7 | 3 | 3 | 0 | 0 |
 | [REQ-SNAPSHOTS](#req-snapshots) | evidenced | 3/3 | 2 | 0 | 0 | 0 |
 | [REQ-SCHEDULES](#req-schedules) | evidenced | 5/5 | 4 | 3 | 0 | 0 |
 | [REQ-ALERTS](#req-alerts) | evidenced | 7/7 | 3 | 3 | 0 | 0 |
@@ -284,10 +284,9 @@ Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-1
 
 Each organization sets data-retention periods, and a sweeper deletes data past them.
 
-Status: **partial**
+Status: **evidenced**
 
 - `api:retention` in `packages/server/src/routes/retention.ts`: 2 tests, 0 journeys
-  - no evidence: `POST /api/orgs/:id/retention/sweep`
 - `page:/app/settings/retention` in `frontend/src/app/app/settings/retention/page.tsx`: 0 tests, 2 journeys
 - `module:server/scheduler/retention-sweeper` in `packages/server/src/scheduler/retention-sweeper.ts`: 4 tests, 0 journeys
 
@@ -386,10 +385,9 @@ Tests: `packages/server/test/sse-route.test.ts`, `packages/server/test/tenancy-s
 
 Agent specifications are validated, stored by content hash, listed, diffed, traced through their lineage and published per workspace; an admin inspects what each agent remembers and who wrote it.
 
-Status: **partial**
+Status: **evidenced**
 
 - `api:agent-specification` in `packages/server/src/routes/agent-specification.ts`: 3 tests, 0 journeys
-  - no evidence: `GET /api/workspaces/:workspaceId/agent-specifications/:hash/lineage`
 - `api:agent-memory` in `packages/server/src/routes/agent-memory.ts`: 2 tests, 0 journeys
 - `page:/app/agents` in `frontend/src/app/app/agents/page.tsx`: 0 tests, 1 journeys
 - `page:/app/agents/:hash` in `frontend/src/app/app/agents/[hash]/page.tsx`: 0 tests, 1 journeys
@@ -736,7 +734,6 @@ Mutation proposals are filed, validated, evaluated, decided and promoted.
 Status: **partial**
 
 - `api:mutation-proposals` in `packages/server/src/routes/mutation-proposals.ts`: 2 tests, 0 journeys
-  - no evidence: `GET /api/mutation-proposals`
 - `page:/app/mutation-proposals` in `frontend/src/app/app/mutation-proposals/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/app/mutation-proposals`
 
@@ -815,10 +812,9 @@ Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-1
 
 Merge requests are opened, commented on, decided by a checker other than the maker, merged and closed.
 
-Status: **partial**
+Status: **evidenced**
 
 - `api:mr` in `packages/server/src/routes/mr.ts`: 3 tests, 0 journeys
-  - no evidence: `GET /api/repos/:id/merge-requests`
 - `page:/app/merge-requests` in `frontend/src/app/app/merge-requests/page.tsx`: 0 tests, 2 journeys
 - `page:/app/merge-requests/:id` in `frontend/src/app/app/merge-requests/[id]/page.tsx`: 0 tests, 1 journeys
 

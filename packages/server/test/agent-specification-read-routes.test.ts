@@ -35,8 +35,10 @@ describe('agent specification read routes', () => {
   let child: AgentSpecificationRecord;
   let grandchild: AgentSpecificationRecord;
 
-  const read = (workspaceId: string, hash: string, org: SeededOrg = ours, suffix = '') =>
-    app.inject({ method: 'GET', url: `/api/workspaces/${workspaceId}/agent-specifications/${hash}${suffix}`, headers: asMember(org.orgId, 'viewer') });
+  const read = (workspaceId: string, hash: string, org: SeededOrg = ours) =>
+    app.inject({ method: 'GET', url: `/api/workspaces/${workspaceId}/agent-specifications/${hash}`, headers: asMember(org.orgId, 'viewer') });
+  const lineage = (workspaceId: string, hash: string, org: SeededOrg = ours) =>
+    app.inject({ method: 'GET', url: `/api/workspaces/${workspaceId}/agent-specifications/${hash}/lineage`, headers: asMember(org.orgId, 'viewer') });
 
   beforeEach(async () => {
     db = buildEnforcedTestDb();
@@ -112,7 +114,7 @@ describe('agent specification read routes', () => {
 
   describe('GET /api/workspaces/:workspaceId/agent-specifications/:hash/lineage', () => {
     it('lists the specification and every ancestor, oldest first, without their bodies', async () => {
-      const response = await read(ours.workspaceId, grandchild.hash, ours, '/lineage');
+      const response = await lineage(ours.workspaceId, grandchild.hash, ours);
 
       expect(response.statusCode).toBe(200);
       const items = response.json<{ items: Array<Record<string, unknown>> }>().items;
@@ -125,21 +127,21 @@ describe('agent specification read routes', () => {
     });
 
     it('lists only the root for a specification with no parent', async () => {
-      const response = await read(ours.workspaceId, root.hash, ours, '/lineage');
+      const response = await lineage(ours.workspaceId, root.hash, ours);
       expect(response.json()).toEqual({ items: [expect.objectContaining({ hash: root.hash, parentHash: null })] });
     });
 
     it('answers 404 for an unknown hash and for another organization\'s specification', async () => {
       const foreign = await repo.create({ workspaceId: theirs.workspaceId, specification: specificationWith('Their lineage.'), author: 'eve', changeReason: 'theirs' });
       for (const [workspaceId, hash] of [[ours.workspaceId, 'e'.repeat(64)], [ours.workspaceId, foreign.hash], [theirs.workspaceId, foreign.hash]] as const) {
-        const response = await read(workspaceId, hash, ours, '/lineage');
+        const response = await lineage(workspaceId, hash, ours);
         expect(response.statusCode).toBe(404);
         expect(response.json().error.code).toBe('NOT_FOUND');
       }
     });
 
     it('rejects a malformed hash', async () => {
-      const response = await read(ours.workspaceId, 'not-a-hash', ours, '/lineage');
+      const response = await lineage(ours.workspaceId, 'not-a-hash', ours);
       expect(response.statusCode).toBe(422);
     });
   });

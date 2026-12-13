@@ -166,7 +166,9 @@ function methodAround(before, after) {
 function pathLiterals(source) {
   const paths = [];
   for (const match of source.matchAll(/'(\/[^'\n]*)'|"(\/[^"\n]*)"|`([^`]*)`/g)) {
-    let text = match[1] ?? match[2] ?? match[3].replace(/\$\{[^}]*\}/g, templatePlaceholder);
+    // An expression glued onto literal text at the end (`/api/runs${query}`) can only
+    // add a query string or suffix, not a whole segment, so it is dropped.
+    let text = match[1] ?? match[2] ?? match[3].replace(/([^/}])\$\{[^}]*\}$/, '$1').replace(/\$\{[^}]*\}/g, templatePlaceholder);
     if (text.includes('*')) continue;
     const apiIndex = text.search(/\/(api|v1)\//);
     if (apiIndex > 0) text = text.slice(apiIndex);

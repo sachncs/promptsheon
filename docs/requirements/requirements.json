@@ -160,9 +160,7 @@
         "module:server/scheduler/retention-sweeper"
       ],
       "evals": [],
-      "unevidenced": [
-        "POST /api/orgs/:id/retention/sweep"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-SIGNING",
@@ -239,9 +237,7 @@
         "page:/app/agents/new"
       ],
       "evals": [],
-      "unevidenced": [
-        "GET /api/workspaces/:workspaceId/agent-specifications/:hash/lineage"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-INTENTS",
@@ -516,7 +512,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/mutation-proposals",
         "page:/app/mutation-proposals"
       ]
     },
@@ -586,9 +581,7 @@
         "page:/app/merge-requests/:id"
       ],
       "evals": [],
-      "unevidenced": [
-        "GET /api/repos/:id/merge-requests"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-SNAPSHOTS",
