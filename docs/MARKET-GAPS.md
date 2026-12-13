@@ -90,10 +90,10 @@ Sourced from `frontend/src/app/`, `packages/server/src/routes/`, and `packages/s
 
 ### Security + ops
 - Incoming webhooks per organization: HMAC-signed with a per-webhook secret kept in the vault, durable replay protection, and each delivery enqueued as a durable execution.
-- AES-256-GCM vault with KMS abstraction (the `Kms` interface; no cloud adapters ship).
-- Per-org residency (`local | us | eu | ap | sa | me | af`).
+- AES-256-GCM vault with wrapped data keys under a configured master key (the `Kms` interface; no cloud adapters ship, and the settings API refuses other providers).
+- Per-org residency label (`local | us | eu | ap | sa | me | af`), recorded but not enforced.
 - Chaos engineering hooks.
-- Admin gates on 14 management routes; role-escalation cap.
+- One access matrix for every route, enforced before handlers run; role-escalation cap.
 
 ### Stack
 - Fastify 5 + better-sqlite3 + Zod + 41+ SQLite migrations.
@@ -160,9 +160,9 @@ segment. Tier 3 features would create a category.
 - **Moat impact**: **gigantic**. Without it, no Fortune 500 deal closes. With it, promptsheon becomes the **only** self-hosted LLM-ops platform a CISO signs off on.
 
 #### T2-2. **SSO / SCIM / RBAC / teams**
-- **Why it matters**: every serious product supports OIDC + SAML. promptsheon has X-User-Id / X-Org-Id with no auth flow.
-- **Where it lives today**: `packages/server/src/middleware/auth.ts` is a stub with bearer-token support but no IdP integration.
-- **What's missing**: SAML 2.0 + OIDC connectors; SCIM 2.0 user provisioning; per-team RBAC (currently role is a flat per-user field); team-based audit chain partitioning.
+- **Why it matters**: every serious product supports OIDC + SAML. promptsheon authenticates API keys, a session cookie that carries one, and agent SVIDs, with no identity-provider login.
+- **Where it lives today**: `packages/server/src/middleware/auth.ts` (credentials), `src/middleware/effective-role.ts` (role = lower of key and membership), `src/policy/access-matrix.ts` (who may call each route), SCIM 2.0 provisioning in `src/routes/team.ts`.
+- **What's missing**: SAML 2.0 and OIDC login (the OIDC routes only store settings); team-based audit chain partitioning.
 - **Moat impact**: high. Even with self-host, an enterprise customer needs Okta / Azure AD / Google Workspace to log their engineers in. This is also a prerequisite for multi-tenant SaaS.
 
 #### T2-3. **Prompt security: PII detection + injection / jailbreak scoring**

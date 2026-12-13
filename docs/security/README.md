@@ -19,6 +19,13 @@ Who may call each API route is one table,
 checked at startup; the decision and its tests are recorded in
 [../architecture/ADR-0002-access-matrix.md](../architecture/ADR-0002-access-matrix.md).
 
+## Verification record
+
+What has been checked, how, and what remains open, chapter by chapter
+against OWASP ASVS 5.0 Level 2, is recorded in
+[./asvs-l2.md](./asvs-l2.md). It is a self-assessment; no external
+penetration test has been performed.
+
 ## Penetration testing
 
 The pen-test plan — scope, methodology, exit criteria, reporting

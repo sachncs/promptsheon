@@ -32,9 +32,9 @@ the customer for the out-of-scope layer.
 
 | CC | Description | Control evidence |
 |---|---|---|
-| CC6.1 | Logical access security software, infrastructure, architectures | OIDC SSO with per-team RBAC (`/api/auth/oidc/*`, T2-2). SCIM 2.0 for user provisioning. API keys issued via `/api/api-keys` with admin-only issuance + per-key role caps. |
-| CC6.2 | Prior authorization for asset access | Per-org residency (`local | us | eu | ap | sa | me | af`); per-team scoping in audit chain partitions; admin-only routes gated by `requireAdmin()`. |
-| CC6.6 | Logical access security measures | Bearer-token auth (sha256-hashed in DB). X-User-Id / X-Org-Id headers only for the dev/test path; production rejects these unless explicitly enabled. |
+| CC6.1 | Logical access security software, infrastructure, architectures | API keys (SHA-256-hashed, optionally expiring) carry a role ceiling; the effective role is the lower of the key's and the member's current role. Every route's allowed callers are declared in one access matrix (`packages/server/src/policy/access-matrix.ts`, ADR-0002). SCIM 2.0 for user provisioning. There is no single sign-on login: the OIDC routes only store an organization's settings. |
+| CC6.2 | Prior authorization for asset access | Organization membership decides which tenant's data a caller reaches; repository queries are scoped by organization and checked by `test/security/tenant-schema.test.ts`; administrative routes are admin-only in the access matrix; an organization cannot lose its last admin. |
+| CC6.6 | Logical access security measures | Bearer-token, session-cookie and agent-SVID authentication only; identity is never read from request headers. Production refuses to start with authentication off. |
 | CC6.7 | Restriction of credential transmission | HTTPS-only via the deployment reverse-proxy. CORS allowlist is explicit. |
 | CC6.8 | Detection of unauthorized changes | Audit chain (`/api/audit/verify`) is hash-linked; tampering flips the verification flag. |
 
@@ -91,11 +91,15 @@ data — it processes whatever the customer puts through it. The
 customer's privacy notice covers the data. From promptsheon's
 side, the relevant controls are:
 
-- `docs/compliance/prompt-security.md` (T2-3): static PII /
-  injection scan blocks saves that contain obvious secrets.
-- KMS envelope encryption at rest (`/api/vault`).
-- Per-org residency — a customer in `eu` residency cannot have
-  data leave EU regions.
+- The prompt-security scanner
+  (`packages/server/src/security/prompt-scanner.ts`) flags obvious
+  PII, secrets and injection patterns before a prompt is saved.
+- Vault secrets are encrypted with AES-256-GCM under data keys that
+  are themselves wrapped by a master key from configuration.
+- Residency is recorded per organization (`local | us | eu | ap |
+  sa | me | af`) as a label only: the server does not enforce it.
+  Where data lives is decided by where the operator runs the server
+  and which model provider endpoint it is configured to call.
 
 ## Auditable artifacts
 

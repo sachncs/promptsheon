@@ -42,9 +42,10 @@ their secure portal and are not committed to this repo.
    (`POST /api/bootstrap/admin` should refuse once an admin
    exists; `POST /api/bootstrap/llm` and `/validate-llm` should
    answer 401 anonymously and 403 to a non-admin), the bearer-token path
-   (`Authorization: Bearer ...`), the dev
-   X-User-Id / X-Org-Id header path (production should reject
-   unless explicitly enabled), the OIDC path (T2-2).
+   (`Authorization: Bearer ...`), the browser session cookie, and
+   agent SVIDs (`Authorization: SVID ...`, scope-limited and
+   revocable). Confirm no request header (for example a user or
+   organization id) is ever read as identity.
 3. **Authorization** — for every admin-gated route, confirm a
    reader-role session receives 403. Test the role-escalation
    cap (`POST /api/api-keys` with admin should not produce a
@@ -68,9 +69,10 @@ their secure portal and are not committed to this repo.
 1. **Audit-chain tampering** — write a script that flips a row in
    `audit_entries` and verifies `/api/audit/verify` reports the
    mismatch.
-2. **Maker-checker bypass** — attempt to self-approve a release
-   by rewriting the `X-User-Id` header (which should be ignored
-   in production but might not be in dev). Confirm the gate fires.
+2. **Maker-checker bypass** — attempt to self-approve a release,
+   to approve as an editor, to vote with a demoted approver's key,
+   and to merge a merge request without approvals or with a
+   different commit than the one reviewed. Confirm each gate fires.
 3. **Manifest_dag injection** — submit a Manifest with a
    node that points at `node:child_process.exec` or arbitrary
    file paths; verify the executor refuses.
