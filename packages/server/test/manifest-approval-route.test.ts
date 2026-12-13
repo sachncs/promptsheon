@@ -5,6 +5,7 @@ import { registerManifestApprovalRoutes } from '../src/routes/manifest-approval.
 import { ManifestApprovalService } from '../src/application/manifest-approval-service.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
+import { MembershipRepo } from '../src/repos/org.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import type { OrgContext } from '../src/middleware/org-context.js';
 import { buildTestDb } from './helpers/db.js';
@@ -13,6 +14,8 @@ import { testOrgContext } from './helpers/org-context.js';
 import { seedTenant, type SeededTenant } from './tenancy-fixtures.js';
 
 const SECOND_REVIEWER = 'user-a2';
+/** A member who may edit but not approve: their approve vote is recorded and never counted. */
+const EDITOR = 'user-a3';
 
 describe('POST /api/manifests/:hash/approve|reject', () => {
   let app: FastifyInstance;
@@ -31,6 +34,11 @@ describe('POST /api/manifests/:hash/approve|reject', () => {
     tenant = seedTenant(db, 'a');
     db.prepare("INSERT INTO users (id, email, name, created_at, updated_at) VALUES (?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')")
       .run(SECOND_REVIEWER, `${SECOND_REVIEWER}@example.test`, SECOND_REVIEWER);
+    db.prepare("INSERT INTO users (id, email, name, created_at, updated_at) VALUES (?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')")
+      .run(EDITOR, `${EDITOR}@example.test`, EDITOR);
+    const addMember = db.prepare("INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES (?, ?, ?, '2026-01-01T00:00:00Z')");
+    addMember.run(tenant.orgId, SECOND_REVIEWER, 'approver');
+    addMember.run(tenant.orgId, EDITOR, 'editor');
     const manifestRepo = new ManifestRepo(db);
     hash = storeManifest(manifestRepo, buildLeafManifest({ metadata: { capabilityId: tenant.capabilityId } }), tenant.orgId, { goal: 'g', createdBy: 'alice' });
 
@@ -40,7 +48,7 @@ describe('POST /api/manifests/:hash/approve|reject', () => {
       if (caller) request.orgContext = caller;
     });
     registerManifestApprovalRoutes(app, {
-      service: new ManifestApprovalService(manifestRepo, new AuditChain(db)),
+      service: new ManifestApprovalService(manifestRepo, new AuditChain(db), (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId)),
       manifests: manifestRepo,
     });
     await app.ready();
@@ -78,6 +86,15 @@ describe('POST /api/manifests/:hash/approve|reject', () => {
     await app.inject({ method: 'POST', url: `/api/manifests/${hash}/approve`, payload: {} });
     const response = await app.inject({ method: 'GET', url: `/api/manifests/${hash}/approvals` });
     expect((response.json() as { distinctApprovers: number }).distinctApprovers).toBe(2);
+  });
+
+  it("leaves an editor's approve vote out of the count, as the release gate does", async () => {
+    await app.inject({ method: 'POST', url: `/api/manifests/${hash}/approve`, payload: {} });
+    actAs(EDITOR);
+    const voted = await app.inject({ method: 'POST', url: `/api/manifests/${hash}/approve`, payload: {} });
+    const body = voted.json() as { distinctApprovers: number; approvals: Array<{ userId: string; vote: string }> };
+    expect(body.approvals.filter((approval) => approval.vote === 'approve')).toHaveLength(2);
+    expect(body.distinctApprovers).toBe(1);
   });
 
   it('overwrites prior vote on re-vote (distinctApprovers=0 if rejected)', async () => {

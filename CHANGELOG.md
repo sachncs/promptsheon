@@ -279,6 +279,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The approver count shown on a release and a manifest counted every approve
+  vote, while the release gate counts only members who now hold approver or
+  admin, so the screen could show two approvers for a release the gate
+  refused. Both now use the gate's rule.
 - Organization export answered 500 on every call: it filtered 19 tables by
   an `organization_id` column only two have, and would have included rows with
   no organization. Each table is now exported by its own organization column

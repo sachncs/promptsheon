@@ -1,5 +1,7 @@
 import type { Manifest } from '@promptsheon/shared';
 import type { AuditChain } from '../audit/chain.js';
+import type { MemberRoleLookup } from '../middleware/effective-role.js';
+import { countingApprovers } from './release-service.js';
 
 /** A persisted maker-checker vote returned by the approval workflow. */
 interface ManifestApproval {
@@ -14,7 +16,6 @@ export interface ManifestApprovalStore {
   findByHashInOrg(hash: string, organizationId: string): Manifest | null;
   upsertApproval(hash: string, organizationId: string, userId: string, vote: 'approve' | 'reject', comment: string): void;
   findApprovals(hash: string, organizationId: string): ManifestApproval[];
-  countDistinctApprovers(hash: string, organizationId: string): number;
 }
 
 /** Audit boundary required by state-changing approval use cases: a vote and its audit entry commit together. */
@@ -24,6 +25,7 @@ export type ManifestApprovalAudit = Pick<AuditChain, 'recordChange'>;
 export interface ManifestApprovalSummary {
   hash: string;
   approvals: ManifestApproval[];
+  /** Approvers the maker-checker gate would count now (see {@link countingApprovers}). */
   distinctApprovers: number;
 }
 
@@ -32,6 +34,8 @@ export class ManifestApprovalService {
   constructor(
     private readonly store: ManifestApprovalStore,
     private readonly audit: ManifestApprovalAudit,
+    /** Current organization roles, so the reported approver count follows the release gate's rule. */
+    private readonly voterRole: MemberRoleLookup,
   ) {}
 
   /** Approvals of `organizationId`'s manifest `hash`, or null when it has no such manifest. */
@@ -53,10 +57,11 @@ export class ManifestApprovalService {
   }
 
   private summary(hash: string, organizationId: string): ManifestApprovalSummary {
+    const approvals = this.store.findApprovals(hash, organizationId);
     return {
       hash,
-      approvals: this.store.findApprovals(hash, organizationId),
-      distinctApprovers: this.store.countDistinctApprovers(hash, organizationId),
+      approvals,
+      distinctApprovers: countingApprovers(approvals, organizationId, this.voterRole).length,
     };
   }
 }

@@ -7,6 +7,7 @@ import { ReleaseRepo } from '../src/repos/release.js';
 import { ManifestApprovalService } from '../src/application/manifest-approval-service.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
+import { MembershipRepo } from '../src/repos/org.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import type { OrgContext } from '../src/middleware/org-context.js';
 import { buildTestDb } from './helpers/db.js';
@@ -35,7 +36,7 @@ describe('manifest maker-checker votes across organizations', () => {
       }
     });
     registerManifestApprovalRoutes(app, {
-      service: new ManifestApprovalService(manifestRepo, new AuditChain(db)),
+      service: new ManifestApprovalService(manifestRepo, new AuditChain(db), (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId)),
       manifests: manifestRepo,
     });
     await app.ready();
@@ -86,7 +87,7 @@ describe('release-keyed votes', () => {
       request.userId = 'agent-1';
       request.agentOrgId = 'org-a';
     });
-    registerApprovalRoutes(app, { releaseRepo: new ReleaseRepo(db), manifestRepo: new ManifestRepo(db) });
+    registerApprovalRoutes(app, { releaseRepo: new ReleaseRepo(db), manifestRepo: new ManifestRepo(db), voterRole: () => null });
     const response = await app.inject({ method: 'POST', url: '/api/releases/rel-1/approvals', payload: { decision: 'approve' } });
     expect(response.statusCode).toBe(401);
     await app.close();

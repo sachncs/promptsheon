@@ -11,6 +11,7 @@ import { ManifestRepo } from '../src/repos/manifest.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { testOrgContext } from './helpers/org-context.js';
+import type { OrgRole } from '@promptsheon/shared';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -92,8 +93,11 @@ describe('approval route reconciliation', () => {
   let manifestRepo: ManifestRepo;
   let db: Database.Database;
   let releaseId: string;
+  /** Each voter's current organization role, as the membership lookup would answer it. */
+  let roles: Map<string, OrgRole>;
 
   beforeEach(async () => {
+    roles = new Map<string, OrgRole>([[VOTER, 'approver']]);
     db = openDb();
     releaseRepo = new ReleaseRepo(db);
     manifestRepo = new ManifestRepo(db);
@@ -105,7 +109,7 @@ describe('approval route reconciliation', () => {
       request.orgContext = testOrgContext(ORG_ID, 'viewer', VOTER);
       done();
     });
-    registerApprovalRoutes(app, { releaseRepo, manifestRepo });
+    registerApprovalRoutes(app, { releaseRepo, manifestRepo, voterRole: (_organizationId, userId) => roles.get(userId) ?? null });
     await app.ready();
   });
 
@@ -156,6 +160,23 @@ describe('approval route reconciliation', () => {
     const body = r.json() as { decision: string; distinctApprovers: number };
     expect(body.decision).toBe('approve');
     expect(body.distinctApprovers).toBe(1);
+  });
+
+  it("reports only approvers the release gate would count: a voter who is no longer an approver is left out", async () => {
+    roles.set(VOTER, 'editor');
+    const voted = await app.inject({
+      method: 'POST',
+      url: `/api/releases/${releaseId}/approvals`,
+      payload: { decision: 'approve' },
+    });
+    expect(voted.statusCode).toBe(201);
+    expect((voted.json() as { distinctApprovers: number }).distinctApprovers).toBe(0);
+    const read = await app.inject({ method: 'GET', url: `/api/approvals?releaseId=${releaseId}` });
+    expect(read.json()).toMatchObject({ distinctApprovers: 0, approvals: [{ userId: VOTER, vote: 'approve' }] });
+
+    roles.set(VOTER, 'admin');
+    const promoted = await app.inject({ method: 'GET', url: `/api/approvals?releaseId=${releaseId}` });
+    expect((promoted.json() as { distinctApprovers: number }).distinctApprovers).toBe(1);
   });
 
   it('POST /api/releases/:unknown/approvals 404', async () => {

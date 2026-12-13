@@ -185,16 +185,6 @@ export class ManifestRepo {
     return rows.map((r) => ({ userId: r.user_id, vote: r.vote, comment: r.comment, createdAt: r.created_at }));
   }
 
-  /** Distinct approving voters on the manifest `organizationId` stores under `manifestHash`. */
-  countDistinctApprovers(manifestHash: string, organizationId: string): number {
-    const result = this.db.prepare(`
-      SELECT COUNT(DISTINCT a.user_id) AS c FROM manifest_approvals a
-      JOIN manifest_dag md ON md.id = a.manifest_id
-      WHERE md.manifest_hash = ? AND md.organization_id = ? AND a.vote = 'approve'
-    `).get(manifestHash, organizationId) as { c: number };
-    return result.c;
-  }
-
   /**
    * Record a node execution (used by ManifestGraphExecutor in Phase 3).
    */

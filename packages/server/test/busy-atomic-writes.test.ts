@@ -353,7 +353,7 @@ describe('application writes under a lock on the audit write', () => {
     const tenant = seedTenant(db, 'vote');
     const manifests = new ManifestRepo(db);
     const hash = storeManifest(manifests, buildLeafManifest({ metadata: { capabilityId: tenant.capabilityId } }), tenant.orgId, { goal: 'g', createdBy: 'alice' });
-    const service = new ManifestApprovalService(manifests, audit);
+    const service = new ManifestApprovalService(manifests, audit, (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId));
 
     lockStatementOnce(db, 'INSERT INTO audit_entries');
     expect(() => service.vote(hash, tenant.orgId, tenant.userId, 'approve', 'lgtm')).toThrow('database is locked');

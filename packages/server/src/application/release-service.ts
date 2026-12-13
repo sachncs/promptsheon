@@ -140,6 +140,26 @@ export interface ReleaseSignatureGate {
 }
 
 /**
+ * The distinct voters whose vote counts toward the maker-checker gate of `organizationId`'s
+ * manifest: each cast an `approve` vote and holds the approver or admin role in `organizationId`
+ * now (looked up through `voterRole`, not when the vote was cast). This is the one counting rule
+ * behind {@link approvalGate} and every approver count reported to users, so a reported count
+ * never claims approvals the gate would not accept. The creator's own vote is not singled out
+ * here; the gate refuses a self-approved release separately.
+ */
+export function countingApprovers(
+  votes: ReadonlyArray<{ readonly userId: string; readonly vote: string }>,
+  organizationId: string,
+  voterRole: MemberRoleLookup,
+): string[] {
+  const approvers = new Set(votes.filter((vote) => vote.vote === 'approve').map((vote) => vote.userId));
+  return [...approvers].filter((userId) => {
+    const role = voterRole(organizationId, userId);
+    return role !== null && APPROVING_ROLES.has(role);
+  });
+}
+
+/**
  * Evaluate the maker-checker gate for a release manifest.
  *
  * Activation requires two distinct people approving `organizationId`'s copy
@@ -164,15 +184,11 @@ export function approvalGate(
     return 'release has no recorded creator, so maker-checker cannot be enforced; create the release again';
   }
   const manifestHash = manifestRepo.computeManifestHash(release.manifest);
-  const approvers = manifestRepo.findApprovals(manifestHash, organizationId).filter((approval) => approval.vote === 'approve');
-  const distinct = new Set(approvers.map((approver) => approver.userId));
-  if (distinct.has(release.createdBy)) {
+  const votes = manifestRepo.findApprovals(manifestHash, organizationId);
+  if (votes.some((vote) => vote.vote === 'approve' && vote.userId === release.createdBy)) {
     return 'creator cannot approve their own release (maker-checker)';
   }
-  const counted = [...distinct].filter((userId) => {
-    const role = voterRole(organizationId, userId);
-    return role !== null && APPROVING_ROLES.has(role);
-  });
+  const counted = countingApprovers(votes, organizationId, voterRole);
   if (counted.length < MIN_APPROVERS) {
     return `insufficient approvers (${counted.length}/${MIN_APPROVERS})`;
   }

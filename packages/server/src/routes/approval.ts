@@ -5,6 +5,8 @@ import type { ReleaseRepo } from '../repos/release.js';
 import type { ManifestRepo } from '../repos/manifest.js';
 import { NotFoundError } from '@promptsheon/shared';
 import { requireOrganizationId, requireOrgMember } from '../middleware/org-context.js';
+import type { MemberRoleLookup } from '../middleware/effective-role.js';
+import { countingApprovers } from '../application/release-service.js';
 
 const ReleaseVoteSchema = z.object({
   decision: z.enum(['approve', 'reject']),
@@ -27,10 +29,12 @@ const ReleaseApprovalParamsSchema = z.object({ releaseId: z.string().trim().min(
  * flow (via the release's stored manifest hash) so approvals and
  * activations share the same governance gate. The vote is recorded as the
  * authenticated organization member; agent credentials cannot vote.
+ * `distinctApprovers` counts only the approvers the release gate would accept now, looked up
+ * through `voterRole`, so it never shows more approvals than activation honours.
  */
 export function registerApprovalRoutes(
   app: FastifyInstance,
-  deps: { releaseRepo: ReleaseRepo; manifestRepo: ManifestRepo },
+  deps: { releaseRepo: ReleaseRepo; manifestRepo: ManifestRepo; voterRole: MemberRoleLookup },
 ) {
   app.get('/api/approvals/pending', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
@@ -57,11 +61,12 @@ export function registerApprovalRoutes(
     const release = deps.releaseRepo.findByIdInOrg(releaseId, organizationId);
     if (!release) return reply.send({ releaseId, distinctApprovers: 0, approvals: [] });
     const manifestHash = deps.releaseRepo.computeManifestHash(release.manifest);
+    const approvals = deps.manifestRepo.findApprovals(manifestHash, organizationId);
     return reply.send({
       releaseId,
       manifestHash,
-      distinctApprovers: deps.manifestRepo.countDistinctApprovers(manifestHash, organizationId),
-      approvals: deps.manifestRepo.findApprovals(manifestHash, organizationId),
+      distinctApprovers: countingApprovers(approvals, organizationId, deps.voterRole).length,
+      approvals,
     });
   });
 
@@ -97,7 +102,7 @@ export function registerApprovalRoutes(
       releaseId,
       decision: parsed.data.decision,
       comment: parsed.data.comment,
-      distinctApprovers: deps.manifestRepo.countDistinctApprovers(manifestHash, organizationId),
+      distinctApprovers: countingApprovers(approvals, organizationId, deps.voterRole).length,
       approvals,
     });
   });

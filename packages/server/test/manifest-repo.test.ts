@@ -180,16 +180,14 @@ describe('ManifestRepo', () => {
       const hash = repo.create(buildValidManifest({ metadata: { capabilityId: 'cap1' } }), 'org-1', { goal: 'g', createdBy: 'alice' })!;
       repo.upsertApproval(hash, 'org-1', 'user1', 'approve');
       repo.upsertApproval(hash, 'org-1', 'user2', 'approve');
-      expect(repo.findApprovals(hash, 'org-1')).toHaveLength(2);
-      expect(repo.countDistinctApprovers(hash, 'org-1')).toBe(2);
+      expect(repo.findApprovals(hash, 'org-1').map((approval) => approval.vote)).toEqual(['approve', 'approve']);
     });
 
     it('overwrites prior vote on re-vote', () => {
       const hash = repo.create(buildValidManifest({ metadata: { capabilityId: 'cap1' } }), 'org-1', { goal: 'g', createdBy: 'alice' })!;
       repo.upsertApproval(hash, 'org-1', 'user1', 'approve');
       repo.upsertApproval(hash, 'org-1', 'user1', 'reject');
-      expect(repo.countDistinctApprovers(hash, 'org-1')).toBe(0);
-      expect(repo.findApprovals(hash, 'org-1')[0]?.vote).toBe('reject');
+      expect(repo.findApprovals(hash, 'org-1').map((approval) => approval.vote)).toEqual(['reject']);
     });
 
     it('throws on missing manifest hash', () => {
@@ -204,7 +202,6 @@ describe('ManifestRepo', () => {
       repo.upsertApproval(hash, 'org-1', 'user2', 'approve');
 
       expect(repo.findApprovals(hash, 'org-2')).toEqual([]);
-      expect(repo.countDistinctApprovers(hash, 'org-2')).toBe(0);
       expect(() => repo.upsertApproval(hash, 'org-3', 'user3', 'approve')).toThrow();
     });
   });

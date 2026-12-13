@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { requireAdmin } from '../middleware/admin.js';
+import type { MemberRoleLookup } from '../middleware/effective-role.js';
 import { registerWorkspaceRoutes } from './workspace.js';
 import { registerProjectRoutes } from './project.js';
 import { registerCapabilityRoutes } from './capability.js';
@@ -345,7 +346,9 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   });
   registerSseRoutes(app, deps.sseHub);
   registerSelfEvolveRoutes(app, deps.selfEvolve);
-  registerApprovalRoutes(app, { releaseRepo: deps.releaseRepo, manifestRepo: deps.manifestRepo });
+  // Approver counts follow the release gate, which reads each voter's current role.
+  const voterRole: MemberRoleLookup = (organizationId, userId) => deps.membershipRepo.findOrgRole(organizationId, userId);
+  registerApprovalRoutes(app, { releaseRepo: deps.releaseRepo, manifestRepo: deps.manifestRepo, voterRole });
   registerCompilerRoutes(app, deps.compiler, deps.modelTasks);
   registerModelTaskRoutes(app, deps.modelTasks);
   registerMetricsRoutes(app, deps.metricsToken, deps.metricsSources);
@@ -356,7 +359,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerIdeaRoutes(app, { planner: deps.planner });
   registerGoalEvolveRoutes(app, { evolutions: deps.durableExecutionService, manifestRepo: deps.manifestRepo });
   registerManifestApprovalRoutes(app, {
-    service: new ManifestApprovalService(deps.manifestRepo, deps.auditChain),
+    service: new ManifestApprovalService(deps.manifestRepo, deps.auditChain, voterRole),
     manifests: deps.manifestRepo,
   });
   registerGoalObservabilityRoutes(app, {
