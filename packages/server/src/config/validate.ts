@@ -250,3 +250,15 @@ function validateExecutionTiming(execution: AppConfig['execution']): void {
     throw new Error('PROMPTSHEON_EXECUTION_HEARTBEAT_MS must be a positive integer of at most half PROMPTSHEON_EXECUTION_LEASE_MS');
   }
 }
+
+/**
+ * The startup warning for an authenticated server with no platform operator
+ * organization (`PROMPTSHEON_OPERATOR_ORG_ID`): no member may then read the
+ * vault keyring or rotate its key over HTTP. Returns undefined when there is
+ * nothing to warn about: authentication is off (the development principal
+ * operates the platform) or an operator organization is named.
+ */
+export function platformOperatorWarning(config: AppConfig): string | undefined {
+  if (!config.auth.enabled || config.auth.operatorOrganizationId) return undefined;
+  return 'PROMPTSHEON_OPERATOR_ORG_ID is not set: no one can list or rotate the vault key over HTTP; set it to the organization whose admins operate the platform';
+}

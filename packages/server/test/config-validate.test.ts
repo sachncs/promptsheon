@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateConfig, validateEndpointUrl, validateProviderEnvironment } from '../src/config/validate.js';
+import { platformOperatorWarning, validateConfig, validateEndpointUrl, validateProviderEnvironment } from '../src/config/validate.js';
 import { loadConfig } from '../src/config/env.js';
 import { resolveScimBearerToken } from '../src/routes/index.js';
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, type AppConfig } from '@promptsheon/shared';
@@ -291,5 +291,20 @@ describe('validateProviderEnvironment', () => {
     expect(() => validateProviderEnvironment({ ANTHROPIC_BASE_URL: 'http://gateway.internal' }, true)).toThrow('ANTHROPIC_BASE_URL must use https in production');
     expect(() => validateProviderEnvironment({ OPENAI_BASE_URL: 'https://k:secret@gateway' }, false)).toThrow('OPENAI_BASE_URL must not embed');
     expect(() => validateProviderEnvironment({ LLM_BASE_URL: 'https://gateway.example.com', ANTHROPIC_BASE_URL: 'http://localhost:4000', OPENAI_BASE_URL: '' }, true)).not.toThrow();
+  });
+});
+
+describe('platformOperatorWarning', () => {
+  const secret = 'a-real-secret-with-at-least-32-characters';
+
+  it('warns once, naming PROMPTSHEON_OPERATOR_ORG_ID, when auth is on and no operator organization is set', () => {
+    const warning = platformOperatorWarning({ ...baseConfig, auth: { enabled: true, jwtSecret: secret } });
+    expect(warning).toContain('PROMPTSHEON_OPERATOR_ORG_ID');
+    expect(warning).toContain('rotate the vault key over HTTP');
+  });
+
+  it('says nothing when an operator organization is set, or when auth is off', () => {
+    expect(platformOperatorWarning({ ...baseConfig, auth: { enabled: true, jwtSecret: secret, operatorOrganizationId: 'org-ops' } })).toBeUndefined();
+    expect(platformOperatorWarning(baseConfig)).toBeUndefined();
   });
 });

@@ -8,7 +8,9 @@ import type { VaultKeyringEntry, VaultRepo, Kms } from '../repos/vault.js';
 import type { OrgExportService } from '../repos/vault-extras.js';
 import type { CostRollupRepo } from '../repos/vault-extras.js';
 import type { SearchRepo } from '../repos/search.js';
-import { assertOrgScope, organizationIdOf } from '../middleware/org-context.js';
+import { assertOrgScope, organizationIdOf, requireOrganizationId } from '../middleware/org-context.js';
+import { adminOnly, platformOperatorCheck } from '../middleware/admin.js';
+import type { Repos } from '../repos/factory.js';
 
 const VaultSetSchema = z.object({
   organizationId: z.string(),
@@ -65,6 +67,29 @@ export interface VaultRouteDeps {
   platformOperator: (request: FastifyRequest) => boolean;
 }
 
+/**
+ * Builds the vault route dependencies the server registers: the organization's
+ * admins guard secrets, exports and purges, and only an admin of
+ * `operatorOrganizationId` (`PROMPTSHEON_OPERATOR_ORG_ID`) reads the keyring
+ * or rotates its key; with it unset no member does.
+ */
+export function buildVaultRouteDeps(
+  repos: Pick<Repos, 'vault' | 'orgExport' | 'costRollup' | 'search'>,
+  auditChain: AuditChain,
+  operatorOrganizationId: string | undefined,
+): VaultRouteDeps {
+  return {
+    vaultRepo: repos.vault,
+    orgExportService: repos.orgExport,
+    costRollupRepo: repos.costRollup,
+    searchRepo: repos.search,
+    kms: repos.vault.kms,
+    auditChain,
+    adminOnly,
+    platformOperator: platformOperatorCheck(operatorOrganizationId),
+  };
+}
+
 /** Refuses a caller who does not operate the platform with 403 `OPERATOR_ONLY`; returns whether it did not. */
 function assertPlatformOperator(deps: VaultRouteDeps, request: FastifyRequest, reply: FastifyReply): boolean {
   if (deps.platformOperator(request)) return true;
@@ -97,6 +122,10 @@ function escapeFts(s: string): string {
 export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps): void {
   // Vault
   app.get('/api/vault/secrets', async (request, reply) => {
+    // Names and fingerprints are an inventory of what the organization holds; only its admins see it.
+    if (!deps.adminOnly(request)) {
+      return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'admin only' } });
+    }
     const parsed = parseQuery(reply, SecretsQuerySchema, request.query);
     if (!parsed.ok) return;
     const { organizationId } = parsed.data;
@@ -235,10 +264,13 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
 
   // Search (FTS5)
   app.get('/api/search', async (request, reply) => {
+    // The index holds every organization's rows; with no organization there is nothing to search.
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
     const parsed = parseQuery(reply, SearchQuerySchema, request.query);
     if (!parsed.ok) return;
     const { q, type } = parsed.data;
     if (!q || q.length < 2) return reply.send([]);
-    return reply.send(deps.searchRepo.search(escapeFts(q), type));
+    return reply.send(deps.searchRepo.search(organizationId, escapeFts(q), type));
   });
 }

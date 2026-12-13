@@ -1,10 +1,10 @@
-import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { driftReviewOf, IntentDriftReviewer } from './agents/intent/drift-reviewer.js';
 import { randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { loadConfig } from './config/env.js';
-import { validateConfig, validateProviderEnvironment } from './config/validate.js';
+import { platformOperatorWarning, validateConfig, validateProviderEnvironment } from './config/validate.js';
 import { createConnection, migrationOptionsFromConfig, runMigrations } from './db/index.js';
 import { buildRepos, type Repos } from './repos/factory.js';
 import { registerRoutes } from './routes/index.js';
@@ -12,7 +12,8 @@ import { registerErrorHandler, sendFrameworkError } from './routes/error-handler
 import { rowChangeCounter } from './db/busy.js';
 import { authMiddleware } from './middleware/index.js';
 import { orgContextMiddleware, viewerReadOnly } from './middleware/org-context.js';
-import { platformOperatorCheck } from './middleware/admin.js';
+import { adminOnly } from './middleware/admin.js';
+import { buildVaultRouteDeps } from './routes/vault.js';
 import { SseHub } from './sse/hub.js';
 import { handleShutdownSignals, type ShutdownSignal } from './infrastructure/shutdown-signals.js';
 import { SettingsResolver } from './settings/resolver.js';
@@ -162,15 +163,6 @@ function buildForecastService(db: Database.Database, repos: Repos): CostForecast
   });
 }
 
-/**
- * Helper used in every admin-only router dep. Reads the
- * resolved org-context role off the Fastify request and
- * returns true iff the caller is an admin.
- */
-function adminOnly(request: FastifyRequest): boolean {
-  return request.orgContext?.role === 'admin';
-}
-
 async function main() {
   const config = loadConfig();
   validateConfig(config);
@@ -211,6 +203,8 @@ async function main() {
   if (config.server.fipsMode) {
     app.log.warn('PROMPTSHEON_FIPS_MODE=true — audit chain requires a FIPS-validated Node build');
   }
+  const operatorWarning = platformOperatorWarning(config);
+  if (operatorWarning) app.log.warn(operatorWarning);
   // Read once here so a missing or malformed key stops startup instead of leaving exports unsigned.
   const exportSigner = config.exportSigning ? await loadExportSigner(config.exportSigning) : undefined;
   if (exportSigner) {
@@ -847,16 +841,7 @@ async function main() {
       humanReviewRepo: repos.humanReview,
       rubricGraderFor: (organizationId, signal) => new ClaudeRubricGrader(meteredRubricTransports(config, spendGate, organizationId, signal)),
     },
-    vaultDeps: {
-      vaultRepo: repos.vault,
-      orgExportService: repos.orgExport,
-      costRollupRepo: repos.costRollup,
-      searchRepo: repos.search,
-      kms: repos.vault.kms,
-      auditChain,
-      adminOnly,
-      platformOperator: platformOperatorCheck(config.auth.operatorOrganizationId),
-    },
+    vaultDeps: buildVaultRouteDeps(repos, auditChain, config.auth.operatorOrganizationId),
     retentionDeps: { sweeper: retention, auditChain, adminOnly },
     redteamDeps: { redteamRepo: repos.redteam, adminOnly },
     redTeamDeps: { service: redTeam, store: repos.redTeam },

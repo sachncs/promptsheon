@@ -171,8 +171,7 @@
       "unevidenced": [
         "POST /api/orgs/:id/export",
         "POST /api/analytics/rollups",
-        "GET /api/analytics/cost",
-        "GET /api/search"
+        "GET /api/analytics/cost"
       ]
     },
     {

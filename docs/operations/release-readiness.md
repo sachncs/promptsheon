@@ -83,7 +83,10 @@ Product gaps:
   Vault key rotation is tested at the route: values sealed before it still
   unseal and stored secrets stay readable, and only a platform operator (an
   admin of `PROMPTSHEON_OPERATOR_ORG_ID`) may list or rotate the key, which
-  covers every organization's secrets (`vault-route.test.ts`). No surface is
+  covers every organization's secrets, tested through the same
+  `buildVaultRouteDeps` the server calls. Secret metadata is listed only to an
+  organization's admins, and full-text search is filtered by the caller's
+  organization (`vault-route.test.ts`). No surface is
   still tied to one request. Goal evolutions,
   self-evolve cycles and red-team campaigns can be cancelled by the member
   who started them or an admin, from any server; the cancel is kept in the

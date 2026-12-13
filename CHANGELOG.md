@@ -141,6 +141,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- A startup warning when authentication is on and
+  `PROMPTSHEON_OPERATOR_ORG_ID` is unset: no one can then list or rotate the
+  vault key over HTTP.
 - `PROMPTSHEON_OPERATOR_ORG_ID` names the organization whose admins operate
   the platform. Unset, no one can list or rotate the vault key while
   authentication is on.
@@ -233,6 +236,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- `GET /api/search` reads only the caller's organization's rows and answers
+  401 `NO_ORG_CONTEXT` without an organization. Migration 125 rebuilds
+  `search_index` with an `organization_id` column; rows written before it
+  named no organization and are dropped (nothing wrote the index yet).
+- `GET /api/vault/secrets` is admin-only, as the vault docs say; other members
+  get 403 `FORBIDDEN`.
 - Only a platform operator can list or rotate the vault key (`GET
   /api/vault/keys`, `POST /api/vault/keys/rotate`). The key encrypts every
   organization's secrets, yet any organization's admin could read the keyring

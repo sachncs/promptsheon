@@ -15,7 +15,8 @@ export default function VaultDoc() {
         A partial unique index enforces exactly one active key.</p>
 
       <h2>Organization surface</h2>
-      <p>An organization&apos;s admin writes and lists that organization&apos;s secrets only.</p>
+      <p>An organization&apos;s admin writes and lists that organization&apos;s secrets only. The list carries names and
+        fingerprints, never values; any other member gets <code>403 FORBIDDEN</code>.</p>
       <DocCurl cmd="POST /api/orgs/:id/signing-keys   (PEM/SPKI ED25519)" />
       <DocCurl cmd="POST /api/vault/secrets         (write)" />
       <DocCurl cmd="GET  /api/vault/secrets          (list)" />

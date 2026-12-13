@@ -35,6 +35,14 @@ export function requireAdmin() {
 }
 
 /**
+ * Whether the caller is an admin of the organization the request is
+ * authenticated for. The check every admin-only route dependency uses.
+ */
+export function adminOnly(request: FastifyRequest): boolean {
+  return request.orgContext?.role === 'admin';
+}
+
+/**
  * Builds the check for platform-operator routes: those whose effect spans
  * every organization, such as rotating the platform-wide vault key. An
  * organization's admin is an operator only when that organization is the one

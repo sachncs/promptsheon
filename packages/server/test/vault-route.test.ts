@@ -1,11 +1,16 @@
-import type Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { applyMigrations, type MigrationSql } from '@promptsheon/shared';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LocalKms, VaultRepo } from '../src/repos/vault.js';
 import { CostRollupRepo, OrgExportService } from '../src/repos/vault-extras.js';
 import { SearchRepo } from '../src/repos/search.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
-import { registerVaultRoutes } from '../src/routes/vault.js';
+import { buildVaultRouteDeps, registerVaultRoutes } from '../src/routes/vault.js';
+import { buildRepos } from '../src/repos/factory.js';
 import { buildTestDb } from './helpers/db.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { platformOperatorCheck } from '../src/middleware/admin.js';
@@ -219,5 +224,132 @@ describe('platformOperatorCheck', () => {
 
   it('admits no organization admin when no operator organization is configured', () => {
     expect(platformOperatorCheck(undefined)(request({ orgContext: { userId: ADMIN, orgId: ORG, role: 'admin' } }))).toBe(false);
+  });
+});
+
+describe('vault routes as the server wires them (buildVaultRouteDeps)', () => {
+  let db: Database.Database;
+  let app: FastifyInstance;
+  /** Who the request comes from; none until a test sets it. */
+  let caller: OrgContext | undefined;
+
+  beforeEach(async () => {
+    db = buildTestDb();
+    for (const [org, slug] of [[ORG, 'one'], [OTHER_ORG, 'two']] as const) {
+      db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')").run(org, slug, slug);
+    }
+    for (const [user, email] of [[ADMIN, 'admin@example.test'], [OTHER_ADMIN, 'other@example.test']] as const) {
+      db.prepare("INSERT INTO users (id, email, name, created_at, updated_at) VALUES (?, ?, 'User', '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')").run(user, email);
+    }
+    caller = undefined;
+    app = Fastify({ logger: false });
+    app.addHook('preHandler', (request, _reply, done) => {
+      if (caller) {
+        request.userId = caller.userId;
+        request.orgContext = caller;
+      }
+      done();
+    });
+    registerErrorHandler(app);
+    // The same call index.ts makes, with ORG as PROMPTSHEON_OPERATOR_ORG_ID.
+    registerVaultRoutes(app, buildVaultRouteDeps(buildRepos(db), new AuditChain(db), ORG));
+    await app.ready();
+  });
+  afterEach(async () => {
+    await app.close();
+    db.close();
+  });
+
+  const index = (organizationId: string, kind: string, resourceId: string, title: string, body: string): void => {
+    db.prepare('INSERT INTO search_index (organization_id, kind, resource_id, title, body) VALUES (?, ?, ?, ?, ?)')
+      .run(organizationId, kind, resourceId, title, body);
+  };
+  const search = (query: string) => app.inject({ method: 'GET', url: `/api/search?${query}` });
+
+  it('refuses an admin of an organization that is not the operator the keyring and a rotation, and lets the operator\'s admin do both', async () => {
+    caller = { userId: OTHER_ADMIN, orgId: OTHER_ORG, role: 'admin' };
+    const keys = await app.inject({ method: 'GET', url: '/api/vault/keys' });
+    expect(keys.statusCode).toBe(403);
+    expect(keys.json<{ error: { code: string } }>().error.code).toBe('OPERATOR_ONLY');
+    const refused = await app.inject({ method: 'POST', url: '/api/vault/keys/rotate', payload: { label: 'tenant-tries' } });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json<{ error: { code: string } }>().error.code).toBe('OPERATOR_ONLY');
+    expect(db.prepare("SELECT count(*) AS n FROM audit_entries WHERE action = 'vault.key_rotate'").get()).toEqual({ n: 0 });
+
+    caller = { userId: ADMIN, orgId: ORG, role: 'admin' };
+    expect((await app.inject({ method: 'GET', url: '/api/vault/keys' })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/api/vault/keys/rotate', payload: { label: 'operator' } })).statusCode).toBe(200);
+  });
+
+  it('lists an organization\'s secret names and fingerprints to its admins only', async () => {
+    caller = { userId: ADMIN, orgId: ORG, role: 'admin' };
+    expect((await app.inject({ method: 'POST', url: '/api/vault/secrets', payload: { organizationId: ORG, name: 'provider/key', value: 'v' } })).statusCode).toBe(201);
+    const list = () => app.inject({ method: 'GET', url: `/api/vault/secrets?organizationId=${ORG}` });
+
+    const asAdmin = await list();
+    expect(asAdmin.statusCode).toBe(200);
+    expect(asAdmin.json<Array<{ name: string }>>().map((secret) => secret.name)).toEqual(['provider/key']);
+
+    for (const role of ['editor', 'viewer'] as const) {
+      caller = { userId: ADMIN, orgId: ORG, role };
+      const refused = await list();
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toEqual({ error: { code: 'FORBIDDEN', message: 'admin only' } });
+      expect(refused.body).not.toContain('provider/key');
+    }
+  });
+
+  it('searches only the caller\'s organization\'s indexed rows, with or without a kind', async () => {
+    index(ORG, 'manifest', 'm-own', 'Refund agent', 'handles refunds for one');
+    index(OTHER_ORG, 'manifest', 'm-other', 'Refund agent', 'handles refunds for two');
+    index(OTHER_ORG, 'audit', 'a-other', 'Refund issued', 'refund audit for two');
+
+    caller = { userId: ADMIN, orgId: ORG, role: 'viewer' };
+    const own = await search('q=refund');
+    expect(own.statusCode).toBe(200);
+    expect(own.json<Array<{ resourceId: string }>>().map((hit) => hit.resourceId)).toEqual(['m-own']);
+    expect(own.body).not.toContain('for two');
+    expect((await search('q=refund&type=audit')).json()).toEqual([]);
+
+    caller = { userId: OTHER_ADMIN, orgId: OTHER_ORG, role: 'admin' };
+    const other = await search('q=refund');
+    expect(other.json<Array<{ resourceId: string }>>().map((hit) => hit.resourceId).sort()).toEqual(['a-other', 'm-other']);
+    expect(other.body).not.toContain('for one');
+    expect((await search('q=refund&type=audit')).json<Array<{ resourceId: string }>>().map((hit) => hit.resourceId)).toEqual(['a-other']);
+  });
+
+  it('refuses a search with no organization context instead of searching every organization', async () => {
+    index(ORG, 'manifest', 'm-own', 'Refund agent', 'handles refunds');
+
+    const unscoped = await search('q=refund');
+
+    expect(unscoped.statusCode).toBe(401);
+    expect(unscoped.json()).toEqual({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
+    expect(unscoped.body).not.toContain('m-own');
+  });
+});
+
+describe('migration 125: search index rows name their organization', () => {
+  const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shared', 'db', 'migrations');
+  const migrations: MigrationSql[] = readdirSync(migrationsDir)
+    .filter((file) => file.endsWith('.up.sql'))
+    .map((file) => ({ version: parseInt(file.split('_')[0] ?? '', 10), name: file, up: readFileSync(join(migrationsDir, file), 'utf-8') }))
+    .filter((migration) => migration.version !== 0)
+    .sort((a, b) => a.version - b.version);
+
+  it('rebuilds the index with an organization column and drops rows that name none', () => {
+    const db = new Database(':memory:');
+    try {
+      applyMigrations(db, migrations.filter((migration) => migration.version < 125));
+      db.prepare("INSERT INTO search_index (kind, resource_id, title, body) VALUES ('manifest', 'm1', 'Refund agent', 'no organization')").run();
+
+      applyMigrations(db, migrations);
+
+      const columns = (db.prepare('PRAGMA table_info(search_index)').all() as Array<{ name: string }>).map((column) => column.name);
+      expect(columns).toEqual(['organization_id', 'kind', 'resource_id', 'title', 'body']);
+      expect(db.prepare('SELECT count(*) AS n FROM search_index').get()).toEqual({ n: 0 });
+    } finally {
+      db.close();
+    }
   });
 });

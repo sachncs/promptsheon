@@ -12,9 +12,9 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (41 fully evidenced, 25 with known gaps)
-- Endpoints exercised: 299 of 360
+- Endpoints exercised: 300 of 360
 - Pages with a journey: 65 of 83
-- Known gaps: 79
+- Known gaps: 78
 - Test files: 332; journey files: 30; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
@@ -33,7 +33,7 @@ and must exist.
 | [REQ-USER-QUOTAS](#req-user-quotas) | evidenced | 4/4 | 1 | 1 | 0 | 0 |
 | [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 2/4 | 2 | 0 | 0 | 3 |
-| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 5/9 | 2 | 4 | 0 | 4 |
+| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 6/9 | 2 | 4 | 0 | 3 |
 | [REQ-RETENTION](#req-retention) | partial | 1/3 | 3 | 2 | 0 | 2 |
 | [REQ-SIGNING](#req-signing) | partial | 3/6 | 1 | 2 | 0 | 3 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 6 | 6 | 0 | 0 |
@@ -284,7 +284,6 @@ Status: **partial**
   - no evidence: `POST /api/orgs/:id/export`
   - no evidence: `POST /api/analytics/rollups`
   - no evidence: `GET /api/analytics/cost`
-  - no evidence: `GET /api/search`
 - `page:/app/vault` in `frontend/src/app/app/vault/page.tsx`: 0 tests, 4 journeys
 - `page:/app/search` in `frontend/src/app/app/search/page.tsx`: 0 tests, 2 journeys
 

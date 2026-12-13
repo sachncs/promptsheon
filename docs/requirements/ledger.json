@@ -6,10 +6,10 @@
     "partial": 25,
     "surfaces": 178,
     "endpoints": 360,
-    "endpointsEvidenced": 299,
+    "endpointsEvidenced": 300,
     "pages": 83,
     "pagesEvidenced": 65,
-    "gaps": 79,
+    "gaps": 78,
     "testFiles": 332,
     "journeyFiles": 30,
     "evalReports": 8
@@ -1222,17 +1222,16 @@
       "counts": {
         "surfaces": 3,
         "endpoints": 9,
-        "endpointsEvidenced": 5,
+        "endpointsEvidenced": 6,
         "tests": 2,
         "journeys": 4,
         "evals": 0,
-        "gaps": 4
+        "gaps": 3
       },
       "gaps": [
         "POST /api/orgs/:id/export",
         "POST /api/analytics/rollups",
-        "GET /api/analytics/cost",
-        "GET /api/search"
+        "GET /api/analytics/cost"
       ],
       "surfaces": [
         {
@@ -1274,14 +1273,13 @@
             },
             {
               "endpoint": "GET /api/search",
-              "evidenced": false
+              "evidenced": true
             }
           ],
           "gaps": [
             "POST /api/orgs/:id/export",
             "POST /api/analytics/rollups",
-            "GET /api/analytics/cost",
-            "GET /api/search"
+            "GET /api/analytics/cost"
           ],
           "tests": [
             "packages/server/test/audit-gaps-atomic.test.ts",
