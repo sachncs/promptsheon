@@ -56,6 +56,12 @@ export function registerCommitRoutes(app: FastifyInstance, deps: CommitDeps): vo
     const authorId =
       request.userId ?? 'system';
 
+    // Oids are global: a parent from another repository would graft a foreign (possibly another
+    // organization's) commit into this repository's history.
+    if (parsed.data.parents?.some((oid) => !deps.commitRepo.findInRepository(id, oid))) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'parent commit not found' } });
+    }
+
     const parents = parsed.data.parents && parsed.data.parents.length > 0
       ? parsed.data.parents
       : branch.headCommitOid

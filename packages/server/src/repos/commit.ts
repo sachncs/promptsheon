@@ -71,6 +71,19 @@ export class CommitRepo {
     return row ? toCommit(row) : null;
   }
 
+  /**
+   * The commit `oid` only when it belongs to `repositoryId`, else null. Oids are global, so a
+   * route that accepts a caller-supplied oid must resolve it here: a bare `findByOid` would let a
+   * caller point their branch, tag or merge request at another repository's (and organization's)
+   * commit.
+   */
+  findInRepository(repositoryId: string, oid: string): RepoCommit | null {
+    const row = this.db
+      .prepare('SELECT * FROM repo_commits WHERE repository_id = ? AND oid = ?')
+      .get(repositoryId, oid) as CommitRow | undefined;
+    return row ? toCommit(row) : null;
+  }
+
   create(input: RepoCommitInput): RepoCommit {
     const timestamp = new Date().toISOString();
     const oid = deriveCommitOid({

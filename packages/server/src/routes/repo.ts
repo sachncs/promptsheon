@@ -7,6 +7,7 @@ import type {
 import { RepositoryExistsError } from '../repos/repo.js';
 import type { BranchRepo } from '../repos/branch.js';
 import type { TagRepo } from '../repos/tag.js';
+import type { CommitRepo } from '../repos/commit.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
 import type { FastifyRequest } from 'fastify';
@@ -68,7 +69,11 @@ export interface RepoDeps {
   repositoryService: RepositoryService;
   branchRepo: BranchRepo;
   tagRepo: TagRepo;
+  /** Resolves caller-supplied commit oids within the repository the request names. */
+  commitRepo: CommitRepo;
 }
+
+const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not found' } } as const;
 
 /** The caller's organization, a member's or an agent credential's; null refuses every repository. */
 function orgId(request: FastifyRequest): string | null {
@@ -196,6 +201,10 @@ export function registerRepoRoutes(app: FastifyInstance, deps: RepoDeps): void {
     const parent = parsed.data.fromBranch
       ? deps.branchRepo.findByName(id, parsed.data.fromBranch)
       : null;
+    // Oids are global, so a caller-supplied head must be proven to be this repository's commit.
+    if (parsed.data.headCommitOid && !deps.commitRepo.findInRepository(id, parsed.data.headCommitOid)) {
+      return reply.code(404).send(COMMIT_NOT_FOUND);
+    }
     const head = parsed.data.headCommitOid ?? parent?.headCommitOid ?? null;
     const existing = deps.branchRepo.findByName(id, parsed.data.name);
     if (existing) return reply.code(409).send({ error: { code: 'EXISTS', message: 'branch already exists' } });
@@ -262,6 +271,9 @@ export function registerRepoRoutes(app: FastifyInstance, deps: RepoDeps): void {
     if (!parsed.ok) return;
     const repo = repositoryForRequest(deps.repositoryService, request, id);
     if (!repo) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
+    if (!deps.commitRepo.findInRepository(id, parsed.data.commitOid)) {
+      return reply.code(404).send(COMMIT_NOT_FOUND);
+    }
     const taggerId =
       request.userId ?? 'system';
     const tag = deps.tagRepo.create({

@@ -206,10 +206,10 @@ export interface AppDeps {
   orgRepo: import('../repos/org.js').OrgRepo;
   llmRouter: LlmRouter;
   gateway: import('../llm/gateway.js').Gateway;
-  repoDeps: RepoDeps;
+  repoDeps: Omit<RepoDeps, 'commitRepo'>;
   contentsDeps: Omit<ContentsDeps, 'repositoryService'>;
   commitDeps: Omit<CommitDeps, 'repositoryService'>;
-  mrDeps: Omit<MRDeps, 'repositoryService'>;
+  mrDeps: Omit<MRDeps, 'repositoryService' | 'commitRepo'>;
   signingDeps: SigningDeps;
   knowledgeDeps: KnowledgeDeps;
   /** Drafting, answering, reviewing, confirming and planning intents. */
@@ -404,6 +404,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
 
   registerRepoRoutes(app, {
     ...deps.repoDeps,
+    commitRepo: deps.commitDeps.commitRepo,
   });
   registerContentsRoutes(app, {
     ...deps.contentsDeps,
@@ -416,6 +417,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerMergeRequestRoutes(app, {
     ...deps.mrDeps,
     repositoryService: deps.repoDeps.repositoryService,
+    commitRepo: deps.commitDeps.commitRepo,
   });
   registerSigningRoutes(app, deps.signingDeps);
   registerKnowledgeRoutes(app, deps.knowledgeDeps);

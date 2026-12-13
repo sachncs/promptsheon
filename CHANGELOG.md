@@ -279,6 +279,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Merging a merge request, opening one, creating a branch or tag, and
+  committing with parents accepted any commit id, including another
+  organization's, so a caller could point their branch at a commit they cannot
+  read. Each now requires the commit to be in the same repository and answers
+  404 otherwise.
 - `GET /api/audit/verify` is public and re-hashed every audit row of every
   organization on each call, so anonymous callers could tie up the server, and
   a broken chain named the entry where it broke. Verification now runs once per

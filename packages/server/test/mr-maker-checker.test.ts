@@ -8,6 +8,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import { RepoRepo } from '../src/repos/repo.js';
 import { BranchRepo } from '../src/repos/branch.js';
 import { MergeRequestRepo } from '../src/repos/mr.js';
+import { CommitRepo } from '../src/repos/commit.js';
 import { registerMergeRequestRoutes } from '../src/routes/mr.js';
 import { RepositoryService } from '../src/application/repository-service.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
@@ -38,6 +39,18 @@ const ALICE = '11111111-1111-1111-1111-111111111111';
 const BOB = '22222222-2222-2222-2222-222222222222';
 
 const ORG = '00000000-0000-4000-8000-0000000000c1';
+const OTHER_ORG = '00000000-0000-4000-8000-0000000000c2';
+const OTHER_WS = 'c5d7a1e0-4b1f-4f43-9d55-0d1f1c3a9b10';
+const OTHER_REPO_ID = 'd2a9c4b7-6e15-4c8e-a0f1-7b3e5d9c2a41';
+/** A commit of the other organization's repository. */
+const FOREIGN_OID = 'f'.repeat(64);
+
+function insertCommit(db: Database.Database, repositoryId: string, oid: string): void {
+  db.prepare(
+    `INSERT INTO repo_commits (oid, repository_id, ref, tree_oid, parents, author_id, message, timestamp)
+     VALUES (?, ?, 'main', 't', '[]', 'system', 'seed', '2026-01-01T00:00:00Z')`,
+  ).run(oid, repositoryId);
+}
 
 describe('merge request maker-checker', () => {
   let app: FastifyInstance;
@@ -66,6 +79,22 @@ describe('merge request maker-checker', () => {
     db.prepare(`INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'Org', 'org', ?, ?)`)
       .run(ORG, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
     db.prepare('UPDATE workspaces SET org_id = ? WHERE id = ?').run(ORG, WS);
+    db.prepare(`INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'Other', 'other', ?, ?)`)
+      .run(OTHER_ORG, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+    db.prepare(
+      `INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES (?, 'other', '', ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+    ).run(OTHER_WS, OTHER_ORG);
+    db.prepare(
+      `INSERT INTO repositories (id, workspace_id, name, slug, description, default_branch, visibility, min_approvers, require_signed_releases, created_at, updated_at)
+       VALUES (?, ?, 'o', 'o', '', 'main', 'private', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+    ).run(OTHER_REPO_ID, OTHER_WS);
+    insertCommit(db, REPO_ID, 'a'.repeat(64));
+    insertCommit(db, REPO_ID, 'b'.repeat(64));
+    insertCommit(db, OTHER_REPO_ID, FOREIGN_OID);
+    db.prepare(
+      `INSERT INTO branches (id, repository_id, name, head_commit_oid, is_protected, created_at, updated_at)
+       VALUES ('br-main', ?, 'main', NULL, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+    ).run(REPO_ID);
 
     repoRepo = new RepoRepo(db);
     branchRepo = new BranchRepo(db);
@@ -80,6 +109,7 @@ describe('merge request maker-checker', () => {
         repositoryService: new RepositoryService(repoRepo),
         branchRepo,
         mrRepo,
+        commitRepo: new CommitRepo(db),
       });
     });
     await app.ready();
@@ -247,5 +277,61 @@ describe('merge request maker-checker', () => {
       payload: { decision: 'approve' },
     });
     expect(authorSame.statusCode).toBe(422);
+  });
+  function approvedMergeRequest(): string {
+    const mr = mrRepo.create({
+      repositoryId: REPO_ID,
+      title: 'mr-cross',
+      description: null,
+      sourceBranch: 'feat',
+      targetBranch: 'main',
+      sourceCommitOid: 'a'.repeat(64),
+      authorId: ALICE,
+      requestedReviewers: [],
+    });
+    mrRepo.decide(mr.id, { userId: BOB, decision: 'approve' }, null);
+    return mr.id;
+  }
+
+  it('refuses to merge onto a commit of another organization\'s repository and leaves the branch alone', async () => {
+    const id = approvedMergeRequest();
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/merge-requests/${id}/merge`,
+      payload: { mergeCommitOid: FOREIGN_OID },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'commit not found' } });
+    expect(branchRepo.findByName(REPO_ID, 'main')?.headCommitOid).toBeNull();
+    expect(mrRepo.findById(id)?.status).toBe('open');
+  });
+
+  it('refuses to merge onto an oid no commit has', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/merge-requests/${approvedMergeRequest()}/merge`,
+      payload: { mergeCommitOid: 'c'.repeat(64) },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('moves the target branch to a commit of the same repository', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/merge-requests/${approvedMergeRequest()}/merge`,
+      payload: { mergeCommitOid: 'b'.repeat(64) },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(branchRepo.findByName(REPO_ID, 'main')?.headCommitOid).toBe('b'.repeat(64));
+  });
+
+  it('refuses to open a merge request whose source commit belongs to another repository', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/repos/${REPO_ID}/merge-requests`,
+      payload: { title: 'foreign', sourceBranch: 'feat', targetBranch: 'main', sourceCommitOid: FOREIGN_OID },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(mrRepo.listAll(REPO_ID)).toEqual([]);
   });
 });

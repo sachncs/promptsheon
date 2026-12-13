@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { BranchRepo } from '../repos/branch.js';
+import type { CommitRepo } from '../repos/commit.js';
 import type { MergeRequestRepo } from '../repos/mr.js';
 import type { RepositoryService } from '../application/repository-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
@@ -43,7 +44,11 @@ export interface MRDeps {
   repositoryService: RepositoryService;
   branchRepo: BranchRepo;
   mrRepo: MergeRequestRepo;
+  /** Resolves caller-supplied commit oids within the merge request's repository. */
+  commitRepo: CommitRepo;
 }
+
+const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not found' } } as const;
 
 function repositoryForRequest(repositoryService: RepositoryService, request: FastifyRequest, id: string) {
   return repositoryService.get(id, organizationIdOf(request));
@@ -113,6 +118,9 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
     if (!repo) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
     if (parsed.data.sourceBranch === parsed.data.targetBranch) {
       return reply.code(422).send({ error: { code: 'SAME_TARGET', message: 'source and target branches must differ' } });
+    }
+    if (!deps.commitRepo.findInRepository(id, parsed.data.sourceCommitOid)) {
+      return reply.code(404).send(COMMIT_NOT_FOUND);
     }
     const userId = request.userId ?? 'system';
     const mr = deps.mrRepo.create({
@@ -198,6 +206,11 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
       return reply.code(422).send({
         error: { code: 'INSUFFICIENT_APPROVALS', message: `at least ${repo.minApprovers} approvals required` },
       });
+    }
+    // Oids are global: without this a caller could point the target branch at a commit of another
+    // repository, possibly another organization's.
+    if (!deps.commitRepo.findInRepository(mr.repositoryId, parsed.data.mergeCommitOid)) {
+      return reply.code(404).send(COMMIT_NOT_FOUND);
     }
     // Signing check is enforced by callers via /api/commits/:oid/verify
     // (Phase 1.16) before merge when require_signed_releases is set.

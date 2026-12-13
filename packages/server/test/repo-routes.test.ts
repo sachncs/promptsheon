@@ -85,6 +85,7 @@ describe('repository / branch / file / commit round-trip', () => {
         repositoryService: new RepositoryService(repoRepo),
         branchRepo,
         tagRepo,
+        commitRepo,
       });
       await registerContentsRoutes(instance, {
         repositoryService: new RepositoryService(repoRepo),
@@ -288,5 +289,66 @@ describe('repository / branch / file / commit round-trip', () => {
       })
     ).json() as Array<{ path: string }>;
     expect(list.map((e) => e.path)).toEqual(['x']);
+  });
+  describe('caller-supplied commit oids', () => {
+    const OTHER_WS = 'c5d7a1e0-4b1f-4f43-9d55-0d1f1c3a9b10';
+    const OTHER_REPO = 'd2a9c4b7-6e15-4c8e-a0f1-7b3e5d9c2a41';
+
+    /** Another organization's repository with one commit; returns that commit's oid. */
+    function foreignCommit(): string {
+      db.prepare(`INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'Org B', 'org-b', ?, ?)`)
+        .run(ORG_B, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+      db.prepare(
+        `INSERT INTO workspaces (id, name, organization, org_id, created_at, updated_at) VALUES (?, 'b', '', ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+      ).run(OTHER_WS, ORG_B);
+      db.prepare(
+        `INSERT INTO repositories (id, workspace_id, name, slug, description, default_branch, visibility, min_approvers, require_signed_releases, created_at, updated_at)
+         VALUES (?, ?, 'b', 'b', '', 'main', 'private', 0, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+      ).run(OTHER_REPO, OTHER_WS);
+      return commitRepo.create({ repositoryId: OTHER_REPO, ref: 'main', treeOid: 't', parents: [], authorId: 'system', message: 'secret' }).oid;
+    }
+
+    async function repoWithCommit(): Promise<{ id: string; oid: string }> {
+      const { id } = (await app.inject({ method: 'POST', url: '/api/repos', payload: { workspaceId: WS_ID, name: 'mine' } })).json() as { id: string };
+      const { oid } = (await app.inject({ method: 'POST', url: `/api/repos/${id}/commits`, payload: { ref: 'main', message: 'first' } })).json() as { oid: string };
+      return { id, oid };
+    }
+
+    it("refuses a branch headed at another organization's commit", async () => {
+      const foreign = foreignCommit();
+      const { id } = await repoWithCommit();
+      const res = await app.inject({ method: 'POST', url: `/api/repos/${id}/branches`, payload: { name: 'stolen', headCommitOid: foreign } });
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'commit not found' } });
+      expect(branchRepo.findByName(id, 'stolen')).toBeNull();
+    });
+
+    it("refuses a tag on another organization's commit", async () => {
+      const foreign = foreignCommit();
+      const { id } = await repoWithCommit();
+      const res = await app.inject({ method: 'POST', url: `/api/repos/${id}/tags`, payload: { name: 'v1', commitOid: foreign } });
+      expect(res.statusCode).toBe(404);
+      expect(tagRepo.list(id)).toEqual([]);
+    });
+
+    it("refuses a commit whose parent is another organization's commit", async () => {
+      const foreign = foreignCommit();
+      const { id } = await repoWithCommit();
+      const res = await app.inject({ method: 'POST', url: `/api/repos/${id}/commits`, payload: { ref: 'main', message: 'graft', parents: [foreign] } });
+      expect(res.statusCode).toBe(404);
+      expect(commitRepo.listForRef(id, 'main').map((commit) => commit.message)).toEqual(['first']);
+    });
+
+    it('accepts branches, tags and parents that are commits of the same repository', async () => {
+      const { id, oid } = await repoWithCommit();
+      const branch = await app.inject({ method: 'POST', url: `/api/repos/${id}/branches`, payload: { name: 'feat', headCommitOid: oid } });
+      expect(branch.statusCode).toBe(201);
+      expect((branch.json() as { headCommitOid: string }).headCommitOid).toBe(oid);
+      const tag = await app.inject({ method: 'POST', url: `/api/repos/${id}/tags`, payload: { name: 'v1', commitOid: oid } });
+      expect(tag.statusCode).toBe(201);
+      const child = await app.inject({ method: 'POST', url: `/api/repos/${id}/commits`, payload: { ref: 'main', message: 'second', parents: [oid] } });
+      expect(child.statusCode).toBe(201);
+      expect((child.json() as { parents: string[] }).parents).toEqual([oid]);
+    });
   });
 });
