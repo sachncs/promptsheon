@@ -39,7 +39,7 @@ describe('audit routes', () => {
     app = Fastify({ logger: false });
     registerErrorHandler(app);
     app.addHook('preHandler', (request, _reply, done) => {
-      request.orgContext = { userId: 'u-test', orgId: 'org-1', role: 'admin' };
+      request.orgContext = { userId: 'u-test', orgId: 'org-1', role: request.headers['x-test-role'] === 'viewer' ? 'viewer' : 'admin' };
       done();
     });
     await app.register(async (instance) => {
@@ -51,6 +51,18 @@ describe('audit routes', () => {
   afterEach(async () => {
     await app.close();
     db.close();
+  });
+
+  it('serves entry details to the organization\'s admins only, since they record what admin-only routes withhold', async () => {
+    const details = JSON.stringify({ name: 'STRIPE_LIVE_KEY', fingerprint: 'fp-1' });
+    audit.append({ userId: 'u-test', action: 'vault.secret_set', resource: 'vault_secret', details, resourceKind: 'vault_secret', resourceId: 's1', organizationId: 'org-1' });
+
+    const asViewer = await app.inject({ method: 'GET', url: '/api/audit', headers: { 'x-test-role': 'viewer' } });
+    const asAdmin = await app.inject({ method: 'GET', url: '/api/audit' });
+
+    expect(asViewer.json().entries).toEqual([expect.objectContaining({ action: 'vault.secret_set', details: '' })]);
+    expect(asViewer.body).not.toContain('STRIPE_LIVE_KEY');
+    expect(asAdmin.json().entries).toEqual([expect.objectContaining({ details })]);
   });
 
   it('appends + lists entries, returns verify state', async () => {

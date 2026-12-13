@@ -5,6 +5,7 @@ import type { AuditReplicationService } from '../application/audit-replication-s
 import { constantTimeEqual, sha256Hex } from '../identity/apikey.js';
 import { parseQuery } from './validate.js';
 import { organizationIdOf } from '../middleware/org-context.js';
+import { adminOnly } from '../middleware/admin.js';
 
 const ListQuerySchema = z.object({
   resource: z.string().max(120).optional(),
@@ -58,8 +59,20 @@ function requireReplicationToken(expectedToken: string) {
 }
 
 /**
+ * The `details` of an audit entry as `request` may see them. Entries record
+ * what admin-only routes withhold (a vault secret's name and fingerprint, a
+ * webhook's target), so only the organization's admins read them; any other
+ * member sees each entry's action, resource, actor and time with empty
+ * details.
+ */
+export function visibleAuditDetails(request: FastifyRequest, details: string): string {
+  return adminOnly(request) ? details : '';
+}
+
+/**
  * Registers the audit HTTP routes on the Fastify app: `GET /api/audit`, `GET /api/audit/verify`
- * and `GET /api/audit/state`. When `replicaIngestToken` is given (the server runs as an audit
+ * and `GET /api/audit/state`. Entry details are served to the organization's admins only
+ * ({@link visibleAuditDetails}). When `replicaIngestToken` is given (the server runs as an audit
  * replica) it also serves `POST /api/audit/ingest` and `GET /api/audit/replication-state`, which
  * admit only `Authorization: Bearer <replicaIngestToken>`; organization API keys never reach
  * them. Without the token those two routes do not exist.
@@ -82,7 +95,8 @@ export function registerAuditRoutes(
       .filter((entry) => !resource || entry.resource === resource)
       .filter((entry) => !action || entry.action === action)
       .reverse()
-      .slice(offset, offset + limit);
+      .slice(offset, offset + limit)
+      .map((entry) => ({ ...entry, details: visibleAuditDetails(request, entry.details) }));
 
     return reply.send({ entries: rows, limit, offset });
   });

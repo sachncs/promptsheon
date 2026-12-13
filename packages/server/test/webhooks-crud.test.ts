@@ -56,6 +56,26 @@ function buildApp(sharedStore?: WebhookCrudStore): {
   return { app, db, auditChain };
 }
 
+describe('webhook audit entries', () => {
+  it('record only the target origin, never the path or query that often is the hook\'s credential', async () => {
+    const ctx = buildApp();
+    await ctx.app.ready();
+    const secretUrl = 'https://hooks.slack.com/services/T0/B0/xyzSECRET?token=abc';
+    const created = await ctx.app.inject({ method: 'POST', url: '/api/webhooks', payload: { organizationId: ORG_A, label: 'slack', url: secretUrl, events: ['push'] } });
+    expect(created.statusCode).toBe(201);
+    const id = created.json<{ id: string }>().id;
+    const updated = await ctx.app.inject({ method: 'PUT', url: `/api/webhooks/${id}`, payload: { url: 'https://hooks.example.com/hook/NEWSECRET' } });
+    expect(updated.statusCode).toBe(200);
+
+    const details = ctx.db.prepare("SELECT details FROM audit_entries WHERE action LIKE 'webhook.%' ORDER BY rowid").all() as Array<{ details: string }>;
+    expect(details.map((row) => JSON.parse(row.details) as Record<string, unknown>)).toEqual([
+      expect.objectContaining({ id, target: 'https://hooks.slack.com' }),
+      expect.objectContaining({ id, target: 'https://hooks.example.com' }),
+    ]);
+    expect(JSON.stringify(details)).not.toMatch(/SECRET|token=/);
+  });
+});
+
 describe('POST /api/webhooks', () => {
   let ctx: ReturnType<typeof buildApp>;
   beforeEach(async () => {

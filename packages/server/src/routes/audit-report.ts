@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AUDIT_REPORT_PAGE_MAX, decodeAuditCursor, encodeAuditCursor, type AuditChain, type AuditPageFilter } from '../audit/chain.js';
 import { parseQuery } from './validate.js';
 import { organizationIdOf } from '../middleware/org-context.js';
+import { visibleAuditDetails } from './audit.js';
 import { sendSignedJson, type ExportSigner } from '../audit/export-signer.js';
 
 const ReportQuerySchema = z.object({
@@ -147,7 +148,7 @@ export function registerAuditReportRoutes(
         actor: row.userId,
         action: row.action,
         resource: row.resource,
-        details: row.details,
+        details: visibleAuditDetails(request, row.details),
       })),
     };
     const canonical = JSON.stringify(report);

@@ -279,6 +279,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Audit entries carry what admin-only routes withhold (vault secret names,
+  webhook URLs); entry details are now served to admins only, and webhook
+  entries record only the target's origin, never the path or query that is
+  often the hook's credential.
 - A release's creator came from the request body, so its author could approve
   it; the creator is now the signed-in caller (a body `createdBy` is refused
   with 422), and a release whose creator is recorded nowhere cannot be

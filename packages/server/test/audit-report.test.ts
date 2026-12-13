@@ -66,7 +66,7 @@ function buildApp(): { app: FastifyInstance; db: Database.Database } {
   const app = Fastify({ logger: false });
   app.addHook('preHandler', (request, _reply, done) => {
     request.userId = 'u-test';
-    request.orgContext = testOrgContext('org-1');
+    request.orgContext = testOrgContext('org-1', request.headers['x-test-role'] === 'admin' ? 'admin' : 'viewer');
     done();
   });
   registerAuditReportRoutes(app, { auditChain: audit });
@@ -99,6 +99,14 @@ describe('GET /api/audit/report', () => {
     expect(body.signature.value).toMatch(/^[0-9a-f]{64}$/);
     const { signature, ...unsigned } = body as typeof body & { signature: { algorithm: string; value: string } };
     expect(signature.value).toBe(createHash('sha256').update(JSON.stringify(unsigned)).digest('hex'));
+  });
+
+  it('gives entry details to admins only, as GET /api/audit does', async () => {
+    const { app } = buildApp();
+    const asViewer = await app.inject({ method: 'GET', url: '/api/audit/report' });
+    const asAdmin = await app.inject({ method: 'GET', url: '/api/audit/report', headers: { 'x-test-role': 'admin' } });
+    expect(asViewer.json<{ entries: Array<{ details: string }> }>().entries.map((entry) => entry.details)).toEqual(['', '']);
+    expect(asAdmin.json<{ entries: Array<{ details: string }> }>().entries.map((entry) => entry.details)).toContain('{"id":"r-1"}');
   });
 
   it('excludes audit entries from another organization', async () => {

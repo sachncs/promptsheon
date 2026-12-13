@@ -122,7 +122,7 @@ export function registerWebhookCrudRoutes(
     // The webhook and its audit entry commit together, so a refused POST leaves no unaudited webhook behind its retry.
     const item = deps.auditChain.recordChange(
       () => store.create({ ...parsed.data, active: true, createdBy: actorOf(request) }),
-      (created) => ({ userId: actorOf(request), action: 'webhook.create', resource: 'webhook', details: JSON.stringify({ id: created.id, url: created.url, events: created.events }), resourceKind: 'webhook', resourceId: created.id, organizationId: orgId }),
+      (created) => ({ userId: actorOf(request), action: 'webhook.create', resource: 'webhook', details: JSON.stringify({ id: created.id, target: webhookTarget(created.url), events: created.events }), resourceKind: 'webhook', resourceId: created.id, organizationId: orgId }),
     );
     return reply.code(201).send(item);
   });
@@ -138,7 +138,7 @@ export function registerWebhookCrudRoutes(
     const updated = deps.auditChain.recordChange(
       () => store.update(id, orgId, parsed.data),
       (webhook) => webhook
-        ? { userId: actorOf(request), action: 'webhook.update', resource: 'webhook', details: JSON.stringify({ id, ...parsed.data }), resourceKind: 'webhook', resourceId: id, organizationId: orgId }
+        ? { userId: actorOf(request), action: 'webhook.update', resource: 'webhook', details: JSON.stringify(webhookChangeDetails(id, parsed.data)), resourceKind: 'webhook', resourceId: id, organizationId: orgId }
         : null,
     );
     if (!updated) {
@@ -167,4 +167,20 @@ export function registerWebhookCrudRoutes(
   });
 
   return { store };
+}
+
+/**
+ * The part of a webhook URL an audit entry keeps: its origin. A webhook's
+ * path and query often are its credential (a Slack or Teams hook URL is a
+ * bearer secret), and the audit log is retained and replicated far longer
+ * than the webhook lives.
+ */
+function webhookTarget(url: string): string {
+  return URL.canParse(url) ? new URL(url).origin : 'unparseable';
+}
+
+/** The audit details of a webhook update, with any new URL reduced to its origin. */
+function webhookChangeDetails(id: string, change: Record<string, unknown>): Record<string, unknown> {
+  const { url, ...rest } = change;
+  return typeof url === 'string' ? { id, ...rest, target: webhookTarget(url) } : { id, ...rest };
 }
