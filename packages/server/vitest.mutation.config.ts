@@ -12,7 +12,6 @@ export default defineConfig({
   test: {
     ...base.test,
     include: [
-      'test/admin-gating.test.ts',
       'test/agent-delegation.test.ts',
       'test/agent-security.test.ts',
       'test/alert-evaluator.test.ts',
@@ -23,7 +22,6 @@ export default defineConfig({
       'test/cost-gateway-fallback.test.ts',
       'test/cost-spend-gate.test.ts',
       'test/durable-execution-service.test.ts',
-      'test/effective-role.test.ts',
       'test/eval-run-lifecycle.test.ts',
       'test/eval-run-resume.test.ts',
       'test/eval-suite-grading.test.ts',
@@ -36,12 +34,7 @@ export default defineConfig({
       'test/playground-route.test.ts',
       'test/policy/regression.test.ts',
       'test/record-completeness.test.ts',
-      'test/security/access-matrix.test.ts',
-      'test/security/access-middleware.test.ts',
-      'test/security/org-context.test.ts',
       'test/suite-pass-rule.test.ts',
-      'test/tenancy-identity.test.ts',
-      'test/tenancy-svid-revocation.test.ts',
     ],
   },
 });

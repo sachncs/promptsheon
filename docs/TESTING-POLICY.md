@@ -40,7 +40,12 @@ where an unnoticed change costs money or security: cost caps, the tool-loop
 spend guard, the outbound URL policy and the eval-suite pass rule and gate.
 It runs only the tests that cover them (`vitest.mutation.config.ts`), takes
 about 15 minutes in CI in its own Mutation Testing job, and fails below an
-85% mutation score.
+85% mutation score. `pnpm --filter @promptsheon/server mutation:access` does
+the same for the access-control middleware (`stryker.access.config.mjs`, with
+the access tests in `vitest.mutation-access.config.ts`) as a second entry of
+that job. The two stay separate because each static mutant runs every test of
+its run: adding the thousand-call access matrix to the first run made it
+outgrow the job's limit.
 
 The mutants that survive are equivalent or cosmetic. Examples are a
 bracket-stripping pattern that behaves the same on every valid address, and
