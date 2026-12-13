@@ -11,7 +11,8 @@ describe('build-offline-installer.sh', () => {
   // so runs neither read an earlier run's payload nor fill the disk.
   const outDir = mkdtempSync(join(tmpdir(), 'promptsheon-installer-'));
   // Removing a payload of a whole node_modules takes longer than the default hook limit.
-  afterAll(() => rmSync(outDir, { recursive: true, force: true }), 120_000);
+  // Under load a just-finished build can still be flushing into outDir; retry the delete rather than fail on ENOTEMPTY.
+  afterAll(() => rmSync(outDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }), 120_000);
 
   it('script exists and references the FIPS gate', () => {
     expect(existsSync(scriptPath)).toBe(true);
