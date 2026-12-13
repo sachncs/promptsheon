@@ -11,7 +11,8 @@ import { registerRoutes } from './routes/index.js';
 import { registerErrorHandler, sendFrameworkError } from './routes/error-handler.js';
 import { rowChangeCounter } from './db/busy.js';
 import { authMiddleware } from './middleware/index.js';
-import { orgContextMiddleware, viewerReadOnly } from './middleware/org-context.js';
+import { orgContextMiddleware } from './middleware/org-context.js';
+import { accessMatrixGate, requireClassifiedRoute } from './middleware/access-gate.js';
 import { adminOnly, platformOperatorCheck } from './middleware/admin.js';
 import { buildVaultRouteDeps } from './routes/vault.js';
 import { SseHub } from './sse/hub.js';
@@ -193,6 +194,8 @@ async function main() {
   const observability = setupObservability(config);
   const loggerInstance: FastifyBaseLogger = observability.logger;
   const app = Fastify({ loggerInstance, bodyLimit: 2_097_152, frameworkErrors: sendFrameworkError });
+  // Every route must state who may call it before the server will start.
+  app.addHook('onRoute', requireClassifiedRoute);
   let acceptingTraffic = true;
   const canaryRollbackMonitor = new CanaryRollbackMonitor(repos.release, canaryRollbackService, app.log, autonomy);
   const alertRuleMonitor = new AlertRuleMonitor(
@@ -570,7 +573,7 @@ async function main() {
     membershipRepo: repos.membership,
     systemOrganizationId: () => repos.org.findLatest()?.id,
   }));
-  app.addHook('preHandler', viewerReadOnly());
+  app.addHook('preHandler', accessMatrixGate({ platformOperator }));
   app.addHook('preHandler', createPrincipalRateLimitHook(app, rateLimitPerMinute));
 
   registerErrorHandler(app, { rowChanges: rowChangeCounter(db), spendAdmissions });

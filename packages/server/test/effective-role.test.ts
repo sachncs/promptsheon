@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import type { AppConfig } from '@promptsheon/shared';
 import { authMiddleware } from '../src/middleware/auth.js';
-import { orgContextMiddleware, requireRole, viewerReadOnly } from '../src/middleware/org-context.js';
+import { orgContextMiddleware, requireRole } from '../src/middleware/org-context.js';
 import { adminOnly, requireAdmin } from '../src/middleware/admin.js';
 import { credentialRoleCeiling, effectiveOrgRole } from '../src/middleware/effective-role.js';
 import { registerOrgTeamRoutes } from '../src/routes/org-team.js';
@@ -73,7 +73,6 @@ describe('authorization uses the effective role, not the role a key was minted w
     registerErrorHandler(app);
     app.addHook('preHandler', authMiddleware(config, apiKeys));
     app.addHook('preHandler', orgContextMiddleware({ membershipRepo: memberships }));
-    app.addHook('preHandler', viewerReadOnly());
     await registerOrgTeamRoutes(app, { orgRepo: new OrgRepo(db), teamRepo: new TeamRepo(db), membershipRepo: memberships });
     registerIdentityRoutes(app, { service: new IdentityService(new AgentIdentityRepo(db)) });
     app.post('/api/admin-probe', { preHandler: requireAdmin() }, async () => ({ ok: true }));

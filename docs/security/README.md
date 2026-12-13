@@ -12,6 +12,13 @@ attack vectors, mitigations — lives at
 SOC2 controls ([../compliance/SOC2-controls.md](../compliance/SOC2-controls.md))
 map the threat model to the CC family of controls.
 
+## Access control
+
+Who may call each API route is one table,
+`packages/server/src/policy/access-matrix.ts`, enforced on every request and
+checked at startup; the decision and its tests are recorded in
+[../architecture/ADR-0002-access-matrix.md](../architecture/ADR-0002-access-matrix.md).
+
 ## Penetration testing
 
 The pen-test plan — scope, methodology, exit criteria, reporting

@@ -279,6 +279,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Editors could approve releases, cast the maker-checker votes, sign
+  releases and commits, move a release to canary or active, change canary
+  traffic and roll production back, so no approver was ever needed. These
+  are now for approvers and admins; editors still create releases.
+- Any organization's admin could create new organizations and reinstall the
+  install-wide red-team seed packs; both are now for platform operators.
+- Non-admins could read another member's user record, read trace scores and
+  the score summary, add cost rollups that feed budget forecasts, and change a
+  repository's review policy (minimum approvers); these are now admin-only,
+  and per-capability cost needs an approver, as budgets do.
+- Publishing an agent specification needed no role beyond editor, although
+  the policy grants it to approvers; it now follows the policy.
 - Audit entries carry what admin-only routes withhold (vault secret names,
   webhook URLs); entry details are now served to admins only, and webhook
   entries record only the target's origin, never the path or query that is
@@ -633,6 +645,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Every route now declares who may call it in one table,
+  `packages/server/src/policy/access-matrix.ts`, and a gate enforces it on
+  every request before the route's own checks run. The server refuses to
+  start with a route the table does not list, and a generated test calls
+  every route as each role, as an operator, and with no credential. This
+  replaces the viewer-only write guard.
 - Server logs redacted credentials only at a fixed list of paths, so a key at
   the top level of a log line, deeper than two levels, under `set-cookie`,
   `proxy-authorization` or an OAuth token name, or inside a message, was
