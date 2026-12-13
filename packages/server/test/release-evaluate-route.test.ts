@@ -9,6 +9,7 @@ import { AuditChain } from '../src/audit/chain.js';
 import { DatasetRepo } from '../src/repos/dataset.js';
 import { EvalRepo } from '../src/repos/eval.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
+import { MembershipRepo } from '../src/repos/org.js';
 import { ReleaseOverlayRepo } from '../src/repos/release-overlay.js';
 import { ReleaseRepo } from '../src/repos/release.js';
 import { SigningKeyRepo } from '../src/repos/signing-key.js';
@@ -36,7 +37,7 @@ describe('POST /api/releases/:id/evaluate', () => {
       auditChain: new AuditChain(db),
       overlayRepo: new ReleaseOverlayRepo(db),
       signingKeyRepo: new SigningKeyRepo(db),
-      releaseService: new ReleaseService(repo, new ManifestRepo(db), new AuditChain(db)),
+      releaseService: new ReleaseService(repo, new ManifestRepo(db), new AuditChain(db), { voterRole: (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId) }),
       ...(starter ? { releaseEvaluations: starter } : {}),
     });
     await app.ready();

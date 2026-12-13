@@ -1,12 +1,22 @@
 import {
   canTransition,
+  type OrgRole,
   type Release,
   type ReleaseStatus,
 } from '@promptsheon/shared';
 import { randomUUID } from 'node:crypto';
 import type { AuditChain } from '../audit/chain.js';
+import type { MemberRoleLookup } from '../middleware/effective-role.js';
 
 const MIN_APPROVERS = 2;
+
+/**
+ * Roles whose approval counts toward the maker-checker gate. Read at gate
+ * time rather than when the vote was cast, so a vote from someone later
+ * demoted or removed (or cast by an editor before voting was restricted)
+ * stops counting.
+ */
+const APPROVING_ROLES: ReadonlySet<OrgRole> = new Set<OrgRole>(['approver', 'admin']);
 
 /** Raised when a release id is not visible in the requested organization. */
 export class ReleaseNotFoundError extends Error {
@@ -42,6 +52,12 @@ export class ReleasePromotionConflictError extends Error {
 
 /** Dependencies that make release transitions deterministic and testable. */
 export interface ReleaseServiceDependencies {
+  /**
+   * Each voter's current role in the release's organization. Required, so a
+   * service cannot be built that counts approvals without checking who cast
+   * them. `MembershipRepo.findOrgRole` implements it.
+   */
+  voterRole: MemberRoleLookup;
   createId?: () => string;
   now?: () => string;
   /**
@@ -128,9 +144,13 @@ export interface ReleaseSignatureGate {
  *
  * Activation requires two distinct people approving `organizationId`'s copy
  * of the manifest, and the creator may not be one of them. Only `approve`
- * votes count: a rejection is a voter's objection, never an approval. Votes
- * are cast by organization members only, so nothing the platform does on its
- * own can satisfy this gate. A release whose creator is unknown (empty) is
+ * votes count: a rejection is a voter's objection, never an approval. A vote
+ * counts only while its voter holds the approver or admin role in
+ * `organizationId` (looked up through `voterRole` now, not when the vote was
+ * cast), so an editor's vote, a demoted member's or a removed member's never
+ * satisfies the gate. Votes are cast by organization members only, so nothing
+ * the platform does on its own can satisfy this gate. A creator's own approve
+ * vote blocks the release whatever their role. A release whose creator is unknown (empty) is
  * refused outright: without a maker the gate could not tell a self-approval
  * from an independent one. The rule is deliberately independent of HTTP concerns.
  */
@@ -138,6 +158,7 @@ export function approvalGate(
   release: Pick<Release, 'createdBy' | 'manifest'>,
   manifestRepo: ManifestApprovalStore,
   organizationId: string,
+  voterRole: MemberRoleLookup,
 ): string | null {
   if (release.createdBy === '') {
     return 'release has no recorded creator, so maker-checker cannot be enforced; create the release again';
@@ -148,8 +169,12 @@ export function approvalGate(
   if (distinct.has(release.createdBy)) {
     return 'creator cannot approve their own release (maker-checker)';
   }
-  if (distinct.size < MIN_APPROVERS) {
-    return `insufficient approvers (${distinct.size}/${MIN_APPROVERS})`;
+  const counted = [...distinct].filter((userId) => {
+    const role = voterRole(organizationId, userId);
+    return role !== null && APPROVING_ROLES.has(role);
+  });
+  if (counted.length < MIN_APPROVERS) {
+    return `insufficient approvers (${counted.length}/${MIN_APPROVERS})`;
   }
   return null;
 }
@@ -159,18 +184,20 @@ export class ReleaseService {
   private readonly createId: () => string;
   private readonly now: () => string;
   private readonly onCandidate: ((release: Release, organizationId: string) => void) | undefined;
+  private readonly voterRole: MemberRoleLookup;
 
   constructor(
     private readonly repo: ReleaseStore,
     private readonly manifestRepo: ManifestApprovalStore,
     private readonly auditChain: ReleaseAudit,
-    dependencies: ReleaseServiceDependencies = {},
+    dependencies: ReleaseServiceDependencies,
     private readonly evaluationGate?: ReleaseEvaluationGate,
     private readonly signatureGate?: ReleaseSignatureGate,
   ) {
     this.createId = dependencies.createId ?? randomUUID;
     this.now = dependencies.now ?? (() => new Date().toISOString());
     this.onCandidate = dependencies.onCandidate;
+    this.voterRole = dependencies.voterRole;
   }
 
   /**
@@ -191,7 +218,7 @@ export class ReleaseService {
     // Releases created before the creator was recorded carry '' and are judged
     // against the actor of their creation transition instead.
     const createdBy = release.createdBy || (this.repo.creationActorOf(release.id) ?? '');
-    const approval = approvalGate({ createdBy, manifest: release.manifest }, this.manifestRepo, organizationId);
+    const approval = approvalGate({ createdBy, manifest: release.manifest }, this.manifestRepo, organizationId, this.voterRole);
     if (approval) return approval;
     if (this.evaluationGate && !this.evaluationGate.hasPassingEvaluation(release.id, organizationId)) {
       return 'a passing evaluation run is required before release promotion';

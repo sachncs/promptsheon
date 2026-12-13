@@ -118,6 +118,7 @@ describe('production composition', () => {
         computeManifestHash: () => 'h',
         findApprovals: () => ['bob', 'carol'].map((userId) => ({ userId, vote: 'approve', comment: '', createdAt: '' })),
       },
+      membership: { findOrgRole: () => 'approver' },
       eval: { findRunsByReleaseIdInOrg: () => runs },
       dataset: { findByCapabilityIdInOrg: () => [{ id: 'd' }] },
       signingKey: { findByIdInOrg: () => null },

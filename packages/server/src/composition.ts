@@ -64,16 +64,18 @@ export function releaseEvaluationSource(repos: Pick<Repos, 'release' | 'eval' | 
 }
 
 /**
- * Builds the release service with its production promotion gates: approvals,
- * a passing evaluation of every dataset of the release's capability by the
- * product's own runs, and a valid operator signature.
+ * Builds the release service with its production promotion gates: approvals
+ * from members currently holding the approver or admin role, a passing
+ * evaluation of every dataset of the release's capability by the product's
+ * own runs, and a valid operator signature.
  */
 export function buildReleaseService(
-  repos: Pick<Repos, 'release' | 'manifest' | 'eval' | 'signingKey' | 'dataset'>,
+  repos: Pick<Repos, 'release' | 'manifest' | 'eval' | 'signingKey' | 'dataset' | 'membership'>,
   auditChain: ReleaseAudit,
-  dependencies: ReleaseServiceDependencies = {},
+  dependencies: Omit<ReleaseServiceDependencies, 'voterRole'> = {},
 ): ReleaseService {
-  return new ReleaseService(repos.release, repos.manifest, auditChain, dependencies, createReleaseEvaluationGate(releaseEvaluationSource(repos)), {
+  const voterRole = (organizationId: string, userId: string) => repos.membership.findOrgRole(organizationId, userId);
+  return new ReleaseService(repos.release, repos.manifest, auditChain, { ...dependencies, voterRole }, createReleaseEvaluationGate(releaseEvaluationSource(repos)), {
     hasValidSignature: (release, organizationId) => {
       if (!release.signedKeyId) return false;
       const key = repos.signingKey.findByIdInOrg(release.signedKeyId, organizationId);

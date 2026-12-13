@@ -279,6 +279,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A maker-checker vote counted whatever the voter's role, so votes editors
+  cast before approvals were restricted, and votes of members since demoted
+  or removed, still approved releases. Only votes of members who hold approver
+  or admin now count.
 - Editors could approve releases, cast the maker-checker votes, sign
   releases and commits, move a release to canary or active, change canary
   traffic and roll production back, so no approver was ever needed. These

@@ -174,7 +174,12 @@ describe('auto-release', () => {
   /** Two people approve the release's manifest and an operator signs it; the evaluation is recorded separately. */
   function approveAndSign(world: World, release: Release, approvers: readonly string[] = PEOPLE): void {
     const hash = computeManifestHashFromJson(release.manifest);
-    for (const person of approvers) repos.manifest.upsertApproval(hash, world.org, person, 'approve');
+    for (const person of approvers) {
+      // Only a member currently holding the approver role counts toward the gate.
+      db.prepare("INSERT OR IGNORE INTO users (id, email, name, role, created_at, updated_at) VALUES (?, ?, ?, 'editor', 'now', 'now')").run(person, `${person}@local`, person);
+      repos.membership.addOrgMember(world.org, person, 'approver');
+      repos.manifest.upsertApproval(hash, world.org, person, 'approve');
+    }
     const { publicKey, privateKey } = generateKeyPairSync('ed25519');
     const key = repos.signingKey.create({ organizationId: world.org, label: 'operator', publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(), createdBy: 'api' });
     const signedAt = new Date().toISOString();

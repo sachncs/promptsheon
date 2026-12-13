@@ -51,6 +51,7 @@ function makeService(approvers: string[] = ['reviewer-a', 'reviewer-b'], evaluat
     },
   };
   const service = new ReleaseService(store, approvals, audit, {
+    voterRole: () => 'approver',
     createId: () => 'transition-1',
     now: () => '2026-01-01T00:01:00.000Z',
   }, evaluationGate, signatureGate);
@@ -130,9 +131,10 @@ describe('ReleaseService', () => {
       findApprovals: () => entries.map(([userId, vote]) => ({ userId, vote })),
     });
     const target = { createdBy: 'maker', manifest: '{}' };
-    expect(approvalGate(target, votes([['a', 'reject'], ['b', 'reject']]), 'org-1')).toMatch(/approv/);
-    expect(approvalGate(target, votes([['a', 'approve'], ['b', 'reject']]), 'org-1')).toMatch(/approv/);
-    expect(approvalGate(target, votes([['a', 'approve'], ['b', 'approve']]), 'org-1')).toBeNull();
+    const approverRole = () => 'approver' as const;
+    expect(approvalGate(target, votes([['a', 'reject'], ['b', 'reject']]), 'org-1', approverRole)).toMatch(/approv/);
+    expect(approvalGate(target, votes([['a', 'approve'], ['b', 'reject']]), 'org-1', approverRole)).toMatch(/approv/);
+    expect(approvalGate(target, votes([['a', 'approve'], ['b', 'approve']]), 'org-1', approverRole)).toBeNull();
   });
 
   it('rejects promotion when no passing evaluation exists', () => {

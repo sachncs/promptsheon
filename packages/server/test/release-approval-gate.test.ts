@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { storeManifest } from './helpers/manifest.js';
 import { computeManifestHashFromJson } from '../src/repos/manifest.js';
+import { MembershipRepo } from '../src/repos/org.js';
+import type { OrgRole } from '@promptsheon/shared';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -31,6 +33,7 @@ function loadAllMigrations() {
 }
 
 describe('approvalGate (pure logic)', () => {
+  const approverRole = (): OrgRole => 'approver';
   function makeMockRepo(approverIds: string[]): any {
     return {
       computeManifestHash: (_: string) => 'h',
@@ -39,33 +42,50 @@ describe('approvalGate (pure logic)', () => {
   }
 
   it('allows when 2+ distinct approvers (different from creator)', () => {
-    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob', 'carol']), 'org-1');
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob', 'carol']), 'org-1', approverRole);
     expect(result).toBeNull();
   });
 
   it('blocks when creator is approver (maker-checker)', () => {
-    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['alice', 'bob']), 'org-1');
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['alice', 'bob']), 'org-1', approverRole);
     expect(result).toContain('maker-checker');
   });
 
   it('blocks when fewer than 2 approvers', () => {
-    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob']), 'org-1');
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob']), 'org-1', approverRole);
     expect(result).toContain('insufficient');
   });
 
   it("does not count another organization's votes on identical content", () => {
-    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob', 'carol']), 'org-2');
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['bob', 'carol']), 'org-2', approverRole);
     expect(result).toContain('insufficient');
   });
 
   it('blocks a release whose creator is unknown', () => {
-    const result = approvalGate({ createdBy: '', manifest: '{}' }, makeMockRepo(['bob', 'carol']), 'org-1');
+    const result = approvalGate({ createdBy: '', manifest: '{}' }, makeMockRepo(['bob', 'carol']), 'org-1', approverRole);
     expect(result).toContain('no recorded creator');
   });
 
   it('blocks when no approvers', () => {
-    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo([]), 'org-1');
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo([]), 'org-1', approverRole);
     expect(result).toContain('insufficient');
+  });
+
+  it('counts only votes from members who currently hold approver or admin', () => {
+    const roles: Record<string, OrgRole> = { bob: 'approver', carol: 'admin', dave: 'editor', erin: 'viewer' };
+    const roleOf = (organizationId: string, userId: string): OrgRole | null => (organizationId === 'org-1' ? roles[userId] ?? null : null);
+    const gate = (voters: string[]) => approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(voters), 'org-1', roleOf);
+    expect(gate(['bob', 'carol'])).toBeNull();
+    // An editor's or viewer's vote (e.g. cast before voting was restricted) is not an approval.
+    expect(gate(['bob', 'dave'])).toContain('insufficient approvers (1/2)');
+    expect(gate(['bob', 'erin'])).toContain('insufficient approvers (1/2)');
+    // A voter who has left the organization no longer counts.
+    expect(gate(['bob', 'frank'])).toContain('insufficient approvers (1/2)');
+  });
+
+  it("still blocks a creator's own vote whatever the creator's role", () => {
+    const result = approvalGate({ createdBy: 'alice', manifest: '{}' }, makeMockRepo(['alice', 'bob', 'carol']), 'org-1', (_org, userId) => (userId === 'alice' ? 'editor' : 'approver'));
+    expect(result).toContain('maker-checker');
   });
 });
 
@@ -74,6 +94,7 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
   let db: ReturnType<typeof import('better-sqlite3')>;
   let releaseRepo: ReleaseRepo;
   let manifestRepo: ManifestRepo;
+  let memberships: MembershipRepo;
 
   beforeEach(async () => {
     const Database = (await import('better-sqlite3')).default;
@@ -87,6 +108,9 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
     db.prepare(`INSERT OR IGNORE INTO users (id, email, name, role, created_at, updated_at) VALUES ('alice', 'alice@local', 'Alice', 'admin', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
     db.prepare(`INSERT OR IGNORE INTO users (id, email, name, role, created_at, updated_at) VALUES ('bob', 'bob@local', 'Bob', 'admin', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
     db.prepare(`INSERT OR IGNORE INTO users (id, email, name, role, created_at, updated_at) VALUES ('carol', 'carol@local', 'Carol', 'admin', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
+    db.prepare(`INSERT OR IGNORE INTO orgs (id, name, slug, created_at, updated_at) VALUES ('legacy', 'Legacy', 'legacy', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
+    memberships = new MembershipRepo(db);
+    for (const user of ['alice', 'bob', 'carol']) setRole(user, 'approver');
     releaseRepo = new ReleaseRepo(db);
     manifestRepo = new ManifestRepo(db);
 
@@ -103,7 +127,9 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
         manifestRepo,
         auditChain: new AuditChain(db),
         overlayRepo: new ReleaseOverlayRepo(db),
-        releaseService: new ReleaseService(releaseRepo, manifestRepo, new AuditChain(db)),
+        releaseService: new ReleaseService(releaseRepo, manifestRepo, new AuditChain(db), {
+          voterRole: (organizationId, userId) => memberships.findOrgRole(organizationId, userId),
+        }),
         signingKeyRepo: new SigningKeyRepo(db),
       });
     });
@@ -116,6 +142,12 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
   });
 
   const CAPABILITY_UUID = '00000000-0000-4000-8000-0000000000c2';
+
+  /** Sets `userId`'s role in the test organization, or takes them out of it when `role` is null. */
+  function setRole(userId: string, role: OrgRole | null): void {
+    memberships.removeOrgMember('legacy', userId);
+    if (role) memberships.addOrgMember('legacy', userId, role);
+  }
 
   function testManifest() {
     return {
@@ -227,6 +259,27 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
     const response = await app.inject({ method: 'POST', url: `/api/releases/${id}/transition`, headers: { 'x-test-user': 'bob' }, payload: { to: 'active' } });
     expect(response.statusCode).toBe(409);
     expect(response.json().error.message).toContain('no recorded creator');
+  });
+
+  const activate = (id: string) => app.inject({ method: 'POST', url: `/api/releases/${id}/transition`, headers: { 'x-test-user': 'bob' }, payload: { to: 'active' } });
+
+  it('does not count an approve vote stored for a member who holds only the editor role', async () => {
+    // Stands for a vote cast by an editor before the vote route was restricted to approvers.
+    setRole('carol', 'editor');
+    const id = seedApprovedRelease('alice', ['bob', 'carol']);
+    const refused = await activate(id);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.message).toContain('insufficient approvers (1/2)');
+    setRole('carol', 'approver');
+    expect((await activate(id)).statusCode).toBe(200);
+  });
+
+  it("stops counting a voter's approval once they leave the organization", async () => {
+    const id = seedApprovedRelease('alice', ['bob', 'carol']);
+    setRole('carol', null);
+    const refused = await activate(id);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.message).toContain('insufficient approvers (1/2)');
   });
 
   it('returns 404 for unknown release', async () => {

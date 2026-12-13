@@ -382,7 +382,7 @@ describe('scheduled release evaluation and rotation', () => {
         repos.release,
         { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [{ userId: 'u1', vote: 'approve' }, { userId: 'u2', vote: 'approve' }] },
         audit,
-        {},
+        { voterRole: () => 'approver' },
         createReleaseEvaluationGate(releaseEvaluationSource(repos)),
       );
       return new CanaryRotationService(repos.release, repos.eval, releaseService, audit, governor(audit), atomically);
@@ -542,7 +542,7 @@ describe('scheduled release evaluation and rotation', () => {
       const { release, dataset, org } = seedCanary('a', 100);
       recordRun(release.id, dataset.id, org, 'passed', 1);
       const audit = new AuditChain(db, false);
-      const releaseService = new ReleaseService(repos.release, { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [] }, audit);
+      const releaseService = new ReleaseService(repos.release, { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [] }, audit, { voterRole: () => 'approver' });
       const rotation = new CanaryRotationService(repos.release, repos.eval, releaseService, audit, governor(audit), atomically);
 
       expect(() => rotation.rotate(release.id, org, 'sched-1')).toThrow('insufficient approvers');
@@ -560,7 +560,7 @@ describe('scheduled release evaluation and rotation', () => {
         repos.release,
         { computeManifestHash: computeManifestHashFromJson, findApprovals: () => [{ userId: 'u1', vote: 'approve' }, { userId: 'u2', vote: 'approve' }] },
         audit,
-        {},
+        { voterRole: () => 'approver' },
         createReleaseEvaluationGate(releaseEvaluationSource(repos)),
       );
       const real = governor(audit);

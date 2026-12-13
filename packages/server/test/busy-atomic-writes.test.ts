@@ -334,7 +334,7 @@ describe('application writes under a lock on the audit write', () => {
     const tenant = seedTenant(db, 'release');
     const releaseId = seedRelease(db, tenant);
     const releases = new ReleaseRepo(db);
-    const service = new ReleaseService(releases, new ManifestRepo(db), audit);
+    const service = new ReleaseService(releases, new ManifestRepo(db), audit, { voterRole: (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId) });
     const rollBack = () => service.transition({ releaseId, organizationId: tenant.orgId, actorId: tenant.userId, to: 'rolled_back' });
     const history = (): number => (db.prepare('SELECT count(*) AS count FROM release_transitions WHERE release_id = ?').get(releaseId) as { count: number }).count;
 

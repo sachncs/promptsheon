@@ -352,7 +352,7 @@ describe('release routes', () => {
       auditChain: audit,
       overlayRepo: overlays,
       signingKeyRepo: signingKeys,
-      releaseService: new ReleaseService(releases, new ManifestRepo(db), audit),
+      releaseService: new ReleaseService(releases, new ManifestRepo(db), audit, { voterRole: (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId) }),
     }));
   });
 

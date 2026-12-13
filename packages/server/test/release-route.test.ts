@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerReleaseRoutes } from '../src/routes/release.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
+import { MembershipRepo } from '../src/repos/org.js';
 import { ReleaseRepo } from '../src/repos/release.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { ReleaseOverlayRepo } from '../src/repos/release-overlay.js';
@@ -82,7 +83,7 @@ describe('POST /api/releases/:id/rollback', () => {
         auditChain: new AuditChain(db),
         overlayRepo: new ReleaseOverlayRepo(db),
         signingKeyRepo: new SigningKeyRepo(db),
-        releaseService: new ReleaseService(repo, new ManifestRepo(db), new AuditChain(db)),
+        releaseService: new ReleaseService(repo, new ManifestRepo(db), new AuditChain(db), { voterRole: (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId) }),
       });
     });
     await app.ready();
