@@ -159,6 +159,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Browser tier 27 runs against the real server: a vault secret write refused
+  as `DATABASE_BUSY` while another connection holds the write lock (retried
+  three times and reported with nothing kept, or stored once when the lock is
+  released), a vault purge request on the audit chain shown on the audit page
+  without secret values, and a release evaluation interrupted by a dead
+  server that starts afresh and shows why.
 - Tests showing that Claude on Azure AI Foundry
   (`…services.ai.azure.com/anthropic`, with or without `/v1` or
   `?api-version=`) is called at `/anthropic/v1/messages` exactly once on the
@@ -258,6 +264,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Red status pills (rejected, error) meet WCAG AA contrast in the light theme.
+- The audit drawer's "Run chain verification" control is a single link, not a
+  link nested in a button.
+- Browser accessibility scans wait for finite transitions to settle, so they
+  no longer measure a button mid-fade.
 - A node whose drift review reaches no verdict (the reviewer fails, its saved
   tool calls cannot be unsealed, or the vault key is gone) holds back
   everything downstream of it, on the first run and on resume, instead of

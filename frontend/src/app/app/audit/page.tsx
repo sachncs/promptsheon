@@ -229,7 +229,8 @@ export default function AuditPage() {
                   </pre>
                 </div>
               )}
-              <Button variant="outline" className="w-full" asChild={false}>
+              {/* The button renders as the link itself: a link inside a button is two nested controls. */}
+              <Button variant="outline" className="w-full" asChild>
                 <a href="/api/audit/verify" target="_blank" rel="noreferrer">Run chain verification</a>
               </Button>
             </div>

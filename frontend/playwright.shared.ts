@@ -72,14 +72,21 @@ const UNSET_PROVIDER_ENV = [
   'OPENAI_BASE_URL',
 ].map((name) => `-u ${name}`).join(' ');
 
+/** The environment variable naming the SQLite file the API serves; set for every test worker. */
+export const DB_PATH_ENV = 'PROMPTSHEON_E2E_DB_PATH';
+
 /**
  * The replay endpoint, the API and the frontend, on a database created for
  * this invocation. The path is fixed when the configuration loads, so every
  * project in one invocation shares the database.
  */
 export function e2eWebServers(): NonNullable<PlaywrightTestConfig['webServer']> {
-  const databasePath = process.env['PROMPTSHEON_E2E_DB_PATH']
+  const databasePath = process.env[DB_PATH_ENV]
     ?? join(mkdtempSync(join(tmpdir(), 'promptsheon-e2e-')), 'test.db');
+  // Test workers load this configuration again and inherit the runner's
+  // environment, so publishing the path here gives them the database the
+  // servers use rather than a second, empty one (see tests/e2e/helpers/e2e-database.ts).
+  process.env[DB_PATH_ENV] = databasePath;
 
   // The backend reaches Anthropic only through ANTHROPIC_BASE_URL, so the
   // provider probe, the playground and agent executions all run the production

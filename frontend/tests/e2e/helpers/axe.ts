@@ -25,8 +25,19 @@ function describeViolations(violations: Awaited<ReturnType<AxeBuilder['analyze']
     .join('\n');
 }
 
-/** Scans the page as it now stands and fails, naming each violation, if it breaks any WCAG 2.2 A or AA rule. */
+/**
+ * Waits until no finite CSS transition or animation is still running. A scan taken
+ * mid-transition measures colours the page never rests on (a button fading back from
+ * its disabled opacity, say); infinite animations such as spinners are left alone.
+ */
+async function waitForSettledAnimations(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.getAnimations().every((animation) =>
+    animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity));
+}
+
+/** Scans the page once its transitions settle, and fails, naming each violation, if it breaks any WCAG 2.2 A or AA rule. */
 export async function expectNoWcagViolations(page: Page, what: string): Promise<void> {
+  await waitForSettledAnimations(page);
   let builder = new AxeBuilder({ page }).withTags(WCAG_22_AA_TAGS);
   for (const selector of EXCLUDED_SELECTORS) builder = builder.exclude(selector);
   const { violations } = await builder.analyze();

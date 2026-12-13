@@ -84,7 +84,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/projects",
         "GET /api/projects/:id",
         "PUT /api/projects/:id",
         "DELETE /api/projects/:id"

@@ -163,7 +163,12 @@ Operations:
   `PROMPTSHEON_MIGRATION_LOCK_TIMEOUT_MS` in the server and in every operator
   tool that migrates (`migration-lock.test.ts`, `migration-lock-config.test.ts`,
   `operator-cli-migration-lock.test.ts`). Export downloads retry a busy database
-  like other reads (`busy-retry.test.mjs`). A
+  like other reads (`busy-retry.test.mjs`). In a browser against the real
+  server, a vault secret write that meets a held write lock is retried three
+  times and reported with nothing kept, or stored once when the lock frees;
+  a vault purge request shows on the audit page, and an evaluation the server
+  cannot continue shows its fresh-start reason (tier 27). Busy reads cannot
+  occur in WAL mode, so the busy download stays a stubbed state (tier 26). A
   request that paid for a model call is never marked `nothingKept`, and every
   PUT and DELETE commits its change with its audit entry, so a retry neither
   pays twice nor answers 404 for a change already made

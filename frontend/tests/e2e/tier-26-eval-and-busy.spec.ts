@@ -11,7 +11,8 @@ import { expectNoWcagViolations } from './helpers/axe';
 // stubbed here in the shapes the server sends; the server side is covered by
 // packages/server/test/eval-run-resume.test.ts, busy-atomic-writes.test.ts and
 // export-signing.test.ts, and the client's retry policy by
-// frontend/src/lib/busy-retry.test.mjs.
+// frontend/src/lib/busy-retry.test.mjs. Tier 27 reaches a busy write and a
+// release evaluation that started afresh on the real server.
 
 const SIGNATURE = 'c2lnbmF0dXJlLWJ5dGVz';
 const KEY_ID = 'ed25519:0123456789abcdef';
