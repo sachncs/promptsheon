@@ -262,7 +262,7 @@ test.describe('tier 18: the intent journey and the inspectors', () => {
 
     await remove.click();
     await page.getByRole('dialog', { name: 'Remove this memory?' }).getByRole('button', { name: 'Remove memory' }).click();
-    await expect(page.getByText('Memory removed')).toBeVisible();
+    await expect(page.getByText('Memory removed', { exact: true })).toBeVisible();
     expect(removed).toEqual([memoryId]);
     const memory = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Memory', exact: true }) });
     await expect(memory).toContainText('This revision remembers nothing in this workspace yet.');
