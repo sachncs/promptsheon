@@ -31,6 +31,9 @@ function openDb(): Database.Database {
   return db;
 }
 
+const OPERATOR_ORG = '00000000-0000-4000-8000-000000000001';
+const TENANT_ORG = '00000000-0000-4000-8000-000000000002';
+
 describe('feature-flags routes', () => {
   let app: FastifyInstance;
   let repo: FeatureFlagRepo;
@@ -41,12 +44,39 @@ describe('feature-flags routes', () => {
     repo = new FeatureFlagRepo(db);
     app = Fastify({ logger: false });
     app.addHook('preHandler', (request, _reply, done) => {
+      // An admin of the organization named by x-test-org (the operator organization by default).
+      const orgId = request.headers['x-test-org'] === TENANT_ORG ? TENANT_ORG : OPERATOR_ORG;
       request.userId = 'u-test';
-      request.orgContext = { userId: 'u-test', orgId: '00000000-0000-4000-8000-000000000001', role: 'admin' };
+      request.orgContext = { userId: 'u-test', orgId, role: 'admin' };
       done();
     });
-    registerFeatureFlagRoutes(app, { repo, auditChain: new AuditChain(db) });
+    registerFeatureFlagRoutes(app, {
+      repo,
+      auditChain: new AuditChain(db),
+      platformOperator: (request) => request.orgContext?.role === 'admin' && request.orgContext.orgId === OPERATOR_ORG,
+    });
     await app.ready();
+  });
+
+  it("refuses another organization's admin every flag route, since flags apply to the whole install", async () => {
+    repo.upsert({ name: 'kept', enabled: true, description: 'operator owned' });
+    const tenant = { 'x-test-org': TENANT_ORG };
+    const attempts = await Promise.all([
+      app.inject({ headers: tenant, method: 'GET', url: '/api/feature-flags' }),
+      app.inject({ headers: tenant, method: 'PUT', url: '/api/feature-flags/kept', payload: { enabled: false } }),
+      app.inject({ headers: tenant, method: 'DELETE', url: '/api/feature-flags/kept' }),
+    ]);
+    expect(attempts.map((response) => response.statusCode)).toEqual([403, 403, 403]);
+    expect(attempts.map((response) => response.json().error.code)).toEqual(['OPERATOR_ONLY', 'OPERATOR_ONLY', 'OPERATOR_ONLY']);
+    expect(repo.find('kept')).toMatchObject({ enabled: true, description: 'operator owned' });
+  });
+
+  it("files each flag change under the operator's organization, so it appears in that audit log", async () => {
+    await app.inject({ method: 'PUT', url: '/api/feature-flags/audited', payload: { enabled: true } });
+    await app.inject({ method: 'PUT', url: '/api/feature-flags/audited', payload: { enabled: false } });
+    await app.inject({ method: 'DELETE', url: '/api/feature-flags/audited' });
+    const entries = new AuditChain(db).entriesForOrganization(OPERATOR_ORG).filter((entry) => entry.resourceKind === 'feature_flag');
+    expect(entries.map((entry) => entry.action)).toEqual(['feature_flag.create', 'feature_flag.update', 'feature_flag.delete']);
   });
 
   it('lists the seeded default flags', async () => {

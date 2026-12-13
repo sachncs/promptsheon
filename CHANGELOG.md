@@ -279,6 +279,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Any member could disable or delete their own user quota, and editors could
+  change budgets; quotas are now admin-only and budgets follow the Cedar
+  policy (approvers and admins).
+- Per-member spend analytics were open to every member; the leaderboard and
+  organization totals are admin-only, and a member may read only their own
+  usage.
+- Feature flags apply to the whole install but any organization's admin could
+  change them; they are now for platform operators, and changes are filed in
+  the operator organization's audit log.
 - An API key's role was used as-is, so a member demoted from admin kept admin
   powers through an old admin key and could re-promote themselves. Every
   check now uses the lower of the key's role and the member's current role in

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import Database from 'better-sqlite3';
 import { applyMigrations } from '@promptsheon/shared';
@@ -9,6 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { CedarAuthorizer, installDefaultAuthorizer } from '../src/policy/gate.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -36,6 +37,12 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
   let db: Database.Database;
   let budgetRepo: CostBudgetRepo;
 
+  beforeAll(() => {
+    const authorizer = new CedarAuthorizer({ policyPath: join(__dirname, '..', 'policies', 'promptsheon.cedar') });
+    authorizer.load();
+    installDefaultAuthorizer(authorizer);
+  });
+
   beforeEach(async () => {
     db = new Database(':memory:');
     db.pragma('foreign_keys = ON');
@@ -52,7 +59,8 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
     await app.register(async (instance) => {
       instance.addHook('onRequest', async (request) => {
         const orgId = request.headers['x-test-org'];
-        if (typeof orgId === 'string') request.orgContext = { userId: 'tester', orgId, role: 'admin' };
+        const role = request.headers['x-test-role'];
+        if (typeof orgId === 'string') request.orgContext = { userId: 'tester', orgId, role: role === 'editor' || role === 'approver' || role === 'viewer' ? role : 'admin' };
       });
       registerBudgetRoutes(instance, { budgetRepo, forecastService });
     });
@@ -154,7 +162,32 @@ describe('GET /api/admin/budgets + /api/admin/cost-forecast', () => {
 
   it('refuses a request that carries no organization', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/admin/budgets?organizationId=org-1' });
-    expect(res.statusCode).toBe(404);
+    expect(res.statusCode).toBe(401);
+  });
+
+  it.each(['editor', 'viewer'])('refuses the %s role every budget route, as the Cedar policy grants Budget actions to approvers and admins only', async (role) => {
+    const created = await app.inject({ headers: { 'x-test-org': 'org-1' }, method: 'POST', url: '/api/admin/budgets', payload: { organizationId: 'org-1', label: 'cap', limitMicros: 1000 } });
+    const id = (created.json() as { id: string }).id;
+    const member = { 'x-test-org': 'org-1', 'x-test-role': role };
+    const attempts = await Promise.all([
+      app.inject({ headers: member, method: 'GET', url: '/api/admin/budgets?organizationId=org-1' }),
+      app.inject({ headers: member, method: 'POST', url: '/api/admin/budgets', payload: { organizationId: 'org-1', label: 'mine', limitMicros: 1 } }),
+      app.inject({ headers: member, method: 'PATCH', url: `/api/admin/budgets/${id}`, payload: { enabled: false } }),
+      app.inject({ headers: member, method: 'DELETE', url: `/api/admin/budgets/${id}` }),
+      app.inject({ headers: member, method: 'GET', url: '/api/admin/cost-forecast?organizationId=org-1' }),
+    ]);
+    expect(attempts.map((response) => response.statusCode)).toEqual([403, 403, 403, 403, 403]);
+    expect(budgetRepo.listForOrg('org-1')).toEqual([expect.objectContaining({ id, limitMicros: 1000, enabled: true })]);
+  });
+
+  it('lets an approver manage budgets, as the Cedar policy grants', async () => {
+    const approver = { 'x-test-org': 'org-1', 'x-test-role': 'approver' };
+    const created = await app.inject({ headers: approver, method: 'POST', url: '/api/admin/budgets', payload: { organizationId: 'org-1', label: 'cap', limitMicros: 1000 } });
+    expect(created.statusCode).toBe(201);
+    const id = (created.json() as { id: string }).id;
+    expect((await app.inject({ headers: approver, method: 'PATCH', url: `/api/admin/budgets/${id}`, payload: { limitMicros: 2000 } })).statusCode).toBe(200);
+    expect((await app.inject({ headers: approver, method: 'GET', url: '/api/admin/budgets?organizationId=org-1' })).statusCode).toBe(200);
+    expect((await app.inject({ headers: approver, method: 'DELETE', url: `/api/admin/budgets/${id}` })).statusCode).toBe(204);
   });
 
   it("refuses to change or delete another organization's budget", async () => {

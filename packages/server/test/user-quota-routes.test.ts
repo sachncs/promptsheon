@@ -27,7 +27,8 @@ describe('user quota routes', () => {
     app = Fastify();
     app.addHook('onRequest', async (request) => {
       const orgId = request.headers['x-test-org'];
-      if (typeof orgId === 'string') request.orgContext = { userId: 'admin', orgId, role: 'admin' };
+      const role = request.headers['x-test-role'];
+      if (typeof orgId === 'string') request.orgContext = { userId: 'admin', orgId, role: role === 'editor' || role === 'approver' || role === 'viewer' ? role : 'admin' };
     });
     registerUserQuotaRoutes(app, { quotaRepo: new UserQuotaRepo(db) });
     await app.ready();
@@ -64,7 +65,22 @@ describe('user quota routes', () => {
 
   it('refuses a request that carries no organization', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/admin/user-quotas?organizationId=org-a' });
-    expect(res.statusCode).toBe(404);
+    expect(res.statusCode).toBe(401);
+  });
+
+  it.each(['editor', 'approver', 'viewer'])('refuses the %s role every quota route, so no member can lift their own cap', async (role) => {
+    const created = await app.inject({ headers: { 'x-test-org': 'org-a' }, method: 'POST', url: '/api/admin/user-quotas', payload: { organizationId: 'org-a', userId: 'user-a', label: 'Cap', dailyRuns: 2 } });
+    const id = (created.json() as { id: string }).id;
+    const member = { 'x-test-org': 'org-a', 'x-test-role': role };
+    const attempts = await Promise.all([
+      app.inject({ headers: member, method: 'GET', url: '/api/admin/user-quotas?organizationId=org-a' }),
+      app.inject({ headers: member, method: 'POST', url: '/api/admin/user-quotas', payload: { organizationId: 'org-a', userId: 'user-b', label: 'Mine', dailyRuns: 1 } }),
+      app.inject({ headers: member, method: 'PATCH', url: `/api/admin/user-quotas/${id}`, payload: { enabled: false } }),
+      app.inject({ headers: member, method: 'DELETE', url: `/api/admin/user-quotas/${id}` }),
+    ]);
+    expect(attempts.map((response) => response.statusCode)).toEqual([403, 403, 403, 403]);
+    const listed = await app.inject({ headers: { 'x-test-org': 'org-a' }, method: 'GET', url: '/api/admin/user-quotas?organizationId=org-a' });
+    expect(listed.json().items).toEqual([expect.objectContaining({ id, userId: 'user-a', dailyRuns: 2, enabled: true })]);
   });
 
   it("refuses to change or delete another organization's quota", async () => {

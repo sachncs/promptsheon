@@ -152,8 +152,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/analytics/leaderboard",
-        "GET /api/analytics/org-totals",
         "page:/app/admin/analytics"
       ]
     },

@@ -374,7 +374,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   });
   await registerIncomingWebhookRoutes(app, { service: deps.incomingWebhooks, auditChain: deps.auditChain });
   registerWebhookCrudRoutes(app, { auditChain: deps.auditChain, repo: deps.outgoingWebhookRepo });
-  registerFeatureFlagRoutes(app, { repo: deps.featureFlagRepo, auditChain: deps.auditChain });
+  registerFeatureFlagRoutes(app, { repo: deps.featureFlagRepo, auditChain: deps.auditChain, platformOperator: deps.platformOperator });
   registerAuditRoutes(app, {
     auditChain: deps.auditChain,
     replication: new AuditReplicationService(deps.auditChain),

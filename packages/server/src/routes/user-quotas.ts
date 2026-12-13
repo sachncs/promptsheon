@@ -4,6 +4,7 @@ import type { UserQuotaRepo } from '../repos/user-quota.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
 import { assertOrgScope } from '../middleware/org-context.js';
+import { requireAdmin } from '../middleware/admin.js';
 
 const OrganizationQuerySchema = z.object({ organizationId: z.string().trim().min(1).max(200) });
 const CreateQuotaSchema = z.object({
@@ -18,9 +19,16 @@ const CreateQuotaSchema = z.object({
 const UpdateQuotaSchema = CreateQuotaSchema.omit({ organizationId: true, userId: true }).partial();
 const QuotaParamsSchema = z.object({ id: z.string().uuid() });
 
-/** Admin CRUD for durable per-user execution quota policies. */
+/**
+ * Admin CRUD for durable per-user execution quota policies. Every route,
+ * reads included, is for the organization's admins only: a quota caps the
+ * very members who could otherwise lift or delete their own cap, and its
+ * usage figures are the admin's view of each member's spend.
+ */
 export function registerUserQuotaRoutes(app: FastifyInstance, deps: { quotaRepo: UserQuotaRepo }): void {
-  app.get('/api/admin/user-quotas', async (request, reply) => {
+  const admins = { preHandler: requireAdmin() };
+
+  app.get('/api/admin/user-quotas', admins, async (request, reply) => {
     const parsed = parseQuery(reply, OrganizationQuerySchema, request.query);
     if (!parsed.ok) return;
     if (!assertOrgScope(request, parsed.data.organizationId, reply)) return;
@@ -31,7 +39,7 @@ export function registerUserQuotaRoutes(app: FastifyInstance, deps: { quotaRepo:
     return reply.send({ items });
   });
 
-  app.post('/api/admin/user-quotas', async (request, reply) => {
+  app.post('/api/admin/user-quotas', admins, async (request, reply) => {
     const parsed = parseBody(reply, CreateQuotaSchema, request.body);
     if (!parsed.ok) return;
     if (!assertOrgScope(request, parsed.data.organizationId, reply)) return;
@@ -44,7 +52,7 @@ export function registerUserQuotaRoutes(app: FastifyInstance, deps: { quotaRepo:
     }
   });
 
-  app.patch('/api/admin/user-quotas/:id', async (request, reply) => {
+  app.patch('/api/admin/user-quotas/:id', admins, async (request, reply) => {
     const params = parseParams(reply, QuotaParamsSchema, request.params);
     if (!params.ok) return;
     const body = parseBody(reply, UpdateQuotaSchema, request.body);
@@ -57,7 +65,7 @@ export function registerUserQuotaRoutes(app: FastifyInstance, deps: { quotaRepo:
     return reply.send({ ...updated, usage: deps.quotaRepo.usage(updated.organizationId, updated.userId) });
   });
 
-  app.delete('/api/admin/user-quotas/:id', async (request, reply) => {
+  app.delete('/api/admin/user-quotas/:id', admins, async (request, reply) => {
     const params = parseParams(reply, QuotaParamsSchema, request.params);
     if (!params.ok) return;
     const existing = deps.quotaRepo.findById(params.data.id);

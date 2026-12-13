@@ -5,6 +5,7 @@ import type { CostForecastService } from '../analysis/forecast.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
 import { assertOrgScope } from '../middleware/org-context.js';
+import { cedarGate } from '../policy/gate.js';
 
 const CreateBudgetSchema = z.object({
   organizationId: z.string().min(1),
@@ -42,12 +43,20 @@ export interface BudgetDeps {
 /**
  * Registers the budget HTTP routes on the Fastify app. Serves `GET /api/admin/budgets`, `POST
  * /api/admin/budgets`, `PATCH /api/admin/budgets/:id`, `DELETE /api/admin/budgets/:id` and 1 more.
+ * Each route is gated by the Cedar policy's `Budget::*` action for what it
+ * does, which only approvers and admins hold; the cost forecast, which
+ * reports against the budgets, needs `Budget::Read`.
  */
 export function registerBudgetRoutes(app: FastifyInstance, deps: BudgetDeps): void {
+  const readers = { preHandler: cedarGate({ action: 'Budget::Read' }) };
+  const creators = { preHandler: cedarGate({ action: 'Budget::Create' }) };
+  const updaters = { preHandler: cedarGate({ action: 'Budget::Update' }) };
+  const deleters = { preHandler: cedarGate({ action: 'Budget::Delete' }) };
+
   /**
    * List the org's budgets.
    */
-  app.get('/api/admin/budgets', async (request, reply) => {
+  app.get('/api/admin/budgets', readers, async (request, reply) => {
     const parsed = parseQuery(reply, BudgetListQuerySchema, request.query);
     if (!parsed.ok) return;
     const { organizationId: orgId } = parsed.data;
@@ -55,7 +64,7 @@ export function registerBudgetRoutes(app: FastifyInstance, deps: BudgetDeps): vo
     return reply.send({ items: deps.budgetRepo.listForOrg(orgId) });
   });
 
-  app.post('/api/admin/budgets', async (request, reply) => {
+  app.post('/api/admin/budgets', creators, async (request, reply) => {
     const parsed = parseBody(reply, CreateBudgetSchema, request.body);
     if (!parsed.ok) return;
     if (!assertOrgScope(request, parsed.data.organizationId, reply)) return;
@@ -78,7 +87,7 @@ export function registerBudgetRoutes(app: FastifyInstance, deps: BudgetDeps): vo
     }
   });
 
-  app.patch('/api/admin/budgets/:id', async (request, reply) => {
+  app.patch('/api/admin/budgets/:id', updaters, async (request, reply) => {
     const parsedParams = parseParams(reply, BudgetParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
@@ -94,7 +103,7 @@ export function registerBudgetRoutes(app: FastifyInstance, deps: BudgetDeps): vo
     return reply.send(updated);
   });
 
-  app.delete('/api/admin/budgets/:id', async (request, reply) => {
+  app.delete('/api/admin/budgets/:id', deleters, async (request, reply) => {
     const parsedParams = parseParams(reply, BudgetParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
@@ -112,7 +121,7 @@ export function registerBudgetRoutes(app: FastifyInstance, deps: BudgetDeps): vo
    * projected to month-end with a 95% confidence band. Returns
    * the alerts that would fire right now.
    */
-  app.get('/api/admin/cost-forecast', async (request, reply) => {
+  app.get('/api/admin/cost-forecast', readers, async (request, reply) => {
     const parsed = parseQuery(reply, ForecastQuerySchema, request.query);
     if (!parsed.ok) return;
     if (!assertOrgScope(request, parsed.data.organizationId, reply)) return;

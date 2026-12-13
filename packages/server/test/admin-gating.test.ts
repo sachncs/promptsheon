@@ -55,10 +55,10 @@ function buildApp(role: OrgRole): { app: FastifyInstance; db: Database.Database 
   const audit = new AuditChain(db);
   registerApiKeyRoutes(app, { apiKeyRepo: new ApiKeyRepo(db), auditChain: audit });
   registerUserRoutes(app, { userRepo: new UserRepo(db), auditChain: audit });
-  // The test organization operates the platform, so its admin reaches the install-wide settings.
+  // The test organization operates the platform, so its admin reaches the install-wide settings and flags.
   const platformOperator = platformOperatorCheck(() => '00000000-0000-4000-8000-000000000001', (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId));
   registerSettingsRoutes(app, new SettingsResolver({}, {}, new SystemConfigRepo(db)), { platformOperator });
-  registerFeatureFlagRoutes(app, { repo: new FeatureFlagRepo(db), auditChain: audit });
+  registerFeatureFlagRoutes(app, { repo: new FeatureFlagRepo(db), auditChain: audit, platformOperator });
   registerWebhookCrudRoutes(app, { auditChain: audit });
   return { app, db };
 }
