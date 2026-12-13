@@ -84,6 +84,15 @@ export default function MutationProposalsPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['mutation-proposals'] }),
   });
 
+  // The actions are shared by every proposal, so a failure is shown only on the proposal it was for.
+  const failed = [
+    { error: validate.error, proposalId: validate.variables },
+    { error: decide.error, proposalId: decide.variables?.id },
+    { error: promote.error, proposalId: promote.variables },
+    { error: attachEvaluation.error, proposalId: attachEvaluation.variables },
+    { error: executeSide.error, proposalId: executeSide.variables?.id },
+  ].find((action) => action.error);
+
   if (!session) return null;
   if (proposals.isPending) {
     return <div className="space-y-6" aria-busy="true"><PageHeader eyebrow="Build" title="Mutation proposals" subtitle="Loading candidate changes…" /><Surface className="h-72 animate-pulse bg-surface-2/40"><span className="sr-only">Loading proposals</span></Surface></div>;
@@ -270,9 +279,9 @@ export default function MutationProposalsPage() {
                       ) : null}
                     </div>
                   ) : null}
-                  {(validate.isError || decide.isError || promote.isError || attachEvaluation.isError || executeSide.isError) && (
+                  {failed?.proposalId === proposal.id && (
                     <p role="alert" className="text-xs text-destructive">
-                      {getErrorMessage(validate.error ?? decide.error ?? promote.error ?? attachEvaluation.error ?? executeSide.error, 'The proposal action failed. Try again.')}
+                      {getErrorMessage(failed.error, 'The proposal action failed. Try again.')}
                     </p>
                   )}
                 </article>

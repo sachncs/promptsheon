@@ -295,7 +295,6 @@ export interface EvalSuiteRun {
 export interface MutationProposal {
   id: string;
   organizationId: string;
-  workspaceId: string | null;
   sourceHash: string;
   candidateHash: string | null;
   mutationKind: 'prompt' | 'guardrail' | 'model' | 'routing' | 'context' | 'tool' | 'permission' | 'execution' | 'memory' | 'budget';
@@ -776,7 +775,6 @@ const EvalGateSummarySchema = z.object({
 const MutationProposalSchema = z.object({
   id: z.string(),
   organizationId: z.string(),
-  workspaceId: z.string().nullable(),
   sourceHash: z.string(),
   candidateHash: z.string().nullable(),
   mutationKind: z.enum(['prompt', 'guardrail', 'model', 'routing', 'context', 'tool', 'permission', 'execution', 'memory', 'budget']),

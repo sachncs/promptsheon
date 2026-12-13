@@ -279,6 +279,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The mutation proposals page failed to load once any proposal existed,
+  because it required a field the server never sends, and one failed action
+  showed its error under every proposal.
 - A capability's executions page always said "No executions yet": it asked for
   runs by capability id where the API takes a version id. It now lists the
   runs of every version, newest first.
