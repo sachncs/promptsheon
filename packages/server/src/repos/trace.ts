@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { BaseRepo, camelize } from './base.js';
+import { camelize } from './base.js';
 import { redactTelemetry } from '../observability/redaction.js';
 
 /** A trace of one execution: who ran it, when, its status and total tokens and cost. */
@@ -176,10 +176,8 @@ export interface CreateTraceSpanInput {
  * `addSpan`; the run is finalised via `finalize` which aggregates
  * tokens / cost across child spans.
  */
-export class TraceRepo extends BaseRepo<TraceRun> {
-  constructor(db: Database.Database) {
-    super(db, 'trace_runs');
-  }
+export class TraceRepo {
+  constructor(private readonly db: Database.Database) {}
 
   startRun(input: CreateTraceRunInput): TraceRun {
     const id = randomUUID();
@@ -314,7 +312,7 @@ export class TraceRepo extends BaseRepo<TraceRun> {
       );
   }
 
-  override findById(id: string): TraceRun | null {
+  findById(id: string): TraceRun | null {
     const row = this.db
       .prepare('SELECT * FROM trace_runs WHERE id = ?')
       .get(id) as TraceRunRow | undefined;

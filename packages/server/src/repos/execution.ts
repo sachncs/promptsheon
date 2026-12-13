@@ -2,7 +2,6 @@ import type { Execution, ExecutionReplay } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { BaseRepo } from './base.js';
 
 const ExecutionRowSchema = z.object({
   id: z.string(),
@@ -52,10 +51,8 @@ function toExecution(row: unknown): Execution {
 }
 
 /** SQLite repository for the `executions` table, using prepared statements. */
-export class ExecutionRepo extends BaseRepo<Execution> {
-  constructor(db: Database.Database) {
-    super(db, 'executions');
-  }
+export class ExecutionRepo {
+  constructor(private readonly db: Database.Database) {}
 
   findByVersionId(versionId: string, opts: { page: number; pageSize: number }): { items: Execution[]; total: number } {
     const total = CountSchema.parse(
@@ -159,31 +156,6 @@ export class ExecutionRepo extends BaseRepo<Execution> {
       error: data.error, traceId: data.traceId, environment: data.environment, timestamp: now,
       replayOf: data.replayOf ?? null, replayCount: 0, inputHash: data.inputHash ?? null,
     };
-  }
-
-  /**
-   * Update the post-execution fields on a row. Used by the replay
-   * service to fill in the final outputs/cost/latency after the
-   * executor has run. Returns the post-update row, or null if the
-   * row no longer exists.
-   */
-  updateRunResult(
-    id: string,
-    fields: {
-      outputs: string;
-      latencyMs: number;
-      costUsd: number;
-      totalTokens: number;
-      error: string;
-    },
-  ): Execution | null {
-    const result = this.db.prepare(
-      `UPDATE executions
-       SET outputs = ?, latency_ms = ?, cost_usd = ?, total_tokens = ?, error = ?
-       WHERE id = ?`,
-    ).run(fields.outputs, fields.latencyMs, fields.costUsd, fields.totalTokens, fields.error, id);
-    if (result.changes === 0) return null;
-    return this.findById(id);
   }
 
   /**

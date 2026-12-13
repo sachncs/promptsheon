@@ -182,15 +182,15 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     if (!parsedParams.ok) return;
     const { id, keyId } = parsedParams.data;
     const organizationId = organizationIdOf(request);
-    if (organizationId && organizationId !== id) {
+    // Without an organization there is nothing to scope the key to, so no key is deactivated:
+    // an unscoped deactivate would let such a caller retire any organization's key by id.
+    if (!organizationId || organizationId !== id) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
     }
     if (!deps.adminOnly(request)) {
       return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'only an organization admin can manage signing keys' } });
     }
-    const updated = organizationId
-      ? deps.signingKeyRepo.deactivateInOrg(keyId, organizationId)
-      : deps.signingKeyRepo.deactivate(keyId);
+    const updated = deps.signingKeyRepo.deactivateInOrg(keyId, organizationId);
     if (!updated) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'signing key not found' } });
     return reply.send(updated);
   });

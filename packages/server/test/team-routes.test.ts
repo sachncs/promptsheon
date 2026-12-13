@@ -182,37 +182,6 @@ describe('Team + SCIM routes', () => {
     });
   });
 
-  describe('effective role', () => {
-    it('org role wins when no team', () => {
-      const db = openDb();
-      const repo = new TeamRepo(db);
-      expect(repo.effectiveRole('u1', 'org-1', 'admin')).toBe('admin');
-      expect(repo.effectiveRole('u1', 'org-1', 'reader')).toBe('reader');
-    });
-
-    it('higher team role overrides org role', () => {
-      const db = openDb();
-      db.prepare(
-        `INSERT OR IGNORE INTO orgs (id,name,slug,created_at,updated_at) VALUES ('org-1','O','o',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
-      ).run();
-      db.prepare(
-        `INSERT OR IGNORE INTO users (id, email, name, role, org_id, created_at, updated_at) VALUES ('u1', 'a@b.test', 'A', 'reader', 'org-1', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      ).run();
-      db.prepare(
-        `INSERT OR IGNORE INTO orgs (id,name,slug,created_at,updated_at) VALUES ('org-1','O','o',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
-      ).run();
-      db.prepare(
-        `INSERT OR IGNORE INTO users (id, email, name, role, org_id, created_at, updated_at) VALUES ('u-teamrole', 'a-teamrole@b.test', 'A', 'reader', 'org-1', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      ).run();
-      db.prepare(
-        `INSERT OR IGNORE INTO teams (id, org_id, organisation_id, name, slug, description, created_at, updated_at) VALUES ('t1','org-1','org-1','Core','core','',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
-      ).run();
-      const repo = new TeamRepo(db);
-      repo.addMember('t1', 'u-teamrole', 'admin');
-      expect(repo.effectiveRole('u-teamrole', 'org-1', 'reader')).toBe('admin');
-    });
-  });
-
   describe('SCIM 2.0 provisioning', () => {
     it('rejects unauthenticated requests', async () => {
       const { app } = buildApp('admin');

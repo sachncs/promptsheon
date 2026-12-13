@@ -19,7 +19,6 @@ const schedule: Schedule = {
 
 function store(): ScheduleStore {
   return {
-    findMany: vi.fn(() => ({ items: [schedule], total: 1 })),
     findById: vi.fn(() => schedule),
     create: vi.fn(() => schedule),
     update: vi.fn(() => schedule),
@@ -49,7 +48,6 @@ describe('ScheduleService', () => {
     const schedules = store();
     const service = new ScheduleService(schedules);
 
-    expect(service.list({ page: 1, pageSize: 10 })).toEqual({ items: [schedule], total: 1 });
     expect(service.get('schedule-1')).toEqual(schedule);
     expect(service.create({ workspaceId: 'w', releaseId: 'r', kind: 'eval', cron: '* * * * *' })).toEqual(schedule);
     expect(service.update('schedule-1', { enabled: false })).toEqual(schedule);

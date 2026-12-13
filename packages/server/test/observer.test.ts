@@ -139,7 +139,7 @@ describe('observer', () => {
     capabilities.updateInOrg(CAP, ORG, { selfEvolveEnabled: true, selfEvolveMinScore: 0.8, selfEvolveMaxRevisions: 5, selfEvolveCooldownSec: 0, selfEvolveTargetEnv: 'prod' });
     const releases = new ReleaseRepo(db);
     const release = releases.create({ capabilityId: CAP, capabilityVersion: 1, capabilityVersionId: null, manifest: JSON.stringify(buildLeafManifest()), environment: 'prod' });
-    releases.updateStatus(release.id, 'active');
+    releases.updateStatusInOrg(release.id, ORG, 'active');
     datasets = new DatasetRepo(db);
     evolver = new RecordingEvolver();
     cycles = new SelfEvolveService({

@@ -9,6 +9,8 @@ function createDb(): Database.Database {
   return db;
 }
 
+const ORG = 'org-db';
+
 describe('db & WorkspaceRepo', () => {
   let db: Database.Database;
   let repo: WorkspaceRepo;
@@ -17,6 +19,7 @@ describe('db & WorkspaceRepo', () => {
     db = createDb();
     await runMigrations(db);
     repo = new WorkspaceRepo(db);
+    db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, 'Org', 'org', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run(ORG);
   });
 
   it('runs all migrations', () => {
@@ -36,20 +39,20 @@ describe('db & WorkspaceRepo', () => {
   });
 
   it('creates a workspace and finds it by id', () => {
-    const created = repo.create({ name: 'acme', organization: 'ACME Inc' });
+    const created = repo.createInOrg({ name: 'acme', organization: 'ACME Inc' }, ORG);
     expect(created.id).toBeTypeOf('string');
     expect(created.name).toBe('acme');
     expect(created.organization).toBe('ACME Inc');
 
-    const found = repo.findById(created.id);
+    const found = repo.findByIdInOrg(created.id, ORG);
     expect(found).not.toBeNull();
     expect(found?.id).toBe(created.id);
     expect(found?.name).toBe('acme');
   });
 
   it('updates a workspace', () => {
-    const created = repo.create({ name: 'acme' });
-    const updated = repo.update(created.id, { name: 'acme-renamed', organization: 'NewCo' });
+    const created = repo.createInOrg({ name: 'acme' }, ORG);
+    const updated = repo.updateInOrg(created.id, ORG, { name: 'acme-renamed', organization: 'NewCo' });
 
     expect(updated).not.toBeNull();
     if (!updated) throw new Error('update returned no workspace');
@@ -58,16 +61,16 @@ describe('db & WorkspaceRepo', () => {
     expect(updated.organization).toBe('NewCo');
     expect(updated.updatedAt >= created.updatedAt).toBe(true);
 
-    const refetched = repo.findById(created.id);
+    const refetched = repo.findByIdInOrg(created.id, ORG);
     expect(refetched?.name).toBe('acme-renamed');
     expect(refetched?.organization).toBe('NewCo');
   });
 
   it('deletes a workspace', () => {
-    const created = repo.create({ name: 'doomed' });
-    expect(repo.findById(created.id)).not.toBeNull();
+    const created = repo.createInOrg({ name: 'doomed' }, ORG);
+    expect(repo.findByIdInOrg(created.id, ORG)).not.toBeNull();
 
-    repo.delete(created.id);
-    expect(repo.findById(created.id)).toBeFalsy();
+    repo.deleteInOrg(created.id, ORG);
+    expect(repo.findByIdInOrg(created.id, ORG)).toBeFalsy();
   });
 });

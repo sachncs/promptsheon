@@ -1,7 +1,7 @@
 import type { Release } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { BaseRepo, type Paginated } from './base.js';
+import type { Paginated } from './base.js';
 import { computeManifestHashFromJson } from './manifest.js';
 
 const ReleaseRowSchema = z.object({
@@ -55,10 +55,8 @@ export interface RollbackTransitionContext {
 }
 
 /** SQLite repository for the `releases` table, using prepared statements. */
-export class ReleaseRepo extends BaseRepo<Release> {
-  constructor(db: Database.Database) {
-    super(db, 'releases');
-  }
+export class ReleaseRepo {
+  constructor(private readonly db: Database.Database) {}
 
   findByCapabilityId(capabilityId: string): Release[] {
     return this.db.prepare('SELECT * FROM releases WHERE capability_id = ?')
@@ -192,14 +190,6 @@ export class ReleaseRepo extends BaseRepo<Release> {
       replacesReleaseId: null, activatedAt: null,
       signature: null, signedKeyId: null, signedAt: null,
     };
-  }
-
-  updateStatus(id: string, status: Release['status']): Release | null {
-    const existing = this.findById(id);
-    if (!existing) return null;
-    this.db.prepare(`UPDATE releases SET status = ?, updated_at = ? WHERE id = ?`)
-      .run(status, new Date().toISOString(), id);
-    return { ...existing, status };
   }
 
   updateStatusInOrg(id: string, organizationId: string, status: Release['status']): Release | null {
@@ -339,19 +329,6 @@ export class ReleaseRepo extends BaseRepo<Release> {
     ).all(capabilityId, environment).map(toRelease);
   }
 
-  findActiveByManifestHash(manifestHash: string): Release[] {
-    const all = this.db.prepare(
-      "SELECT * FROM releases WHERE status = 'active'",
-    ).all().map(toRelease);
-    return all.filter((release) => {
-      try {
-        return this.computeManifestHash(release.manifest) === manifestHash;
-      } catch {
-        return false;
-      }
-    });
-  }
-
   findActiveByManifestHashInOrg(manifestHash: string, organizationId: string): Release[] {
     return this.db.prepare(
       `SELECT r.* FROM releases r
@@ -420,14 +397,6 @@ export class ReleaseRepo extends BaseRepo<Release> {
        WHERE r.status = 'canary' ORDER BY r.created_at ASC`,
     ).all() as Array<{ release_id: string; organization_id: string }>;
     return rows.map((row) => ({ releaseId: row.release_id, organizationId: row.organization_id }));
-  }
-
-  updateCanaryPercent(id: string, percent: number): Release | null {
-    const existing = this.findById(id);
-    if (!existing) return null;
-    this.db.prepare(`UPDATE releases SET canary_percent = ?, updated_at = ? WHERE id = ?`)
-      .run(percent, new Date().toISOString(), id);
-    return { ...existing, canaryPercent: percent };
   }
 
   /**

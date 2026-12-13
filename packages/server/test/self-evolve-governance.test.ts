@@ -99,7 +99,7 @@ describe('self-evolve governance, end to end', () => {
     }
     capabilities.updateInOrg(CAP, ORG, { selfEvolveEnabled: true, selfEvolveMinScore: 0.8, selfEvolveMaxRevisions: 3, selfEvolveCooldownSec: 0, selfEvolveTargetEnv: 'prod', selfEvolveDatasetId: dataset.id });
     const release = releases.create({ capabilityId: CAP, capabilityVersion: 1, capabilityVersionId: null, manifest: JSON.stringify(twoNodeManifest(WEAK_PROMPT)), environment: 'prod' });
-    releases.updateStatus(release.id, 'active');
+    releases.updateStatusInOrg(release.id, ORG, 'active');
 
     const executor = new EchoExecutor();
     const judge = {

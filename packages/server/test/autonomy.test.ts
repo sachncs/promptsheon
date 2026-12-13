@@ -239,7 +239,7 @@ describe('autonomy', () => {
       capabilities.updateInOrg(CAP, ORG, { selfEvolveEnabled: true, selfEvolveMinScore: 0.8, selfEvolveMaxRevisions: 5, selfEvolveCooldownSec: 0, selfEvolveTargetEnv: 'prod' });
       releases = new ReleaseRepo(db);
       const release = releases.create({ capabilityId: CAP, capabilityVersion: 1, capabilityVersionId: null, manifest: JSON.stringify(buildLeafManifest()), environment: 'prod' });
-      releases.updateStatus(release.id, 'active');
+      releases.updateStatusInOrg(release.id, ORG, 'active');
       evolver = new ScriptedEvolver();
       service = new SelfEvolveService({
         config, capabilities, releases, datasets: new DatasetRepo(db), cycles: new SelfEvolveCycleRepo(db, () => now), evolver, logger: silentLogger, governor, decisions: store, now: () => now,

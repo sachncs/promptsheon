@@ -28,36 +28,3 @@ export function camelize<T extends Record<string, unknown>>(row: T): T {
   }
   return out as T;
 }
-
-/**
- * Generic base for repositories over one table keyed by `id`. Looks rows up by id and maps
- * snake_case columns to camelCase fields.
- */
-export class BaseRepo<T extends { id: string }> {
-  constructor(
-    protected db: Database.Database,
-    protected table: string,
-  ) {}
-
-  findById(id: string): T | null {
-    const row = this.db.prepare(`SELECT * FROM ${this.table} WHERE id = ?`).get(id) as
-      | Record<string, unknown>
-      | undefined;
-    if (!row) return null;
-    return camelize<Record<string, unknown>>(row) as unknown as T;
-  }
-
-  findMany(opts: { page: number; pageSize: number }): Paginated<T> {
-    const total = (this.db.prepare(`SELECT COUNT(*) as count FROM ${this.table}`).get() as { count: number }).count;
-    const rows = this.db.prepare(`SELECT * FROM ${this.table} LIMIT ? OFFSET ?`)
-      .all(opts.pageSize, (opts.page - 1) * opts.pageSize) as Array<Record<string, unknown>>;
-    return { items: rows.map((r) => camelize<Record<string, unknown>>(r)) as unknown as T[], total };
-  }
-
-  delete(id: string): boolean {
-    const existing = this.findById(id);
-    if (!existing) return false;
-    this.db.prepare(`DELETE FROM ${this.table} WHERE id = ?`).run(id);
-    return true;
-  }
-}

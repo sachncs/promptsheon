@@ -177,7 +177,7 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
       capabilityId: 'cap1', capabilityVersion: 1, capabilityVersionId: null,
       manifest: JSON.stringify(manifest), environment: 'prod', createdBy: creator, canaryPercent: 0,
     });
-    releaseRepo.updateStatus(release.id, 'canary');
+    releaseRepo.updateStatusInOrg(release.id, 'legacy', 'canary');
     return release.id;
   }
 
@@ -224,7 +224,7 @@ describe('POST /api/releases/:id/transition (approval gate)', () => {
     expect(release.createdBy).toBe('alice');
     manifestRepo.upsertApproval(release.manifestHash, 'legacy', 'alice', 'approve');
     manifestRepo.upsertApproval(release.manifestHash, 'legacy', 'bob', 'approve');
-    releaseRepo.updateStatus(release.id, 'canary');
+    releaseRepo.updateStatusInOrg(release.id, 'legacy', 'canary');
     const response = await app.inject({ method: 'POST', url: `/api/releases/${release.id}/transition`, headers: { 'x-test-user': 'bob' }, payload: { to: 'active' } });
     expect(response.statusCode).toBe(409);
     expect(response.json().error.message).toContain('creator cannot approve their own release');

@@ -1,7 +1,7 @@
 import type { Project } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { BaseRepo, type Paginated } from './base.js';
+import type { Paginated } from './base.js';
 import { SQL_NOW } from './sql-time.js';
 
 const ProjectRowSchema = z.object({
@@ -28,22 +28,8 @@ function toProject(row: unknown): Project {
 }
 
 /** SQLite repository for the `projects` table, using prepared statements. */
-export class ProjectRepo extends BaseRepo<Project> {
-  constructor(db: Database.Database) {
-    super(db, 'projects');
-  }
-
-  override findById(id: string): Project | null {
-    const row = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
-    return row ? toProject(row) : null;
-  }
-
-  override findMany(opts: { page: number; pageSize: number }): Paginated<Project> {
-    const total = CountSchema.parse(this.db.prepare('SELECT COUNT(*) AS count FROM projects').get()).count;
-    const rows = this.db.prepare('SELECT * FROM projects LIMIT ? OFFSET ?')
-      .all(opts.pageSize, (opts.page - 1) * opts.pageSize);
-    return { items: rows.map(toProject), total };
-  }
+export class ProjectRepo {
+  constructor(private readonly db: Database.Database) {}
 
   findByWorkspaceId(workspaceId: string): Project[] {
     return this.db.prepare('SELECT * FROM projects WHERE workspace_id = ?')
@@ -91,16 +77,6 @@ export class ProjectRepo extends BaseRepo<Project> {
     this.db.prepare(`INSERT INTO projects (id, workspace_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
       .run(id, data.workspaceId, data.name, data.description ?? '', now, now);
     return { id, workspaceId: data.workspaceId, name: data.name, description: data.description ?? '', createdAt: now, updatedAt: now };
-  }
-
-  update(id: string, data: Partial<Pick<Project, 'name' | 'description'>>): Project | null {
-    const existing = this.findById(id);
-    if (!existing) return null;
-    const name = data.name ?? existing.name;
-    const description = data.description ?? existing.description;
-    this.db.prepare(`UPDATE projects SET name = ?, description = ?, updated_at = ${SQL_NOW} WHERE id = ?`)
-      .run(name, description, id);
-    return { ...existing, name, description };
   }
 
   updateInOrg(id: string, organizationId: string, data: Partial<Pick<Project, 'name' | 'description'>>): Project | null {

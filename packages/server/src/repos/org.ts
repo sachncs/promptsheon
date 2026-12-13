@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Org, OrgMember, OrgRole, Team, TeamMember } from '@promptsheon/shared';
-import { BaseRepo } from './base.js';
+import type { Paginated } from './base.js';
 
 /** Placeholder organization migration 025 creates for rows that predate organizations. */
 const LEGACY_PLACEHOLDER_ORG_ID = 'legacy';
@@ -11,13 +11,26 @@ const LEGACY_PLACEHOLDER_ORG_ID = 'legacy';
 const OrgRoleSchema: z.ZodType<OrgRole> = z.enum(['admin', 'approver', 'editor', 'viewer']);
 
 /** SQLite repository for the `orgs` table, using prepared statements. */
-export class OrgRepo extends BaseRepo<Org> {
-  constructor(db: Database.Database) {
-    super(db, 'orgs');
+export class OrgRepo {
+  constructor(private readonly db: Database.Database) {}
+
+  /** The organization `id`; the id is the organization, so the caller checks it is theirs. */
+  findById(id: string): Org | null {
+    const row = this.db.prepare('SELECT * FROM orgs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapRow(row) : null;
   }
 
-  findBySlug(slug: string): Org | null {
-    return this.db.prepare('SELECT * FROM orgs WHERE slug = ?').get(slug) as Org | null;
+  /**
+   * One page of every organization, oldest first. Only for the development system principal
+   * (routes/org-team.ts), which exists while authentication is disabled; members list theirs
+   * through {@link findManyForIds}.
+   */
+  findMany(opts: { page: number; pageSize: number }): Paginated<Org> {
+    const total = z.object({ count: z.number().int().nonnegative() })
+      .parse(this.db.prepare('SELECT COUNT(*) as count FROM orgs').get()).count;
+    const rows = this.db.prepare('SELECT * FROM orgs LIMIT ? OFFSET ?')
+      .all(opts.pageSize, (opts.page - 1) * opts.pageSize) as Record<string, unknown>[];
+    return { items: rows.map((row) => this.mapRow(row)), total };
   }
 
   /**
@@ -85,10 +98,8 @@ export class OrgRepo extends BaseRepo<Org> {
 }
 
 /** SQLite repository for the `teams` table, using prepared statements. */
-export class TeamRepo extends BaseRepo<Team> {
-  constructor(db: Database.Database) {
-    super(db, 'teams');
-  }
+export class TeamRepo {
+  constructor(private readonly db: Database.Database) {}
 
   findByOrgId(orgId: string): Team[] {
     return this.db.prepare('SELECT * FROM teams WHERE org_id = ?').all(orgId) as Team[];

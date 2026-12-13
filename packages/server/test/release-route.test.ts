@@ -138,11 +138,11 @@ describe('POST /api/releases/:id/rollback', () => {
     const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
     const v2 = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
     const v3 = makeRelease(repo, 'cap1', 'prod', 3, 'alice');
-    repo.updateStatus(v1, 'active');
-    repo.updateStatus(v1, 'rolled_back');
-    repo.updateStatus(v2, 'active');
-    repo.updateStatus(v2, 'rolled_back');
-    repo.updateStatus(v3, 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'rolled_back');
+    repo.updateStatusInOrg(v2, 'legacy', 'active');
+    repo.updateStatusInOrg(v2, 'legacy', 'rolled_back');
+    repo.updateStatusInOrg(v3, 'legacy', 'active');
     void v1;
 
     const response = await app.inject({ method: 'POST', url: `/api/releases/${v3}/rollback`, payload: {} });
@@ -158,11 +158,11 @@ describe('POST /api/releases/:id/rollback', () => {
     const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
     const v2 = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
     const v3 = makeRelease(repo, 'cap1', 'prod', 3, 'alice');
-    repo.updateStatus(v1, 'active');
-    repo.updateStatus(v1, 'rolled_back');
-    repo.updateStatus(v2, 'active');
-    repo.updateStatus(v2, 'rolled_back');
-    repo.updateStatus(v3, 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'rolled_back');
+    repo.updateStatusInOrg(v2, 'legacy', 'active');
+    repo.updateStatusInOrg(v2, 'legacy', 'rolled_back');
+    repo.updateStatusInOrg(v3, 'legacy', 'active');
     void v2;
 
     const response = await app.inject({
@@ -178,9 +178,9 @@ describe('POST /api/releases/:id/rollback', () => {
   it('records release transitions for a manual rollback', async () => {
     const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
     const v2 = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
-    repo.updateStatus(v1, 'active');
-    repo.updateStatus(v1, 'rolled_back');
-    repo.updateStatus(v2, 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'rolled_back');
+    repo.updateStatusInOrg(v2, 'legacy', 'active');
 
     const response = await app.inject({ method: 'POST', url: `/api/releases/${v2}/rollback`, payload: {} });
 
@@ -192,34 +192,34 @@ describe('POST /api/releases/:id/rollback', () => {
   it('rejects a rollback target from another capability or environment', async () => {
     const current = makeRelease(repo, 'cap1', 'prod', 3, 'alice');
     const otherEnv = makeRelease(repo, 'cap1', 'staging', 1, 'alice');
-    repo.updateStatus(current, 'active');
-    repo.updateStatus(otherEnv, 'active');
-    repo.updateStatus(otherEnv, 'rolled_back');
+    repo.updateStatusInOrg(current, 'legacy', 'active');
+    repo.updateStatusInOrg(otherEnv, 'legacy', 'active');
+    repo.updateStatusInOrg(otherEnv, 'legacy', 'rolled_back');
 
     const response = await app.inject({ method: 'POST', url: `/api/releases/${current}/rollback`, payload: { toReleaseId: otherEnv } });
 
     expect(response.statusCode).toBe(409);
-    expect(repo.findById(current)?.status).toBe('active');
-    expect(repo.findById(otherEnv)?.status).toBe('rolled_back');
+    expect(repo.findByIdInOrg(current, 'legacy')?.status).toBe('active');
+    expect(repo.findByIdInOrg(otherEnv, 'legacy')?.status).toBe('rolled_back');
   });
 
   it('returns 404 when no previous release exists', async () => {
     const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
-    repo.updateStatus(v1, 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
     const response = await app.inject({ method: 'POST', url: `/api/releases/${v1}/rollback`, payload: {} });
     expect(response.statusCode).toBe(404);
   });
 
   it('returns 404 when target release does not exist', async () => {
     const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
-    repo.updateStatus(v1, 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
     const response = await app.inject({ method: 'POST', url: `/api/releases/${v1}/rollback`, payload: {} });
     expect(response.statusCode).toBe(404);
   });
 
   it('canary percent update returns updated release', async () => {
     const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
-    repo.updateStatus(v1, 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
     const response = await app.inject({
       method: 'PUT',
       url: `/api/releases/${v1}/canary`,
@@ -239,7 +239,7 @@ describe('POST /api/releases/:id/rollback', () => {
     });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toMatchObject({ error: { code: 'INVALID_CANARY_STATE' } });
-    expect(repo.findById(v1)?.canaryPercent).toBe(0);
+    expect(repo.findByIdInOrg(v1, 'legacy')?.canaryPercent).toBe(0);
   });
 
   it('persists environment overlays and replaces them atomically', async () => {
@@ -268,28 +268,28 @@ describe('POST /api/releases/:id/rollback', () => {
 
   it('rejects a stale compare-and-swap release transition', () => {
     const releaseId = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
-    repo.updateStatus(releaseId, 'review');
+    repo.updateStatusInOrg(releaseId, 'legacy', 'review');
 
     expect(repo.updateStatusInOrgIfCurrent(releaseId, 'legacy', 'draft', 'approved')).toBeNull();
-    expect(repo.findById(releaseId)?.status).toBe('review');
+    expect(repo.findByIdInOrg(releaseId, 'legacy')?.status).toBe('review');
     expect(repo.updateStatusInOrgIfCurrent(releaseId, 'legacy', 'review', 'approved')?.status).toBe('approved');
   });
 
   it('rolls back the transaction when the target changes before activation', () => {
     const targetId = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
     const currentId = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
-    repo.updateStatus(currentId, 'canary');
+    repo.updateStatusInOrg(currentId, 'legacy', 'canary');
 
     expect(() => repo.rollbackAtomicallyInOrg(currentId, targetId, 'legacy')).toThrow(/rollback target changed/);
-    expect(repo.findById(currentId)?.status).toBe('canary');
-    expect(repo.findById(targetId)?.status).toBe('draft');
+    expect(repo.findByIdInOrg(currentId, 'legacy')?.status).toBe('canary');
+    expect(repo.findByIdInOrg(targetId, 'legacy')?.status).toBe('draft');
   });
 
   it('atomically reactivates the target and rolls back the current release', () => {
     const targetId = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
     const currentId = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
-    repo.updateStatus(targetId, 'active');
-    repo.updateStatus(currentId, 'canary');
+    repo.updateStatusInOrg(targetId, 'legacy', 'active');
+    repo.updateStatusInOrg(currentId, 'legacy', 'canary');
 
     const result = repo.rollbackAtomicallyInOrg(currentId, targetId, 'legacy');
 
@@ -297,21 +297,21 @@ describe('POST /api/releases/:id/rollback', () => {
     if (!result) throw new Error('rollback found no releases');
     expect(result.reactivated.id).toBe(targetId);
     expect(result.rolledBack.id).toBe(currentId);
-    expect(repo.findById(currentId)?.status).toBe('rolled_back');
-    expect(repo.findById(targetId)?.status).toBe('active');
+    expect(repo.findByIdInOrg(currentId, 'legacy')?.status).toBe('rolled_back');
+    expect(repo.findByIdInOrg(targetId, 'legacy')?.status).toBe('active');
   });
 
   it('atomically promotes a canary and retires the active peer', () => {
     const stableId = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
     const canaryId = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
-    repo.updateStatus(stableId, 'active');
-    repo.updateStatus(canaryId, 'canary');
+    repo.updateStatusInOrg(stableId, 'legacy', 'active');
+    repo.updateStatusInOrg(canaryId, 'legacy', 'canary');
 
     const result = repo.promoteCanaryAtomicallyInOrg(canaryId, 'legacy');
 
     expect(result?.activated).toMatchObject({ id: canaryId, status: 'active', canaryPercent: 0 });
     expect(result?.retired).toMatchObject({ id: stableId, status: 'rolled_back' });
-    expect(repo.findById(stableId)?.status).toBe('rolled_back');
-    expect(repo.findById(canaryId)?.status).toBe('active');
+    expect(repo.findByIdInOrg(stableId, 'legacy')?.status).toBe('rolled_back');
+    expect(repo.findByIdInOrg(canaryId, 'legacy')?.status).toBe('active');
   });
 });

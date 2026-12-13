@@ -1,5 +1,4 @@
 import type Database from 'better-sqlite3';
-import { BaseRepo, camelize } from './base.js';
 
 /** One user's runs, tokens and cost for one day. */
 export interface UserDailyUsage {
@@ -36,10 +35,8 @@ interface TraceRunWithActorRow {
  * per-user aggregation becomes a hot path, add a materialised
  * daily-rollup table.
  */
-export class UserAnalyticsRepo extends BaseRepo<never> {
-  constructor(db: Database.Database) {
-    super(db, 'trace_runs');
-  }
+export class UserAnalyticsRepo {
+  constructor(private readonly db: Database.Database) {}
 
   /**
    * Per-day usage for a single user across the last N days.
@@ -134,14 +131,5 @@ export class UserAnalyticsRepo extends BaseRepo<never> {
       cost: row?.cost ?? 0,
       activeDays: row?.active_days ?? 0,
     };
-  }
-
-  /**
-   * Audit the trace_runs table is reachable and BaseRepo's
-   * camelize doesn't blow up on a column with snake_case keys.
-   * Smoke test for the BaseRepo.findById fix.
-   */
-  static camelizeSmokeTest(row: Record<string, unknown>): Record<string, unknown> {
-    return camelize(row);
   }
 }

@@ -280,7 +280,7 @@ describe('ExecutionReplayService / POST /api/executions/:id/replay', () => {
     expect(h.executionRepo.incrementReplayCount(original.id)).toBe(1);
     expect(h.executionRepo.incrementReplayCount(original.id)).toBe(2);
     expect(h.executionRepo.incrementReplayCount(original.id)).toBe(3);
-    const row = h.executionRepo.findById(original.id);
+    const row = h.executionRepo.findByIdInOrg(original.id, 'unscoped');
     expect(row?.replayCount).toBe(3);
   });
 
@@ -437,7 +437,7 @@ describe('ExecutionReplayService / POST /api/executions/:id/replay', () => {
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ executionId: body.executionJobId, organizationId: 'unscoped', inputs: { q: 'hello' }, environment: 'prod' });
 
-    expect(h.executionRepo.findById(original.id)?.replayCount).toBe(1);
+    expect(h.executionRepo.findByIdInOrg(original.id, 'unscoped')?.replayCount).toBe(1);
     const replays = h.executionRepo.findReplaysByOriginal(original.id);
     expect(replays).toHaveLength(1);
     expect(replays[0]).toMatchObject({ outcome: 'diverged', manifestMatch: true, environmentMatch: true, inputsMatch: true, modelMatch: true, replayExecutionId: body.replayExecutionId });
@@ -469,12 +469,12 @@ describe('ExecutionReplayService / POST /api/executions/:id/replay', () => {
     expect(replays[0]!.replayExecutionId).not.toBeNull();
     expect(JSON.parse(replays[0]!.diffSummary ?? '{}')).toMatchObject({ reason: 'executor_failed', error: 'provider unavailable' });
 
-    const replayed = h.executionRepo.findById(replays[0]!.replayExecutionId!);
+    const replayed = h.executionRepo.findByIdInOrg(replays[0]!.replayExecutionId!, 'unscoped');
     expect(replayed?.error).toBe('provider unavailable');
     expect(replayed?.outputs).toBe('{}');
     expect(replayed?.replayOf).toBe(original.id);
     expect(replayed?.replayCount).toBe(0);
-    expect(h.executionRepo.findById(original.id)?.replayCount).toBe(0);
+    expect(h.executionRepo.findByIdInOrg(original.id, 'unscoped')?.replayCount).toBe(0);
 
     const traceRunId = (h.db.prepare('SELECT id FROM trace_runs WHERE execution_id = ?').get(replayed!.id) as { id: string }).id;
     const traceRun = h.traceRepo.findById(traceRunId);
@@ -573,7 +573,7 @@ describe('ExecutionReplayService / POST /api/executions/:id/replay', () => {
       expect(ended.run.executionId).toBe(jobId);
       expect(ended.result).toMatchObject({ outcome: 'diverged', replayed: { outputs: expect.stringContaining('after restart') } });
       expect(attempts).toBe(2);
-      expect(h.executionRepo.findById(original.id)?.replayCount).toBe(1);
+      expect(h.executionRepo.findByIdInOrg(original.id, 'unscoped')?.replayCount).toBe(1);
     } finally {
       await next.stop();
     }

@@ -1,6 +1,5 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { BaseRepo } from './base.js';
 
 /** Overall result of scanning a prompt: `clean`, `warn` or `block`. */
 export type PromptVerdict = 'clean' | 'warn' | 'block';
@@ -47,10 +46,8 @@ interface PromptScanRow {
  * audit report generator (T2-4) reads this table to populate the
  * per-quarter evidence pack.
  */
-export class PromptScanRepo extends BaseRepo<PromptScan> {
-  constructor(db: Database.Database) {
-    super(db, 'prompt_scans');
-  }
+export class PromptScanRepo {
+  constructor(private readonly db: Database.Database) {}
 
   record(input: {
     organizationId: string;
@@ -114,25 +111,6 @@ export class PromptScanRepo extends BaseRepo<PromptScan> {
          ORDER BY created_at DESC LIMIT ?`,
       )
       .all(...args, limit) as PromptScanRow[];
-    return rows.map((r) => ({
-      id: r.id,
-      organizationId: r.organization_id,
-      actorId: r.actor_id,
-      resourceKind: r.resource_kind,
-      resourceId: r.resource_id,
-      verdict: r.verdict as PromptVerdict,
-      findingsCount: r.findings_count,
-      findings: JSON.parse(r.findings) as Finding[],
-      createdAt: r.created_at,
-    }));
-  }
-
-  listByResource(resourceKind: string, resourceId: string): PromptScan[] {
-    const rows = this.db
-      .prepare(
-        'SELECT * FROM prompt_scans WHERE resource_kind = ? AND resource_id = ? ORDER BY created_at DESC',
-      )
-      .all(resourceKind, resourceId) as PromptScanRow[];
     return rows.map((r) => ({
       id: r.id,
       organizationId: r.organization_id,

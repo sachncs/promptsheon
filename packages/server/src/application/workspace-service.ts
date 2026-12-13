@@ -3,11 +3,6 @@ import type { Paginated } from '../repos/base.js';
 
 /** Persistence operations required by the workspace use cases. */
 export interface WorkspaceStore {
-  findById(id: string): Workspace | null;
-  findMany(options: { page: number; pageSize: number }): Paginated<Workspace>;
-  create(input: { name: string; organization?: string }): Workspace;
-  update(id: string, input: Partial<Pick<Workspace, 'name' | 'organization'>>): Workspace | null;
-  delete(id: string): boolean;
   findByIdInOrg(id: string, organizationId: string): Workspace | null;
   findManyInOrg(organizationId: string, options: { page: number; pageSize: number }): Paginated<Workspace>;
   createInOrg(input: { name: string; organization?: string }, organizationId: string): Workspace | null;

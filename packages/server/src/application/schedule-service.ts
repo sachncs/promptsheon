@@ -4,7 +4,6 @@ import { nextCronFire } from '../scheduler/cron.js';
 
 /** Persistence operations required by the schedule use case. */
 export interface ScheduleStore {
-  findMany(opts: { page: number; pageSize: number }): Paginated<Schedule>;
   findById(id: string): Schedule | null;
   create(data: { workspaceId: string; releaseId: string; kind: string; cron: string; enabled?: boolean }): Schedule;
   update(id: string, data: Partial<Pick<Schedule, 'cron' | 'enabled' | 'nextFireAt'>>): Schedule | null;
@@ -25,10 +24,6 @@ export class ScheduleService {
     private readonly store: ScheduleStore,
     private readonly clock: () => Date = () => new Date(),
   ) {}
-
-  list(opts: { page: number; pageSize: number }): Paginated<Schedule> {
-    return this.store.findMany(opts);
-  }
 
   get(id: string): Schedule | null {
     return this.store.findById(id);

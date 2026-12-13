@@ -3,12 +3,6 @@ import type { Paginated } from '../repos/base.js';
 
 /** Persistence operations required by the project use cases. */
 export interface ProjectStore {
-  findById(id: string): Project | null;
-  findMany(options: { page: number; pageSize: number }): Paginated<Project>;
-  findByWorkspaceId(workspaceId: string): Project[];
-  create(input: { workspaceId: string; name: string; description?: string }): Project;
-  update(id: string, input: Partial<Pick<Project, 'name' | 'description'>>): Project | null;
-  delete(id: string): boolean;
   findByIdInOrg(id: string, organizationId: string): Project | null;
   findManyInOrg(organizationId: string, options: { page: number; pageSize: number }): Paginated<Project>;
   findByWorkspaceIdInOrg(workspaceId: string, organizationId: string): Project[];

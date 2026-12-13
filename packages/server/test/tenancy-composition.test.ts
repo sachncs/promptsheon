@@ -57,6 +57,7 @@ describe('tenant-scoped routes through the route composition', () => {
       scheduleRepo: repos.schedule,
       manifestRepo: repos.manifest,
       releaseRepo: repos.release,
+      membershipRepo: repos.membership,
       sseHub: hub,
       auditChain: new AuditChain(db, false),
       getActiveGoals: () => [{ manifestHash, bestScore: 0.9, iterations: 2, lastUpdated: '2026-01-01T00:00:00Z' }],

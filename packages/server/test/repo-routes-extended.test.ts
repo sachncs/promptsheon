@@ -31,21 +31,20 @@ function openDb(): Database.Database {
 }
 
 describe('workspace repo coverage', () => {
-  it('creates, finds, lists, and updates a workspace', () => {
+  it('creates, finds, lists, updates, and deletes a workspace in its organization', () => {
     const db = openDb();
+    const orgId = '00000000-0000-4000-8000-000000000001';
+    db.prepare(
+      `INSERT INTO orgs (id,name,slug,created_at,updated_at) VALUES (?, 'Org','o',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+    ).run(orgId);
     const repo = new WorkspaceRepo(db);
-    const ws = repo.create({ name: 'MyWS', organization: 'OrgA' });
+    const ws = repo.createInOrg({ name: 'MyWS', organization: 'OrgA' }, orgId);
     expect(ws.name).toBe('MyWS');
-    const found = repo.findById(ws.id);
-    expect(found?.name).toBe('MyWS');
-    const list = repo.findMany({ page: 1, pageSize: 10 });
-    const inList = list.items.some((w) => w.id === ws.id);
-    expect(inList).toBe(true);
-    repo.update(ws.id, { name: 'Renamed' });
-    const renamed = repo.findById(ws.id);
-    expect(renamed?.name).toBe('Renamed');
-    const removed = repo.delete(ws.id);
-    expect(removed).toBe(true);
+    expect(repo.findByIdInOrg(ws.id, orgId)?.name).toBe('MyWS');
+    expect(repo.findManyInOrg(orgId, { page: 1, pageSize: 10 }).items.some((w) => w.id === ws.id)).toBe(true);
+    repo.updateInOrg(ws.id, orgId, { name: 'Renamed' });
+    expect(repo.findByIdInOrg(ws.id, orgId)?.name).toBe('Renamed');
+    expect(repo.deleteInOrg(ws.id, orgId)).toBe(true);
   });
 });
 
@@ -58,19 +57,16 @@ describe('project repo coverage', () => {
       `INSERT INTO orgs (id,name,slug,created_at,updated_at) VALUES (?, 'Org','o',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
     ).run(orgId);
     db.prepare(
-      `INSERT INTO workspaces (id,name,organization,created_at,updated_at) VALUES (?, 'W','O',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
-    ).run(wsId);
+      `INSERT INTO workspaces (id,name,organization,org_id,created_at,updated_at) VALUES (?, 'W','O',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+    ).run(wsId, orgId);
 
     const repo = new ProjectRepo(db);
     const p = repo.create({ workspaceId: wsId, name: 'P', description: '' });
-    const found = repo.findById(p.id) as Record<string, unknown> | null;
-    expect(found?.['name']).toBe('P');
+    expect(repo.findByIdInOrg(p.id, orgId)?.name).toBe('P');
     expect(repo.findByWorkspaceId(wsId)).toHaveLength(1);
-    repo.update(p.id, { name: 'P2' });
-    const renamed = repo.findById(p.id) as Record<string, unknown> | null;
-    expect(renamed?.['name']).toBe('P2');
-    const removed = repo.delete(p.id);
-    expect(removed).toBe(true);
+    repo.updateInOrg(p.id, orgId, { name: 'P2' });
+    expect(repo.findByIdInOrg(p.id, orgId)?.name).toBe('P2');
+    expect(repo.deleteInOrg(p.id, orgId)).toBe(true);
   });
 });
 
@@ -83,7 +79,7 @@ describe('capability repo coverage', () => {
       `INSERT INTO orgs (id,name,slug,created_at,updated_at) VALUES ('org1','O','o',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
     ).run();
     db.prepare(
-      `INSERT INTO workspaces (id,name,organization,created_at,updated_at) VALUES (?, 'W','O',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+      `INSERT INTO workspaces (id,name,organization,org_id,created_at,updated_at) VALUES (?, 'W','O','org1',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
     ).run(wsId);
     db.prepare(
       `INSERT INTO projects (id,workspace_id,name,description,created_at,updated_at) VALUES (?, ?, 'P','',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
@@ -91,13 +87,9 @@ describe('capability repo coverage', () => {
 
     const repo = new CapabilityRepo(db);
     const c = repo.create({ projectId, name: 'C', description: '' });
-    const found = repo.findById(c.id) as Record<string, unknown> | null;
-    expect(found?.['name']).toBe('C');
+    expect(repo.findByIdInOrg(c.id, 'org1')?.name).toBe('C');
     expect(repo.findByProjectId(projectId)).toHaveLength(1);
-    // CapabilityRepo.update has a known snake/camel case mismatch
-    // in BaseRepo.findById (uses snake_case columns, update binds
-    // camelCase ones); skip update and verify delete round-trips.
-    const removed = repo.delete(c.id);
-    expect(removed).toBe(true);
+    expect(repo.updateInOrg(c.id, 'org1', { name: 'C2' })?.name).toBe('C2');
+    expect(repo.deleteInOrg(c.id, 'org1')).toBe(true);
   });
 });

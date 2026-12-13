@@ -5,7 +5,6 @@ import type {
   RepositoryCreateInput,
   RepositoryUpdateInput,
 } from '@promptsheon/shared';
-import { BaseRepo } from './base.js';
 
 interface RepositoryRow {
   id: string;
@@ -38,10 +37,8 @@ function toRepository(row: RepositoryRow): Repository {
 }
 
 /** SQLite repository for the `repositories` table, using prepared statements. */
-export class RepoRepo extends BaseRepo<Repository> {
-  constructor(db: Database.Database) {
-    super(db, 'repositories');
-  }
+export class RepoRepo {
+  constructor(private readonly db: Database.Database) {}
 
   listByWorkspace(workspaceId: string): Repository[] {
     const rows = this.db
@@ -147,8 +144,8 @@ export class RepoRepo extends BaseRepo<Repository> {
     return this.findById(id);
   }
 
-  /** Backed by BaseRepo.findById. */
-  override findById(id: string): Repository | null {
+  /** The repository `id` in any organization; callers check the organization themselves. */
+  findById(id: string): Repository | null {
     const row = this.db
       .prepare('SELECT * FROM repositories WHERE id = ?')
       .get(id) as RepositoryRow | undefined;

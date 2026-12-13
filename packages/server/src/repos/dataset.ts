@@ -1,7 +1,7 @@
 import type { Dataset, DatasetCase } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { BaseRepo, camelize, type Paginated } from './base.js';
+import { camelize, type Paginated } from './base.js';
 
 const CountRowSchema = z.object({ count: z.number().int().nonnegative() });
 
@@ -11,22 +11,8 @@ function toDataset(row: Record<string, unknown>): Dataset {
 }
 
 /** SQLite repository for the `datasets` table, using prepared statements. */
-export class DatasetRepo extends BaseRepo<Dataset> {
-  constructor(db: Database.Database) {
-    super(db, 'datasets');
-  }
-
-  /** The dataset `id` in any organization, with `sealed` as a boolean. */
-  override findById(id: string): Dataset | null {
-    const row = this.db.prepare('SELECT * FROM datasets WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-    return row ? toDataset(row) : null;
-  }
-
-  /** A page of datasets in any organization, with `sealed` as a boolean. */
-  override findMany(opts: { page: number; pageSize: number }): Paginated<Dataset> {
-    const page = super.findMany(opts);
-    return { ...page, items: page.items.map((item) => toDataset(item as unknown as Record<string, unknown>)) };
-  }
+export class DatasetRepo {
+  constructor(private readonly db: Database.Database) {}
 
   findByCapabilityId(capabilityId: string): Dataset[] {
     return this.db.prepare('SELECT * FROM datasets WHERE capability_id = ?')
@@ -126,11 +112,6 @@ export class DatasetRepo extends BaseRepo<Dataset> {
   addCaseInOrg(datasetId: string, organizationId: string, data: { inputs: string; expected: string; description?: string }): DatasetCase | null {
     if (!this.findByIdInOrg(datasetId, organizationId)) return null;
     return this.addCase(datasetId, data);
-  }
-
-  deleteCase(id: string): boolean {
-    const result = this.db.prepare('DELETE FROM dataset_cases WHERE id = ?').run(id);
-    return result.changes > 0;
   }
 
   deleteCaseInOrg(id: string, datasetId: string, organizationId: string): boolean {

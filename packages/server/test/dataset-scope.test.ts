@@ -33,9 +33,8 @@ describe('DatasetRepo organization scoping', () => {
     const sealed = repo.createInOrg({ capabilityId: a.capabilityId, name: 'sealed', sealed: true }, a.orgId);
     if (!open || !sealed) throw new Error('datasets not created');
     expect([open.sealed, sealed.sealed]).toEqual([false, true]);
-    expect(repo.findById(sealed.id)?.sealed).toBe(true);
+    expect(repo.findByIdInOrg(sealed.id, a.orgId)?.sealed).toBe(true);
     expect(repo.findByCapabilityIdInOrg(a.capabilityId, a.orgId).map((d) => [d.name, d.sealed]).sort()).toEqual([['open', false], ['sealed', true]]);
-    expect(repo.findMany({ page: 1, pageSize: 10 }).items.every((d) => typeof d.sealed === 'boolean')).toBe(true);
     expect(repo.findManyInOrg(a.orgId, { page: 1, pageSize: 10 }).items.every((d) => typeof d.sealed === 'boolean')).toBe(true);
     db.close();
   });

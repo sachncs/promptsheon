@@ -670,6 +670,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Repository methods that read or changed a tenant's rows by id alone, with
+  no production caller, are deleted, along with the generic `BaseRepo` lookups
+  every repository inherited; the remaining unscoped statements are each
+  reviewed in the tenant-schema check. Deactivating a signing key without an
+  organization context is refused rather than falling back to an unscoped
+  update.
 - Every route now declares who may call it in one table,
   `packages/server/src/policy/access-matrix.ts`, and a gate enforces it on
   every request before the route's own checks run. The server refuses to

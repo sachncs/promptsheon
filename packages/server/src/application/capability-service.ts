@@ -3,12 +3,6 @@ import type { Paginated } from '../repos/base.js';
 
 /** Persistence operations required by capability use cases. */
 export interface CapabilityStore {
-  findById(id: string): Capability | null;
-  findMany(options: { page: number; pageSize: number }): Paginated<Capability>;
-  findByProjectId(projectId: string): Capability[];
-  create(input: { projectId: string; name: string; description?: string }): Capability;
-  update(id: string, input: Partial<Omit<Capability, 'id' | 'createdAt' | 'updatedAt'>>): Capability | null;
-  delete(id: string): boolean;
   findByIdInOrg(id: string, organizationId: string): Capability | null;
   findManyInOrg(organizationId: string, options: { page: number; pageSize: number }): Paginated<Capability>;
   findByProjectIdInOrg(projectId: string, organizationId: string): Capability[];

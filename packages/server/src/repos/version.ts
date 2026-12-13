@@ -1,16 +1,14 @@
 import type { CapabilityVersion } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
-import { BaseRepo, camelize, type Paginated } from './base.js';
+import { camelize, type Paginated } from './base.js';
 
 function toVersion(row: Record<string, unknown>): CapabilityVersion {
   return camelize(row) as unknown as CapabilityVersion;
 }
 
 /** SQLite repository for the `capability_versions` table, using prepared statements. */
-export class VersionRepo extends BaseRepo<CapabilityVersion> {
-  constructor(db: Database.Database) {
-    super(db, 'capability_versions');
-  }
+export class VersionRepo {
+  constructor(private readonly db: Database.Database) {}
 
   findByCapabilityId(capabilityId: string): CapabilityVersion[] {
     return this.db.prepare('SELECT * FROM capability_versions WHERE capability_id = ? ORDER BY version DESC')

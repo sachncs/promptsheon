@@ -18,7 +18,7 @@ describe('release evaluation gate', () => {
   beforeEach(() => {
     db = buildTestDb();
     datasetId = seedCapability(db, 'org-1', 'cap-1').datasetId;
-    releaseId = seedRelease(new ReleaseRepo(db), 'cap-1', 1, 'approved').id;
+    releaseId = seedRelease(db, 'cap-1', 1, 'approved').id;
     gate = createReleaseEvaluationGate(releaseEvaluationSource({ release: new ReleaseRepo(db), eval: new EvalRepo(db), dataset: new DatasetRepo(db) }));
   });
   afterEach(() => db.close());

@@ -42,11 +42,10 @@ describe('OrgRepo', () => {
   });
   afterEach(() => { db.close(); });
 
-  it('creates and finds an org by id and slug', () => {
+  it('creates and finds an org by id', () => {
     const org = repo.create({ name: 'Acme', slug: 'acme' });
     expect(org.id).toBeTruthy();
     expect(repo.findById(org.id)?.name).toBe('Acme');
-    expect(repo.findBySlug('acme')?.id).toBe(org.id);
   });
 
   it('rejects duplicate slug', () => {

@@ -1,6 +1,5 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { BaseRepo } from './base.js';
 
 /** A named score recorded against a trace, by an evaluator, with optional label and rationale. */
 export interface TraceScore {
@@ -57,10 +56,8 @@ function rowToScore(r: TraceScoreRow): TraceScore {
  * evaluators (latency-budget, error-rate, output-shape) write
  * here; user-defined LLM-as-judge evaluators use the same store.
  */
-export class TraceScoreRepo extends BaseRepo<TraceScore> {
-  constructor(db: Database.Database) {
-    super(db, 'trace_scores');
-  }
+export class TraceScoreRepo {
+  constructor(private readonly db: Database.Database) {}
 
   record(input: CreateTraceScoreInput): TraceScore {
     const id = randomUUID();

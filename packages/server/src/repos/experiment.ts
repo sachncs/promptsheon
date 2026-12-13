@@ -109,13 +109,6 @@ export class ExperimentRepo {
     return rows.map(toVariant);
   }
 
-  findVariant(id: string): ExperimentVariant | null {
-    const row = this.db
-      .prepare('SELECT * FROM experiment_variants WHERE id = ?')
-      .get(id) as VariantRow | undefined;
-    return row ? toVariant(row) : null;
-  }
-
   createVariant(input: {
     releaseId: string;
     label: string;
@@ -129,7 +122,11 @@ export class ExperimentRepo {
          VALUES (?, ?, ?, ?, ?, ${SQL_NOW})`,
       )
       .run(id, input.releaseId, input.label, input.config, input.weight);
-    return this.findVariant(id)!;
+    const row = this.db
+      .prepare('SELECT * FROM experiment_variants WHERE id = ? AND release_id = ?')
+      .get(id, input.releaseId) as VariantRow | undefined;
+    if (!row) throw new Error(`experiment variant ${id} was not recorded`);
+    return toVariant(row);
   }
 
   recordAssignment(input: {

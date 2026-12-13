@@ -1,6 +1,5 @@
 import type { ApiKey } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
-import { BaseRepo } from './base.js';
 import { SQL_NOW } from './sql-time.js';
 
 function toApiKey(row: Record<string, unknown>): ApiKey {
@@ -29,20 +28,12 @@ function toApiKey(row: Record<string, unknown>): ApiKey {
 }
 
 /** SQLite repository for the `api_keys` table, using prepared statements. */
-export class ApiKeyRepo extends BaseRepo<ApiKey> {
-  constructor(db: Database.Database) {
-    super(db, 'api_keys');
-  }
+export class ApiKeyRepo {
+  constructor(private readonly db: Database.Database) {}
 
   findByKeyHash(keyHash: string): ApiKey | null {
     const row = this.db.prepare('SELECT * FROM api_keys WHERE key_hash = ?').get(keyHash) as Record<string, unknown> | undefined;
     return row ? toApiKey(row) : null;
-  }
-
-  findByUserId(userId: string): ApiKey[] {
-    return this.db.prepare('SELECT * FROM api_keys WHERE user_id = ? ORDER BY created_at DESC')
-      .all(userId)
-      .map((row) => toApiKey(row as Record<string, unknown>));
   }
 
   listForOrg(organizationId: string): ApiKey[] {
@@ -87,10 +78,5 @@ export class ApiKeyRepo extends BaseRepo<ApiKey> {
 
   updateLastUsed(id: string): void {
     this.db.prepare(`UPDATE api_keys SET last_used = ${SQL_NOW} WHERE id = ?`).run(id);
-  }
-
-  revoke(id: string): boolean {
-    const result = this.db.prepare('UPDATE api_keys SET revoked = 1 WHERE id = ?').run(id);
-    return result.changes > 0;
   }
 }

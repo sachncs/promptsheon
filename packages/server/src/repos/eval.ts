@@ -114,13 +114,6 @@ export class EvalRepo {
     ).all(releaseId, organizationId).map((row) => toRun(row as RunRow));
   }
 
-  findMany(opts: { page: number; pageSize: number }): { items: EvalRun[]; total: number } {
-    const total = (this.db.prepare('SELECT COUNT(*) as count FROM eval_runs').get() as { count: number }).count;
-    const items = this.db.prepare('SELECT * FROM eval_runs ORDER BY started_at DESC LIMIT ? OFFSET ?')
-      .all(opts.pageSize, (opts.page - 1) * opts.pageSize).map((row) => toRun(row as RunRow));
-    return { items, total };
-  }
-
   findManyInOrg(organizationId: string, opts: { page: number; pageSize: number }): { items: EvalRun[]; total: number } {
     const scope = `FROM eval_runs er ${ORG_SCOPE} WHERE w.org_id = ?`;
     const total = (this.db.prepare(`SELECT COUNT(*) AS count ${scope}`).get(organizationId) as { count: number }).count;

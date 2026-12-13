@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { Release, EvalRunSource, EvalRunStatus } from '@promptsheon/shared';
-import type { ReleaseRepo } from '../../src/repos/release.js';
+import { ReleaseRepo } from '../../src/repos/release.js';
 
 const STAMP = '2026-01-01T00:00:00Z';
 
@@ -14,8 +14,21 @@ export function seedCapability(db: Database.Database, orgId: string, capabilityI
   return { datasetId };
 }
 
+/** The organization owning `capabilityId` through its project's workspace, as {@link seedCapability} wires it. */
+export function organizationOfCapability(db: Database.Database, capabilityId: string): string {
+  const row = db.prepare(
+    `SELECT w.org_id AS orgId FROM capabilities c
+     JOIN projects p ON p.id = c.project_id
+     JOIN workspaces w ON w.id = p.workspace_id
+     WHERE c.id = ?`,
+  ).get(capabilityId) as { orgId: string | null } | undefined;
+  if (!row?.orgId) throw new Error(`capability ${capabilityId} belongs to no organization`);
+  return row.orgId;
+}
+
 /** Creates a release and forces it into `status` without running the state machine. */
-export function seedRelease(repo: ReleaseRepo, capabilityId: string, version: number, status: Release['status'], environment = 'prod'): Release {
+export function seedRelease(db: Database.Database, capabilityId: string, version: number, status: Release['status'], environment = 'prod'): Release {
+  const repo = new ReleaseRepo(db);
   const created = repo.create({
     capabilityId,
     capabilityVersion: version,
@@ -25,7 +38,7 @@ export function seedRelease(repo: ReleaseRepo, capabilityId: string, version: nu
     createdBy: 'api',
     canaryPercent: status === 'canary' ? 10 : 0,
   });
-  return repo.updateStatus(created.id, status) ?? created;
+  return repo.updateStatusInOrg(created.id, organizationOfCapability(db, capabilityId), status) ?? created;
 }
 
 /** Inserts a finished (or running) evaluation run started at `startedAt`. */

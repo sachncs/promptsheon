@@ -156,45 +156,6 @@ export class TeamRepo {
       .all(teamId) as TeamMemberRow[];
     return rows.map(rowToMember);
   }
-
-  listTeamsForUser(userId: string): Team[] {
-    const rows = this.db
-      .prepare(
-        `SELECT t.* FROM teams t
-         JOIN team_members m ON m.team_id = t.id
-         WHERE m.user_id = ?
-         ORDER BY t.name ASC`,
-      )
-      .all(userId) as TeamRow[];
-    return rows.map(rowToTeam);
-  }
-
-  /**
-   * Effective role for a user in an org: highest of the user's
-   * org-level role (passed in) and their max team role.
-   */
-  effectiveRole(userId: string, organizationId: string, orgRole: string): string {
-    const teams = this.listTeamsForUser(userId).filter((t) => t.organizationId === organizationId);
-    if (teams.length === 0) return orgRole;
-    const order = ['viewer', 'member', 'admin', 'owner'];
-    let best = order.indexOf(orgRole);
-    for (const t of teams) {
-      const role = this.bestRole(t.id, userId, order);
-      if (role > best) best = role;
-    }
-    return order[best] ?? orgRole;
-  }
-
-  private bestRole(teamId: string, userId: string, order: string[]): number {
-    const members = this.listMembers(teamId).filter((m) => m.userId === userId);
-    if (members.length === 0) return -1;
-    let best = -1;
-    for (const m of members) {
-      const idx = order.indexOf(m.role);
-      if (idx > best) best = idx;
-    }
-    return best;
-  }
 }
 
 /**

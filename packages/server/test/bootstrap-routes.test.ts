@@ -189,7 +189,8 @@ describe('bootstrap routes', () => {
     expect(response.statusCode).toBe(201);
     const body = response.json() as { apiKey: string; user: { id: string } };
     expect(body.apiKey).toMatch(/^pk_[a-f0-9]{48}$/);
-    const stored = apiKeyRepo.findByUserId(body.user.id);
+    const org = db.prepare("SELECT id FROM orgs WHERE slug = 'analytical-engines'").get() as { id: string };
+    const stored = apiKeyRepo.listForOrg(org.id).filter((key) => key.userId === body.user.id);
     expect(stored).toHaveLength(1);
     expect(stored[0]?.keyHash).not.toBe(body.apiKey);
     expect(stored[0]?.revoked).toBe(false);

@@ -112,7 +112,7 @@ describe('self-evolve', () => {
     capabilities.updateInOrg(CAP, ORG, { selfEvolveEnabled: true, selfEvolveMinScore: 0.8, selfEvolveMaxRevisions: 2, selfEvolveCooldownSec: 600, selfEvolveTargetEnv: 'prod' });
     releaseManifest = JSON.stringify(buildLeafManifest());
     const release = releases.create({ capabilityId: CAP, capabilityVersion: 1, capabilityVersionId: null, manifest: releaseManifest, environment: 'prod' });
-    releases.updateStatus(release.id, 'active');
+    releases.updateStatusInOrg(release.id, ORG, 'active');
     service = new SelfEvolveService({ config, capabilities, releases, datasets, cycles, evolver, logger: silentLogger, now: () => now });
   });
 

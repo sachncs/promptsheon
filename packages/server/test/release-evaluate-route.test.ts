@@ -63,7 +63,7 @@ describe('POST /api/releases/:id/evaluate', () => {
     db.pragma('foreign_keys = ON');
     applyMigrations(db, loadMigrationsFromDirectory(MIGRATIONS));
     seedCapability(db, 'org-1', 'cap-1');
-    releaseId = seedRelease(new ReleaseRepo(db), 'cap-1', 1, 'approved').id;
+    releaseId = seedRelease(db, 'cap-1', 1, 'approved').id;
   });
 
   afterEach(async () => {

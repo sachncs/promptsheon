@@ -12,6 +12,8 @@ describe('signing key routes', () => {
   let repo: SigningKeyRepo;
   let app: FastifyInstance;
   let role: OrgRole;
+  /** Whether requests carry an organization context; a test clears it to act as a caller without one. */
+  let withOrg: boolean;
 
   beforeEach(async () => {
     db = new Database(':memory:');
@@ -29,16 +31,18 @@ describe('signing key routes', () => {
     `);
     repo = new SigningKeyRepo(db);
     role = 'admin';
+    withOrg = true;
     app = Fastify({ logger: false });
     app.addHook('preHandler', (request, _reply, done) => {
       request.userId = 'u-signing';
-      request.orgContext = { userId: 'u-signing', orgId: ORG, role };
+      if (withOrg) request.orgContext = { userId: 'u-signing', orgId: ORG, role };
       done();
     });
-    // The key routes use only the key repository and the admin check.
+    // The key routes use only the key repository and the admin check. A caller without an
+    // organization passes the admin check here, so only the route's own org scoping can stop it.
     const deps = {
       signingKeyRepo: repo,
-      adminOnly: (request) => request.orgContext?.role === 'admin',
+      adminOnly: (request) => (request.orgContext ? request.orgContext.role === 'admin' : true),
     } satisfies Pick<SigningDeps, 'signingKeyRepo' | 'adminOnly'>;
     registerSigningRoutes(app, deps as SigningDeps);
     await app.ready();
@@ -86,5 +90,13 @@ describe('signing key routes', () => {
 
     const bad = await app.inject({ method: 'GET', url: `/api/orgs/${ORG}/signing-keys?includeDeactivated=yes` });
     expect(bad.statusCode).toBe(400);
+  });
+  it('deactivates no key for a caller without an organization context', async () => {
+    const created = (await upload()).json() as { id: string };
+    withOrg = false;
+    const del = await app.inject({ method: 'DELETE', url: `/api/orgs/${ORG}/signing-keys/${created.id}` });
+    expect(del.statusCode).toBe(404);
+    expect(del.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
+    expect(repo.findById(created.id)?.deactivatedAt).toBeNull();
   });
 });

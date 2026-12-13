@@ -1,7 +1,7 @@
 import type { Capability } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { BaseRepo, type Paginated } from './base.js';
+import type { Paginated } from './base.js';
 import { SQL_NOW } from './sql-time.js';
 
 const OwningOrgSchema = z.object({ owning_org_id: z.string() });
@@ -44,22 +44,8 @@ function toCapability(row: unknown): Capability {
 }
 
 /** SQLite repository for the `capabilities` table, using prepared statements. */
-export class CapabilityRepo extends BaseRepo<Capability> {
-  constructor(db: Database.Database) {
-    super(db, 'capabilities');
-  }
-
-  override findById(id: string): Capability | null {
-    const row = this.db.prepare('SELECT * FROM capabilities WHERE id = ?').get(id);
-    return row ? toCapability(row) : null;
-  }
-
-  override findMany(opts: { page: number; pageSize: number }): Paginated<Capability> {
-    const total = CountSchema.parse(this.db.prepare('SELECT COUNT(*) AS count FROM capabilities').get()).count;
-    const rows = this.db.prepare('SELECT * FROM capabilities LIMIT ? OFFSET ?')
-      .all(opts.pageSize, (opts.page - 1) * opts.pageSize);
-    return { items: rows.map(toCapability), total };
-  }
+export class CapabilityRepo {
+  constructor(private readonly db: Database.Database) {}
 
   findByProjectId(projectId: string): Capability[] {
     return this.db.prepare('SELECT * FROM capabilities WHERE project_id = ?')
@@ -125,15 +111,6 @@ export class CapabilityRepo extends BaseRepo<Capability> {
       selfEvolveEnabled: false, selfEvolveMinScore: 0.7, selfEvolveMaxRevisions: 3,
       selfEvolveCooldownSec: 900, selfEvolveTargetEnv: '', selfEvolveDatasetId: '',
     };
-  }
-
-  update(id: string, data: Partial<Omit<Capability, 'id' | 'createdAt' | 'updatedAt'>>): Capability | null {
-    const existing = this.findById(id);
-    if (!existing) return null;
-    const merged = { ...existing, ...data };
-    this.db.prepare(`UPDATE capabilities SET project_id = ?, name = ?, description = ?, self_evolve_enabled = ?, self_evolve_min_score = ?, self_evolve_max_revisions = ?, self_evolve_cooldown_sec = ?, self_evolve_target_env = ?, self_evolve_dataset_id = ?, updated_at = ${SQL_NOW} WHERE id = ?`)
-      .run(merged.projectId, merged.name, merged.description, merged.selfEvolveEnabled ? 1 : 0, merged.selfEvolveMinScore, merged.selfEvolveMaxRevisions, merged.selfEvolveCooldownSec, merged.selfEvolveTargetEnv, merged.selfEvolveDatasetId, id);
-    return merged;
   }
 
   updateInOrg(id: string, organizationId: string, data: Partial<Omit<Capability, 'id' | 'createdAt' | 'updatedAt'>>): Capability | null {

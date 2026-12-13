@@ -1,7 +1,7 @@
 import type { Schedule } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { BaseRepo, type Paginated } from './base.js';
+import type { Paginated } from './base.js';
 import { nextCronFire } from '../scheduler/cron.js';
 
 const ScheduleRowSchema = z.object({
@@ -41,23 +41,12 @@ function toSchedule(row: unknown): Schedule {
 export type DueSchedule = Schedule & { organizationId: string | null };
 
 /** SQLite repository for the `schedules` table, using prepared statements. */
-export class ScheduleRepo extends BaseRepo<Schedule> {
-  constructor(db: Database.Database) {
-    super(db, 'schedules');
-  }
+export class ScheduleRepo {
+  constructor(private readonly db: Database.Database) {}
 
-  override findById(id: string): Schedule | null {
+  findById(id: string): Schedule | null {
     const row = this.db.prepare('SELECT * FROM schedules WHERE id = ?').get(id);
     return row ? toSchedule(row) : null;
-  }
-
-  override findMany(opts: { page: number; pageSize: number }): Paginated<Schedule> {
-    const total = z.object({ count: z.number().int().nonnegative() }).parse(
-      this.db.prepare('SELECT COUNT(*) AS count FROM schedules').get(),
-    ).count;
-    const rows = this.db.prepare('SELECT * FROM schedules LIMIT ? OFFSET ?')
-      .all(opts.pageSize, (opts.page - 1) * opts.pageSize);
-    return { items: rows.map(toSchedule), total };
   }
 
   /** Enabled schedules whose next fire time is at or before `now`, across every organization. */
@@ -111,12 +100,6 @@ export class ScheduleRepo extends BaseRepo<Schedule> {
     ).get(releaseId, workspaceId, organizationId) !== undefined;
   }
 
-  findByReleaseId(releaseId: string): Schedule[] {
-    const rows = this.db.prepare('SELECT * FROM schedules WHERE release_id = ?')
-      .all(releaseId);
-    return rows.map(toSchedule);
-  }
-
   create(data: { workspaceId: string; releaseId: string; kind: string; cron: string; enabled?: boolean }): Schedule {
     const id = crypto.randomUUID();
     const now = new Date();
@@ -141,6 +124,14 @@ export class ScheduleRepo extends BaseRepo<Schedule> {
     this.db.prepare(`UPDATE schedules SET cron = ?, enabled = ?, next_fire_at = ? WHERE id = ?`)
       .run(cron, enabled ? 1 : 0, nextFireAt, id);
     return { ...existing, cron, enabled, nextFireAt };
+  }
+
+  /**
+   * Deletes schedule `id` by id alone; its one caller, `DELETE /api/schedules/:id`, has already
+   * found the schedule in the caller's organization. Returns whether a row was deleted.
+   */
+  delete(id: string): boolean {
+    return this.db.prepare('DELETE FROM schedules WHERE id = ?').run(id).changes > 0;
   }
 
   advance(id: string, firedAt: Date): Schedule | null {

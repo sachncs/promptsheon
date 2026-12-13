@@ -47,7 +47,7 @@ describe('timestamp format', () => {
     expect(row.now).toMatch(ISO_UTC);
   });
 
-  it('SigningKeyRepo.deactivate stamps an ISO deactivatedAt that is not before createdAt', () => {
+  it('SigningKeyRepo.deactivateInOrg stamps an ISO deactivatedAt that is not before createdAt', () => {
     const repo = new SigningKeyRepo(db);
     const key = repo.create({
       organizationId: 'legacy',
@@ -55,7 +55,7 @@ describe('timestamp format', () => {
       publicKeyPem: generateEd25519KeyPair().publicKeyPem,
       createdBy: 'api',
     });
-    const deactivated = repo.deactivate(key.id);
+    const deactivated = repo.deactivateInOrg(key.id, 'legacy');
     expect(deactivated?.deactivatedAt).toMatch(ISO_UTC);
     expect(deactivated!.deactivatedAt! >= key.createdAt).toBe(true);
   });
@@ -83,7 +83,7 @@ describe('timestamp format', () => {
       publicKeyPem: generateEd25519KeyPair().publicKeyPem,
       createdBy: 'api',
     });
-    keys.deactivate(key.id);
+    keys.deactivateInOrg(key.id, 'legacy');
 
     let checked = 0;
     for (const { table, column } of timestampColumns(db)) {

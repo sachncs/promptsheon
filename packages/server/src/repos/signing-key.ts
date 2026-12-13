@@ -93,13 +93,6 @@ export class SigningKeyRepo {
     return this.findById(id)!;
   }
 
-  deactivate(id: string): SigningKey | null {
-    this.db
-      .prepare(`UPDATE signing_keys SET deactivated_at = ${SQL_NOW} WHERE id = ?`)
-      .run(id);
-    return this.findById(id);
-  }
-
   deactivateInOrg(id: string, organizationId: string): SigningKey | null {
     this.db
       .prepare(`UPDATE signing_keys SET deactivated_at = ${SQL_NOW} WHERE id = ? AND organization_id = ?`)

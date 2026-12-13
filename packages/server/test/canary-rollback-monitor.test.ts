@@ -35,13 +35,13 @@ describe('CanaryRollbackMonitor', () => {
   }
 
   it('records each rollback it makes as a settled platform decision with its evidence', async () => {
-    const stable = seedRelease(releases, CAP, 1, 'active');
-    const canary = seedRelease(releases, CAP, 2, 'canary');
+    const stable = seedRelease(db, CAP, 1, 'active');
+    const canary = seedRelease(db, CAP, 2, 'canary');
     seedEvalRun(db, { id: 'eval-1', releaseId: canary.id, datasetId, status: 'failed', score: 0.2, startedAt: '2026-02-01T00:00:00Z' });
 
     await monitor().poll();
 
-    expect(releases.findById(canary.id)?.status).toBe('rolled_back');
+    expect(releases.findByIdInOrg(canary.id, ORG)?.status).toBe('rolled_back');
     expect(store.list(ORG, { subjectKind: 'release', subjectId: canary.id, limit: 5 })).toEqual([expect.objectContaining({
       actorKind: 'platform',
       actorId: CANARY_MONITOR_ACTOR,
@@ -52,8 +52,8 @@ describe('CanaryRollbackMonitor', () => {
   });
 
   it('logs an error and records a failed decision when a regressed canary cannot be rolled back', async () => {
-    seedRelease(releases, CAP, 1, 'active');
-    const canary = seedRelease(releases, CAP, 2, 'canary');
+    seedRelease(db, CAP, 1, 'active');
+    const canary = seedRelease(db, CAP, 2, 'canary');
     seedEvalRun(db, { id: 'eval-1', releaseId: canary.id, datasetId, status: 'failed', score: 0.2, startedAt: '2026-02-01T00:00:00Z' });
     const refusing = new CanaryRollbackService(
       Object.assign(Object.create(releases) as ReleaseRepo, { rollbackAtomicallyInOrg: () => false }),
@@ -63,7 +63,7 @@ describe('CanaryRollbackMonitor', () => {
 
     await monitor(refusing).poll();
 
-    expect(releases.findById(canary.id)?.status).toBe('canary');
+    expect(releases.findByIdInOrg(canary.id, ORG)?.status).toBe('canary');
     expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ releaseId: canary.id, action: 'rollback_failed' }), 'canary release regressed but its rollback failed');
     expect(store.list(ORG, { subjectKind: 'release', subjectId: canary.id, limit: 5 })).toEqual([expect.objectContaining({
       action: CANARY_ROLLED_BACK_ACTION,
@@ -72,8 +72,8 @@ describe('CanaryRollbackMonitor', () => {
   });
 
   it('counts each rollback toward the daily cap, yet rolls back even when the cap is spent', async () => {
-    seedRelease(releases, CAP, 1, 'active');
-    const canary = seedRelease(releases, CAP, 2, 'canary');
+    seedRelease(db, CAP, 1, 'active');
+    const canary = seedRelease(db, CAP, 2, 'canary');
     seedEvalRun(db, { id: 'eval-1', releaseId: canary.id, datasetId, status: 'failed', score: 0.2, startedAt: '2026-02-01T00:00:00Z' });
     governor.configure(ORG, 'admin-1', { level: 'observe', maxActionsPerDay: 1, maxSpendUsdPerDay: 1 });
     governor.recordPlatform(ORG, { actorId: 'observer', action: 'observer.mined', subjectKind: 'capability', subjectId: CAP, reason: 'spends the day\'s only action', evidence: {} });
@@ -82,18 +82,18 @@ describe('CanaryRollbackMonitor', () => {
 
     await monitor().poll();
 
-    expect(releases.findById(canary.id)?.status).toBe('rolled_back');
+    expect(releases.findByIdInOrg(canary.id, ORG)?.status).toBe('rolled_back');
     expect(governor.usage(ORG).actions).toBe(before + 1);
   });
 
   it('records nothing for a canary it leaves alone', async () => {
-    seedRelease(releases, CAP, 1, 'active');
-    const canary = seedRelease(releases, CAP, 2, 'canary');
+    seedRelease(db, CAP, 1, 'active');
+    const canary = seedRelease(db, CAP, 2, 'canary');
     seedEvalRun(db, { id: 'eval-1', releaseId: canary.id, datasetId, status: 'passed', score: 0.95, startedAt: '2026-02-01T00:00:00Z' });
 
     await monitor().poll();
 
-    expect(releases.findById(canary.id)?.status).toBe('canary');
+    expect(releases.findByIdInOrg(canary.id, ORG)?.status).toBe('canary');
     expect(store.list(ORG, { limit: 5 })).toEqual([]);
   });
 
