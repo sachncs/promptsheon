@@ -714,6 +714,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Sealed datasets still leaked through three paths. A suite run on a sealed
+  dataset returned every trial, with the held-out expected answer, to any
+  member, and its trials could be queued for labelling; the agent-facing
+  `platform.evals.results` tool listed which held-out cases failed; and a
+  red-team campaign with no task took a sealed case and wrote it into the open
+  red-team regression cases. Non-admins now get a sealed suite run's scores
+  with its trials withheld (`resultsWithheld: true`), sealed trials are never
+  queued for labelling, the tool returns scores only, and red-team tasks skip
+  sealed datasets.
 - `PROMPTSHEON_SCIM_TOKEN` accepted any length although it alone can
   provision admins. **The server now refuses to start with a SCIM token
   shorter than 32 characters**; generate one with `openssl rand -hex 32`.

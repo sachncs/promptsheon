@@ -585,14 +585,25 @@ export class HumanReviewRepo {
       .all(organizationId) as ReviewRow[];
   }
 
-  enqueue(caseId: string, suiteId: string, suiteRunId: string | null): ReviewRow {
+  /**
+   * Queues a case a suite run graded for people to label. Every member of
+   * the organization reads the queue, so the cases of a run that executed a
+   * sealed dataset (or one no longer found) are never queued: their outputs
+   * and verdicts are for admins only. Null when nothing was queued.
+   */
+  enqueue(caseId: string, suiteId: string, suiteRunId: string | null): ReviewRow | null {
     const id = randomUUID();
-    this.db
+    const queued = this.db
       .prepare(
         `INSERT INTO human_review_queue (id, case_id, suite_id, suite_run_id, submitted_at)
-         VALUES (?, ?, ?, ?, ${SQL_NOW})`,
+         SELECT ?, ?, ?, ?, ${SQL_NOW}
+         WHERE NOT EXISTS (
+           SELECT 1 FROM eval_suite_runs r LEFT JOIN datasets d ON d.id = r.dataset_id
+           WHERE r.id = ? AND r.dataset_id IS NOT NULL AND COALESCE(d.sealed, 1) = 1
+         )`,
       )
-      .run(id, caseId, suiteId, suiteRunId);
+      .run(id, caseId, suiteId, suiteRunId, suiteRunId);
+    if (queued.changes === 0) return null;
     return {
       id,
       case_id: caseId,
@@ -654,7 +665,8 @@ export class HumanReviewRepo {
    * Queues up to `count` cases of a finished run for people to label, drawn
    * at random rather than from the borderline cases, so the labels measure
    * the judge on the cases it meets. Cases of the run already queued are
-   * skipped. Returns how many were queued, or null when the run is not the
+   * skipped, as are all of a run on a sealed dataset (see {@link enqueue}).
+   * Returns how many were queued, or null when the run is not the
    * organization's.
    */
   sampleRunForLabelsInOrg(runId: string, organizationId: string, count: number): number | null {
@@ -676,11 +688,8 @@ export class HumanReviewRepo {
        ORDER BY t.id
        LIMIT ?`,
     ).all(runId, count) as Array<{ case_id: string }>;
-    const queue = this.db.transaction(() => {
-      for (const { case_id: caseId } of cases) this.enqueue(caseId, run.suite_id, runId);
-    });
-    queue();
-    return cases.length;
+    const queue = this.db.transaction(() => cases.filter(({ case_id: caseId }) => this.enqueue(caseId, run.suite_id, runId) !== null).length);
+    return queue();
   }
 
   /**

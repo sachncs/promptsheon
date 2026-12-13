@@ -5,6 +5,7 @@ import { applyMigrations, loadMigrationsFromDirectory } from '@promptsheon/share
 import { fileURLToPath } from 'node:url';
 import { GraderRunner } from '../src/agents/evaluation/grader-runner.js';
 import { EvalSuiteService } from '../src/application/eval-suite-service.js';
+import { DatasetRepo } from '../src/repos/dataset.js';
 import { EvalSuiteRepo, HumanReviewRepo } from '../src/repos/eval-suite.js';
 import { registerEvalSuiteRoutes } from '../src/routes/eval-suite.js';
 import { testOrgContext } from './helpers/org-context.js';
@@ -30,6 +31,7 @@ describe('eval suite routes', () => {
     registerEvalSuiteRoutes(app, {
       suiteRepo,
       humanReviewRepo,
+      datasets: new DatasetRepo(db),
       suiteExecution: new EvalSuiteService(suiteRepo, { create: (specs) => new GraderRunner(specs) }, humanReviewRepo, suiteRepo),
     });
     await app.ready();

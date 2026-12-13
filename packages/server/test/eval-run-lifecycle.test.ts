@@ -177,6 +177,7 @@ describe('evaluation runs in the background', () => {
     registerEvalSuiteRoutes(app, {
       suiteRepo: suites,
       humanReviewRepo,
+      datasets,
       suiteExecution: deps.service,
       ...(deps.subjectRunner ? { subjectRunner: deps.subjectRunner } : {}),
     });

@@ -222,8 +222,9 @@ function evalRunsOf(deps: PlatformToolDeps, organizationId: string, subject: { r
 
 /**
  * One evaluation run with up to {@link MAX_FAILING_CASES} failing cases. A
- * sealed dataset's cases must not be read while building, so for one (or a
- * dataset no longer found) the failing cases carry only their ids.
+ * sealed dataset's per-case results show which held-out cases the agent
+ * misses, so for one (or a dataset no longer found) only the aggregate score
+ * is given: no failing case, not even its id.
  */
 function evalRunView(deps: PlatformToolDeps, organizationId: string, run: EvalRun): Record<string, unknown> {
   const failing = deps.evals.findResultsByRunId(run.id).filter((result) => !result.passed);
@@ -244,8 +245,7 @@ function evalRunView(deps: PlatformToolDeps, organizationId: string, run: EvalRu
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
     ...(open ? {} : { caseDetail: 'withheld: the dataset is sealed' }),
-    failingCases: failing.slice(0, MAX_FAILING_CASES).map((result) => {
-      if (!open) return { caseId: result.caseId, seq: result.seq };
+    failingCases: (open ? failing.slice(0, MAX_FAILING_CASES) : []).map((result) => {
       const testCase = result.caseId === null ? undefined : cases.get(result.caseId);
       return {
         caseId: result.caseId,
@@ -255,7 +255,7 @@ function evalRunView(deps: PlatformToolDeps, organizationId: string, run: EvalRu
         ...(result.error === '' ? {} : { error: clip(result.error, MESSAGE_CHARS) }),
       };
     }),
-    failingCasesOmitted: Math.max(0, failing.length - MAX_FAILING_CASES),
+    failingCasesOmitted: open ? Math.max(0, failing.length - MAX_FAILING_CASES) : 0,
   };
 }
 

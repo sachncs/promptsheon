@@ -247,10 +247,14 @@ export class RedTeamService {
     return parsed.data;
   }
 
-  /** The capability's first dataset case as a task, or an empty task when it has none. */
+  /**
+   * The capability's first dataset case as a task, or an empty task when it
+   * has none. A sealed dataset's cases are never used: the task rides along
+   * in every attack's replay, which becomes a case of the open red-team dataset.
+   */
   private defaultTask(capabilityId: string, organizationId: string): Record<string, unknown> {
     for (const dataset of this.deps.datasets.findByCapabilityIdInOrg(capabilityId, organizationId)) {
-      if (dataset.name === RED_TEAM_DATASET_NAME) continue;
+      if (dataset.name === RED_TEAM_DATASET_NAME || dataset.sealed) continue;
       const [first] = this.deps.datasets.findCasesInOrg(dataset.id, organizationId) ?? [];
       if (!first) continue;
       try {

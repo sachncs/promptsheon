@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { applyMigrations, loadMigrationsFromDirectory } from '@promptsheon/shared';
+import { DatasetRepo } from '../src/repos/dataset.js';
 import { EvalSuiteRepo, HumanReviewRepo } from '../src/repos/eval-suite.js';
 import { registerEvalSuiteRoutes } from '../src/routes/eval-suite.js';
 import { seedCapability } from './application/release-fixtures.js';
@@ -48,7 +49,7 @@ describe('calibrating a suite\'s model judge against people', () => {
       request.orgContext = testOrgContext(org, 'editor', 'api');
       done();
     });
-    registerEvalSuiteRoutes(app, { suiteRepo: suites, humanReviewRepo: new HumanReviewRepo(db) });
+    registerEvalSuiteRoutes(app, { suiteRepo: suites, humanReviewRepo: new HumanReviewRepo(db), datasets: new DatasetRepo(db) });
     await app.ready();
   });
 

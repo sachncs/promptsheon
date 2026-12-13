@@ -156,7 +156,9 @@ export default function EvalSuiteDetailPage() {
         {runDetail.data ? (
           <div className="mt-4 border-t border-border-subtle pt-4">
             <div className="mb-2 text-xs uppercase tracking-wider text-text-subtle">Selected trial results</div>
-            {runDetail.data.results.length === 0 ? (
+            {runDetail.data.resultsWithheld ? (
+              <p className="text-sm text-text-muted">This run used a sealed dataset, so its trial results are visible to admins only. Its score is in the run history.</p>
+            ) : runDetail.data.results.length === 0 ? (
               <p className="text-sm text-text-muted">This run did not produce any trial results.</p>
             ) : (
               <ol className="space-y-2">

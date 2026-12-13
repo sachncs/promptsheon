@@ -166,7 +166,9 @@ describe('platform tools', () => {
     expect(String(open.failingCases[0]?.['error']).length).toBe(MESSAGE_CHARS + 1);
     const sealed = results.runs.find((run) => run.datasetId === a.sealedDatasetId)!;
     expect(sealed.caseDetail).toMatch(/sealed/);
-    for (const failing of sealed.failingCases) expect(Object.keys(failing).sort()).toEqual(['caseId', 'seq']);
+    // Not even a failing case's id: which held-out cases fail is per-case detail, admin-only.
+    expect(sealed.failingCases).toEqual([]);
+    expect(sealed.failingCasesOmitted).toBe(0);
     expect(JSON.stringify(sealed)).not.toContain('held out');
 
     const byAgent = await registry.invoke('platform.evals.results', { capabilityId: a.capabilityId }, context(ORG_A), allow) as { runs: unknown[] };

@@ -273,13 +273,19 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     reason: 'endRun is called from grade()/stopped() on owned runs and from cancel() after findRunInOrg (eval-suite-service.ts:530-535)',
   },
   {
-    at: 'src/repos/eval-suite.ts:628',
+    at: 'src/repos/eval-suite.ts:598',
+    sql: 'INSERT INTO human_review_queue (id, case_id, suite_id, suite_run_id, submitted_at) SELECT ?, ?, ?, ?, ${SQL_NOW} WHERE NOT EXISTS ( SELECT 1 FROM eval_suite_runs r LEFT JOIN datasets d ON d.id = r.dataset_id WHERE r.id = ? AND r.dataset_id IS NOT NULL AND COALESCE(d.sealed, 1) = 1 )',
+    basis: 'caller-scoped',
+    reason: 'HumanReviewRepo.enqueue reads only whether the run it queues for ran a sealed dataset, and returns nothing of it; callers are EvalSuiteService.grade on the run it is grading and sampleRunForLabelsInOrg after confirming the run is in the org',
+  },
+  {
+    at: 'src/repos/eval-suite.ts:639',
     sql: 'SELECT * FROM human_review_queue WHERE id = ?',
     basis: 'caller-scoped',
     reason: 'HumanReviewRepo.findById is only called in decideInOrg (eval-suite.ts:623) after the org-scoped UPDATE changed a row',
   },
   {
-    at: 'src/repos/eval-suite.ts:672',
+    at: 'src/repos/eval-suite.ts:684',
     sql: 'SELECT DISTINCT t.case_id AS case_id FROM eval_suite_trial_results t WHERE t.run_id = ? AND NOT EXISTS ( SELECT 1 FROM human_review_queue h WHERE h.suite_run_id = t.run_id AND h.case_id = t.case_id ) ORDER BY t.id LIMIT ?',
     basis: 'caller-scoped',
     reason: 'sampleRunForLabelsInOrg confirms the run is in the org and completed (eval-suite.ts:659-667) before this select; caller routes/eval-suite.ts:584',

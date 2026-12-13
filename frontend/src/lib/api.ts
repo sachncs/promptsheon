@@ -1349,7 +1349,14 @@ function parseEvalSuiteRunEnvelope(raw: unknown): EvalSuiteRun {
   return parsed.data.run;
 }
 
-function parseEvalSuiteRunDetail(raw: unknown): { run: EvalSuiteRun; results: Array<z.infer<typeof EvalSuiteTrialResultSchema>> } {
+/** A suite run with its trial results; `resultsWithheld` when the run used a sealed dataset and the caller is not an admin. */
+export interface EvalSuiteRunDetail {
+  run: EvalSuiteRun;
+  results: Array<z.infer<typeof EvalSuiteTrialResultSchema>>;
+  resultsWithheld: boolean;
+}
+
+function parseEvalSuiteRunDetail(raw: unknown): EvalSuiteRunDetail {
   if (!raw || typeof raw !== 'object') {
     throw new ApiError('The server returned invalid eval suite run details.', { code: 'INVALID_RESPONSE' });
   }
@@ -1359,7 +1366,7 @@ function parseEvalSuiteRunDetail(raw: unknown): { run: EvalSuiteRun; results: Ar
   if (!run.success || !results.success) {
     throw new ApiError('The server returned invalid eval suite run details.', { code: 'INVALID_RESPONSE' });
   }
-  return { run: run.data, results: results.data };
+  return { run: run.data, results: results.data, resultsWithheld: value['resultsWithheld'] === true };
 }
 
 function parseMutationProposals(raw: unknown): MutationProposal[] {
@@ -3151,7 +3158,7 @@ export const evalSuiteApi = {
     const r = await client.get<unknown>(`/eval-suites/${id}/runs`);
     return parseEvalSuiteRuns(r.data);
   },
-  runDetail: async (suiteId: string, runId: string): Promise<{ run: EvalSuiteRun; results: Array<z.infer<typeof EvalSuiteTrialResultSchema>> }> => {
+  runDetail: async (suiteId: string, runId: string): Promise<EvalSuiteRunDetail> => {
     const r = await client.get<unknown>(`/eval-suites/${suiteId}/runs/${runId}`);
     return parseEvalSuiteRunDetail(r.data);
   },

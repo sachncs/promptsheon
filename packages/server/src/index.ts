@@ -858,6 +858,7 @@ async function main() {
     evalSuiteDeps: {
       suiteRepo: repos.evalSuite,
       humanReviewRepo: repos.humanReview,
+      datasets: repos.dataset,
       rubricGraderFor: (organizationId, signal) => new ClaudeRubricGrader(meteredRubricTransports(config, spendGate, organizationId, signal)),
     },
     vaultDeps: buildVaultRouteDeps(repos, auditChain, operatorOrganization, `${config.server.casPath}/exports`),

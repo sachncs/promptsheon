@@ -29,7 +29,7 @@ import {
 import { continuedTally, remainderOf, RESULTS_PURGED_REASON, type EvalRunRemainder } from '../application/eval-run-resume.js';
 import { releaseEvaluationKey } from '../application/release-evaluation-runner.js';
 import { prefersRespondAsync } from './prefer.js';
-import { sendEvalRunError } from './eval-run-errors.js';
+import { SEALED_RESULTS, sendEvalRunError } from './eval-run-errors.js';
 
 /** Ledger capability eval-route judge spend is booked under. */
 export const EVAL_JUDGE_CAPABILITY = 'eval-judge';
@@ -79,9 +79,6 @@ const SEALED_EXTERNAL_RUN = {
   code: 'DATASET_SEALED',
   message: 'a sealed dataset is never sent to an agent endpoint; evaluate a release on it with POST /api/releases/:id/evaluate',
 } as const;
-
-/** Per-case results of a sealed dataset show which held-out answers were hit, so only admins, who may read its cases, see them. */
-const SEALED_RESULTS = { code: 'DATASET_SEALED', message: 'the per-case results of a sealed dataset are visible to admins only' } as const;
 
 /** The key an external run works under in {@link BackgroundEvalRuns}. */
 function externalRunKey(runId: string): string {

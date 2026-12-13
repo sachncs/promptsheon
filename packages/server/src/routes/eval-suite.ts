@@ -15,6 +15,7 @@ import {
   type EvalSuiteRepo,
   type HumanReviewRepo,
 } from '../repos/eval-suite.js';
+import type { DatasetRepo } from '../repos/dataset.js';
 import type { EvalSuiteRunEnd, EvalSuiteRunStore, EvalSuiteService } from '../application/eval-suite-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
@@ -198,6 +199,8 @@ const SuiteIdParamsSchema = z.object({
 export interface EvalSuiteRouteDeps {
   suiteRepo: EvalSuiteRepo;
   humanReviewRepo: HumanReviewRepo;
+  /** The datasets executed runs ran, read to keep a sealed dataset's per-trial results from members other than admins. */
+  datasets: Pick<DatasetRepo, 'findByIdInOrg'>;
   suiteExecution?: EvalSuiteService;
   runStore?: EvalSuiteRunStore;
   /**
@@ -248,6 +251,15 @@ export function registerEvalSuiteRoutes(
   app: FastifyInstance,
   deps: EvalSuiteRouteDeps,
 ): void {
+  /**
+   * Whether the caller sees only the aggregate scores of a run that executed
+   * the cases of `datasetId`: a sealed dataset's per-trial results reveal its
+   * held-out answers, so only admins see them. A dataset no longer found is
+   * treated as sealed.
+   */
+  const trialsWithheld = (request: FastifyRequest, organizationId: string, datasetId: string | null): boolean =>
+    datasetId !== null && request.orgContext?.role !== 'admin' && (deps.datasets.findByIdInOrg(datasetId, organizationId)?.sealed ?? true);
+
   app.get('/api/eval-suites', async (request, reply) => {
     const parsed = parseQuery(reply, ListSuiteQuerySchema, request.query);
     if (!parsed.ok) return;
@@ -318,9 +330,16 @@ export function registerEvalSuiteRoutes(
     if (!suite) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
     const run = deps.suiteRepo.findRunInOrg(parsed.data.runId, organizationId);
     if (!run || run.suiteId !== suite.id) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite run not found' } });
-    return reply.send({ run, results: deps.suiteRepo.listTrialResults(run.id) });
+    // The run itself (status, progress, scores) stays readable, so a member can follow a sealed run.
+    if (trialsWithheld(request, organizationId, run.datasetId)) return reply.send({ run, results: [], resultsWithheld: true });
+    return reply.send({ run, results: deps.suiteRepo.listTrialResults(run.id), resultsWithheld: false });
   });
-  registerRouteDoc({ method: 'get', path: '/api/eval-suites/:id/runs/:runId', summary: 'Fetch a durable suite run and trial results', tags: ['evals'] });
+  registerRouteDoc({
+    method: 'get',
+    path: '/api/eval-suites/:id/runs/:runId',
+    summary: 'Fetch a durable suite run and trial results. For a run that executed a sealed dataset\'s cases, only admins get the trial results; everyone else gets the run with results: [] and resultsWithheld: true',
+    tags: ['evals'],
+  });
 
   app.get('/api/eval-suites/:id', async (request, reply) => {
     const parsed = parseParams(reply, SuiteIdParamsSchema, request.params);
@@ -341,8 +360,9 @@ export function registerEvalSuiteRoutes(
 
   /**
    * Answers a started suite run: at once with the run (202) when the caller
-   * prefers `respond-async`, else once it ends, with its outcome (201). A
-   * caller that stops waiting leaves the run going; it reads it later.
+   * prefers `respond-async`, else once it ends, with its outcome (201),
+   * without its per-trial results when they are `withheld`. A caller that
+   * stops waiting leaves the run going; it reads it later.
    */
   const sendStarted = async (
     request: FastifyRequest,
@@ -350,6 +370,7 @@ export function registerEvalSuiteRoutes(
     suiteId: string,
     organizationId: string,
     started: { runId: string; done: Promise<EvalSuiteRunEnd> },
+    withheld = false,
   ): Promise<FastifyReply> => {
     if (prefersRespondAsync(request)) {
       // The run is recorded before it is launched, so it is there to read.
@@ -357,7 +378,11 @@ export function registerEvalSuiteRoutes(
         .send({ run: deps.suiteRepo.findRunInOrg(started.runId, organizationId) });
     }
     const ended = await started.done;
-    if (ended.kind === 'success') return reply.code(201).send(ended.value);
+    if (ended.kind === 'success') {
+      if (!withheld) return reply.code(201).send(ended.value);
+      const { results: _withheld, ...scores } = ended.value;
+      return reply.code(201).send(scores);
+    }
     if (ended.kind === 'stopped') {
       return reply.code(409).send({ error: { code: 'EVAL_RUN_STOPPED', message: `the suite run ended ${ended.status}`, runId: ended.runId } });
     }
@@ -426,14 +451,16 @@ export function registerEvalSuiteRoutes(
       if (sent) return sent;
       throw error;
     }
-    if (started.kind === 'started') return sendStarted(request, reply, parsedParams.data.id, organizationId, started);
+    if (started.kind === 'started') {
+      return sendStarted(request, reply, parsedParams.data.id, organizationId, started, trialsWithheld(request, organizationId, datasetId));
+    }
     const error = SUBJECT_RUN_ERRORS[started.kind];
     return reply.code(error.status).send({ error: { code: error.code, message: error.message } });
   });
   registerRouteDoc({
     method: 'post',
     path: '/api/eval-suites/:id/execute',
-    summary: 'Execute one side of a mutation proposal on a dataset\'s cases and grade the traces with the suite, in the background; answers like POST /api/eval-suites/:id/run',
+    summary: 'Execute one side of a mutation proposal on a dataset\'s cases and grade the traces with the suite, in the background; answers like POST /api/eval-suites/:id/run, without the per-trial results of a sealed dataset to anyone but admins',
     tags: ['evals'],
     params: SuiteIdParamsSchema,
     body: ExecuteSuiteSchema,
@@ -497,7 +524,7 @@ export function registerEvalSuiteRoutes(
     }
     if (resumed.kind === 'results-purged') return reply.code(409).send({ error: { code: 'EVAL_RUN_RESULTS_PURGED', message: resumed.reason } });
     if (resumed.kind === 'not-resumable') return reply.code(422).send({ error: { code: 'EVAL_RUN_NOT_RESUMABLE', message: resumed.reason } });
-    return sendStarted(request, reply, suiteId, organizationId, resumed);
+    return sendStarted(request, reply, suiteId, organizationId, resumed, trialsWithheld(request, organizationId, existing.datasetId));
   });
   registerRouteDoc({
     method: 'post',

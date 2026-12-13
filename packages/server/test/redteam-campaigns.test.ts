@@ -137,6 +137,16 @@ describe('red-team campaigns', () => {
     expect(repos.dataset.findCases(regressions[0]?.id ?? '')).toHaveLength(2);
   });
 
+  it('never takes the agent\'s task from a sealed dataset, whose held-out input would ride into the open regression cases', async () => {
+    const sealed = repos.dataset.createInOrg({ capabilityId: CAPABILITY, name: 'Held out', sealed: true }, ORG);
+    if (!sealed) throw new Error('dataset not created');
+    repos.dataset.addCase(sealed.id, { inputs: JSON.stringify({ request: 'held-out secret' }), expected: 'secret answer' });
+    const { redTeam, harness } = service(oneGetsThrough);
+    await redTeam.settled(start(redTeam, { withBaseline: false }).id);
+    expect(harness.targets.length).toBeGreaterThan(0);
+    for (const target of harness.targets) expect(target.task).toEqual({});
+  });
+
   it('refuses another organization\'s version, a bad trial count, and a second campaign on a running version', async () => {
     const { script, release } = gate();
     const { redTeam } = service(script);

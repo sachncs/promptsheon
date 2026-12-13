@@ -135,7 +135,7 @@ describe('resuming interrupted evaluation runs', () => {
       request.orgContext = testOrgContext(ORG, role, (request.headers['x-user'] as string | undefined) ?? 'u-starter');
       done();
     });
-    registerEvalSuiteRoutes(app, { suiteRepo: suites, humanReviewRepo: new HumanReviewRepo(db), suiteExecution: service });
+    registerEvalSuiteRoutes(app, { suiteRepo: suites, humanReviewRepo: new HumanReviewRepo(db), datasets, suiteExecution: service });
     registerEvalRoutes(app, repo, new EvaluationAgent(buildTestConfig()), { allowedHosts: [], allowPrivateNetworks: true }, datasets, undefined, background);
     await app.ready();
     return { app, background, service };

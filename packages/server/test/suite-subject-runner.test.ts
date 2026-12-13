@@ -150,6 +150,7 @@ describe('suite runs that execute one side of a mutation proposal', () => {
       registerEvalSuiteRoutes(app, {
         suiteRepo: suites,
         humanReviewRepo,
+        datasets,
         suiteExecution: new EvalSuiteService(suites, { create: (specs) => new GraderRunner(specs) }, humanReviewRepo, suites),
         subjectRunner: runner,
       });
@@ -164,6 +165,52 @@ describe('suite runs that execute one side of a mutation proposal', () => {
       await build('approver');
       const refused = await app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/execute`, payload: { proposalId, subject: 'candidate', datasetId } });
       expect(refused.statusCode).toBe(403);
+    });
+
+    it('keeps the per-trial results of a sealed dataset from everyone but admins, while its scores stay readable', async () => {
+      const sealedId = datasets.createInOrg({ capabilityId: 'cap-1', name: 'Held out', sealed: true }, 'org-1')!.id;
+      const sealedCase = datasets.addCaseInOrg(sealedId, 'org-1', { inputs: '{"review":"held-out input"}', expected: '"held-out answer"' })!;
+      await build('editor');
+      const executed = await app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/execute`, payload: { proposalId, subject: 'candidate', datasetId: sealedId } });
+      expect(executed.statusCode).toBe(201);
+      expect(executed.json()).toMatchObject({ rawScore: 1, passed: true });
+      expect(executed.json()).not.toHaveProperty('results');
+      expect(executed.body).not.toContain('held-out answer');
+      expect(executed.body).not.toContain(sealedCase.id);
+      const runId = executed.json().runId as string;
+      const open = await app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/execute`, payload: { proposalId, subject: 'candidate', datasetId } });
+      expect(open.json().results).toHaveLength(3);
+
+      for (const role of ['editor', 'approver', 'viewer'] as const) {
+        await app.close();
+        await build(role);
+        const hidden = await app.inject({ method: 'GET', url: `/api/eval-suites/${suiteId}/runs/${runId}` });
+        expect(hidden.statusCode).toBe(200);
+        expect(hidden.json()).toMatchObject({ run: { id: runId, rawScore: 1 }, results: [], resultsWithheld: true });
+        expect(hidden.body).not.toContain('held-out answer');
+        expect((await app.inject({ method: 'GET', url: `/api/eval-suites/${suiteId}/runs/${open.json().runId as string}` })).statusCode).toBe(200);
+        const listed = await app.inject({ method: 'GET', url: `/api/eval-suites/${suiteId}/runs` });
+        expect(listed.json().items).toEqual(expect.arrayContaining([expect.objectContaining({ id: runId, rawScore: 1 })]));
+      }
+      await app.close();
+      await build('admin');
+      const shown = await app.inject({ method: 'GET', url: `/api/eval-suites/${suiteId}/runs/${runId}` });
+      expect(shown.statusCode).toBe(200);
+      expect(shown.json().results).toHaveLength(1);
+    });
+
+    it('never queues a sealed dataset\'s trials for labelling, since every member reads the queue', async () => {
+      const sealedId = datasets.createInOrg({ capabilityId: 'cap-1', name: 'Held out', sealed: true }, 'org-1')!.id;
+      datasets.addCaseInOrg(sealedId, 'org-1', { inputs: '{"review":"held-out input"}', expected: '"complaint"' });
+      const sealedRun = await execute('candidate', { datasetId: sealedId });
+      const openRun = await execute('candidate');
+      if (sealedRun.kind !== 'success' || openRun.kind !== 'success') throw new Error('runs did not complete');
+      await build('admin');
+      const sealed = await app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/runs/${sealedRun.value.runId}/label-sample`, payload: { count: 5 } });
+      expect(sealed.json()).toEqual({ queued: 0 });
+      const opened = await app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/runs/${openRun.value.runId}/label-sample`, payload: { count: 5 } });
+      expect(opened.json()).toEqual({ queued: 3 });
+      expect(new HumanReviewRepo(db).listOpenInOrg('org-1').map((review) => review.suite_run_id)).toEqual([openRun.value.runId, openRun.value.runId, openRun.value.runId]);
     });
 
     it('never takes a subject from a caller who grades their own trials', async () => {
