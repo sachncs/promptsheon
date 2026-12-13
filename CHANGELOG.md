@@ -279,6 +279,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A merge-request comment could be only whitespace and name a path of any
+  length. Bodies are stored trimmed, a blank one is refused (422), and review
+  paths are limited to 1024 characters.
 - `GET /api/traces/summary` answered `errors: null` instead of `0` for an
   organization with no runs in the window.
 - Deleting a capability version a release used also deleted the release, its

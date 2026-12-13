@@ -24,15 +24,21 @@ const OpenMRSchema = z.object({
   requestedReviewers: z.array(z.string()).optional(),
 });
 
+/** The longest repository file path a review vote or comment may name. */
+const MAX_REVIEW_PATH_LENGTH = 1024;
+
+const ReviewPathSchema = z.string().max(MAX_REVIEW_PATH_LENGTH);
+
 const DecisionSchema = z.object({
   decision: z.enum(['approve', 'request_changes']),
   comment: z.string().max(2000).optional(),
-  path: z.string().optional(),
+  path: ReviewPathSchema.optional(),
 });
 
+/** A comment's body is stored trimmed, so one of only whitespace is refused as empty. */
 const CommentSchema = z.object({
-  body: z.string().min(1).max(4000),
-  path: z.string().optional(),
+  body: z.string().trim().min(1).max(4000),
+  path: ReviewPathSchema.optional(),
 });
 
 /**

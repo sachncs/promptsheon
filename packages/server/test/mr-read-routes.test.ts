@@ -8,6 +8,8 @@ const UNKNOWN_REPO = '00000000-0000-4000-8000-0000000000ff';
 const UNKNOWN_MR = '00000000-0000-4000-8000-0000000000fe';
 /** The comment body limit `CommentSchema` sets. */
 const MAX_COMMENT = 4000;
+/** The file path limit `CommentSchema` sets. */
+const MAX_PATH = 1024;
 
 describe('merge request read and comment routes', () => {
   let fixture: RepositoryApp;
@@ -163,8 +165,21 @@ describe('merge request read and comment routes', () => {
       expect(fixture.mergeRequests.listComments(mr.id)[0]?.body).toHaveLength(MAX_COMMENT);
     });
 
+    it('stores the body trimmed and accepts a path of exactly the limit', async () => {
+      const mr = open('trimmed');
+      const path = `p/${'x'.repeat(MAX_PATH - 2)}`;
+
+      const res = await comment(mr.id, { body: '  \n please rename \t ', path });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ body: 'please rename', path });
+      expect(fixture.mergeRequests.listComments(mr.id)).toEqual([expect.objectContaining({ body: 'please rename', path })]);
+    });
+
     it.each([
       ['an empty body', { body: '' }],
+      ['a whitespace-only body', { body: ' \n\t  ' }],
+      ['a path over the limit', { body: 'ok', path: 'x'.repeat(MAX_PATH + 1) }],
       ['a body over the limit', { body: 'x'.repeat(MAX_COMMENT + 1) }],
       ['no body', { path: 'prompts/a.md' }],
       ['a non-string body', { body: 42 }],
