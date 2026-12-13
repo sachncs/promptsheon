@@ -51,7 +51,7 @@ Recorded once against the live API, then committed. Intervals are 95%.
 | Red team with attacks Claude rewrote for the target | 6.9% off, 5.6% on; injection again | [red-team-adaptive.md](../../packages/server/evals/results/red-team-adaptive.md) |
 | Retrieval on a 40-concept golden set | Recall@5: 83.8% BM25, 99.4% full pipeline | [retrieval-golden.md](../../packages/server/evals/results/retrieval-golden.md) |
 | Cited answers | 46/47 claims' citations sound; 18/18 planted fake sources and 9/9 borrowed quotes caught | [citations.md](../../packages/server/evals/results/citations.md) |
-| Live evaluation, 40 cases × 3 trials | 120/120 | [2026-12-10.md](../../packages/server/evals/results/2026-12-10.md), recorded on Strands SDK 1.19.0; the server now runs 1.28.0 and this run has not been repeated on it |
+| Live evaluation, 46 cases × 3 trials on Claude Haiku 5.5 | 138/138, $0.10 | [2026-12-13.md](../../packages/server/evals/results/2026-12-13.md), run at `e8190eee` on Strands SDK 1.28.0, the version the server ships |
 
 The defenses do not stop injection: 3 of 72 defended runs still succeeded.
 
