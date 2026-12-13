@@ -5,7 +5,8 @@ import type { MergeRequest, MergeRequestApproval } from '@promptsheon/shared';
 import type { BranchRepo } from '../repos/branch.js';
 import type { CommitRepo } from '../repos/commit.js';
 import type { MergeRequestRepo } from '../repos/mr.js';
-import type { RepositoryService } from '../application/repository-service.js';
+import { branchMovesOnlyByMerge, type RepositoryService } from '../application/repository-service.js';
+import { EMPTY_TREE_OID, type RepoStore } from '../repos/repo-store.js';
 import { countingApprovers } from '../application/release-service.js';
 import type { MemberRoleLookup } from '../middleware/effective-role.js';
 import type { SigningKeyRepo } from '../repos/signing-key.js';
@@ -59,7 +60,12 @@ export interface MRDeps {
   voterRole: MemberRoleLookup;
   /** Verifies the merged commit's signature when the repository requires signed releases. */
   signingKeyRepo: Pick<SigningKeyRepo, 'findByIdInOrg'>;
+  /** Reads the merged commit's files and lands them on the target branch. */
+  repoStore: Pick<RepoStore, 'committedTree' | 'workingTreeOid' | 'checkoutTree'>;
 }
+
+/** Thrown inside a merge transaction when an unprotected target has uncommitted files a merge would drop. */
+class TargetHasUncommittedChangesError extends Error {}
 
 /** Why a merge request's reviews do not allow it to merge, or null when they do. */
 interface ReviewRefusal {
@@ -297,13 +303,46 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
       const { failure } = verifyCommitSignature(source, organizationId, deps.signingKeyRepo);
       if (failure) return reply.code(422).send(unsignedCommitError(source.oid, failure));
     }
-    const merged = deps.mrRepo.completeMerge({
-      id,
-      repositoryId: mr.repositoryId,
-      targetBranch: mr.targetBranch,
-      expectedTargetHead: target.headCommitOid,
-      commitOid: source.oid,
-    });
+    const sourceFiles = deps.repoStore.committedTree(source);
+    if (!sourceFiles) {
+      return reply.code(409).send({
+        error: {
+          code: 'COMMIT_TREE_UNAVAILABLE',
+          message: `the files of commit ${source.oid} were not recorded and its branch has changed since; commit the change again and open a new merge request`,
+        },
+      });
+    }
+    // A branch only a merge may move carries its head commit's files, so its files are replaced.
+    // Any other target may hold staged files no commit has: merging over them would drop them.
+    const targetHead = target.headCommitOid ? deps.commitRepo.findInRepository(mr.repositoryId, target.headCommitOid) : null;
+    const targetCommittedTree = targetHead?.treeOid ?? EMPTY_TREE_OID;
+    const keepsStagedFiles = !branchMovesOnlyByMerge(repo, target);
+    let merged: MergeRequest | null;
+    try {
+      merged = deps.mrRepo.completeMerge(
+        {
+          id,
+          repositoryId: mr.repositoryId,
+          targetBranch: mr.targetBranch,
+          expectedTargetHead: target.headCommitOid,
+          commitOid: source.oid,
+        },
+        () => {
+          if (keepsStagedFiles && deps.repoStore.workingTreeOid(mr.repositoryId, mr.targetBranch) !== targetCommittedTree) {
+            throw new TargetHasUncommittedChangesError();
+          }
+          deps.repoStore.checkoutTree(mr.repositoryId, mr.targetBranch, sourceFiles);
+        },
+      );
+    } catch (err) {
+      if (!(err instanceof TargetHasUncommittedChangesError)) throw err;
+      return reply.code(409).send({
+        error: {
+          code: 'TARGET_HAS_UNCOMMITTED_CHANGES',
+          message: `target branch '${mr.targetBranch}' has staged files no commit holds; commit or unstage them, then merge`,
+        },
+      });
+    }
     if (!merged) {
       return reply.code(409).send({
         error: { code: 'MERGE_CONFLICT', message: 'the merge request or its target branch changed while merging; reload and retry' },

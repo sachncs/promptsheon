@@ -42,24 +42,23 @@ export class BranchRepo {
     return row ? toBranch(row) : null;
   }
 
-  create(input: BranchCreateInput): Branch {
+  /**
+   * Creates a branch. `initializeFiles`, when given, runs in the same transaction after the insert
+   * (to give the branch its head commit's files), so a branch never exists without them.
+   */
+  create(input: BranchCreateInput, initializeFiles?: () => void): Branch {
     const id = randomUUID();
     const now = new Date().toISOString();
     const head = input.headCommitOid ?? null;
-    this.db
-      .prepare(
-        `INSERT INTO branches (id, repository_id, name, head_commit_oid, is_protected, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        input.repositoryId,
-        input.name,
-        head,
-        input.isProtected ? 1 : 0,
-        now,
-        now,
-      );
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO branches (id, repository_id, name, head_commit_oid, is_protected, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, input.repositoryId, input.name, head, input.isProtected ? 1 : 0, now, now);
+      initializeFiles?.();
+    })();
     return this.findByName(input.repositoryId, input.name)!;
   }
 

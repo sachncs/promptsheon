@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { RepoStore } from '../repos/repo-store.js';
 import type { BranchRepo } from '../repos/branch.js';
 import { CommitRepo } from '../repos/commit.js';
-import { branchMovesOnlyByMerge, type RepositoryService } from '../application/repository-service.js';
+import { branchMovesOnlyByMerge, protectedBranchRefusal, type RepositoryService } from '../application/repository-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
 import { organizationIdOf } from '../middleware/org-context.js';
@@ -29,15 +29,6 @@ export interface CommitDeps {
   commitRepo: CommitRepo;
 }
 
-/** The refusal for a direct commit to a branch that only a reviewed merge may move. */
-function protectedBranchError(branch: string) {
-  return {
-    error: {
-      code: 'PROTECTED_BRANCH',
-      message: `branch '${branch}' is protected: commit to another branch and merge it through an approved merge request`,
-    },
-  } as const;
-}
 
 function repositoryForRequest(repositoryService: RepositoryService, request: FastifyRequest, id: string) {
   return repositoryService.get(id, organizationIdOf(request));
@@ -62,7 +53,7 @@ export function registerCommitRoutes(app: FastifyInstance, deps: CommitDeps): vo
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'ref not found' } });
     }
     if (branchMovesOnlyByMerge(repo, branch)) {
-      return reply.code(409).send(protectedBranchError(branch.name));
+      return reply.code(409).send(protectedBranchRefusal(branch.name));
     }
 
     const { treeOid } = deps.repoStore.pinTree(id, parsed.data.ref);

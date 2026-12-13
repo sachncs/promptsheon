@@ -136,14 +136,20 @@ export class MergeRequestRepo {
    * changed in between (a concurrent merge, a replay, another merge moving the branch) nothing is
    * written and null is returned, so a request is merged at most once and never over a head the
    * caller did not inspect.
+   *
+   * `landTree` runs inside the same transaction once the head has moved: it gives the target branch
+   * the merged commit's files. If it throws, nothing is written and the error propagates.
    */
-  completeMerge(input: {
-    id: string;
-    repositoryId: string;
-    targetBranch: string;
-    expectedTargetHead: string | null;
-    commitOid: string;
-  }): MergeRequest | null {
+  completeMerge(
+    input: {
+      id: string;
+      repositoryId: string;
+      targetBranch: string;
+      expectedTargetHead: string | null;
+      commitOid: string;
+    },
+    landTree: () => void,
+  ): MergeRequest | null {
     const merged = this.db.transaction((): boolean => {
       const now = new Date().toISOString();
       const moved = this.db
@@ -153,6 +159,7 @@ export class MergeRequestRepo {
         )
         .run(input.commitOid, now, input.repositoryId, input.targetBranch, input.expectedTargetHead);
       if (moved.changes === 0) return false;
+      landTree();
       const marked = this.db
         .prepare(
           `UPDATE merge_requests SET status = 'merged', merge_commit_oid = ?, updated_at = ?, merged_at = ?

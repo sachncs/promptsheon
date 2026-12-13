@@ -7,6 +7,20 @@ import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
 import { RELATION_TYPES, isValidActor, isValidConceptId } from './knowledge/okf.js';
 
 /** Zod schema validating the request body that creates a workspace. */
+/** The longest branch name a repository accepts. */
+export const BRANCH_NAME_MAX_LENGTH = 120;
+
+/**
+ * A repository branch name, trimmed: letters, digits, ".", "_", "-" and "/".
+ * The server's branch routes and the console's branch forms both use it.
+ */
+export const BranchNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Enter a branch name.')
+  .max(BRANCH_NAME_MAX_LENGTH, `Use at most ${BRANCH_NAME_MAX_LENGTH} characters.`)
+  .regex(/^[A-Za-z0-9._/-]+$/, 'Use only letters, digits, ".", "_", "-" and "/".');
+
 export const CreateWorkspaceSchema = z.object({
   name: z.string().min(1).max(255),
   organization: z.string().max(255).optional().default(''),

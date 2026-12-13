@@ -279,6 +279,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Merging a merge request moved only the target branch's head: the merged
+  files never reached the target, and a new branch started with no files even
+  from a branch that had some, so the next merge replaced the target's files
+  with that change's alone. Each commit now records its files (migration 131);
+  a merge lands the reviewed commit's files on the target in the same
+  transaction, and a new branch starts with its head commit's files. A merge
+  into an unprotected branch holding staged, uncommitted files is refused
+  (409 `TARGET_HAS_UNCOMMITTED_CHANGES`) instead of dropping them; staging on a
+  protected branch is refused (409 `PROTECTED_BRANCH`), since it could never
+  be committed; and a branch from a source branch that does not exist answers
+  404 instead of starting empty.
 - Changing organization settings was not audited, and the settings accepted
   key providers (AWS Secrets Manager, HashiCorp Vault, Doppler) that have no
   adapter and turning encryption at rest off, which the vault never honoured.

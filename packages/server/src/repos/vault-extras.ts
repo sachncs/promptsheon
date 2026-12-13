@@ -152,6 +152,13 @@ const EXPORTED_TABLES: readonly ExportedTable[] = [
           WHERE w.org_id = ? ORDER BY t.rowid`,
   },
   {
+    table: 'repo_commit_trees',
+    sql: `SELECT t.* FROM repo_commit_trees t
+          JOIN repositories r ON r.id = t.repository_id
+          JOIN workspaces w ON w.id = r.workspace_id
+          WHERE w.org_id = ? ORDER BY t.rowid`,
+  },
+  {
     table: 'repo_commits',
     sql: `SELECT rc.* FROM repo_commits rc
           JOIN repositories r ON r.id = rc.repository_id

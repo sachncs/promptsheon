@@ -122,6 +122,7 @@ export const TABLE_CLASSES: Readonly<Record<string, TableClass>> = {
   repo_commits: via('repository_id', 'repositories'),
   repo_trees: via('repository_id', 'repositories'),
   repo_pinned_trees: via('repository_id', 'repositories'),
+  repo_commit_trees: via('repository_id', 'repositories'),
   merge_requests: via('repository_id', 'repositories'),
   merge_request_approvals: via('merge_request_id', 'merge_requests'),
   merge_request_comments: via('merge_request_id', 'merge_requests'),

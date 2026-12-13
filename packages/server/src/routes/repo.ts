@@ -4,10 +4,12 @@ import type {
   RepositoryCreateInput,
   RepositoryUpdateInput,
 } from '@promptsheon/shared';
+import { BranchNameSchema } from '@promptsheon/shared';
 import { RepositoryExistsError } from '../repos/repo.js';
 import type { BranchRepo } from '../repos/branch.js';
 import type { TagRepo } from '../repos/tag.js';
 import type { CommitRepo } from '../repos/commit.js';
+import type { RepoStore } from '../repos/repo-store.js';
 import type { SigningKeyRepo } from '../repos/signing-key.js';
 import { unsignedCommitError, verifyCommitSignature } from './signing.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
@@ -37,7 +39,7 @@ const UpdateRepoSchema = z.object({
 }) satisfies z.ZodType<RepositoryUpdateInput>;
 
 const CreateBranchSchema = z.object({
-  name: z.string().min(1).max(120).regex(/^[A-Za-z0-9._\/-]+$/),
+  name: BranchNameSchema,
   fromBranch: z.string().optional(),
   headCommitOid: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
@@ -75,6 +77,8 @@ export interface RepoDeps {
   commitRepo: CommitRepo;
   /** Verifies a commit's signature before it is tagged in a repository that requires signed releases. */
   signingKeyRepo: Pick<SigningKeyRepo, 'findByIdInOrg'>;
+  /** Gives a new branch its head commit's files. */
+  repoStore: Pick<RepoStore, 'committedTree' | 'checkoutTree'>;
 }
 
 const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not found' } } as const;
@@ -205,19 +209,29 @@ export function registerRepoRoutes(app: FastifyInstance, deps: RepoDeps): void {
     const parent = parsed.data.fromBranch
       ? deps.branchRepo.findByName(id, parsed.data.fromBranch)
       : null;
-    // Oids are global, so a caller-supplied head must be proven to be this repository's commit.
-    if (parsed.data.headCommitOid && !deps.commitRepo.findInRepository(id, parsed.data.headCommitOid)) {
-      return reply.code(404).send(COMMIT_NOT_FOUND);
+    if (parsed.data.fromBranch && !parent) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: `branch '${parsed.data.fromBranch}' not found` } });
     }
-    const head = parsed.data.headCommitOid ?? parent?.headCommitOid ?? null;
+    const headOid = parsed.data.headCommitOid ?? parent?.headCommitOid ?? null;
+    // Oids are global, so a caller-supplied head must be proven to be this repository's commit.
+    const headCommit = headOid ? deps.commitRepo.findInRepository(id, headOid) : null;
+    if (headOid && !headCommit) return reply.code(404).send(COMMIT_NOT_FOUND);
+    // Like git, a new branch starts with its head commit's files, not the source branch's staged ones.
+    const files = headCommit ? deps.repoStore.committedTree(headCommit) : {};
+    if (!files) {
+      return reply.code(409).send({
+        error: {
+          code: 'COMMIT_TREE_UNAVAILABLE',
+          message: `the files of commit ${headOid} were not recorded and its branch has changed since; start the branch from a later commit`,
+        },
+      });
+    }
     const existing = deps.branchRepo.findByName(id, parsed.data.name);
     if (existing) return reply.code(409).send({ error: { code: 'EXISTS', message: 'branch already exists' } });
-    const branch = deps.branchRepo.create({
-      repositoryId: id,
-      name: parsed.data.name,
-      headCommitOid: head,
-      isProtected: false,
-    });
+    const branch = deps.branchRepo.create(
+      { repositoryId: id, name: parsed.data.name, headCommitOid: headOid, isProtected: false },
+      () => deps.repoStore.checkoutTree(id, parsed.data.name, files),
+    );
     return reply.code(201).send(branch);
   });
   registerRouteDoc({

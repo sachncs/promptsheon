@@ -22,6 +22,19 @@ export function branchMovesOnlyByMerge(
   return protectedBranch && (repository.minApprovers > 0 || repository.requireSignedReleases);
 }
 
+/**
+ * The 409 body refusing a change to a branch {@link branchMovesOnlyByMerge} protects: a direct
+ * commit, or staging a file there. Such a branch's files are always its head commit's files.
+ */
+export function protectedBranchRefusal(branch: string) {
+  return {
+    error: {
+      code: 'PROTECTED_BRANCH',
+      message: `branch '${branch}' is protected: change files on another branch and merge it through an approved merge request`,
+    },
+  } as const;
+}
+
 /** Persistence boundary required by repository use cases. */
 export interface RepositoryStore {
   listByWorkspace(workspaceId: string): Repository[];

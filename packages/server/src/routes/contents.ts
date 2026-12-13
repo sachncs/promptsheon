@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
+import type { Repository } from '@promptsheon/shared';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { normalizePath } from '../repo/path.js';
 import type { RepoStore } from '../repos/repo-store.js';
 import type { BranchRepo } from '../repos/branch.js';
-import type { RepositoryService } from '../application/repository-service.js';
+import { branchMovesOnlyByMerge, protectedBranchRefusal, type RepositoryService } from '../application/repository-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
 import { organizationIdOf } from '../middleware/org-context.js';
@@ -53,6 +54,13 @@ function repositoryForRequest(repositoryService: RepositoryService, request: Fas
  * /api/repos/:id/contents/*`, `PUT /api/repos/:id/contents/*`, `DELETE /api/repos/:id/contents/*`.
  */
 export function registerContentsRoutes(app: FastifyInstance, deps: ContentsDeps): void {
+  // A branch only a merge may move always carries its head commit's files: a file staged there could
+  // never be committed, and the next merge replaces the branch's files.
+  const stagingRefusal = (repo: Repository, ref: string) => {
+    const branch = deps.branchRepo.findByName(repo.id, ref) ?? { name: ref, isProtected: false };
+    return branchMovesOnlyByMerge(repo, branch) ? protectedBranchRefusal(ref) : null;
+  };
+
   app.get('/api/repos/:id/contents', async (request, reply) => {
     const parsedParams = parseParams(reply, RepositoryParamsSchema, request.params);
     if (!parsedParams.ok) return;
@@ -116,6 +124,8 @@ export function registerContentsRoutes(app: FastifyInstance, deps: ContentsDeps)
     const repo = repositoryForRequest(deps.repositoryService, request, id);
     if (!repo) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
     const ref = parsedQ.data.ref;
+    const refusal = stagingRefusal(repo, ref);
+    if (refusal) return reply.code(409).send(refusal);
     const entry = deps.repoStore.putFile(
       id,
       ref,
@@ -142,9 +152,10 @@ export function registerContentsRoutes(app: FastifyInstance, deps: ContentsDeps)
     if (!parsed.ok) return;
     const path = normalizePath(pathRaw);
     if (!path) return reply.code(400).send({ error: { code: 'BAD_REQUEST', message: 'path required' } });
-    if (!repositoryForRequest(deps.repositoryService, request, id)) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
-    }
+    const repo = repositoryForRequest(deps.repositoryService, request, id);
+    if (!repo) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
+    const refusal = stagingRefusal(repo, parsed.data.ref);
+    if (refusal) return reply.code(409).send(refusal);
     const ok = deps.repoStore.deleteFile(id, parsed.data.ref, path);
     if (!ok) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'path not found' } });
     return reply.code(204).send();

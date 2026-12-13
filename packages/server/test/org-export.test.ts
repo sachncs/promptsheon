@@ -18,7 +18,7 @@ import { seedRelease, seedTenant, type SeededTenant } from './tenancy-fixtures.j
 const EXPORTED_TABLES = [
   'workspaces', 'projects', 'capabilities', 'capability_versions', 'releases', 'release_transitions',
   'eval_suites', 'eval_suite_versions', 'human_review_queue', 'repositories', 'branches', 'tags',
-  'repo_trees', 'repo_blobs', 'repo_pinned_trees', 'repo_commits', 'merge_requests',
+  'repo_trees', 'repo_blobs', 'repo_pinned_trees', 'repo_commit_trees', 'repo_commits', 'merge_requests',
   'merge_request_approvals', 'merge_request_comments', 'signing_keys', 'vault_secrets',
 ];
 
@@ -47,6 +47,7 @@ function seedExportable(db: Database.Database, tenant: SeededTenant, marker: str
   run('INSERT INTO repo_blobs (oid, size, content) VALUES (?, 1, ?)', `blob-${marker}`, `content of ${marker}`);
   run("INSERT INTO repo_trees (repository_id, ref, path, blob_oid) VALUES (?, 'main', 'a.md', ?)", repo, `blob-${marker}`);
   run("INSERT INTO repo_pinned_trees (repository_id, ref, tree_oid) VALUES (?, 'main', ?)", repo, `tree-${marker}`);
+  run("INSERT INTO repo_commit_trees (repository_id, tree_oid, path, blob_oid) VALUES (?, ?, 'a.md', ?)", repo, `tree-${marker}`, `blob-${marker}`);
   run("INSERT INTO merge_requests (id, repository_id, number, title, source_branch, target_branch, source_commit_oid, author_id) VALUES (?, ?, 1, ?, 'feat', 'main', ?, ?)", mr, repo, marker, commit, tenant.userId);
   run("INSERT INTO merge_request_approvals (merge_request_id, user_id, decision) VALUES (?, ?, 'approve')", mr, tenant.userId);
   run('INSERT INTO merge_request_comments (id, merge_request_id, author_id, body) VALUES (?, ?, ?, ?)', `mc-${marker}`, mr, tenant.userId, marker);

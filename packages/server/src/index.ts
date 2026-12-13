@@ -799,6 +799,7 @@ async function main() {
       repositoryService,
       branchRepo: repos.branch,
       tagRepo: repos.tag,
+      repoStore: repos.repoStore,
     },
     contentsDeps: {
       branchRepo: repos.branch,
@@ -812,6 +813,7 @@ async function main() {
     mrDeps: {
       branchRepo: repos.branch,
       mrRepo: repos.mergeRequest,
+      repoStore: repos.repoStore,
     },
     intentService,
     intentBuildService,

@@ -9,6 +9,7 @@ import { RepoRepo } from '../src/repos/repo.js';
 import { BranchRepo } from '../src/repos/branch.js';
 import { MergeRequestRepo } from '../src/repos/mr.js';
 import { CommitRepo } from '../src/repos/commit.js';
+import { EMPTY_TREE_OID, RepoStore } from '../src/repos/repo-store.js';
 import { registerMergeRequestRoutes } from '../src/routes/mr.js';
 import { RepositoryService } from '../src/application/repository-service.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
@@ -56,8 +57,8 @@ const FOREIGN_OID = 'f'.repeat(64);
 function insertCommit(db: Database.Database, repositoryId: string, oid: string, parents: string[] = []): void {
   db.prepare(
     `INSERT INTO repo_commits (oid, repository_id, ref, tree_oid, parents, author_id, message, timestamp)
-     VALUES (?, ?, 'main', 't', ?, 'system', 'seed', '2026-01-01T00:00:00Z')`,
-  ).run(oid, repositoryId, JSON.stringify(parents));
+     VALUES (?, ?, 'main', ?, ?, 'system', 'seed', '2026-01-01T00:00:00Z')`,
+  ).run(oid, repositoryId, EMPTY_TREE_OID, JSON.stringify(parents));
 }
 
 describe('merge request maker-checker', () => {
@@ -132,6 +133,7 @@ describe('merge request maker-checker', () => {
         commitRepo,
         signingKeyRepo,
         voterRole: (organizationId, userId) => (organizationId === ORG ? roles.get(userId) ?? null : null),
+        repoStore: new RepoStore(db),
       });
       registerSigningRoutes(i, { repositoryService, commitRepo, signingKeyRepo, adminOnly: () => false });
     });
@@ -371,7 +373,7 @@ describe('merge request maker-checker', () => {
     it('merges at most once when the stored status changes under a merge', () => {
       const id = approvedMergeRequest();
       expect(mrRepo.close(id, REPO_ID)).not.toBeNull();
-      const merged = mrRepo.completeMerge({ id, repositoryId: REPO_ID, targetBranch: 'main', expectedTargetHead: null, commitOid: 'a'.repeat(64) });
+      const merged = mrRepo.completeMerge({ id, repositoryId: REPO_ID, targetBranch: 'main', expectedTargetHead: null, commitOid: 'a'.repeat(64) }, () => {});
       expect(merged).toBeNull();
       expect(mainHead()).toBeNull();
     });
@@ -491,7 +493,7 @@ describe('merge request maker-checker', () => {
     });
 
     it('signs through the sign route, verifies, then merges the signed commit', async () => {
-      const commit = new CommitRepo(db).create({ repositoryId: REPO_ID, ref: 'feat', treeOid: 't', parents: [], authorId: ALICE, message: 'signed work' });
+      const commit = new CommitRepo(db).create({ repositoryId: REPO_ID, ref: 'feat', treeOid: EMPTY_TREE_OID, parents: [], authorId: ALICE, message: 'signed work' });
       const signedAt = new Date().toISOString();
       const signature = sign(
         null,

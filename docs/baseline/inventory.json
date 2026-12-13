@@ -2081,7 +2081,8 @@
     "packages/shared/db/migrations/126_audit_entry_organization.up.sql",
     "packages/shared/db/migrations/128_install_onboarding.up.sql",
     "packages/shared/db/migrations/129_users_email_per_organization.up.sql",
-    "packages/shared/db/migrations/130_vault_keyring_wrapped_keys.up.sql"
+    "packages/shared/db/migrations/130_vault_keyring_wrapped_keys.up.sql",
+    "packages/shared/db/migrations/131_repo_commit_trees.up.sql"
   ],
   "frontendRoutes": [
     {

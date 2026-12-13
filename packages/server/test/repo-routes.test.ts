@@ -9,6 +9,8 @@ import { RepoRepo } from '../src/repos/repo.js';
 import { BranchRepo } from '../src/repos/branch.js';
 import { TagRepo } from '../src/repos/tag.js';
 import { RepoStore } from '../src/repos/repo-store.js';
+import { MergeRequestRepo } from '../src/repos/mr.js';
+import { registerMergeRequestRoutes } from '../src/routes/mr.js';
 import { CommitRepo } from '../src/repos/commit.js';
 import { SigningKeyRepo } from '../src/repos/signing-key.js';
 import { registerRepoRoutes } from '../src/routes/repo.js';
@@ -88,6 +90,7 @@ describe('repository / branch / file / commit round-trip', () => {
         tagRepo,
         commitRepo,
         signingKeyRepo: new SigningKeyRepo(db),
+        repoStore,
       });
       await registerContentsRoutes(instance, {
         repositoryService: new RepositoryService(repoRepo),
@@ -99,6 +102,16 @@ describe('repository / branch / file / commit round-trip', () => {
         branchRepo,
         repoStore,
         commitRepo,
+      });
+      await registerMergeRequestRoutes(instance, {
+        repositoryService: new RepositoryService(repoRepo),
+        branchRepo,
+        mrRepo: new MergeRequestRepo(db),
+        commitRepo,
+        signingKeyRepo: new SigningKeyRepo(db),
+        // The test's requests author as 'system'; 'reviewer' is the organization's approver.
+        voterRole: (_organizationId, userId) => (userId === 'reviewer' ? 'approver' : null),
+        repoStore,
       });
     });
     await app.ready();
@@ -274,7 +287,8 @@ describe('repository / branch / file / commit round-trip', () => {
       await app.inject({
         method: 'POST',
         url: '/api/repos',
-        payload: { workspaceId: WS_ID, name: 'r' },
+        // No approvals required, so main accepts staged files.
+        payload: { workspaceId: WS_ID, name: 'r', minApprovers: 0 },
       })
     ).json() as { id: string };
     const res = await app.inject({
@@ -407,6 +421,126 @@ describe('repository / branch / file / commit round-trip', () => {
       expect(res.statusCode).toBe(422);
       expect(res.json()).toMatchObject({ error: { code: 'UNSIGNED_COMMIT' } });
       expect(tagRepo.list(id)).toEqual([]);
+    });
+  });
+  describe("a merge carries the reviewed commit's files", () => {
+    async function createRepo(settings: { minApprovers?: number } = {}): Promise<string> {
+      const res = await app.inject({ method: 'POST', url: '/api/repos', payload: { workspaceId: WS_ID, name: `m-${Math.random()}`, ...settings } });
+      expect(res.statusCode).toBe(201);
+      return (res.json() as { id: string }).id;
+    }
+    const branch = (id: string, name: string, fromBranch?: string) =>
+      app.inject({ method: 'POST', url: `/api/repos/${id}/branches`, payload: fromBranch ? { name, fromBranch } : { name } });
+    const stage = (id: string, ref: string, path: string, content: string) =>
+      app.inject({ method: 'PUT', url: `/api/repos/${id}/contents/${path}?ref=${encodeURIComponent(ref)}`, payload: { path, content } });
+    async function commit(id: string, ref: string): Promise<string> {
+      const res = await app.inject({ method: 'POST', url: `/api/repos/${id}/commits`, payload: { ref, message: `change on ${ref}` } });
+      expect(res.statusCode).toBe(201);
+      return (res.json() as { oid: string }).oid;
+    }
+    const files = async (id: string, ref: string) =>
+      ((await app.inject({ method: 'GET', url: `/api/repos/${id}/contents?ref=${encodeURIComponent(ref)}` })).json() as Array<{ path: string }>).map((entry) => entry.path);
+    const read = async (id: string, ref: string, path: string) =>
+      ((await app.inject({ method: 'GET', url: `/api/repos/${id}/contents/${path}?ref=${encodeURIComponent(ref)}` })).json() as { content: string }).content;
+    /** Opens a merge request from `source` into `target`, approves it as the approver, and merges it. */
+    async function mergeThroughReview(id: string, source: string, target: string, sourceCommitOid: string) {
+      db.prepare(`INSERT OR IGNORE INTO users (id, email, name, role, created_at, updated_at) VALUES ('reviewer', 'r@r.l', 'reviewer', 'approver', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`).run();
+      const opened = await app.inject({
+        method: 'POST', url: `/api/repos/${id}/merge-requests`,
+        payload: { title: `${source} into ${target}`, sourceBranch: source, targetBranch: target, sourceCommitOid },
+      });
+      expect(opened.statusCode).toBe(201);
+      const mrId = (opened.json() as { id: string }).id;
+      new MergeRequestRepo(db).decide(mrId, { userId: 'reviewer', decision: 'approve' }, null);
+      return { mrId, merged: await app.inject({ method: 'POST', url: `/api/merge-requests/${mrId}/merge`, payload: {} }) };
+    }
+
+    it('lands the merged files on a protected target, and each later merge adds to them', async () => {
+      const id = await createRepo({ minApprovers: 1 });
+      expect((await branch(id, 'change/one', 'main')).statusCode).toBe(201);
+      expect((await stage(id, 'change/one', 'prompts/a.md', 'first')).statusCode).toBe(200);
+      const first = await commit(id, 'change/one');
+      expect((await mergeThroughReview(id, 'change/one', 'main', first)).merged.statusCode).toBe(200);
+      expect(branchRepo.findByName(id, 'main')?.headCommitOid).toBe(first);
+      expect(await files(id, 'main')).toEqual(['prompts/a.md']);
+      expect(await read(id, 'main', 'prompts/a.md')).toBe('first');
+
+      // A branch started from main after the merge starts with main's files, so the second change
+      // keeps the first file rather than replacing main's tree with only its own.
+      expect((await branch(id, 'change/two', 'main')).statusCode).toBe(201);
+      expect(await files(id, 'change/two')).toEqual(['prompts/a.md']);
+      expect((await stage(id, 'change/two', 'prompts/b.md', 'second')).statusCode).toBe(200);
+      const second = await commit(id, 'change/two');
+      expect((await mergeThroughReview(id, 'change/two', 'main', second)).merged.statusCode).toBe(200);
+      expect(await files(id, 'main')).toEqual(['prompts/a.md', 'prompts/b.md']);
+    });
+
+    it('refuses to stage or unstage files on a protected branch, whose files are its head commit', async () => {
+      const id = await createRepo({ minApprovers: 1 });
+      const staged = await stage(id, 'main', 'x.md', 'direct');
+      expect(staged.statusCode).toBe(409);
+      expect(staged.json()).toMatchObject({ error: { code: 'PROTECTED_BRANCH' } });
+      const unstaged = await app.inject({ method: 'DELETE', url: `/api/repos/${id}/contents/x.md?ref=main` });
+      expect(unstaged.statusCode).toBe(409);
+      expect(await files(id, 'main')).toEqual([]);
+    });
+
+    it('starts a branch with its head commit\'s files, not the staged files of the branch it starts from', async () => {
+      const id = await createRepo({ minApprovers: 0 });
+      expect((await stage(id, 'main', 'committed.md', 'c')).statusCode).toBe(200);
+      await commit(id, 'main');
+      expect((await stage(id, 'main', 'staged-only.md', 's')).statusCode).toBe(200);
+      expect((await branch(id, 'feat', 'main')).statusCode).toBe(201);
+      expect(await files(id, 'feat')).toEqual(['committed.md']);
+    });
+
+    it('refuses a branch from a source branch that does not exist', async () => {
+      const id = await createRepo();
+      const res = await branch(id, 'feat', 'no-such-branch');
+      expect(res.statusCode).toBe(404);
+      expect(branchRepo.findByName(id, 'feat')).toBeNull();
+    });
+
+    it('refuses to merge over staged files an unprotected target holds, and changes nothing', async () => {
+      const id = await createRepo({ minApprovers: 0 });
+      expect((await branch(id, 'feat', 'main')).statusCode).toBe(201);
+      expect((await stage(id, 'feat', 'a.md', 'reviewed')).statusCode).toBe(200);
+      const reviewed = await commit(id, 'feat');
+      expect((await stage(id, 'main', 'wip.md', 'not committed')).statusCode).toBe(200);
+
+      const { mrId, merged } = await mergeThroughReview(id, 'feat', 'main', reviewed);
+      expect(merged.statusCode).toBe(409);
+      expect(merged.json()).toMatchObject({ error: { code: 'TARGET_HAS_UNCOMMITTED_CHANGES' } });
+      expect(branchRepo.findByName(id, 'main')?.headCommitOid).toBeNull();
+      expect(new MergeRequestRepo(db).findById(mrId)?.status).toBe('open');
+      expect(await files(id, 'main')).toEqual(['wip.md']);
+    });
+
+    it('records the files of a commit made before trees were recorded while its branch still matches it', async () => {
+      const id = await createRepo({ minApprovers: 1 });
+      expect((await branch(id, 'feat', 'main')).statusCode).toBe(201);
+      expect((await stage(id, 'feat', 'a.md', 'legacy')).statusCode).toBe(200);
+      const legacy = await commit(id, 'feat');
+      db.prepare('DELETE FROM repo_commit_trees WHERE repository_id = ?').run(id);
+
+      expect((await mergeThroughReview(id, 'feat', 'main', legacy)).merged.statusCode).toBe(200);
+      expect(await files(id, 'main')).toEqual(['a.md']);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM repo_commit_trees WHERE repository_id = ?').get(id)).toEqual({ n: 1 });
+    });
+
+    it("refuses to merge a commit whose files were never recorded and can't be recovered", async () => {
+      const id = await createRepo({ minApprovers: 1 });
+      expect((await branch(id, 'feat', 'main')).statusCode).toBe(201);
+      expect((await stage(id, 'feat', 'a.md', 'legacy')).statusCode).toBe(200);
+      const legacy = await commit(id, 'feat');
+      db.prepare('DELETE FROM repo_commit_trees WHERE repository_id = ?').run(id);
+      expect((await stage(id, 'feat', 'a.md', 'edited since')).statusCode).toBe(200);
+
+      const { mrId, merged } = await mergeThroughReview(id, 'feat', 'main', legacy);
+      expect(merged.statusCode).toBe(409);
+      expect(merged.json()).toMatchObject({ error: { code: 'COMMIT_TREE_UNAVAILABLE' } });
+      expect(branchRepo.findByName(id, 'main')?.headCommitOid).toBeNull();
+      expect(new MergeRequestRepo(db).findById(mrId)?.status).toBe('open');
     });
   });
 });
