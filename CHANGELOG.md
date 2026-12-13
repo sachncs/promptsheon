@@ -279,6 +279,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Listing and registering an organization's signing keys skipped the
+  organization check when the request had no organization context. Both now
+  answer 404 unless the caller belongs to that organization.
 - Commit signing could never succeed: the sign route built the signed message
   from the caller and the server's clock, verification from the commit's
   author and stored time. Both now use the commit's ref and author and the

@@ -185,7 +185,9 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
     const organizationId = organizationIdOf(request);
-    if (organizationId && organizationId !== id) {
+    // Without an organization there is nothing to scope the list to, so it answers as missing
+    // rather than serving whichever organization the URL names.
+    if (!organizationId || organizationId !== id) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
     }
     const query = ListKeysQuerySchema.safeParse(request.query ?? {});
@@ -206,7 +208,8 @@ export function registerSigningRoutes(app: FastifyInstance, deps: SigningDeps): 
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
     const organizationId = organizationIdOf(request);
-    if (organizationId && organizationId !== id) {
+    // Without an organization a key would be registered for whichever organization the URL names.
+    if (!organizationId || organizationId !== id) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
     }
     if (!deps.adminOnly(request)) {

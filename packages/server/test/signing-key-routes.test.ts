@@ -99,4 +99,30 @@ describe('signing key routes', () => {
     expect(del.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
     expect(repo.findById(created.id)?.deactivatedAt).toBeNull();
   });
+
+  it('neither lists nor registers keys for a caller without an organization context', async () => {
+    const existing = (await upload()).json() as { id: string };
+    withOrg = false;
+
+    const list = await app.inject({ method: 'GET', url: `/api/orgs/${ORG}/signing-keys` });
+    expect(list.statusCode).toBe(404);
+    expect(list.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'organization not found' } });
+
+    const created = await upload();
+    expect(created.statusCode).toBe(404);
+    expect(repo.list(ORG, true).map((key) => key.id)).toEqual([existing.id]);
+  });
+
+  it('answers 404 to a member who names another organization', async () => {
+    const other = 'org-elsewhere';
+    const list = await app.inject({ method: 'GET', url: `/api/orgs/${other}/signing-keys` });
+    expect(list.statusCode).toBe(404);
+    const created = await app.inject({
+      method: 'POST',
+      url: `/api/orgs/${other}/signing-keys`,
+      payload: { organizationId: other, label: 'foreign', publicKeyPem: generateEd25519KeyPair().publicKeyPem },
+    });
+    expect(created.statusCode).toBe(404);
+    expect(repo.list(other, true)).toEqual([]);
+  });
 });
