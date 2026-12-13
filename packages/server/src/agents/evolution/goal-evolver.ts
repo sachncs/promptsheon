@@ -13,7 +13,7 @@ import { EvalSuiteRunner } from '../evaluation/suite-runner.js';
 import { EVALUATOR_NAMES, EvaluatorRegistry } from '../evaluation/registry.js';
 import type { EvaluatorName } from '../evaluation/registry.js';
 import type { TraceRepo } from '../../repos/trace.js';
-import type { MutationProposalRepo } from '../../repos/mutation-proposal.js';
+import { MutationProposalExistsError, type MutationProposalRepo } from '../../repos/mutation-proposal.js';
 import type { DatasetRepo } from '../../repos/dataset.js';
 import { actualFromTrace, type EvaluationAgent } from '../evaluation/evaluation.js';
 import type { GoalEvolutionRepo } from '../../repos/goal-evolution.js';
@@ -453,7 +453,13 @@ export class GoalBasedEvolutionAgent {
         proposals.push(proposal);
         record.proposalId = proposal.id;
       } catch (error) {
-        lastError = `revision failed: ${errorMessage(error)}`;
+        if (error instanceof MutationProposalExistsError) {
+          // The same change is already awaiting review: the run proposes it, without filing it twice.
+          proposals.push(error.existing);
+          record.proposalId = error.existing.id;
+        } else {
+          lastError = `revision failed: ${errorMessage(error)}`;
+        }
       }
       break;
     }

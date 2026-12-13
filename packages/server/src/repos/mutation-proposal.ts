@@ -68,6 +68,25 @@ function toProposal(row: MutationProposalRow): MutationProposal {
   };
 }
 
+/**
+ * Raised when an organization files a proposal it already has: the same
+ * changes to the same source manifest. Carries the proposal already filed.
+ */
+export class MutationProposalExistsError extends Error {
+  constructor(public readonly existing: MutationProposal) {
+    super(`mutation proposal ${existing.id} already proposes these changes to manifest ${existing.sourceHash}`);
+    this.name = 'MutationProposalExistsError';
+  }
+}
+
+/** Whether `error` is SQLite refusing a second proposal of the same changes to the same source. */
+function isDuplicateProposal(error: unknown): boolean {
+  return error instanceof Error
+    && 'code' in error
+    && error.code === 'SQLITE_CONSTRAINT_UNIQUE'
+    && error.message.includes('mutation_proposals.');
+}
+
 /** SQLite repository for the `mutation_proposals` table, using prepared statements. */
 export class MutationProposalRepo {
   constructor(private readonly db: Database.Database) {}
@@ -96,6 +115,12 @@ export class MutationProposalRepo {
     return row ? toProposal(row) : null;
   }
 
+  /**
+   * File a proposal. The same changes to the same source manifest are one
+   * proposal per organization, however many times they are filed.
+   *
+   * @throws MutationProposalExistsError when the organization already has it.
+   */
   create(input: {
     organizationId: string;
     sourceHash: string;
@@ -111,31 +136,45 @@ export class MutationProposalRepo {
     evaluationRunId?: string;
   }): MutationProposal {
     const id = randomUUID();
-    this.db.prepare(
-      `INSERT INTO mutation_proposals
-       (id, organization_id, source_hash, candidate_hash, mutation_kind, changes_json,
-       rationale, expected_outcome, author_type, author_id, risk, confidence,
-       baseline_score, candidate_score, evaluation_status, evaluation_run_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SQL_NOW}, ${SQL_NOW})`,
-    ).run(
-      id,
-      input.organizationId,
-      input.sourceHash,
-      input.candidateHash ?? null,
-      input.mutationKind,
-      JSON.stringify(input.changes),
-      input.rationale,
-      input.expectedOutcome,
-      input.authorType,
-      input.authorId,
-      input.risk,
-      input.confidence,
-      null,
-      null,
-      'pending',
-      input.evaluationRunId ?? null,
-    );
+    const changesJson = JSON.stringify(input.changes);
+    try {
+      this.db.prepare(
+        `INSERT INTO mutation_proposals
+         (id, organization_id, source_hash, candidate_hash, mutation_kind, changes_json,
+         rationale, expected_outcome, author_type, author_id, risk, confidence,
+         baseline_score, candidate_score, evaluation_status, evaluation_run_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SQL_NOW}, ${SQL_NOW})`,
+      ).run(
+        id,
+        input.organizationId,
+        input.sourceHash,
+        input.candidateHash ?? null,
+        input.mutationKind,
+        changesJson,
+        input.rationale,
+        input.expectedOutcome,
+        input.authorType,
+        input.authorId,
+        input.risk,
+        input.confidence,
+        null,
+        null,
+        'pending',
+        input.evaluationRunId ?? null,
+      );
+    } catch (error) {
+      const existing = isDuplicateProposal(error) ? this.findByChangesInOrg(input.organizationId, input.sourceHash, changesJson) : null;
+      if (existing) throw new MutationProposalExistsError(existing);
+      throw error;
+    }
     return this.findInOrg(id, input.organizationId)!;
+  }
+
+  private findByChangesInOrg(organizationId: string, sourceHash: string, changesJson: string): MutationProposal | null {
+    const row = this.db
+      .prepare('SELECT * FROM mutation_proposals WHERE organization_id = ? AND source_hash = ? AND changes_json = ?')
+      .get(organizationId, sourceHash, changesJson) as MutationProposalRow | undefined;
+    return row ? toProposal(row) : null;
   }
 
   recordEvaluation(input: {

@@ -9,7 +9,8 @@ import { splitCases } from '../src/agents/evolution/holdout.js';
 import type { ManifestGraphExecutor } from '../src/agents/executor/executor.js';
 import type { ExecutionTrace } from '../src/agents/executor/executor.js';
 import { GoalEvolutionRepo } from '../src/repos/goal-evolution.js';
-import { MutationProposalRepo } from '../src/repos/mutation-proposal.js';
+import { MutationProposalExistsError, MutationProposalRepo } from '../src/repos/mutation-proposal.js';
+import { TraceRepo } from '../src/repos/trace.js';
 import { SseHub } from '../src/sse/hub.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildTestDb } from './helpers/db.js';
@@ -290,6 +291,28 @@ describe('GoalBasedEvolutionAgent', { timeout: TEST_TIMEOUT_MS }, () => {
       expect(result.proposals).toHaveLength(1);
       expect(result.iterations).toBe(2);
       expect(replay.requests).toHaveLength(1);
+    });
+
+    it('proposes a candidate already awaiting review as the proposal filed before, without filing it twice or failing the run', async () => {
+      const proposals = new MutationProposalRepo(db);
+      const filed = proposals.create({
+        organizationId: 'org-1', sourceHash: 'h', mutationKind: 'prompt', changes: { filed: 'before' }, rationale: 'r', expectedOutcome: 'e',
+        authorType: 'system', authorId: 'goal-evolver', risk: 'medium', confidence: 0.3,
+      });
+      // The store refuses the candidate as a proposal it already has, as SQLite's unique key refuses a repeat.
+      const refusing = { create: () => { throw new MutationProposalExistsError(filed); } } as unknown as MutationProposalRepo;
+      const { agent } = datasetAgent((prompt) => (prompt === 'v1' ? 0.3 : 1), {
+        reviserModel: reviser(),
+        config: liveConfig(),
+        mutationProposalRepo: refusing,
+      });
+      const result = await agent.evolve('h', datasetManifest(), scoped);
+
+      expect(result.error).toBeUndefined();
+      expect(result.pendingApproval).toBe(true);
+      expect(result.proposals?.map((proposal) => proposal.id)).toEqual([filed.id]);
+      expect(result.history.find((entry) => entry.proposalId !== undefined)?.proposalId).toBe(filed.id);
+      expect(proposals.listInOrg('org-1')).toHaveLength(1);
     });
 
     it('saves the finished iterations and their spend before the run ends, so a crash mid-run keeps them', async () => {

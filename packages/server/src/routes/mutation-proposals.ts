@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parseBody, parseParams, parseQuery } from './validate.js';
-import type { MutationProposalRepo } from '../repos/mutation-proposal.js';
+import { MutationProposalExistsError, type MutationProposalRepo } from '../repos/mutation-proposal.js';
 import { MutationPromotionError, type MutationPromotionService } from '../application/mutation-promotion-service.js';
 import type { MutationEvaluationService } from '../application/mutation-evaluation-service.js';
 import { registerFallbackRouteDoc } from '../openapi.js';
@@ -80,14 +80,19 @@ export function registerMutationProposalRoutes(app: FastifyInstance, deps: Mutat
     if (!context) return reply;
     const parsed = parseBody(reply, CreateSchema, request.body);
     if (!parsed.ok) return;
-    // A proposal filed here is a person's; only the platform's own evolver files system proposals.
-    const proposal = deps.mutationProposalRepo.create({
-      ...parsed.data,
-      authorType: 'human',
-      organizationId: context.orgId,
-      authorId: context.userId,
-    });
-    return reply.code(201).send(proposal);
+    try {
+      // A proposal filed here is a person's; only the platform's own evolver files system proposals.
+      const proposal = deps.mutationProposalRepo.create({
+        ...parsed.data,
+        authorType: 'human',
+        organizationId: context.orgId,
+        authorId: context.userId,
+      });
+      return reply.code(201).send(proposal);
+    } catch (error) {
+      if (!(error instanceof MutationProposalExistsError)) throw error;
+      return reply.code(409).send({ error: { code: 'PROPOSAL_EXISTS', message: error.message, proposalId: error.existing.id } });
+    }
   });
 
   app.get('/api/mutation-proposals/:id', async (request, reply) => {

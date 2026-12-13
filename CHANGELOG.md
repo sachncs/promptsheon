@@ -279,6 +279,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Filing the same mutation proposal twice made `POST /api/mutation-proposals`
+  answer 500. It now answers 409 `PROPOSAL_EXISTS`, with `proposalId` naming
+  the proposal already filed, and files nothing.
 - The preconditions page never showed or created a precondition: it sent a
   capability version id where the API takes the capability id. It also claimed
   a failing precondition blocks a call; nothing runs preconditions yet, and the

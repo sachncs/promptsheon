@@ -2,12 +2,13 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MutationProposal } from '@promptsheon/shared';
 import { registerMutationProposalRoutes } from '../src/routes/mutation-proposals.js';
-import type { MutationProposalRepo } from '../src/repos/mutation-proposal.js';
+import { MutationProposalRepo } from '../src/repos/mutation-proposal.js';
 import { MutationPromotionError, type MutationPromotionService } from '../src/application/mutation-promotion-service.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import type { MutationEvaluationService } from '../src/application/mutation-evaluation-service.js';
 import type { OrgRole } from '@promptsheon/shared';
 import { testOrgContext } from './helpers/org-context.js';
+import { buildTestDb } from './helpers/db.js';
 
 const proposal = {
   id: 'proposal-1',
@@ -251,5 +252,41 @@ describe('mutation proposal routes', () => {
         action: 'mutation.approved', subjectKind: 'mutation-proposal', subjectId: 'proposal-1', reason: 'held-out cases improved',
       }));
     });
+  });
+});
+
+describe('filing a mutation proposal twice', () => {
+  it('answers 409 PROPOSAL_EXISTS naming the proposal already filed, not a 500, and files nothing new', async () => {
+    const db = buildTestDb();
+    const repo = new MutationProposalRepo(db);
+    const app = Fastify();
+    registerErrorHandler(app);
+    app.addHook('onRequest', async (request) => {
+      request.orgContext = testOrgContext('org-1', 'editor', 'u-editor');
+    });
+    registerMutationProposalRoutes(app, {
+      mutationProposalRepo: repo,
+      promotionService: {} as MutationPromotionService,
+      evaluationService: {} as MutationEvaluationService,
+      decisions: { recordPerson: vi.fn() },
+    });
+    try {
+      const body = { sourceHash: 'source-hash', mutationKind: 'prompt', changes: { path: 'prompt.systemPrompt', value: 'Be brief.' }, rationale: 'r', expectedOutcome: 'e', risk: 'low', confidence: 0.5 };
+      const first = await app.inject({ method: 'POST', url: '/api/mutation-proposals', payload: body });
+      expect(first.statusCode).toBe(201);
+      const filed = first.json<MutationProposal>();
+
+      const again = await app.inject({ method: 'POST', url: '/api/mutation-proposals', payload: { ...body, rationale: 'filed again' } });
+      expect(again.statusCode).toBe(409);
+      expect(again.json()).toEqual({ error: { code: 'PROPOSAL_EXISTS', message: expect.stringContaining(filed.id), proposalId: filed.id } });
+      expect(repo.listInOrg('org-1')).toHaveLength(1);
+
+      // Other changes to the same source are a proposal of their own.
+      const other = await app.inject({ method: 'POST', url: '/api/mutation-proposals', payload: { ...body, changes: { path: 'prompt.systemPrompt', value: 'Be thorough.' } } });
+      expect(other.statusCode).toBe(201);
+    } finally {
+      await app.close();
+      db.close();
+    }
   });
 });
