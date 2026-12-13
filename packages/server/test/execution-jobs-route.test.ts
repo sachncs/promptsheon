@@ -43,7 +43,7 @@ describe('execution job routes', () => {
       request.orgContext = { userId: 'user1', orgId: 'org1', role: 'admin' };
     });
     registerErrorHandler(app);
-    registerExecutionJobRoutes(app, { service, workspaceRepo: new WorkspaceRepo(db) });
+    registerExecutionJobRoutes(app, { service, workspaceRepo: new WorkspaceRepo(db), auditChain: new AuditChain(db) });
     await app.ready();
   });
 
@@ -72,7 +72,7 @@ describe('execution job routes', () => {
   it('rejects missing organization context', async () => {
     const unauthenticated = Fastify();
     const service = new DurableExecutionService(new ExecutionJobRepo(db), { get: async () => { throw new Error('should not get'); } }, { execute: async () => ({}) }, new ExecutionCheckpointRepo(db));
-    registerExecutionJobRoutes(unauthenticated, { service, workspaceRepo: new WorkspaceRepo(db) });
+    registerExecutionJobRoutes(unauthenticated, { service, workspaceRepo: new WorkspaceRepo(db), auditChain: new AuditChain(db) });
     const response = await unauthenticated.inject({ method: 'GET', url: `/api/workspaces/11111111-1111-4111-8111-111111111111/execution-jobs/${crypto.randomUUID()}` });
     expect(response.statusCode).toBe(401);
     await unauthenticated.close();

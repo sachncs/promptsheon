@@ -1,10 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { isTerminalExecutionState } from '@promptsheon/shared';
+import type { AuditChain } from '../audit/chain.js';
 import { DurableExecutionService, ExecutionWorkspaceScopeError, UserQuotaExceededError } from '../application/durable-execution-service.js';
 import type { WorkspaceRepo } from '../repos/workspace.js';
 import { ExecutionQueueCapacityError, IdempotencyConflictError } from '../repos/execution-job.js';
 import { parseBody, parseParams } from './validate.js';
-import { organizationIdOf, requireOrganizationId } from '../middleware/org-context.js';
+import { actingMemberId, requireOrganizationId } from '../middleware/org-context.js';
 
 const CreateJobSchema = z.strictObject({
   agentHash: z.string().regex(/^[0-9a-f]{64}$/),
@@ -16,8 +18,14 @@ const JobParamsSchema = z.strictObject({ id: z.string().uuid() });
 const WorkspaceParamsSchema = z.strictObject({ workspaceId: z.string().uuid() });
 const WorkspaceJobParamsSchema = WorkspaceParamsSchema.extend(JobParamsSchema.shape);
 
-/** HTTP adapter for durable, asynchronous execution jobs. */
-export function registerExecutionJobRoutes(app: FastifyInstance, deps: { service: DurableExecutionService; workspaceRepo: WorkspaceRepo }): void {
+/**
+ * HTTP adapter for durable, asynchronous execution jobs. A cancel records who
+ * cancelled the job on it and in the audit chain.
+ */
+export function registerExecutionJobRoutes(
+  app: FastifyInstance,
+  deps: { service: DurableExecutionService; workspaceRepo: WorkspaceRepo; auditChain: Pick<AuditChain, 'recordChange'> },
+): void {
   app.post('/api/workspaces/:workspaceId/execution-jobs', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
@@ -87,8 +95,27 @@ export function registerExecutionJobRoutes(app: FastifyInstance, deps: { service
     if (!organizationId) return;
     const parsed = parseParams(reply, WorkspaceJobParamsSchema, request.params);
     if (!parsed.ok) return;
+    const { workspaceId, id } = parsed.data;
+    const actorId = actingMemberId(request);
     try {
-      return reply.send(deps.service.cancel(organizationId, parsed.data.workspaceId, parsed.data.id));
+      // The cancel and its audit entry commit together. A job that had already
+      // ended is answered as it is, and nothing is audited for it.
+      const { job } = deps.auditChain.recordChange(
+        () => {
+          const before = deps.service.get(organizationId, workspaceId, id);
+          return { before, job: deps.service.cancel(organizationId, workspaceId, id, actorId) };
+        },
+        ({ before, job }) => isTerminalExecutionState(before.state) ? null : {
+          userId: actorId,
+          action: 'execution.cancelled',
+          resource: 'execution job',
+          details: JSON.stringify({ organizationId, workspaceId, from: before.state, state: job.state }),
+          resourceKind: 'execution-job',
+          resourceId: id,
+          organizationId,
+        },
+      );
+      return reply.send(job);
     } catch (error) {
       if (error instanceof ExecutionWorkspaceScopeError) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'execution job not found' } });
       throw error;

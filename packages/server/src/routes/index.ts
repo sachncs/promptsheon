@@ -511,7 +511,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     promptScanRepo: deps.promptScanRepo,
     allowUnpricedModels: deps.allowUnpricedModels,
   });
-  registerExecutionJobRoutes(app, { service: deps.durableExecutionService, workspaceRepo: deps.workspaceRepo });
+  registerExecutionJobRoutes(app, { service: deps.durableExecutionService, workspaceRepo: deps.workspaceRepo, auditChain: deps.auditChain });
   registerInboxRoutes(app, new InboxService(deps.durableExecutionService, deps.auditChain, deps.redTeamDeps.store));
   registerPermissionRoutes(app, deps.permissionSimulator);
 }

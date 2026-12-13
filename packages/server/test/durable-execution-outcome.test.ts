@@ -142,7 +142,7 @@ describe('DurableExecutionService with the real executor', () => {
     worker.start();
     await waitFor(() => replay.requests.length === 1);
 
-    service.cancel('org1', 'ws1', job.id);
+    service.cancel('org1', 'ws1', job.id, 'user-1');
     await waitFor(() => traceStatuses().length === 1 && traceStatuses()[0] !== 'running');
     await worker.stop();
 

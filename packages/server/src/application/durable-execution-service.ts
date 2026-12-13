@@ -499,10 +499,16 @@ export class DurableExecutionService {
     return this.cancelJob(organizationId, id);
   }
 
-  cancel(organizationId: string, workspaceId: string, id: string): ExecutionJob {
+  /**
+   * Cancel the organization's job in `workspaceId`, keeping `cancelledBy` as
+   * who cancelled it; see {@link cancelJob}.
+   *
+   * @throws ExecutionWorkspaceScopeError when the job belongs to another workspace.
+   */
+  cancel(organizationId: string, workspaceId: string, id: string, cancelledBy: string): ExecutionJob {
     const job = this.jobs.get(organizationId, id);
     if (job.workspaceId !== workspaceId) throw new ExecutionWorkspaceScopeError(id, workspaceId);
-    return this.cancelJob(organizationId, id);
+    return this.cancelJob(organizationId, id, cancelledBy);
   }
 
   /**

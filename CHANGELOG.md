@@ -279,6 +279,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Cancelling an execution job did not record who cancelled it. The job now
+  keeps the cancelling member, and `execution.cancelled` is audited in the same
+  transaction; cancelling a job that already ended changes nothing.
 - Creating and deleting a repository tag were not audited. Each now appends
   `repo.tag_create` or `repo.tag_delete`, naming the tag and the commit it
   pointed to, in the same transaction as the change.
