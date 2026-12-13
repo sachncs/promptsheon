@@ -1203,6 +1203,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spend; they are now scoped to the requesting organization.
 
 ### Removed
+- `packages/shared/db/migrations/000_down.sql`, which nothing read and which
+  dropped only part of the schema, and the stale hand-kept migration list
+  `packages/shared/db/schema.ts`. Migrations only go forward; roll back by
+  restoring the pre-upgrade database copy.
 - The in-memory webhook receiver with its built-in example endpoint, the
   unused `webhook_endpoints` table, and `PROMPTSHEON_WEBHOOK_SECRET`. The
   receiver ran nothing (its route named no organization), lost its replay

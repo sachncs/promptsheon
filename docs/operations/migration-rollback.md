@@ -1,9 +1,8 @@
 # Migration rollback
 
-Promptsheon's schema migrations only go forward. There are no down
-migrations: `packages/shared/db/migrations/000_down.sql` drops every table and
-exists for tests, never for production. To undo an upgrade you roll back the
-release and restore the database copy taken before the upgrade migrated it.
+Promptsheon's schema migrations only go forward; there are no down
+migrations. To undo an upgrade you roll back the release and restore the
+database copy taken before the upgrade migrated it.
 
 This page is the procedure for a single-node deployment, on systemd (see
 [air-gapped RHEL](./air-gap-rhel.md)) or the container image (`Dockerfile`,

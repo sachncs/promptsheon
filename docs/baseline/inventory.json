@@ -1956,7 +1956,6 @@
     "packages/server/src/repos/workspace.ts"
   ],
   "migrations": [
-    "packages/shared/db/migrations/000_down.sql",
     "packages/shared/db/migrations/001_core_schema.up.sql",
     "packages/shared/db/migrations/002_audit_chain.up.sql",
     "packages/shared/db/migrations/003_indexes.up.sql",

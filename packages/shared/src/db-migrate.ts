@@ -115,8 +115,8 @@ interface MigrationPlan {
 }
 
 /**
- * Reads every `NNN_description.up.sql` file in a directory, oldest first. Other files (such as
- * `000_down.sql`) are ignored. Version numbers need not be contiguous: a number that was never
+ * Reads every `NNN_description.up.sql` file in a directory, oldest first. Other files are
+ * ignored. Version numbers need not be contiguous: a number that was never
  * used is not a gap.
  *
  * @throws MigrationError when an `.up.sql` file is misnamed, numbered 0, or shares its version

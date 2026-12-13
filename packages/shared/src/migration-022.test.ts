@@ -1,28 +1,14 @@
-import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
-import { applyMigrations, type MigrationSql } from './db-migrate.js';
-import { MIGRATIONS } from '../db/schema.js';
+import { applyMigrations, loadMigrationsFromDirectory } from './db-migrate.js';
 
 const MIGRATIONS_DIR = join(process.cwd(), 'db', 'migrations');
 
-function loadMigration(version: number): MigrationSql | null {
-  const meta = MIGRATIONS.find((m) => m.version === version);
-  if (!meta) return null;
-  const fileName = `${meta.name}.up.sql`;
-  try {
-    const up = readFileSync(join(MIGRATIONS_DIR, fileName), 'utf-8');
-    return { version, name: meta.name, up };
-  } catch {
-    return null;
-  }
-}
+/** The last migration this test's fixtures were written against; later ones reshape the tables it seeds. */
+const SCHEMA_VERSION_UNDER_TEST = 25;
 
-const ALL_MIGRATIONS = MIGRATIONS
-  .filter((m) => m.version !== 0)
-  .map((m) => loadMigration(m.version))
-  .filter((m): m is MigrationSql => m !== null);
+const ALL_MIGRATIONS = loadMigrationsFromDirectory(MIGRATIONS_DIR).filter((m) => m.version <= SCHEMA_VERSION_UNDER_TEST);
 
 describe('Migration 022 (manifest_dag)', () => {
   let db: ReturnType<typeof Database>;

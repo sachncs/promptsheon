@@ -140,7 +140,7 @@ describe('loadMigrationsFromDirectory', () => {
   it('loads up migrations in version order and ignores other files', () => {
     const directory = directoryWith({
       '002_second.up.sql': 'SELECT 2;',
-      '000_down.sql': '',
+      'notes.sql': '',
       '001_first.up.sql': 'SELECT 1;',
       'README.md': '',
     });
