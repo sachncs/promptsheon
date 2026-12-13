@@ -17,9 +17,7 @@
         "api:auth-session"
       ],
       "evals": [],
-      "unevidenced": [
-        "DELETE /api/auth/logout"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-USERS",
@@ -29,10 +27,7 @@
         "page:/app/users"
       ],
       "evals": [],
-      "unevidenced": [
-        "GET /api/users/me",
-        "GET /api/users/:id"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-TEAMS-AND-SSO",
@@ -54,9 +49,7 @@
         "api:org-settings"
       ],
       "evals": [],
-      "unevidenced": [
-        "GET /api/orgs/:id/settings"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-WORKSPACES",
@@ -156,10 +149,7 @@
         "page:/app/search"
       ],
       "evals": [],
-      "unevidenced": [
-        "POST /api/analytics/rollups",
-        "GET /api/analytics/cost"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-RETENTION",
@@ -517,9 +507,7 @@
         "module:server/scheduler/auto-release-monitor"
       ],
       "evals": [],
-      "unevidenced": [
-        "POST /api/autonomy/resume"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-GOAL-EVOLUTION",

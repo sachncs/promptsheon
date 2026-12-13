@@ -11,19 +11,19 @@ journey sends a request with its method to a URL matching its path; a page when 
 to its URL or waits for it; a module when a test imports it. Eval reports are cited per requirement
 and must exist.
 
-- Requirements: 66 (45 fully evidenced, 21 with known gaps)
-- Endpoints exercised: 322 of 360
+- Requirements: 66 (50 fully evidenced, 16 with known gaps)
+- Endpoints exercised: 329 of 360
 - Pages with a journey: 66 of 83
-- Known gaps: 55
-- Test files: 360; journey files: 32; eval reports cited: 8
+- Known gaps: 48
+- Test files: 365; journey files: 32; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
 | [REQ-BOOTSTRAP](#req-bootstrap) | evidenced | 5/5 | 4 | 32 | 0 | 0 |
-| [REQ-AUTH-SESSION](#req-auth-session) | partial | 1/2 | 0 | 30 | 0 | 1 |
-| [REQ-USERS](#req-users) | partial | 3/5 | 3 | 4 | 0 | 2 |
+| [REQ-AUTH-SESSION](#req-auth-session) | evidenced | 2/2 | 1 | 30 | 0 | 0 |
+| [REQ-USERS](#req-users) | evidenced | 5/5 | 5 | 4 | 0 | 0 |
 | [REQ-TEAMS-AND-SSO](#req-teams-and-sso) | partial | 10/10 | 3 | 0 | 0 | 1 |
-| [REQ-ORGANIZATIONS](#req-organizations) | partial | 10/11 | 7 | 1 | 0 | 1 |
+| [REQ-ORGANIZATIONS](#req-organizations) | evidenced | 11/11 | 8 | 1 | 0 | 0 |
 | [REQ-WORKSPACES](#req-workspaces) | evidenced | 5/5 | 3 | 17 | 0 | 0 |
 | [REQ-PROJECTS](#req-projects) | evidenced | 5/5 | 1 | 13 | 0 | 0 |
 | [REQ-API-KEYS](#req-api-keys) | evidenced | 3/3 | 2 | 4 | 0 | 0 |
@@ -33,7 +33,7 @@ and must exist.
 | [REQ-USER-QUOTAS](#req-user-quotas) | evidenced | 4/4 | 1 | 1 | 0 | 0 |
 | [REQ-BUDGETS-AND-COST](#req-budgets-and-cost) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-ANALYTICS](#req-analytics) | partial | 4/4 | 2 | 0 | 0 | 1 |
-| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 7/9 | 4 | 5 | 0 | 2 |
+| [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | evidenced | 9/9 | 5 | 5 | 0 | 0 |
 | [REQ-RETENTION](#req-retention) | partial | 2/3 | 4 | 2 | 0 | 1 |
 | [REQ-SIGNING](#req-signing) | evidenced | 5/5 | 3 | 2 | 0 | 0 |
 | [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 7 | 7 | 0 | 0 |
@@ -63,7 +63,7 @@ and must exist.
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 4 | 0 | 6 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
 | [REQ-RELEASES](#req-releases) | partial | 9/13 | 10 | 5 | 0 | 5 |
-| [REQ-AUTONOMY](#req-autonomy) | partial | 4/5 | 2 | 4 | 0 | 1 |
+| [REQ-AUTONOMY](#req-autonomy) | evidenced | 5/5 | 3 | 4 | 0 | 0 |
 | [REQ-GOAL-EVOLUTION](#req-goal-evolution) | evidenced | 6/6 | 13 | 4 | 0 | 0 |
 | [REQ-SELF-EVOLVE](#req-self-evolve) | evidenced | 6/6 | 2 | 3 | 0 | 0 |
 | [REQ-MUTATION-PROPOSALS](#req-mutation-proposals) | partial | 5/7 | 1 | 0 | 0 | 3 |
@@ -103,10 +103,11 @@ Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.
 
 A user signs in to an HTTP-only session and signs out, and the session is the only way the console authenticates.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:auth-session` in `packages/server/src/routes/auth-session.ts`: 0 tests, 30 journeys
-  - no evidence: `DELETE /api/auth/logout`
+- `api:auth-session` in `packages/server/src/routes/auth-session.ts`: 1 tests, 30 journeys
+
+Tests: `packages/server/test/auth-logout-route.test.ts`
 
 Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-22-openai-gateway.spec.ts`, `frontend/tests/e2e/tier-23-cancel-cycles.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
@@ -114,14 +115,12 @@ Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.
 
 Administrators list, create and change the role of users, and a signed-in user can read their own profile.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:users` in `packages/server/src/routes/users.ts`: 3 tests, 1 journeys
-  - no evidence: `GET /api/users/me`
-  - no evidence: `GET /api/users/:id`
+- `api:users` in `packages/server/src/routes/users.ts`: 5 tests, 1 journeys
 - `page:/app/users` in `frontend/src/app/app/users/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/busy-atomic-writes.test.ts`, `packages/server/test/users-routes.test.ts`
+Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/auth-logout-route.test.ts`, `packages/server/test/busy-atomic-writes.test.ts`, `packages/server/test/users-lookup-routes.test.ts`, `packages/server/test/users-routes.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
@@ -141,13 +140,12 @@ Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/a
 
 Organizations, their members, teams and settings are managed, and every request is scoped to the caller's organization.
 
-Status: **partial**
+Status: **evidenced**
 
 - `api:org-team` in `packages/server/src/routes/org-team.ts`: 6 tests, 1 journeys
-- `api:org-settings` in `packages/server/src/routes/org-settings.ts`: 1 tests, 0 journeys
-  - no evidence: `GET /api/orgs/:id/settings`
+- `api:org-settings` in `packages/server/src/routes/org-settings.ts`: 2 tests, 0 journeys
 
-Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/effective-role.test.ts`, `packages/server/test/org-settings-routes.test.ts`, `packages/server/test/org-team-route.test.ts`, `packages/server/test/policy/gate.test.ts`, `packages/server/test/team-routes.test.ts`, `packages/server/test/tenancy-identity.test.ts`
+Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/effective-role.test.ts`, `packages/server/test/org-settings-read-route.test.ts`, `packages/server/test/org-settings-routes.test.ts`, `packages/server/test/org-team-route.test.ts`, `packages/server/test/policy/gate.test.ts`, `packages/server/test/team-routes.test.ts`, `packages/server/test/tenancy-identity.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`
 
@@ -272,15 +270,13 @@ Tests: `packages/server/test/analytics-route.test.ts`, `packages/server/test/pro
 
 Secrets are stored in the vault with key rotation, organization data is exported or purged, cost rollups are computed, and global search spans the organization's data.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:vault` in `packages/server/src/routes/vault.ts`: 4 tests, 2 journeys
-  - no evidence: `POST /api/analytics/rollups`
-  - no evidence: `GET /api/analytics/cost`
+- `api:vault` in `packages/server/src/routes/vault.ts`: 5 tests, 2 journeys
 - `page:/app/vault` in `frontend/src/app/app/vault/page.tsx`: 0 tests, 5 journeys
 - `page:/app/search` in `frontend/src/app/app/search/page.tsx`: 0 tests, 2 journeys
 
-Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/org-export.test.ts`, `packages/server/test/vault-route.test.ts`
+Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/analytics-cost-routes.test.ts`, `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/org-export.test.ts`, `packages/server/test/vault-route.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
@@ -713,14 +709,13 @@ Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-1
 
 Autonomy levels are set, halted and resumed, auto-canary and auto-promote act within them, and every autonomous decision is recorded.
 
-Status: **partial**
+Status: **evidenced**
 
-- `api:autonomy` in `packages/server/src/routes/autonomy.ts`: 1 tests, 0 journeys
-  - no evidence: `POST /api/autonomy/resume`
+- `api:autonomy` in `packages/server/src/routes/autonomy.ts`: 2 tests, 0 journeys
 - `page:/app/autonomy` in `frontend/src/app/app/autonomy/page.tsx`: 0 tests, 4 journeys
 - `module:server/scheduler/auto-release-monitor` in `packages/server/src/scheduler/auto-release-monitor.ts`: 1 tests, 0 journeys
 
-Tests: `packages/server/test/auto-release.test.ts`, `packages/server/test/autonomy.test.ts`
+Tests: `packages/server/test/auto-release.test.ts`, `packages/server/test/autonomy-resume-route.test.ts`, `packages/server/test/autonomy.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
