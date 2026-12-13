@@ -4,13 +4,13 @@
     "requirements": 66,
     "evidenced": 41,
     "partial": 25,
-    "surfaces": 178,
-    "endpoints": 360,
-    "endpointsEvidenced": 304,
+    "surfaces": 179,
+    "endpoints": 362,
+    "endpointsEvidenced": 308,
     "pages": 83,
     "pagesEvidenced": 65,
-    "gaps": 74,
-    "testFiles": 342,
+    "gaps": 72,
+    "testFiles": 346,
     "journeyFiles": 31,
     "evalReports": 8
   },
@@ -1420,15 +1420,13 @@
       "counts": {
         "surfaces": 2,
         "endpoints": 6,
-        "endpointsEvidenced": 3,
-        "tests": 1,
+        "endpointsEvidenced": 5,
+        "tests": 2,
         "journeys": 2,
         "evals": 0,
-        "gaps": 3
+        "gaps": 1
       },
       "gaps": [
-        "POST /api/commits/:oid/sign",
-        "GET /api/commits/:oid/verify",
         "POST /api/commits/_sign-helper"
       ],
       "surfaces": [
@@ -1451,11 +1449,11 @@
             },
             {
               "endpoint": "POST /api/commits/:oid/sign",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "GET /api/commits/:oid/verify",
-              "evidenced": false
+              "evidenced": true
             },
             {
               "endpoint": "POST /api/commits/_sign-helper",
@@ -1463,11 +1461,10 @@
             }
           ],
           "gaps": [
-            "POST /api/commits/:oid/sign",
-            "GET /api/commits/:oid/verify",
             "POST /api/commits/_sign-helper"
           ],
           "tests": [
+            "packages/server/test/commit-signing-scope.test.ts",
             "packages/server/test/signing-key-routes.test.ts"
           ],
           "journeys": []
@@ -1485,6 +1482,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/commit-signing-scope.test.ts",
         "packages/server/test/signing-key-routes.test.ts"
       ],
       "journeys": [
@@ -1501,7 +1499,7 @@
         "surfaces": 4,
         "endpoints": 6,
         "endpointsEvidenced": 6,
-        "tests": 6,
+        "tests": 7,
         "journeys": 7,
         "evals": 0,
         "gaps": 0
@@ -1539,6 +1537,7 @@
             "packages/server/test/audit-ingest-routes.test.ts",
             "packages/server/test/audit-routes.test.ts",
             "packages/server/test/audit-verify-public.test.ts",
+            "packages/server/test/audit-verify-scope.test.ts",
             "packages/server/test/auth-middleware.test.ts"
           ],
           "journeys": [
@@ -1558,6 +1557,7 @@
           "gaps": [],
           "tests": [
             "packages/server/test/audit-report.test.ts",
+            "packages/server/test/audit-verify-scope.test.ts",
             "packages/server/test/export-signing.test.ts"
           ],
           "journeys": []
@@ -1595,6 +1595,7 @@
         "packages/server/test/audit-report.test.ts",
         "packages/server/test/audit-routes.test.ts",
         "packages/server/test/audit-verify-public.test.ts",
+        "packages/server/test/audit-verify-scope.test.ts",
         "packages/server/test/auth-middleware.test.ts",
         "packages/server/test/export-signing.test.ts"
       ],
@@ -1960,7 +1961,7 @@
           ],
           "tests": [
             "packages/server/test/agent-specification-route.test.ts",
-            "packages/server/test/viewer-read-only.test.ts"
+            "packages/server/test/security/access-matrix.test.ts"
           ],
           "journeys": []
         },
@@ -2020,7 +2021,7 @@
       "tests": [
         "packages/server/test/agent-specification-route.test.ts",
         "packages/server/test/inspectors.test.ts",
-        "packages/server/test/viewer-read-only.test.ts"
+        "packages/server/test/security/access-matrix.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts",
@@ -3708,7 +3709,7 @@
         "surfaces": 3,
         "endpoints": 9,
         "endpointsEvidenced": 9,
-        "tests": 5,
+        "tests": 4,
         "journeys": 4,
         "evals": 0,
         "gaps": 0
@@ -3753,7 +3754,6 @@
           "tests": [
             "packages/server/test/dataset-pagination.test.ts",
             "packages/server/test/dataset-sealed-route.test.ts",
-            "packages/server/test/viewer-read-only.test.ts",
             "packages/server/test/wiring-error-handler.test.ts"
           ],
           "journeys": [
@@ -3798,7 +3798,6 @@
         "packages/server/test/case-proposals.test.ts",
         "packages/server/test/dataset-pagination.test.ts",
         "packages/server/test/dataset-sealed-route.test.ts",
-        "packages/server/test/viewer-read-only.test.ts",
         "packages/server/test/wiring-error-handler.test.ts"
       ],
       "journeys": [
@@ -3906,8 +3905,8 @@
             "packages/server/test/eval-run-resume.test.ts",
             "packages/server/test/eval-suite-routes.test.ts",
             "packages/server/test/judge-calibration-routes.test.ts",
-            "packages/server/test/suite-subject-runner.test.ts",
-            "packages/server/test/viewer-read-only.test.ts"
+            "packages/server/test/security/access-matrix.test.ts",
+            "packages/server/test/suite-subject-runner.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts"
@@ -3984,9 +3983,9 @@
         "packages/server/test/judge-calibration-routes.test.ts",
         "packages/server/test/release-schedules.test.ts",
         "packages/server/test/rubric-judge.test.ts",
+        "packages/server/test/security/access-matrix.test.ts",
         "packages/server/test/suite-runner.test.ts",
-        "packages/server/test/suite-subject-runner.test.ts",
-        "packages/server/test/viewer-read-only.test.ts"
+        "packages/server/test/suite-subject-runner.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
@@ -5966,8 +5965,8 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 1,
-        "endpoints": 6,
-        "endpointsEvidenced": 6,
+        "endpoints": 7,
+        "endpointsEvidenced": 7,
         "tests": 2,
         "journeys": 0,
         "evals": 0,
@@ -6002,6 +6001,10 @@
             },
             {
               "endpoint": "GET /api/incoming-webhooks/:id/deliveries",
+              "evidenced": true
+            },
+            {
+              "endpoint": "POST /api/webhooks/incoming/:id",
               "evidenced": true
             }
           ],
@@ -6077,10 +6080,10 @@
       "statement": "The public landing page and the in-product documentation explain agents, the API, CLI, SDK, evals, releases, repositories, retention, signing and the vault.",
       "status": "partial",
       "counts": {
-        "surfaces": 13,
-        "endpoints": 0,
-        "endpointsEvidenced": 0,
-        "tests": 0,
+        "surfaces": 14,
+        "endpoints": 1,
+        "endpointsEvidenced": 1,
+        "tests": 2,
         "journeys": 26,
         "evals": 0,
         "gaps": 10
@@ -6098,6 +6101,23 @@
         "page:/docs/vault"
       ],
       "surfaces": [
+        {
+          "id": "api:openapi",
+          "kind": "api",
+          "location": "packages/server/src/openapi.ts",
+          "endpoints": [
+            {
+              "endpoint": "GET /api/openapi.json",
+              "evidenced": true
+            }
+          ],
+          "gaps": [],
+          "tests": [
+            "packages/server/test/auth-middleware.test.ts",
+            "packages/server/test/openapi.test.ts"
+          ],
+          "journeys": []
+        },
         {
           "id": "page:/",
           "kind": "page",
@@ -6257,7 +6277,10 @@
           "journeys": []
         }
       ],
-      "tests": [],
+      "tests": [
+        "packages/server/test/auth-middleware.test.ts",
+        "packages/server/test/openapi.test.ts"
+      ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-10-claude-execution.spec.ts",

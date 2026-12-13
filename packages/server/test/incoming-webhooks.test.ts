@@ -287,7 +287,13 @@ describe('incoming webhooks', () => {
       const { id, secret, url } = await createWebhook(app);
       const body = JSON.stringify({ ref: 'main' });
       expect((await deliver(app, `/api/webhooks/incoming/${randomUUID()}`, { body, signature: sign(secret, body) })).statusCode).toBe(404);
-      expect((await deliver(app, '/api/webhooks/incoming/not-a-uuid', { body, signature: sign(secret, body) })).statusCode).toBe(404);
+      const malformedId = await app.inject({
+        method: 'POST',
+        url: '/api/webhooks/incoming/not-a-uuid',
+        headers: { 'content-type': 'application/json', 'x-webhook-signature': sign(secret, body), 'x-webhook-event': 'push' },
+        payload: body,
+      });
+      expect(malformedId.statusCode).toBe(404);
       await app.inject({ method: 'PUT', url: `/api/incoming-webhooks/${id}`, headers: ADMIN, payload: { active: false } });
       expect((await deliver(app, url, { body, signature: sign(secret, body) })).statusCode).toBe(404);
       expect(jobs(db)).toHaveLength(0);

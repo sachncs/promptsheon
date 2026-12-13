@@ -69,7 +69,7 @@ const read = (file) => readFileSync(join(repositoryRoot, file), 'utf8');
 function apiSurfaces() {
   const byFile = new Map();
   for (const route of routeInventory()) {
-    const id = `api:${route.file.replace(/^packages\/server\/src\/routes\//, '').replace(/\.ts$/, '')}`;
+    const id = `api:${route.file.replace(/^packages\/server\/src\/(routes\/)?/, '').replace(/\.ts$/, '')}`;
     if (!byFile.has(id)) byFile.set(id, { id, kind: 'api', location: route.file, endpoints: [] });
     byFile.get(id).endpoints.push({ method: route.method, path: route.path });
   }

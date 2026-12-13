@@ -12,10 +12,10 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (41 fully evidenced, 25 with known gaps)
-- Endpoints exercised: 304 of 360
+- Endpoints exercised: 308 of 362
 - Pages with a journey: 65 of 83
-- Known gaps: 74
-- Test files: 342; journey files: 31; eval reports cited: 8
+- Known gaps: 72
+- Test files: 346; journey files: 31; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -35,8 +35,8 @@ and must exist.
 | [REQ-ANALYTICS](#req-analytics) | partial | 4/4 | 2 | 0 | 0 | 1 |
 | [REQ-VAULT-AND-DATA-CONTROL](#req-vault-and-data-control) | partial | 6/9 | 2 | 5 | 0 | 3 |
 | [REQ-RETENTION](#req-retention) | partial | 1/3 | 3 | 2 | 0 | 2 |
-| [REQ-SIGNING](#req-signing) | partial | 3/6 | 1 | 2 | 0 | 3 |
-| [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 6 | 7 | 0 | 0 |
+| [REQ-SIGNING](#req-signing) | partial | 5/6 | 2 | 2 | 0 | 1 |
+| [REQ-AUDIT](#req-audit) | evidenced | 6/6 | 7 | 7 | 0 | 0 |
 | [REQ-EVIDENCE](#req-evidence) | evidenced | 5/5 | 2 | 4 | 0 | 0 |
 | [REQ-SECURITY-SCANS](#req-security-scans) | evidenced | 4/4 | 1 | 3 | 0 | 0 |
 | [REQ-CHAOS](#req-chaos) | evidenced | 3/3 | 1 | 0 | 0 | 0 |
@@ -57,7 +57,7 @@ and must exist.
 | [REQ-PLAYGROUND](#req-playground) | evidenced | 2/2 | 2 | 2 | 0 | 0 |
 | [REQ-OPENAI-GATEWAY](#req-openai-gateway) | evidenced | 2/2 | 102 | 1 | 0 | 0 |
 | [REQ-MODEL-RUNTIME](#req-model-runtime) | evidenced | - | 75 | 0 | 0 | 0 |
-| [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 5 | 4 | 0 | 0 |
+| [REQ-DATASETS](#req-datasets) | evidenced | 9/9 | 4 | 4 | 0 | 0 |
 | [REQ-EVAL-SUITES](#req-eval-suites) | partial | 11/15 | 22 | 3 | 1 | 4 |
 | [REQ-EVAL-RUNS](#req-eval-runs) | partial | 8/9 | 4 | 5 | 1 | 1 |
 | [REQ-TRACES](#req-traces) | partial | 3/8 | 1 | 4 | 0 | 6 |
@@ -80,9 +80,9 @@ and must exist.
 | [REQ-INBOX](#req-inbox) | evidenced | 3/3 | 2 | 2 | 0 | 0 |
 | [REQ-FEATURE-FLAGS](#req-feature-flags) | evidenced | 3/3 | 2 | 4 | 0 | 0 |
 | [REQ-WEBHOOKS](#req-webhooks) | evidenced | 4/4 | 3 | 5 | 0 | 0 |
-| [REQ-INCOMING-WEBHOOKS](#req-incoming-webhooks) | evidenced | 6/6 | 2 | 0 | 0 | 0 |
+| [REQ-INCOMING-WEBHOOKS](#req-incoming-webhooks) | evidenced | 7/7 | 2 | 0 | 0 | 0 |
 | [REQ-CONSOLE-HOME](#req-console-home) | evidenced | - | 0 | 11 | 0 | 0 |
-| [REQ-PUBLIC-SITE-AND-DOCS](#req-public-site-and-docs) | partial | - | 0 | 26 | 0 | 10 |
+| [REQ-PUBLIC-SITE-AND-DOCS](#req-public-site-and-docs) | partial | 1/1 | 2 | 26 | 0 | 10 |
 | [REQ-CLI](#req-cli) | evidenced | - | 3 | 0 | 0 | 0 |
 | [REQ-SDK](#req-sdk) | evidenced | - | 3 | 0 | 0 | 0 |
 
@@ -309,13 +309,11 @@ Organizations manage signing keys, and commits are signed and verified against t
 
 Status: **partial**
 
-- `api:signing` in `packages/server/src/routes/signing.ts`: 1 tests, 0 journeys
-  - no evidence: `POST /api/commits/:oid/sign`
-  - no evidence: `GET /api/commits/:oid/verify`
+- `api:signing` in `packages/server/src/routes/signing.ts`: 2 tests, 0 journeys
   - no evidence: `POST /api/commits/_sign-helper`
 - `page:/app/settings/signing-keys` in `frontend/src/app/app/settings/signing-keys/page.tsx`: 0 tests, 2 journeys
 
-Tests: `packages/server/test/signing-key-routes.test.ts`
+Tests: `packages/server/test/commit-signing-scope.test.ts`, `packages/server/test/signing-key-routes.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`
 
@@ -325,12 +323,12 @@ Every state change is written to a tamper-evident audit chain that can be listed
 
 Status: **evidenced**
 
-- `api:audit` in `packages/server/src/routes/audit.ts`: 4 tests, 1 journeys
-- `api:audit-report` in `packages/server/src/routes/audit-report.ts`: 2 tests, 0 journeys
+- `api:audit` in `packages/server/src/routes/audit.ts`: 5 tests, 1 journeys
+- `api:audit-report` in `packages/server/src/routes/audit-report.ts`: 3 tests, 0 journeys
 - `page:/app/audit` in `frontend/src/app/app/audit/page.tsx`: 0 tests, 5 journeys
 - `page:/app/audit/reports` in `frontend/src/app/app/audit/reports/page.tsx`: 0 tests, 4 journeys
 
-Tests: `packages/server/test/audit-ingest-routes.test.ts`, `packages/server/test/audit-report.test.ts`, `packages/server/test/audit-routes.test.ts`, `packages/server/test/audit-verify-public.test.ts`, `packages/server/test/auth-middleware.test.ts`, `packages/server/test/export-signing.test.ts`
+Tests: `packages/server/test/audit-ingest-routes.test.ts`, `packages/server/test/audit-report.test.ts`, `packages/server/test/audit-routes.test.ts`, `packages/server/test/audit-verify-public.test.ts`, `packages/server/test/audit-verify-scope.test.ts`, `packages/server/test/auth-middleware.test.ts`, `packages/server/test/export-signing.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`
 
@@ -407,7 +405,7 @@ Status: **partial**
 - `page:/app/agents/:hash` in `frontend/src/app/app/agents/[hash]/page.tsx`: 0 tests, 1 journeys
 - `page:/app/agents/new` in `frontend/src/app/app/agents/new/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/agent-specification-route.test.ts`, `packages/server/test/inspectors.test.ts`, `packages/server/test/viewer-read-only.test.ts`
+Tests: `packages/server/test/agent-specification-route.test.ts`, `packages/server/test/inspectors.test.ts`, `packages/server/test/security/access-matrix.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`
 
@@ -618,11 +616,11 @@ Datasets and their cases are managed, and proposed cases are accepted or rejecte
 
 Status: **evidenced**
 
-- `api:dataset` in `packages/server/src/routes/dataset.ts`: 4 tests, 2 journeys
+- `api:dataset` in `packages/server/src/routes/dataset.ts`: 3 tests, 2 journeys
 - `api:case-proposals` in `packages/server/src/routes/case-proposals.ts`: 1 tests, 0 journeys
 - `page:/app/capabilities/:capabilityId/datasets` in `frontend/src/app/app/capabilities/[capabilityId]/datasets/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/case-proposals.test.ts`, `packages/server/test/dataset-pagination.test.ts`, `packages/server/test/dataset-sealed-route.test.ts`, `packages/server/test/viewer-read-only.test.ts`, `packages/server/test/wiring-error-handler.test.ts`
+Tests: `packages/server/test/case-proposals.test.ts`, `packages/server/test/dataset-pagination.test.ts`, `packages/server/test/dataset-sealed-route.test.ts`, `packages/server/test/wiring-error-handler.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`
 
@@ -641,7 +639,7 @@ Status: **partial**
 - `page:/app/eval/suites/:id` in `frontend/src/app/app/eval/suites/[id]/page.tsx`: 0 tests, 1 journeys
 - `module:server/agents/evaluation` in `packages/server/src/agents/evaluation`: 20 tests, 0 journeys
 
-Tests: `packages/server/test/cost-agents.test.ts`, `packages/server/test/cost-judge-billing.test.ts`, `packages/server/test/eval-evaluators-route.test.ts`, `packages/server/test/eval-grader-runner.test.ts`, `packages/server/test/eval-judge.test.ts`, `packages/server/test/eval-judges-unbilled.test.ts`, `packages/server/test/eval-run-lifecycle.test.ts`, `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/eval-suite-grading.test.ts`, `packages/server/test/eval-suite-routes.test.ts`, `packages/server/test/evaluation-agent.test.ts`, `packages/server/test/evaluator-registry.test.ts`, `packages/server/test/evaluators.test.ts`, `packages/server/test/executor-trajectory.test.ts`, `packages/server/test/goal-evolver.test.ts`, `packages/server/test/intent-fidelity.test.ts`, `packages/server/test/judge-calibration-routes.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/rubric-judge.test.ts`, `packages/server/test/suite-runner.test.ts`, `packages/server/test/suite-subject-runner.test.ts`, `packages/server/test/viewer-read-only.test.ts`
+Tests: `packages/server/test/cost-agents.test.ts`, `packages/server/test/cost-judge-billing.test.ts`, `packages/server/test/eval-evaluators-route.test.ts`, `packages/server/test/eval-grader-runner.test.ts`, `packages/server/test/eval-judge.test.ts`, `packages/server/test/eval-judges-unbilled.test.ts`, `packages/server/test/eval-run-lifecycle.test.ts`, `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/eval-suite-grading.test.ts`, `packages/server/test/eval-suite-routes.test.ts`, `packages/server/test/evaluation-agent.test.ts`, `packages/server/test/evaluator-registry.test.ts`, `packages/server/test/evaluators.test.ts`, `packages/server/test/executor-trajectory.test.ts`, `packages/server/test/goal-evolver.test.ts`, `packages/server/test/intent-fidelity.test.ts`, `packages/server/test/judge-calibration-routes.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/rubric-judge.test.ts`, `packages/server/test/security/access-matrix.test.ts`, `packages/server/test/suite-runner.test.ts`, `packages/server/test/suite-subject-runner.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`
 
@@ -988,6 +986,7 @@ The public landing page and the in-product documentation explain agents, the API
 
 Status: **partial**
 
+- `api:openapi` in `packages/server/src/openapi.ts`: 2 tests, 0 journeys
 - `page:/` in `frontend/src/app/page.tsx`: 0 tests, 26 journeys
 - `page:/docs` in `frontend/src/app/docs/page.tsx`: 0 tests, 3 journeys
 - `page:/docs/quickstart` in `frontend/src/app/docs/quickstart/page.tsx`: 0 tests, 2 journeys
@@ -1011,6 +1010,8 @@ Status: **partial**
   - no evidence: `page:/docs/signing`
 - `page:/docs/vault` in `frontend/src/app/docs/vault/page.tsx`: 0 tests, 0 journeys
   - no evidence: `page:/docs/vault`
+
+Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/openapi.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-22-openai-gateway.spec.ts`, `frontend/tests/e2e/tier-23-cancel-cycles.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 

@@ -103,6 +103,13 @@ describe('the access matrix', () => {
     }
   });
 
+  it('lets a viewer call the routes that only compute an answer from their input', async () => {
+    const viewer = { authorization: `Bearer ${harness.token(harness.a, 'viewer')}` };
+    const calibrate = await harness.app.inject({ method: 'POST', url: '/api/eval/calibrate', headers: viewer, payload: {} });
+    const diff = await harness.app.inject({ method: 'POST', url: `/api/workspaces/${harness.a.workspaceId}/agent-specifications/diff`, headers: viewer, payload: {} });
+    expect([calibrate.statusCode, diff.statusCode].filter((status) => REFUSED.has(status))).toEqual([]);
+  });
+
   it.each(byKind('operator'))('%s refuses an ordinary organization\'s admin and admits a platform operator', async (key) => {
     const [method, pattern] = split(key);
     expect(await call(method, pattern, 'admin')).toEqual({ status: 403, code: 'OPERATOR_ONLY' });
