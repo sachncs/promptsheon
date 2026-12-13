@@ -2519,11 +2519,11 @@ export const settingsApi = {
 };
 
 export const preconditionApi = {
-  list: async (capabilityVersionId: string): Promise<{ data: Precondition[] }> => {
-    const r = await client.get<unknown>('/preconditions', { params: { capabilityVersionId } });
+  list: async (capabilityId: string): Promise<{ data: Precondition[] }> => {
+    const r = await client.get<unknown>('/preconditions', { params: { capabilityId } });
     return { data: parsePreconditions(r.data) };
   },
-  create: async (data: { capabilityVersionId: string; name: string; command: string; enabled?: boolean }): Promise<{ data: Precondition }> => {
+  create: async (data: { capabilityId: string; name: string; command: string; enabled?: boolean }): Promise<{ data: Precondition }> => {
     const r = await client.post<unknown>('/preconditions', data);
     return { data: parsePrecondition(r.data) };
   },

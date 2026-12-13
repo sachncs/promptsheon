@@ -1,10 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, ShieldAlert } from 'lucide-react';
-import { preconditionApi, versionApi, type CapabilityVersion, type Precondition } from '@/lib/api';
+import { preconditionApi, type Precondition } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { useToast } from '@/components/brand/toast';
 import { PageHeader } from '@/components/brand/page-header';
@@ -31,30 +31,13 @@ export default function PreconditionsPage() {
     enabled: Boolean(capabilityId) && Boolean(session),
   });
 
-  const versions = useQuery({
-    queryKey: ['versions', capabilityId],
-    queryFn: () => versionApi.list(capabilityId!).then((r) => r.data),
-    enabled: Boolean(capabilityId) && Boolean(session),
-  });
-  const latestVersionId = useMemo(() => {
-    const list: CapabilityVersion[] = versions.data ?? [];
-    return list[0]?.id;
-  }, [versions.data]);
-
   const rows: Precondition[] = data.data ?? [];
 
   const [name, setName] = useState('');
   const [command, setCommand] = useState('');
 
   const create = useMutation({
-    mutationFn: () => {
-      if (!latestVersionId) throw new Error('Compile at least one capability version first.');
-      return preconditionApi.create({
-        capabilityVersionId: latestVersionId,
-        name: name.trim(),
-        command: command.trim(),
-      });
-    },
+    mutationFn: () => preconditionApi.create({ capabilityId, name: name.trim(), command: command.trim() }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['preconditions', capabilityId] });
       setName('');
@@ -76,20 +59,19 @@ export default function PreconditionsPage() {
 
   if (!session) return null;
   if (data.isError) return <QueryError message={data.error} onRetry={() => void data.refetch()} />;
-  if (versions.isError) return <QueryError message={versions.error} onRetry={() => void versions.refetch()} />;
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Capability"
         title="Preconditions"
-        subtitle="Shell guards that must pass before this capability version is invocable. Toggle on/off per row."
+        subtitle="Shell checks recorded for this capability. They are not yet run before an invocation, so a failing one does not block a call."
       />
 
       <Surface>
         <SurfaceHeader
           title="New precondition"
-          description="Runs before capability invocation. Failure blocks the call."
+          description="Recorded with the capability; not yet enforced at invocation."
         />
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
@@ -113,14 +95,10 @@ export default function PreconditionsPage() {
           </div>
         </div>
         <div className="mt-4 flex items-center justify-between">
-          <div className="text-xs text-text-subtle">
-            {latestVersionId
-              ? `Preconditions attach to capabilityVersionId ${latestVersionId.slice(0, 8)}… (latest).`
-              : 'Compile a capability version first; preconditions attach to a version.'}
-          </div>
+          <div className="text-xs text-text-subtle">Preconditions apply to every version of this capability.</div>
           <Button
             onClick={() => create.mutate()}
-            disabled={!name.trim() || !command.trim() || !latestVersionId || create.isPending}
+            disabled={!name.trim() || !command.trim() || create.isPending}
           >
             <Plus className="mr-1.5 size-3.5" />
             {create.isPending ? 'Creating…' : 'Create precondition'}
@@ -160,6 +138,7 @@ export default function PreconditionsPage() {
                   <div className="flex items-center gap-2">
                     <Switch
                       checked={r.enabled}
+                      aria-label={`Enable ${r.name}`}
                       onCheckedChange={() => toggle.mutate(r)}
                     />
                     <StatusPill

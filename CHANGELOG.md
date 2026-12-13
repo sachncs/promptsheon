@@ -279,6 +279,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- The preconditions page never showed or created a precondition: it sent a
+  capability version id where the API takes the capability id. It also claimed
+  a failing precondition blocks a call; nothing runs preconditions yet, and the
+  page now says so.
 - Four docs sidebar links led to pages that do not exist.
 - The mutation proposals page failed to load once any proposal existed,
   because it required a field the server never sends, and one failed action
