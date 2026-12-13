@@ -55,22 +55,29 @@ export interface ExecutionRunOptions {
 /** Port for loading an organization-owned manifest. */
 export interface ExecutionManifestStore {
   findByHashInOrg(hash: string, organizationId: string): Manifest | null;
-  /** Resolve the persisted capability-version row for an owned manifest. */
+  /**
+   * A capability version of the organization whose manifest is `hash`. Only
+   * a fallback for a run that knows no version of its own: identical
+   * manifests of two capabilities share a hash, so it may name the other one.
+   */
   findCapabilityVersionIdInOrg?(hash: string, organizationId: string): string | null;
 }
 
 /** Port for selecting active releases for an organization-owned manifest. */
 export interface ExecutionReleaseStore {
+  /** Each active release of the manifest, with the capability version it releases (null when it names none). */
   findActiveByManifestHashInOrg(
     manifestHash: string,
     organizationId: string,
-  ): Array<{ id: string; canaryPercent: number }>;
+  ): Array<{ id: string; canaryPercent: number; capabilityVersionId: string | null }>;
 }
 
 /** Port for recording trace lifecycle events. */
 export interface ExecutionTraceStore {
   startRun(input: {
     organizationId: string;
+    /** The person the run's tokens and cost count against, on the per-user leaderboard and quota. */
+    actorId?: string | null;
     executionId?: string;
     environment: string;
     name: string;
@@ -243,6 +250,8 @@ export class ExecutionService {
    * caller follows the job, whose id is `options.executionId`. A preview runs
    * a draft without an active release; otherwise a release is picked as
    * {@link run} picks it.
+   *
+   * @throws UserQuotaExceededError when the person starting it is at their daily quota.
    */
   start(manifestHash: string, organizationId: string, options: Omit<ExecutionRunOptions, 'signal'>): ExecutionStartResult {
     if (!this.queue) throw new Error('execution service has no run queue');
@@ -253,6 +262,8 @@ export class ExecutionService {
     const activeReleases = this.releases.findActiveByManifestHashInOrg(manifestHash, organizationId);
     const pickedReleaseId = this.selectRelease(activeReleases);
     if (!pickedReleaseId && !options.preview) return { kind: 'no-active-release' };
+    // The run belongs to the version its release released, not to whichever version shares its manifest's hash.
+    const capabilityVersionId = activeReleases.find((release) => release.id === pickedReleaseId)?.capabilityVersionId ?? null;
 
     const job = this.queue.submitManifestRun({
       organizationId,
@@ -266,6 +277,7 @@ export class ExecutionService {
         traceId: options.traceId ?? null,
         ...(options.memory && options.memory.length > 0 ? { memory: options.memory } : {}),
         ...(options.maxCostUsd !== undefined ? { maxCostUsd: options.maxCostUsd } : {}),
+        ...(capabilityVersionId === null ? {} : { capabilityVersionId }),
       },
       inputs: options.inputs,
     });
@@ -282,13 +294,14 @@ export class ExecutionService {
    *   carries the trace, and says whether a later attempt may succeed.
    */
   async runAttempt(job: ManifestRunJob, context: ExecutionWorkContext): Promise<ExecutionTrace> {
-    const { manifestHash, environment, preview, traceId, memory, maxCostUsd, replayOf } = job.manifestRun;
+    const { manifestHash, environment, preview, traceId, memory, maxCostUsd, replayOf, capabilityVersionId } = job.manifestRun;
     const organizationId = job.organizationId;
     const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
     if (!manifest) throw new ExecutionWorkError('manifest not found');
     const inputs = z.record(z.string(), z.unknown()).parse(JSON.parse(job.inputJson));
     const recordOf = (trace: ExecutionTrace | null, error: string): ExecutionRecord => ({
-      capabilityVersionId: this.manifests.findCapabilityVersionIdInOrg?.(manifestHash, organizationId) ?? null,
+      // The version the run was submitted for; only a run that knows none falls back to the manifest's hash.
+      capabilityVersionId: capabilityVersionId ?? this.manifests.findCapabilityVersionIdInOrg?.(manifestHash, organizationId) ?? null,
       inputs: JSON.stringify(inputs),
       inputHash: hashInputs(inputs),
       outputs: trace ? JSON.stringify(trace.nodeResults) : '{}',
@@ -306,6 +319,7 @@ export class ExecutionService {
 
     const traceRun = this.traces.startRun({
       organizationId,
+      actorId: job.actorId,
       environment,
       name: `${replayOf === undefined ? 'manifest' : 'replay'}:${manifestHash.slice(0, 12)}`,
       model: manifest.model?.modelId ?? null,

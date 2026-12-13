@@ -209,7 +209,7 @@ describe('a manifest run that drifts', () => {
     const reviewed: string[] = [];
     const service = new ExecutionService(
       { findByHashInOrg: () => manifest },
-      { findActiveByManifestHashInOrg: () => [{ id: 'rel-1', canaryPercent: 0 }] },
+      { findActiveByManifestHashInOrg: () => [{ id: 'rel-1', canaryPercent: 0, capabilityVersionId: null }] },
       new TraceRepo(db),
       { create: (record) => { records.push(record); return record; } },
       new ManifestGraphExecutor({ config: buildTestConfig(), hub, modelAdapter: adapter }),

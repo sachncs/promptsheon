@@ -67,7 +67,7 @@ function dependencies(overrides: { manifests?: ExecutionManifestStore; releases?
   const runner = { execute: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => COMPLETED_TRACE) };
   queue = startManifestRunQueue(db, (runQueue) => new ExecutionService(
     overrides.manifests ?? { findByHashInOrg: vi.fn(() => manifest) },
-    overrides.releases ?? { findActiveByManifestHashInOrg: vi.fn(() => [{ id: 'release-1', canaryPercent: 100 }]) },
+    overrides.releases ?? { findActiveByManifestHashInOrg: vi.fn(() => [{ id: 'release-1', canaryPercent: 100, capabilityVersionId: null }]) },
     traces,
     records,
     runner,

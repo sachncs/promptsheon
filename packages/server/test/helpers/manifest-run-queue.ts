@@ -9,6 +9,7 @@ import { ExecutionJobRepo } from '../../src/repos/execution-job.js';
 import { ExecutionRepo } from '../../src/repos/execution.js';
 import { ManifestRepo } from '../../src/repos/manifest.js';
 import { RunEventRepo } from '../../src/repos/run-event.js';
+import type { UserQuotaRepo } from '../../src/repos/user-quota.js';
 
 /** A running manifest-run queue over a test database, and the service built on it. */
 export interface ManifestRunQueueHarness<S extends ExecutionService> {
@@ -29,11 +30,13 @@ export interface ManifestRunQueueHarness<S extends ExecutionService> {
  * execution service's replay lineage) and returns the {@link ExecutionService}
  * whose `runAttempt` the worker calls. The worker polls every 5 ms so tests
  * stay fast; `workerOptions` overrides that and the other worker defaults.
+ * With `quotas`, the queue refuses a run of a person at their daily quota.
  */
 export function startManifestRunQueue<S extends ExecutionService>(
   db: Database.Database,
   build: (queue: ManifestRunQueue, replays: ExecutionReplayService) => S,
   workerOptions: Partial<ExecutionWorkerOptions> = {},
+  quotas?: UserQuotaRepo,
 ): ManifestRunQueueHarness<S> {
   const jobs = new ExecutionJobRepo(db);
   const durable = new DurableExecutionService(
@@ -41,6 +44,11 @@ export function startManifestRunQueue<S extends ExecutionService>(
     { get: async () => { throw new Error('agent specifications are not used by manifest runs'); } },
     { execute: async () => { throw new Error('agent specifications are not used by manifest runs'); } },
     new ExecutionCheckpointRepo(db),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    quotas,
   );
   const events = new RunEventRepo(db);
   const manifestRuns = new ManifestRunService({

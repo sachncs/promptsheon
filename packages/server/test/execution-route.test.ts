@@ -93,7 +93,7 @@ describe('POST /api/executions', () => {
 
     runQueue = startManifestRunQueue(db, (queue) => new ExecutionService(
       manifestRepo,
-      { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0 }] },
+      { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0, capabilityVersionId: null }] },
       traceRepo,
       executionRepo,
       executor,
@@ -137,7 +137,7 @@ describe('POST /api/executions', () => {
   it('answers 429 when the organization\'s run queue is full', async () => {
     const capped = new ExecutionService(
       manifestRepo,
-      { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0 }] },
+      { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0, capabilityVersionId: null }] },
       new TraceRepo(db),
       executionRepo,
       executor,
@@ -173,7 +173,7 @@ describe('POST /api/executions', () => {
   it('answers 503 with the job to follow when the server stops while the caller waits', async () => {
     const stopping = new ExecutionService(
       manifestRepo,
-      { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0 }] },
+      { findActiveByManifestHashInOrg: () => [{ id: 'rel-sse', canaryPercent: 0, capabilityVersionId: null }] },
       new TraceRepo(db),
       executionRepo,
       executor,

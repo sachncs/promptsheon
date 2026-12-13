@@ -64,7 +64,13 @@ export class ManifestRepo {
     return dag ? parseManifest(dag.manifest_json) : null;
   }
 
-  /** The newest capability version of `organizationId` whose manifest is `hash`, or null. */
+  /**
+   * The newest capability version of `organizationId` whose manifest is
+   * `hash`, or null. Identical manifests of different capabilities share a
+   * hash, so this may name another capability's version: it is only a
+   * fallback for a run that was submitted without a known version (a
+   * preview of a draft, or a release that names no version).
+   */
   findCapabilityVersionIdInOrg(hash: string, organizationId: string): string | null {
     const row = this.db
       .prepare(

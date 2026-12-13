@@ -279,6 +279,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Manifest runs and goal evolutions did not record who started them, so their
+  tokens and cost never reached the person's quota or the analytics
+  leaderboard. A run's execution record was also attached by manifest hash,
+  so identical manifests in different capabilities shared runs; it now
+  records the version of the release it ran.
 - Filing the same mutation proposal twice made `POST /api/mutation-proposals`
   answer 500. It now answers 409 `PROPOSAL_EXISTS`, with `proposalId` naming
   the proposal already filed, and files nothing.
@@ -771,6 +776,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- The per-user daily quota was never checked for manifest runs:
+  `POST /api/executions` and `POST /api/executions/:id/replay` queued runs for
+  a person already past their runs, tokens or cost. Both now answer 429
+  `USER_QUOTA_EXCEEDED` and queue nothing.
 - Review-queue rows for a sealed dataset's run that were queued before such
   runs were kept out of the queue were still listed to every member by
   `GET /api/human-review` and, with the trial's output, by a suite's

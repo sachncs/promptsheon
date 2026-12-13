@@ -22,6 +22,14 @@ export interface ManifestRun {
   maxCostUsd?: number;
   /** The execution this run replays, with that execution's manifest, inputs and environment; absent for an ordinary run. */
   replayOf?: string;
+  /**
+   * The capability version the run executes, as known when it was submitted:
+   * the picked release's version, or for a replay the original's. Absent when
+   * none is known (a preview of a draft, a release without a version, a job
+   * queued before runs carried it); its execution record then falls back to
+   * a lookup by the manifest's hash.
+   */
+  capabilityVersionId?: string;
 }
 
 const ManifestRunSchema = z.strictObject({
@@ -33,6 +41,7 @@ const ManifestRunSchema = z.strictObject({
   memory: z.array(z.string().max(20_000)).max(16).optional(),
   maxCostUsd: z.number().positive().finite().optional(),
   replayOf: z.string().min(1).optional(),
+  capabilityVersionId: z.string().min(1).optional(),
 });
 
 /** How a goal-evolution job evolves its manifest: the content hash and the run's limits. */

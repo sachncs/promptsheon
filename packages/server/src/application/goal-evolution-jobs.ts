@@ -76,6 +76,7 @@ export class GoalEvolutionJobs implements GoalEvolutionHandler {
         cooldownMs,
         costBudget,
         organizationId: job.organizationId,
+        ...(job.actorId === null ? {} : { actorId: job.actorId }),
         ...(context ? { signal: context.signal } : {}),
       });
     } catch (error) {

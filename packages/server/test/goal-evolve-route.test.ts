@@ -130,7 +130,7 @@ describe('POST /api/manifests/:hash/evolve', () => {
   it('evolves the caller\'s own manifest in proposal mode', async () => {
     const response = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: {} });
     expect(response.statusCode).toBe(200);
-    expect(evolver.calls[0]?.options).toMatchObject({ organizationId: 'org-a' });
+    expect(evolver.calls[0]?.options).toMatchObject({ organizationId: 'org-a', actorId: 'u-starter' });
   });
 
   it('returns 503 when the evolver throws', async () => {

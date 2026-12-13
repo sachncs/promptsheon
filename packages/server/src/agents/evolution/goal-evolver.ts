@@ -78,6 +78,8 @@ export interface EvolutionOptions {
   /** Hard cap in USD across executions, judge calls and reviser calls. */
   costBudget: number;
   organizationId?: string;
+  /** The person who started the run; its executions' tokens and cost count against them. Absent for a run the platform started. */
+  actorId?: string;
   /** Share of dataset cases the reviser never sees (default 0.3). */
   holdoutFraction?: number;
   /** Held-out improvement required to accept a candidate (default 0.05). */
@@ -566,6 +568,7 @@ export class GoalBasedEvolutionAgent {
     const organizationId = context.options.organizationId ?? 'unscoped';
     const traceRun = this.deps.traceRepo?.startRun({
       organizationId,
+      ...(context.options.actorId === undefined ? {} : { actorId: context.options.actorId }),
       name: `evolution:${executionId}`,
       environment: 'dev',
       model: manifest.model?.modelId ?? null,

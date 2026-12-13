@@ -93,16 +93,16 @@ Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Be
 
 | Method | Path | Purpose | Body | Response |
 |--------|------|---------|------|----------|
-| `GET` | `/api/executions` | List executions (paginated, optionally filtered by `capabilityVersionId`) | — | `200 Execution[]` |
+| `GET` | `/api/executions` | List executions (paginated, optionally filtered by `capabilityVersionId`). A run belongs to the capability version its release released (a replay to the original's); only a preview, which runs no release, is attributed by its manifest's hash, which identical manifests of other capabilities share | — | `200 Execution[]` |
 | `GET` | `/api/executions/:id` | Fetch one execution | — | `200 Execution` / `404` |
-| `POST` | `/api/executions` | Execute the manifest selected by an active release; persists the execution. A run of a manifest built from an intent has each step checked against the confirmed intent; a step that drifted pauses the run for a person | `ExecuteManifestSchema` (`manifestHash`, `inputs`, `environment?`, `traceId?`) | `200 Execution` / `202 { status: 'paused', executionJobId, reason }` |
+| `POST` | `/api/executions` | Execute the manifest selected by an active release; persists the execution. A run of a manifest built from an intent has each step checked against the confirmed intent; a step that drifted pauses the run for a person | `ExecuteManifestSchema` (`manifestHash`, `inputs`, `environment?`, `traceId?`) | `200 Execution` / `202 { status: 'paused', executionJobId, reason }` / `429 USER_QUOTA_EXCEEDED` (the caller is at their daily quota; the run's tokens and cost count against the caller) \| `QUEUE_CAPACITY_EXCEEDED` |
 | `GET` | `/api/inbox` | The organization's runs a watchdog paused (a step drifted from the intent it was built for), most recently paused first, with the reason | — | `200 { items: PausedRunItem[] }` |
 | `POST` | `/api/inbox/runs/:id/resume` | Queue a paused run to continue from its last completed step; audited. Admin, editor or approver | — | `200 ExecutionJob` / `404` / `409` when no longer paused |
 | `POST` | `/api/inbox/runs/:id/cancel` | Cancel a paused run; audited. Admin, editor or approver | — | `200 ExecutionJob` / `404` / `409` when no longer paused |
 | `GET` | `/api/executions/latest-run?manifestHash=…` | The caller's newest run of a manifest, running or ended, replays aside, so a reopened editor picks it up | — | `200 { run: ManifestRun \| null }` |
 | `GET` | `/api/executions/:id/run` | One manifest run: its state, the nodes it reached and, once ended, its trace | — | `200 ManifestRun` / `404` |
 | `POST` | `/api/executions/:id/cancel` | Cancel a manifest run or replay that has not ended, for the member who started it or an admin | — | `200 ManifestRun` / `403 RUN_CANCEL_FORBIDDEN` / `404` |
-| `POST` | `/api/executions/:id/replay` | Replay an execution as a durable run. Waits and answers with the diff by default (leaving cancels it); `202` with the replay under `Prefer: respond-async` | — | `201 { execution, diff, executionJobId }` / `202` / `404` / `409 REPLAY_BUSY` \| `REPLAY_CANCELLED` / `410` / `500 REPLAY_FAILED` |
+| `POST` | `/api/executions/:id/replay` | Replay an execution as a durable run. Waits and answers with the diff by default (leaving cancels it); `202` with the replay under `Prefer: respond-async` | — | `201 { execution, diff, executionJobId }` / `202` / `404` / `409 REPLAY_BUSY` \| `REPLAY_CANCELLED` / `410` / `429 USER_QUOTA_EXCEEDED` \| `QUEUE_CAPACITY_EXCEEDED` / `500 REPLAY_FAILED` |
 | `GET` | `/api/executions/:id/replays/latest` | The newest replay of an execution with its progress and, once recorded, its diff | — | `200 { replay \| null }` |
 
 ---

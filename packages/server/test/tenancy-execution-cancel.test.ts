@@ -78,7 +78,7 @@ describe('synchronous POST /api/executions over a real socket', () => {
     runner = new SlowRunner();
     runQueue = startManifestRunQueue(db, (queue) => new ExecutionService(
       manifestRepo,
-      { findActiveByManifestHashInOrg: () => [{ id: 'rel-1', canaryPercent: 0 }] },
+      { findActiveByManifestHashInOrg: () => [{ id: 'rel-1', canaryPercent: 0, capabilityVersionId: null }] },
       traceRepo,
       executionRepo,
       runner,

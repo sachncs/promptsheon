@@ -2,7 +2,7 @@ import { isTerminalExecutionState } from '@promptsheon/shared';
 import type { ExecutionJob } from '../repos/execution-job.js';
 import type { RunEventReader } from '../sse/streamer.js';
 import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
-import { ServerStoppingError } from '../application/durable-execution-service.js';
+import { ServerStoppingError, UserQuotaExceededError } from '../application/durable-execution-service.js';
 import { sendServerStopping } from './error-handler.js';
 import { abortOnClientDisconnect } from './client-disconnect.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -47,6 +47,17 @@ const ExecutionParamsSchema = z.object({
 
 const LatestRunQuerySchema = z.object({ manifestHash: z.string().min(1).max(200) });
 
+/** Answers a run refused for the caller's daily quota or a full queue with 429 and its code; anything else is not answered. */
+function sendRunRefused(reply: FastifyReply, error: unknown): FastifyReply | null {
+  if (error instanceof UserQuotaExceededError) {
+    return reply.code(429).send({ error: { code: 'USER_QUOTA_EXCEEDED', message: error.message } });
+  }
+  if (error instanceof ExecutionQueueCapacityError) {
+    return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } });
+  }
+  return null;
+}
+
 /** Answers a replay that could not be queued with its status and code; anything else propagates. */
 function sendReplayError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof ReplayInputsUnavailableError) {
@@ -61,9 +72,8 @@ function sendReplayError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof ReplayBusyError) {
     return reply.code(409).send({ error: { code: 'REPLAY_BUSY', message: error.message } });
   }
-  if (error instanceof ExecutionQueueCapacityError) {
-    return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } });
-  }
+  const refused = sendRunRefused(reply, error);
+  if (refused) return refused;
   if (error instanceof ServerStoppingError) return sendServerStopping(reply, error);
   throw error;
 }
@@ -170,7 +180,8 @@ export function registerExecutionRoutes(
         if (started.kind === 'no-active-release') return reply.code(404).send({ error: { code: 'NO_ACTIVE_RELEASE', message: 'No active release for manifest' } });
         return reply.code(202).header('location', `/api/executions/${executionId}/run`).send(deps.manifestRuns.viewOf(started.job));
       } catch (err) {
-        if (err instanceof ExecutionQueueCapacityError) return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: err.message } });
+        const refused = sendRunRefused(reply, err);
+        if (refused) return refused;
         throw err;
       }
     }
@@ -242,9 +253,8 @@ export function registerExecutionRoutes(
         streamer.close();
         return reply;
       }
-      if (err instanceof ExecutionQueueCapacityError) {
-        return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: err.message } });
-      }
+      const refused = sendRunRefused(reply, err);
+      if (refused) return refused;
       if (err instanceof ServerStoppingError) return sendServerStopping(reply, err);
       throw err;
     }
@@ -317,6 +327,7 @@ export function registerExecutionRoutes(
    *  - 404: original execution not found, or its manifest link is broken.
    *  - 409: original is pre-migration 049 and inputs were not captured, or a replay of it is already running.
    *  - 410: original's manifest is no longer in the CAS.
+   *  - 429: the caller is at their daily quota, or the organization's queue is full.
    */
   app.post('/api/executions/:id/replay', async (request, reply) => {
     const parsed = parseParams(reply, ExecutionParamsSchema, request.params);

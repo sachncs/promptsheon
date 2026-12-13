@@ -118,12 +118,7 @@ test.describe('tier 31: teams, per-user analytics and mutation proposals', () =>
     await api.dispose();
   });
 
-  // A manifest run started through POST /api/executions records its trace run
-  // without the member who started it (packages/server/src/application/
-  // execution-service.ts, the `traces.startRun` call leaves out `actorId`), so
-  // the leaderboard, which counts runs by member, stays empty. This journey is
-  // what the page must do once runs carry their member.
-  test.fixme('per-user analytics ranks the member who ran it and shows their usage day by day', async ({ page, baseURL }) => {
+  test('per-user analytics ranks the member who ran it and shows their usage day by day', async ({ page, baseURL }) => {
     test.setTimeout(claudeTimeout(30_000) + 30_000);
     if (!baseURL) throw new Error('baseURL not provided');
     const { admin, api, headers, projectId } = await seedProject(baseURL, 'Tier 31 analytics');

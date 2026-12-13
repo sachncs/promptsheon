@@ -108,6 +108,7 @@ export class ExecutionReplayService implements ReplayLineage {
    * @throws ReplayManifestMissingError when its manifest is gone; the failed replay is recorded.
    * @throws ReplayBusyError when a replay of the execution is queued or running.
    * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   * @throws UserQuotaExceededError when `actorId` is at their daily quota.
    */
   start(originalId: string, organizationId: string, actorId: string | null): ReplayRunView {
     const context = this.executions.findReplayContextInOrg(originalId, organizationId);
@@ -134,7 +135,11 @@ export class ExecutionReplayService implements ReplayLineage {
         actorId,
         exclusiveKey: replayExclusiveKey(original.id),
         // The original's manifest, whatever release is active now.
-        manifestRun: { manifestHash, environment: original.environment, releaseId: null, preview: false, traceId: null, replayOf: original.id },
+        manifestRun: {
+          manifestHash, environment: original.environment, releaseId: null, preview: false, traceId: null, replayOf: original.id,
+          // The replay is a run of the original's capability version, whichever others share its manifest.
+          ...(original.capabilityVersionId === null ? {} : { capabilityVersionId: original.capabilityVersionId }),
+        },
         inputs: parsedInputs,
       });
     } catch (error) {

@@ -183,11 +183,6 @@ export class DurableExecutionService {
     idempotencyKey: string;
     maxAttempts?: number;
   }): ExecutionJob {
-    const existing = this.jobs.findByIdempotency(input.organizationId, input.idempotencyKey);
-    if (!existing && input.actorId && this.quotas) {
-      const violation = this.quotas.check(input.organizationId, input.actorId, { runs: 1 });
-      if (violation) throw new UserQuotaExceededError(violation);
-    }
     const inputJson = stableJson(input.inputs);
     const inputHash = createHash('sha256').update(inputJson, 'utf8').digest('hex');
     return this.jobs.enqueue({
@@ -199,13 +194,31 @@ export class DurableExecutionService {
       inputJson,
       idempotencyKey: input.idempotencyKey,
       ...(input.maxAttempts === undefined ? {} : { maxAttempts: input.maxAttempts }),
-      ...(input.actorId && this.quotas ? {
-        afterInsert: (job: ExecutionJob) => {
-          const violation = this.quotas?.check(job.organizationId, job.actorId!, {});
-          if (violation) throw new UserQuotaExceededError(violation);
-        },
-      } : {}),
+      ...this.quotaGate(input.organizationId, input.actorId, input.idempotencyKey),
     });
+  }
+
+  /**
+   * Refuses a new job of `actorId` once it would take them past their daily
+   * quota: checked before the insert (a resubmitted idempotency key is no
+   * new job), and again inside the insert's transaction, so two concurrent
+   * submissions cannot both pass. A job without a person is not counted.
+   *
+   * @throws UserQuotaExceededError when the person is at their quota.
+   */
+  private quotaGate(organizationId: string, actorId: string | null | undefined, idempotencyKey: string): { afterInsert?: (job: ExecutionJob) => void } {
+    const quotas = this.quotas;
+    if (!actorId || !quotas) return {};
+    if (!this.jobs.findByIdempotency(organizationId, idempotencyKey)) {
+      const violation = quotas.check(organizationId, actorId, { runs: 1 });
+      if (violation) throw new UserQuotaExceededError(violation);
+    }
+    return {
+      afterInsert: (job) => {
+        const violation = quotas.check(job.organizationId, actorId, {});
+        if (violation) throw new UserQuotaExceededError(violation);
+      },
+    };
   }
 
   /**
@@ -213,6 +226,7 @@ export class DurableExecutionService {
    * the run's events and checkpoints share one id across attempts.
    *
    * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
+   * @throws UserQuotaExceededError when the person who started it is at their daily quota.
    */
   submitManifestRun(input: {
     organizationId: string;
@@ -225,6 +239,7 @@ export class DurableExecutionService {
     exclusiveKey?: string;
   }): ManifestRunJob {
     const inputJson = stableJson(input.inputs);
+    const idempotencyKey = `manifest-run:${input.executionId}`;
     const job = this.jobs.enqueue({
       id: input.executionId,
       organizationId: input.organizationId,
@@ -233,7 +248,8 @@ export class DurableExecutionService {
       manifestRun: input.manifestRun,
       inputHash: createHash('sha256').update(inputJson, 'utf8').digest('hex'),
       inputJson,
-      idempotencyKey: `manifest-run:${input.executionId}`,
+      idempotencyKey,
+      ...this.quotaGate(input.organizationId, input.actorId, idempotencyKey),
     });
     if (job.kind !== 'manifest-run') throw new Error(`execution job ${job.id} is not a manifest run`);
     return job;

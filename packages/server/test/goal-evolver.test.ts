@@ -619,6 +619,19 @@ describe('GoalBasedEvolutionAgent', { timeout: TEST_TIMEOUT_MS }, () => {
       expect(executor.calls.every((call) => call.organizationId === 'org-7')).toBe(true);
     });
 
+    it('records each execution\'s trace run against the person who started the evolution', async () => {
+      const traces = new TraceRepo(db);
+      const agent = build({
+        datasetRepo: datasetRepo(makeCases(3)) as never,
+        evaluationAgent: fixedScoreEvaluator(() => 1).agent as never,
+        traceRepo: traces,
+      });
+      await agent.evolve('h', manifestWithPrompt('p', { evaluation: { datasets: ['ds'], scorers: ['correctness'], passThreshold: 0.7 } }), { ...opts, organizationId: 'org-1', actorId: 'u-starter' });
+      const actors = db.prepare("SELECT actor_id FROM trace_runs WHERE organization_id = 'org-1' AND name LIKE 'evolution:%'").all() as Array<{ actor_id: string | null }>;
+      expect(actors.length).toBeGreaterThan(0);
+      expect(actors.every((row) => row.actor_id === 'u-starter')).toBe(true);
+    });
+
     it("publishes progress events to the run's organization only", async () => {
       const received = { own: [] as string[], other: [] as string[] };
       const recorder = (into: string[]) => ({ id: 'c', send: (event: { data: unknown }) => { into.push(String((event.data as { kind?: string }).kind)); }, close: () => undefined });
