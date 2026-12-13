@@ -1869,6 +1869,7 @@
     "packages/server/src/application/red-team-service.ts",
     "packages/server/src/application/release-evaluation-runner.ts",
     "packages/server/src/application/release-evaluation.ts",
+    "packages/server/src/application/release-red-team.ts",
     "packages/server/src/application/release-service.ts",
     "packages/server/src/application/release-signing.ts",
     "packages/server/src/application/repository-service.ts",
@@ -2077,7 +2078,10 @@
     "packages/shared/db/migrations/123_eval_run_fresh_start_reason.up.sql",
     "packages/shared/db/migrations/124_seal_review_tool_calls.up.sql",
     "packages/shared/db/migrations/125_search_index_organization.up.sql",
-    "packages/shared/db/migrations/126_audit_entry_organization.up.sql"
+    "packages/shared/db/migrations/126_audit_entry_organization.up.sql",
+    "packages/shared/db/migrations/128_install_onboarding.up.sql",
+    "packages/shared/db/migrations/129_users_email_per_organization.up.sql",
+    "packages/shared/db/migrations/130_vault_keyring_wrapped_keys.up.sql"
   ],
   "frontendRoutes": [
     {

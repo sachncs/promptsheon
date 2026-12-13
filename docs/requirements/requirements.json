@@ -43,7 +43,6 @@
       ],
       "evals": [],
       "unevidenced": [
-        "DELETE /api/scim/v2/Users/:id",
         "page:/app/admin/teams"
       ]
     },
@@ -56,8 +55,7 @@
       ],
       "evals": [],
       "unevidenced": [
-        "GET /api/orgs/:id/settings",
-        "PATCH /api/orgs/:id/settings"
+        "GET /api/orgs/:id/settings"
       ]
     },
     {
@@ -471,9 +469,7 @@
       "evals": [
         "packages/server/evals/results/2026-12-10.md"
       ],
-      "unevidenced": [
-        "POST /api/eval-runs"
-      ]
+      "unevidenced": []
     },
     {
       "id": "REQ-TRACES",
@@ -648,7 +644,6 @@
         "GET /api/repos/:id/merge-requests",
         "GET /api/merge-requests/:id",
         "POST /api/merge-requests/:id/comments",
-        "POST /api/merge-requests/:id/close",
         "page:/app/merge-requests/:id"
       ]
     },
