@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import * as React from 'react';
 import { AlertTriangle, ArrowLeft, FlaskConical, ListChecks } from 'lucide-react';
-import { ApiError, evalApi, getErrorMessage, type EvalResult, type EvalRun } from '@/lib/api';
+import { ApiError, datasetApi, evalApi, getErrorMessage, type EvalResult, type EvalRun } from '@/lib/api';
 import { evalRunResultsView, scoredCasesText, type EvalRunResultsView } from '@/lib/eval-run-results';
-import { expectedView } from '@/lib/dataset-cases';
+import { datasetPageHref, expectedView } from '@/lib/dataset-cases';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -18,6 +18,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { QueryError } from '@/components/brand/query-error';
+import { DatasetLabel } from '@/components/eval/eval-run-subject';
+
+/** What the Cases card says about results it cannot count, by the state they are in. */
+const RESULTS_NOTE: Readonly<Record<EvalRunResultsView['kind'], string | null>> = {
+  loading: 'Loading results…',
+  purged: 'Results deleted by retention',
+  sealed: 'Results withheld: sealed dataset',
+  loaded: null,
+};
 
 /** How often a running eval run and its results are read again. */
 const EVAL_RUN_POLL_MS = 2_000;
@@ -42,6 +51,14 @@ export default function EvalRunPage() {
     queryFn: () => evalApi.getResults(id).then((r) => r.data),
     enabled: Boolean(id) && Boolean(session),
     refetchInterval: running ? EVAL_RUN_POLL_MS : false,
+  });
+
+  // The run names its dataset by id; its name, sealed marker and capability come from the dataset itself.
+  const datasetId = run.data?.datasetId;
+  const dataset = useQuery({
+    queryKey: ['dataset', datasetId],
+    queryFn: () => datasetApi.get(datasetId!).then((r) => r.data),
+    enabled: Boolean(datasetId) && Boolean(session),
   });
 
   const cancel = useMutation({
@@ -76,6 +93,7 @@ export default function EvalRunPage() {
   const resultsView = evalRunResultsView(evalRun, results.data, resultsSealed);
   const rows: EvalResult[] = resultsView.kind === 'loaded' ? resultsView.rows : [];
   const scoredText = scoredCasesText(resultsView, evalRun.total);
+  const resultsNote = RESULTS_NOTE[resultsView.kind];
 
   return (
     <div className="space-y-6">
@@ -131,9 +149,19 @@ export default function EvalRunPage() {
         <div className="rounded-xl border border-border-subtle bg-surface-1 p-5">
           <div className="text-xs uppercase tracking-wider text-text-subtle">Cases</div>
           <div className="mt-3 text-3xl font-semibold text-text-strong">{resultsView.kind === 'loaded' ? rows.length : '—'}</div>
-          <div className="mt-1 text-sm text-text-muted">
-            {resultsView.kind === 'purged' ? 'Results deleted by retention · ' : resultsView.kind === 'sealed' ? 'Sealed dataset · ' : resultsView.kind === 'loading' ? 'Loading results… · ' : ''}
-            Dataset {evalRun.datasetId.slice(0, 12)}…
+          {resultsNote ? <div className="mt-1 text-sm text-text-muted">{resultsNote}</div> : null}
+          <div className="mt-1">
+            {dataset.isPending ? (
+              <span className="text-sm text-text-muted">Loading dataset…</span>
+            ) : dataset.isError && !(dataset.error instanceof ApiError && dataset.error.status === 404) ? (
+              <span className="text-sm text-text-muted">Dataset could not be read</span>
+            ) : (
+              <DatasetLabel
+                name={dataset.data?.name ?? null}
+                sealed={dataset.data?.sealed ?? false}
+                href={dataset.data ? datasetPageHref(dataset.data.capabilityId, dataset.data.id) : undefined}
+              />
+            )}
           </div>
         </div>
         <div className="rounded-xl border border-border-subtle bg-surface-1 p-5">

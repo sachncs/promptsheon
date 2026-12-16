@@ -2,8 +2,8 @@
 
 import * as React from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, ListChecks, Lock, Trash2 } from 'lucide-react';
-import { ApiError, datasetApi, type Dataset } from '@/lib/api';
+import { ChevronLeft, ChevronRight, ListChecks, Lock, Pencil, Trash2 } from 'lucide-react';
+import { ApiError, datasetApi, type Dataset, type DatasetCase } from '@/lib/api';
 import { expectedView } from '@/lib/dataset-cases';
 import { getErrorMessage } from '@/lib/errors';
 import { useToast } from '@/components/brand/toast';
@@ -16,16 +16,17 @@ import { Button } from '@/components/ui/button';
 /** Cases shown per page. */
 const CASE_PAGE_SIZE = 20;
 
-/** The query key of a dataset's cases, for whoever adds or removes one. */
+/** The query key of a dataset's cases, for whoever adds, edits or removes one. */
 export function datasetCasesKey(datasetId: string): readonly unknown[] {
   return ['dataset-cases', datasetId];
 }
 
 /**
- * The cases of one dataset, in order, each removable. A sealed dataset's
- * cases are for admins only: anyone else is told so instead of seeing them.
+ * The cases of one dataset, in order, each editable (through `onEdit`, which
+ * opens the case form on it) and removable. A sealed dataset's cases are for
+ * admins only: anyone else is told so instead of seeing them.
  */
-export function DatasetCases({ dataset }: { dataset: Dataset }) {
+export function DatasetCases({ dataset, onEdit }: { dataset: Dataset; onEdit: (item: DatasetCase) => void }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [page, setPage] = React.useState(1);
@@ -98,16 +99,22 @@ export function DatasetCases({ dataset }: { dataset: Dataset }) {
               key: 'actions',
               header: '',
               render: (c) => (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={removeCase.isPending}
-                  onClick={() => removeCase.mutate(c.id)}
-                  aria-label={`Remove case ${c.seq}`}
-                >
-                  <Trash2 className="mr-1 size-3" aria-hidden="true" />
-                  Remove
-                </Button>
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="outline" onClick={() => onEdit(c)} aria-label={`Edit case ${c.seq}`}>
+                    <Pencil className="mr-1 size-3" aria-hidden="true" />
+                    Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={removeCase.isPending}
+                    onClick={() => removeCase.mutate(c.id)}
+                    aria-label={`Remove case ${c.seq}`}
+                  >
+                    <Trash2 className="mr-1 size-3" aria-hidden="true" />
+                    Remove
+                  </Button>
+                </div>
               ),
             },
           ]}

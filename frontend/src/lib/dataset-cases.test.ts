@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { caseDraft, expectedView, inputsTemplate } from './dataset-cases.ts';
+import { caseDraft, datasetPageHref, expectedView, inputsTemplate } from './dataset-cases.ts';
 
 describe('caseDraft', () => {
   it('sends a plain-text expected answer as typed, and a JSON one unchanged', () => {
@@ -63,5 +63,12 @@ describe('inputsTemplate', () => {
     assert.deepEqual(inputsTemplate(manifest({}), '{}'), { text: '', source: 'none' });
     assert.deepEqual(inputsTemplate('not json', 'not json'), { text: '', source: 'none' });
     assert.deepEqual(inputsTemplate(undefined, undefined), { text: '', source: 'none' });
+  });
+});
+
+describe('datasetPageHref', () => {
+  it('opens the capability\'s Datasets page on the dataset, escaping both ids', () => {
+    assert.equal(datasetPageHref('cap-1', 'ds-1'), '/app/capabilities/cap-1/datasets?dataset=ds-1');
+    assert.equal(datasetPageHref('a/b', 'c&d'), '/app/capabilities/a%2Fb/datasets?dataset=c%26d');
   });
 });

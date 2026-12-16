@@ -386,6 +386,11 @@
     },
     {
       "file": "packages/server/src/routes/dataset.ts",
+      "method": "PUT",
+      "path": "/api/datasets/:datasetId/cases/:caseId"
+    },
+    {
+      "file": "packages/server/src/routes/dataset.ts",
       "method": "DELETE",
       "path": "/api/datasets/:datasetId/cases/:caseId"
     },

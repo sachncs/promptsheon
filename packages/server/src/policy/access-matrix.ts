@@ -152,6 +152,7 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'DELETE /api/datasets/:id': CONTRIBUTORS,
   'GET /api/datasets/:id/cases': READERS,
   'POST /api/datasets/:id/cases': CONTRIBUTORS,
+  'PUT /api/datasets/:datasetId/cases/:caseId': CONTRIBUTORS,
   'DELETE /api/datasets/:datasetId/cases/:caseId': CONTRIBUTORS,
   // eval-suite.ts
   'GET /api/eval-suites': READERS,

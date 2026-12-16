@@ -5,6 +5,7 @@ import {
   CreateDatasetSchema,
   PaginationSchema,
 } from '@promptsheon/shared';
+import type { AuditChain } from '../audit/chain.js';
 import type { DatasetRepo } from '../repos/dataset.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { requireOrganizationId } from '../middleware/org-context.js';
@@ -20,6 +21,12 @@ const DatasetCaseParamsSchema = z.object({
   caseId: z.string().trim().min(1).max(255),
 });
 
+/** The fields of a case an edit may change, in the order an audit entry names them. */
+const CASE_FIELDS = ['inputs', 'expected', 'description'] as const;
+
+/** Records a dataset change and its audit entry together. */
+export type DatasetAudit = Pick<AuditChain, 'recordChange'>;
+
 const SEALED_CREATE = { code: 'DATASET_SEALED', message: 'only admins may create a sealed dataset' } as const;
 const SEALED_WRITE = { code: 'DATASET_SEALED', message: 'only admins may change a sealed dataset' } as const;
 
@@ -34,9 +41,10 @@ function sealedAgainst(repo: DatasetRepo, id: string, organizationId: string, ro
 
 /**
  * Registers the dataset HTTP routes on the Fastify app. Serves `GET /api/datasets`, `GET
- * /api/datasets/:id`, `POST /api/datasets`, `DELETE /api/datasets/:id` and 3 more.
+ * /api/datasets/:id`, `POST /api/datasets`, `DELETE /api/datasets/:id` and 4 more. Editing a case
+ * is recorded in `audit` in the same transaction as the edit.
  */
-export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
+export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo, audit: DatasetAudit) {
   app.get('/api/datasets', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
@@ -117,6 +125,42 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
     const item = repo.addCaseInOrg(id, organizationId, parsed.data);
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'dataset not found' } });
     return reply.code(201).send(item);
+  });
+
+  app.put('/api/datasets/:datasetId/cases/:caseId', async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const parsedParams = parseParams(reply, DatasetCaseParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const { datasetId, caseId } = parsedParams.data;
+    const parsed = parseBody(reply, CreateDatasetCaseSchema, request.body);
+    if (!parsed.ok) return;
+    if (sealedAgainst(repo, datasetId, organizationId, request.orgContext?.role)) return reply.code(403).send({ error: SEALED_WRITE });
+    // The entry names the fields that changed, not their values: a sealed dataset's cases are for
+    // admins only, and the audit log is read more widely.
+    const change = audit.recordChange(
+      () => repo.updateCaseInOrg(caseId, datasetId, organizationId, parsed.data),
+      (result) => {
+        if (!result) return null;
+        const changed = CASE_FIELDS.filter((field) => result.before[field] !== result.after[field]);
+        if (changed.length === 0) return null;
+        return {
+          userId: request.userId ?? 'system',
+          action: 'dataset.case.updated',
+          resource: 'dataset',
+          details: JSON.stringify({ caseId, changed }),
+          resourceKind: 'dataset',
+          resourceId: datasetId,
+          organizationId,
+        };
+      },
+    );
+    if (!change) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'dataset case not found' } });
+    return reply.send(change.after);
+  });
+  registerRouteDoc({
+    method: 'put', path: '/api/datasets/{datasetId}/cases/{caseId}', tags: ['datasets'], params: DatasetCaseParamsSchema, body: CreateDatasetCaseSchema,
+    summary: 'Replace a case\'s inputs, expected answer and description, keeping its place; audited. A sealed dataset\'s cases are changed by admins only',
   });
 
   app.delete('/api/datasets/:datasetId/cases/:caseId', async (request, reply) => {

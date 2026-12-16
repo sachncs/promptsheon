@@ -10,7 +10,15 @@
 export const SEALED_DATASET_EXPLANATION =
   'A sealed dataset is a held-out test: only admins can see its cases or change it, and evaluation results on it are withheld from everyone else, so whoever builds an agent cannot tune it to the cases that grade it.';
 
-/** The body of `POST /api/datasets/:id/cases`. */
+/** The query parameter of a capability's Datasets page that names the dataset whose cases it opens on. */
+export const DATASET_QUERY_PARAM = 'dataset';
+
+/** The Datasets page of `capabilityId`, opened on the cases of `datasetId`. */
+export function datasetPageHref(capabilityId: string, datasetId: string): string {
+  return `/app/capabilities/${encodeURIComponent(capabilityId)}/datasets?${new URLSearchParams({ [DATASET_QUERY_PARAM]: datasetId }).toString()}`;
+}
+
+/** The body of `POST /api/datasets/:id/cases` and of `PUT /api/datasets/:datasetId/cases/:caseId`. */
 export interface CasePayload {
   inputs: string;
   expected: string;

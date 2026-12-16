@@ -1,11 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Lock, Plus, Trash2 } from 'lucide-react';
-import { datasetApi, executionApi, userApi, versionApi, type Dataset } from '@/lib/api';
-import { caseDraft, inputsTemplate, INPUTS_TEMPLATE_HINT, SEALED_DATASET_EXPLANATION, type CaseDraft } from '@/lib/dataset-cases';
+import { ChevronLeft, ChevronRight, Lock, Plus, Save, Trash2 } from 'lucide-react';
+import { datasetApi, executionApi, userApi, versionApi, type Dataset, type DatasetCase } from '@/lib/api';
+import { caseDraft, DATASET_QUERY_PARAM, inputsTemplate, INPUTS_TEMPLATE_HINT, SEALED_DATASET_EXPLANATION, type CaseDraft, type CasePayload } from '@/lib/dataset-cases';
 import { useRequireSession } from '@/hooks/use-session';
 import { useToast } from '@/components/brand/toast';
 import { PageHeader } from '@/components/brand/page-header';
@@ -26,6 +26,15 @@ import { Badge } from '@/components/ui/badge';
 const DATASET_PAGE_SIZE = 20;
 
 export default function DatasetsPage() {
+  // The page reads which dataset to open from its query string, which needs a suspense boundary.
+  return (
+    <React.Suspense fallback={<div className="p-6 text-sm text-text-muted">Loading…</div>}>
+      <DatasetsView />
+    </React.Suspense>
+  );
+}
+
+function DatasetsView() {
   const params = useParams<{ capabilityId: string }>();
   const capabilityId = params.capabilityId;
   const session = useRequireSession();
@@ -49,8 +58,12 @@ export default function DatasetsPage() {
   const [editedInputs, setInputs] = React.useState<string | null>(null);
   const [expected, setExpected] = React.useState('');
   const [caseError, setCaseError] = React.useState<Extract<CaseDraft, { ok: false }> | null>(null);
-  const [activeDatasetId, setActiveDatasetId] = React.useState<string | null>(null);
+  // A link to one dataset (`?dataset=<id>`, as the eval run page gives) opens the page on its cases.
+  const [activeDatasetId, setActiveDatasetId] = React.useState<string | null>(useSearchParams().get(DATASET_QUERY_PARAM));
   const [caseDescription, setCaseDescription] = React.useState('');
+  // The case the form is editing; null while it adds a new case.
+  const [editingCase, setEditingCase] = React.useState<DatasetCase | null>(null);
+  const inputsField = React.useRef<HTMLTextAreaElement>(null);
 
   // A new case starts from what the agent reads: its newest manifest's input schema, else the fields of its latest run.
   const versions = useQuery({
@@ -74,7 +87,7 @@ export default function DatasetsPage() {
       qc.invalidateQueries({ queryKey: ['datasets', capabilityId] });
       setName('');
       setSealed(false);
-      setActiveDatasetId(dataset.id);
+      chooseDataset(dataset.id);
       toast({ title: dataset.sealed ? 'Sealed dataset created' : 'Dataset created', variant: 'success' });
     },
     onError: (err) => toast({ title: 'Create failed', variant: 'destructive', description: getErrorMessage(err) }),
@@ -91,6 +104,41 @@ export default function DatasetsPage() {
     onError: (err) => toast({ title: 'Delete failed', variant: 'destructive', description: getErrorMessage(err) }),
   });
 
+  const resetCaseForm = () => {
+    setEditingCase(null);
+    setInputs(null);
+    setExpected('');
+    setCaseDescription('');
+    setCaseError(null);
+  };
+
+  /** Shows `id`'s cases; a case being edited belongs to the dataset shown before, so its edit is dropped. */
+  const chooseDataset = (id: string) => {
+    if (id !== activeDatasetId) resetCaseForm();
+    setActiveDatasetId(id);
+  };
+
+  /** Opens the case form on `item`, prefilled with the case exactly as stored. */
+  const startEdit = (item: DatasetCase) => {
+    setEditingCase(item);
+    setInputs(item.inputs);
+    setExpected(item.expected);
+    setCaseDescription(item.description);
+    setCaseError(null);
+    inputsField.current?.scrollIntoView({ block: 'center' });
+    inputsField.current?.focus();
+  };
+
+  const updateCase = useMutation({
+    mutationFn: (edit: { caseId: string; payload: CasePayload }) => datasetApi.updateCase(activeDatasetId!, edit.caseId, edit.payload),
+    onSuccess: ({ data: updated }) => {
+      qc.invalidateQueries({ queryKey: datasetCasesKey(activeDatasetId!) });
+      resetCaseForm();
+      toast({ title: `Case ${updated.seq} updated`, variant: 'success' });
+    },
+    onError: (err) => toast({ title: 'Update case failed', variant: 'destructive', description: getErrorMessage(err) }),
+  });
+
   const addCase = useMutation({
     mutationFn: (payload: { inputs: string; expected: string; description?: string }) => datasetApi.addCase(activeDatasetId!, payload),
     onSuccess: () => {
@@ -105,11 +153,22 @@ export default function DatasetsPage() {
   const submitCase = () => {
     const draft = caseDraft(inputs, expected, caseDescription);
     setCaseError(draft.ok ? null : draft);
-    if (draft.ok) addCase.mutate(draft.payload);
+    if (!draft.ok) return;
+    if (editingCase) updateCase.mutate({ caseId: editingCase.id, payload: draft.payload });
+    else addCase.mutate(draft.payload);
   };
+  const savingCase = addCase.isPending || updateCase.isPending;
 
   const rows: Dataset[] = datasets.data?.data ?? [];
-  const activeDataset = rows.find((dataset) => dataset.id === activeDatasetId);
+  const listedActive = rows.find((dataset) => dataset.id === activeDatasetId);
+  // A linked dataset may be on another page of the list; it is read on its own then.
+  const linkedDataset = useQuery({
+    queryKey: ['dataset', activeDatasetId],
+    queryFn: () => datasetApi.get(activeDatasetId!).then((r) => r.data),
+    enabled: Boolean(activeDatasetId) && Boolean(session) && datasets.isSuccess && !listedActive,
+  });
+  const linkedActive = linkedDataset.data?.capabilityId === capabilityId ? linkedDataset.data : undefined;
+  const activeDataset = listedActive ?? linkedActive;
   const total = datasets.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / DATASET_PAGE_SIZE));
 
@@ -171,7 +230,7 @@ export default function DatasetsPage() {
             className="rounded-none border-0 border-t border-border-subtle"
             rows={rows}
             rowKey={(r) => r.id}
-            onRowClick={(r) => setActiveDatasetId(r.id)}
+            onRowClick={(r) => chooseDataset(r.id)}
             columns={[
               {
                 key: 'name',
@@ -180,7 +239,7 @@ export default function DatasetsPage() {
                   <span className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={(e) => { e.stopPropagation(); setActiveDatasetId(r.id); }}
+                      onClick={(e) => { e.stopPropagation(); chooseDataset(r.id); }}
                       aria-pressed={r.id === activeDatasetId}
                       className="font-medium text-text-strong hover:underline"
                     >
@@ -232,18 +291,19 @@ export default function DatasetsPage() {
         ) : null}
       </Surface>
 
-      {activeDataset && <DatasetCases key={activeDataset.id} dataset={activeDataset} />}
+      {activeDataset && <DatasetCases key={activeDataset.id} dataset={activeDataset} onEdit={startEdit} />}
 
       {activeDataset && (
         <Surface>
           <SurfaceHeader
-            title={`Add a case to ${activeDataset.name}`}
+            title={editingCase ? `Edit case ${editingCase.seq} of ${activeDataset.name}` : `Add a case to ${activeDataset.name}`}
             description="Inputs are the JSON object the agent is run on. Expected is the answer it should give: plain text such as Paris, or JSON such as {&quot;city&quot;: &quot;Paris&quot;} when the agent answers in JSON."
           />
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="dataset-case-inputs" className="text-xs uppercase tracking-wider text-text-subtle">Inputs (JSON object)</label>
               <Textarea id="dataset-case-inputs"
+                ref={inputsField}
                 value={inputs}
                 onChange={(e) => setInputs(e.target.value)}
                 aria-invalid={caseError?.field === 'inputs'}
@@ -277,13 +337,18 @@ export default function DatasetsPage() {
               className="mt-2"
             />
           </div>
-          <div className="mt-4 flex items-center justify-end">
+          <div className="mt-4 flex items-center justify-end gap-2">
+            {editingCase ? (
+              <Button variant="outline" onClick={resetCaseForm} disabled={updateCase.isPending}>Cancel edit</Button>
+            ) : null}
             <Button
               onClick={submitCase}
-              disabled={!inputs.trim() || !expected.trim() || addCase.isPending}
+              disabled={!inputs.trim() || !expected.trim() || savingCase}
             >
-              <Plus className="mr-1.5 size-3.5" />
-              {addCase.isPending ? 'Adding…' : 'Add case'}
+              {editingCase ? <Save className="mr-1.5 size-3.5" /> : <Plus className="mr-1.5 size-3.5" />}
+              {editingCase
+                ? (updateCase.isPending ? 'Saving…' : 'Save case')
+                : (addCase.isPending ? 'Adding…' : 'Add case')}
             </Button>
           </div>
         </Surface>

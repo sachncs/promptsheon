@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyMigrations, loadMigrationsFromDirectory, type OrgRole } from '@promptsheon/shared';
 import { fileURLToPath } from 'node:url';
+import { AuditChain } from '../src/audit/chain.js';
 import { DatasetRepo } from '../src/repos/dataset.js';
 import { registerDatasetRoutes } from '../src/routes/dataset.js';
 import { seedCapability } from './application/release-fixtures.js';
@@ -22,7 +23,7 @@ describe('the cases of a sealed dataset', () => {
       request.orgContext = testOrgContext('org-1', role);
       done();
     });
-    registerDatasetRoutes(app, new DatasetRepo(db));
+    registerDatasetRoutes(app, new DatasetRepo(db), new AuditChain(db));
     await app.ready();
   };
   const cases = (id: string) => app.inject({ method: 'GET', url: `/api/datasets/${id}/cases` });
@@ -92,7 +93,7 @@ describe('creating datasets and cases', () => {
       request.orgContext = testOrgContext('org-1', role);
       done();
     });
-    registerDatasetRoutes(app, new DatasetRepo(db));
+    registerDatasetRoutes(app, new DatasetRepo(db), new AuditChain(db));
     await app.ready();
   };
   const create = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/datasets', payload: { capabilityId: CAPABILITY, name: 'Held out', ...payload } });

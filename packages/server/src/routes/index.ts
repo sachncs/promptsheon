@@ -344,7 +344,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
         find: (organizationId, id) => deps.durableExecutionService.findJob(organizationId, id),
       },
     });
-  registerDatasetRoutes(app, deps.datasetRepo);
+  registerDatasetRoutes(app, deps.datasetRepo, deps.auditChain);
   registerCaseProposalRoutes(app, deps.caseProposalService);
   registerEvalRoutes(app, deps.evalRepo, deps.evalAgent, deps.evalRouteConfig, deps.datasetRepo, deps.spendGate, deps.backgroundEvalRuns);
   registerPreconditionRoutes(app, { repo: deps.preconditionRepo, auditChain: deps.auditChain, executables: deps.preconditionExecutables });

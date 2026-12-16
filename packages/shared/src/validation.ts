@@ -388,7 +388,8 @@ function isJsonObjectText(text: string): boolean {
 }
 
 /**
- * Zod schema validating the request body that adds a case to a dataset.
+ * Zod schema validating the request body that adds a case to a dataset, or
+ * replaces an existing case's inputs, expected answer and description.
  * `inputs` is the JSON object the agent is run on. `expected` is JSON when it
  * parses as JSON and is otherwise taken as the expected answer text, so
  * `Paris` and `"Paris"` expect the same plain-text answer.

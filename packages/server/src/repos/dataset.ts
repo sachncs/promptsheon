@@ -114,6 +114,28 @@ export class DatasetRepo {
     return this.addCase(datasetId, data);
   }
 
+  /**
+   * Replaces the inputs, expected answer and description of one of an
+   * organization's dataset's cases, keeping its place in the dataset. Answers
+   * the case before and after the change, or null when the organization has
+   * no such dataset or the dataset no such case.
+   */
+  updateCaseInOrg(
+    id: string,
+    datasetId: string,
+    organizationId: string,
+    data: { inputs: string; expected: string; description?: string },
+  ): { before: DatasetCase; after: DatasetCase } | null {
+    if (!this.findByIdInOrg(datasetId, organizationId)) return null;
+    const row = this.db.prepare('SELECT * FROM dataset_cases WHERE id = ? AND dataset_id = ?').get(id, datasetId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    const before = camelize(row) as unknown as DatasetCase;
+    const description = data.description ?? '';
+    this.db.prepare('UPDATE dataset_cases SET inputs = ?, expected = ?, description = ? WHERE id = ? AND dataset_id = ?')
+      .run(data.inputs, data.expected, description, id, datasetId);
+    return { before, after: { ...before, inputs: data.inputs, expected: data.expected, description } };
+  }
+
   deleteCaseInOrg(id: string, datasetId: string, organizationId: string): boolean {
     if (!this.findByIdInOrg(datasetId, organizationId)) return false;
     const result = this.db.prepare('DELETE FROM dataset_cases WHERE id = ? AND dataset_id = ?').run(id, datasetId);

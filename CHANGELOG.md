@@ -174,6 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- A dataset case can be edited in place (`PUT /api/datasets/:datasetId/cases/:caseId`): sealed datasets stay admin-only and each change is audited. The eval run page names its dataset and links to its cases.
 - Every page of a capability is linked from a section bar above it (Overview,
   Runs, Datasets, Evaluations, Releases, Preconditions, Self-evolve) under a
   Registry › capability breadcrumb. Datasets and evaluations could only be

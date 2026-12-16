@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyMigrations, loadMigrationsFromDirectory } from '@promptsheon/shared';
 import { fileURLToPath } from 'node:url';
+import { AuditChain } from '../src/audit/chain.js';
 import { DatasetRepo } from '../src/repos/dataset.js';
 import { registerDatasetRoutes } from '../src/routes/dataset.js';
 import { seedCapability } from './application/release-fixtures.js';
@@ -34,7 +35,7 @@ describe('dataset list routes are paginated', () => {
       request.orgContext = testOrgContext('org-1', 'editor');
       done();
     });
-    registerDatasetRoutes(app, repo);
+    registerDatasetRoutes(app, repo, new AuditChain(db));
     await app.ready();
   });
 

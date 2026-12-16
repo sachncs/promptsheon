@@ -14,16 +14,28 @@ export function EvalRunRelease({ run, withCapability = true }: { run: EvalRunLis
   );
 }
 
-/** The dataset a listed eval run scored, by name, marked when it is sealed (its results are for admins only). */
-export function EvalRunDataset({ run }: { run: EvalRunListItem }) {
+/**
+ * A dataset by name, marked when it is sealed (its results are for admins only); a null name is a
+ * deleted dataset. With `href` the name links to the dataset.
+ */
+export function DatasetLabel({ name, sealed, href }: { name: string | null; sealed: boolean; href?: string | undefined }) {
   return (
     <span className="flex flex-wrap items-center gap-2 text-sm">
-      <span className={run.datasetName === null ? 'text-text-muted' : 'text-text-default'}>{run.datasetName ?? 'Deleted dataset'}</span>
-      {run.datasetSealed ? (
+      {name !== null && href !== undefined ? (
+        <Link href={href} className="text-brand-highlight hover:underline">{name}</Link>
+      ) : (
+        <span className={name === null ? 'text-text-muted' : 'text-text-default'}>{name ?? 'Deleted dataset'}</span>
+      )}
+      {sealed ? (
         <Badge variant="outline" title={SEALED_DATASET_EXPLANATION}>
           <Lock className="mr-1 size-3" aria-hidden="true" />Sealed
         </Badge>
       ) : null}
     </span>
   );
+}
+
+/** The dataset a listed eval run scored, by name, marked when it is sealed. */
+export function EvalRunDataset({ run }: { run: EvalRunListItem }) {
+  return <DatasetLabel name={run.datasetName} sealed={run.datasetSealed} />;
 }

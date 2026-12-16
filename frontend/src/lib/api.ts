@@ -2234,6 +2234,16 @@ export const datasetApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid dataset case data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
+  /**
+   * Replaces a case's inputs, expected answer and description, keeping its place in the dataset;
+   * only admins may edit a case of a sealed dataset.
+   */
+  updateCase: async (datasetId: string, caseId: string, data: { inputs: string; expected: string; description?: string }): Promise<{ data: DatasetCase }> => {
+    const r = await client.put<unknown>(`/datasets/${encodeURIComponent(datasetId)}/cases/${encodeURIComponent(caseId)}`, data);
+    const parsed = DatasetCaseSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid dataset case data.', { code: 'INVALID_RESPONSE' });
+    return { data: parsed.data };
+  },
   /** Cases agent runs proposed for the dataset that no one has accepted or rejected yet. */
   proposals: async (id: string): Promise<CaseProposal[]> => {
     const r = await client.get<unknown>(`/datasets/${id}/proposals`);
