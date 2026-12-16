@@ -5,6 +5,24 @@ file, a test or a command anyone can rerun. Anything not backed that way is
 listed as open, not claimed. This is not a certification and not a
 production-capacity claim for any particular deployment.
 
+## Verified on 2026-12-16
+
+CI run `49856573079` on commit `9908c5cb` passed every job. Since 2026-12-13, endpoints with no evidence were deleted or tested, and the UX task walks were re-run after their findings were fixed.
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Type checks, lint, dead-code check, doc links, inventory drift | Pass | CI `49856573079`, TypeScript Type-Check job |
+| Requirements ledger | Pass: 66 requirements, all 66 fully evidenced, 0 known gaps; 362/362 endpoints and 83/83 pages evidenced | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
+| Server and shared tests, recorded Claude replays included | Pass: 4,816 server tests in 347 files, plus 240 shared, 63 CLI and 37 SDK tests | CI `49856573079`, Server Tests job |
+| Mutation testing (cost and safety core; access control) | Pass: 91.31% and 97.64% (gate 85%) | CI `49856573079`, both Mutation Testing jobs |
+| Browser journeys with WCAG 2.2 AA scans (axe) | Pass: 265 on each of Chromium, Firefox and WebKit | CI `49856573079`, three Browser Tests jobs |
+| Visual comparison of key screens | Pass: 22 | CI `49856573079`, Visual Baselines job |
+| Build, built-server smoke, container build, reliability baselines (prompt security benchmark 53/53) | Pass | CI `49856573079` |
+| CLI and SDK requests match the server's routes and access rules | Pass | `packages/server/test/security/client-routes.test.ts` |
+| UX task walks: eight first-time tasks through the console only | All 8 complete (2 cleanly, 6 with friction); open findings and the feature-sized follow-ups are listed | [task walks](../ux/task-walks-2026-12-14.md), [feature briefs](../roadmap/feature-briefs-2026-12-16.md) |
+
+A built agent's run is now recorded and replayed in CI (tier 20 and walk task 2): Haiku only, through the repository's spend ledger ($1.59 of its $3 cap spent in total). The walk surfaced one product gap that the recording had hidden: an intent-built agent cannot be given the settings its intent declares (feature brief 1).
+
 ## Verified on 2026-12-13
 
 CI run `49114898522` on commit `c8eb7ca1` passed every job:
