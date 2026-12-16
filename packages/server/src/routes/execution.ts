@@ -17,6 +17,7 @@ import {
 import { ManifestRunCancelForbiddenError, type ManifestRunService } from '../application/manifest-run-service.js';
 import { ReplayInputsUnavailableError } from '../repos/execution.js';
 import type { ExecutionService } from '../application/execution-service.js';
+import { canaryRequestContextOf } from '../application/canary-routing.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { NotFoundError } from '@promptsheon/shared';
 import type { SseHub } from '../sse/hub.js';
@@ -160,10 +161,12 @@ export function registerExecutionRoutes(
 
     const executionId = crypto.randomUUID();
     const actorId = actingMemberId(request);
+    // What a canary rule's segment may match of this request.
+    const routing = canaryRequestContextOf({ organizationId, userId: actorId, environment, headers: request.headers });
 
     if (prefersRespondAsync(request)) {
       try {
-        const started = deps.executionService.start(manifestHash, organizationId, { executionId, inputs, environment, traceId, preview, actorId });
+        const started = deps.executionService.start(manifestHash, organizationId, { executionId, inputs, environment, traceId, preview, actorId, routing });
         if (started.kind === 'manifest-not-found') throw new NotFoundError('manifest', manifestHash);
         if (started.kind === 'no-active-release') return reply.code(404).send({ error: { code: 'NO_ACTIVE_RELEASE', message: 'No active release for manifest' } });
         return reply.code(202).header('location', `/api/executions/${executionId}/run`).send(deps.manifestRuns.viewOf(started.job));
@@ -202,6 +205,7 @@ export function registerExecutionRoutes(
         preview,
         signal,
         actorId,
+        routing,
       });
       await deps.evidence?.flush();
       if (result.kind === 'manifest-not-found') throw new NotFoundError('manifest', manifestHash);

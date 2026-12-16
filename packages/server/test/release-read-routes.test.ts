@@ -192,19 +192,47 @@ describe('release read, canary-rule and auto-rollback routes', () => {
     const put = (id: string, payload: Record<string, unknown>, who: Partial<TestCaller> = {}) =>
       inject({ method: 'PUT', url: `/api/releases/${id}/canary-rule`, payload }, who);
 
-    it('sets a canary\'s traffic share, persists it and audits the whole rule under the caller', async () => {
+    it('stores the whole rule (share, window and segment) and audits it under the caller', async () => {
       const canary = seedRelease(db, CAP, 2, 'canary');
-      const rule = { percent: 25, segmentExpr: 'tenant == "beta"', windowSeconds: 300 };
+      const rule = { percent: 25, segmentExpr: 'header.x-segment-cohort == "beta"', windowSeconds: 300 };
 
       const res = await put(canary.id, rule);
 
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ id: canary.id, status: 'canary', canaryPercent: 25 });
-      expect(stored(canary.id).canaryPercent).toBe(25);
+      expect(res.json()).toMatchObject({ id: canary.id, status: 'canary', canaryPercent: 25, canaryWindowSeconds: 300, canarySegmentExpr: rule.segmentExpr });
+      expect(stored(canary.id)).toMatchObject({ canaryPercent: 25, canaryWindowSeconds: 300, canarySegmentExpr: rule.segmentExpr });
       const entries = auditEntries('release.canary_rule');
       expect(entries).toHaveLength(1);
       expect(entries[0]).toMatchObject({ userId: APPROVER, resourceId: canary.id, organizationId: ORG });
       expect(JSON.parse(entries[0]!.details)).toEqual({ releaseId: canary.id, rule });
+    });
+
+    it('replaces the rule whole: a window or segment left out is cleared, and so is one sent as null', async () => {
+      const canary = seedRelease(db, CAP, 2, 'canary');
+      await put(canary.id, { percent: 25, segmentExpr: 'user == "a"', windowSeconds: 300 });
+
+      expect((await put(canary.id, { percent: 30 })).statusCode).toBe(200);
+      expect(stored(canary.id)).toMatchObject({ canaryPercent: 30, canaryWindowSeconds: null, canarySegmentExpr: null });
+      await put(canary.id, { percent: 25, segmentExpr: 'user == "a"', windowSeconds: 300 });
+      expect((await put(canary.id, { percent: 30, segmentExpr: null, windowSeconds: null })).statusCode).toBe(200);
+      expect(stored(canary.id)).toMatchObject({ canaryWindowSeconds: null, canarySegmentExpr: null });
+      expect(JSON.parse(auditEntries('release.canary_rule').at(-1)!.details)).toEqual({
+        releaseId: canary.id, rule: { percent: 30, windowSeconds: null, segmentExpr: null },
+      });
+    });
+
+    it('refuses a segment expression that does not parse, saying what is wrong and where', async () => {
+      const canary = seedRelease(db, CAP, 2, 'canary');
+
+      const res = await put(canary.id, { percent: 10, segmentExpr: 'user == "a" or header.authorization == "x"' });
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json().error.issues).toEqual([expect.objectContaining({
+        path: ['segmentExpr'],
+        message: 'invalid segment expression: only lowercase request headers named x-segment-... (at most 64 characters) may be matched, e.g. header.x-segment-cohort (at character 16)',
+      })]);
+      expect(stored(canary.id)).toMatchObject({ canaryPercent: 10, canarySegmentExpr: null });
+      expect(auditEntries('release.canary_rule')).toEqual([]);
     });
 
     it('also applies to an active release, the other state that serves traffic', async () => {
@@ -214,12 +242,12 @@ describe('release read, canary-rule and auto-rollback routes', () => {
       expect(stored(active.id).canaryPercent).toBe(100);
     });
 
-    it('accepts the bounds themselves: 0 and 100 percent, a 0 and a 86400 second window', async () => {
+    it('accepts the bounds themselves: 0 and 100 percent, a 1 second and a thirty day window', async () => {
       const canary = seedRelease(db, CAP, 2, 'canary');
-      expect((await put(canary.id, { percent: 0, windowSeconds: 0 })).statusCode).toBe(200);
-      expect(stored(canary.id).canaryPercent).toBe(0);
-      expect((await put(canary.id, { percent: 100, windowSeconds: 86_400 })).statusCode).toBe(200);
-      expect(stored(canary.id).canaryPercent).toBe(100);
+      expect((await put(canary.id, { percent: 0, windowSeconds: 1 })).statusCode).toBe(200);
+      expect(stored(canary.id)).toMatchObject({ canaryPercent: 0, canaryWindowSeconds: 1 });
+      expect((await put(canary.id, { percent: 100, windowSeconds: 2_592_000 })).statusCode).toBe(200);
+      expect(stored(canary.id)).toMatchObject({ canaryPercent: 100, canaryWindowSeconds: 2_592_000 });
     });
 
     it.each([
@@ -229,9 +257,12 @@ describe('release read, canary-rule and auto-rollback routes', () => {
       ['a percent sent as a string', { percent: '10' }],
       ['no percent', { windowSeconds: 60 }],
       ['a negative window', { percent: 10, windowSeconds: -1 }],
-      ['a window over a day', { percent: 10, windowSeconds: 86_401 }],
+      ['a zero window, which could hold no evidence', { percent: 10, windowSeconds: 0 }],
+      ['a window over thirty days', { percent: 10, windowSeconds: 2_592_001 }],
       ['a fractional window', { percent: 10, windowSeconds: 1.5 }],
       ['a non-string segment expression', { percent: 10, segmentExpr: 7 }],
+      ['an empty segment expression', { percent: 10, segmentExpr: '' }],
+      ['an unknown segment attribute', { percent: 10, segmentExpr: 'tenant == "beta"' }],
     ])('refuses %s and leaves the release untouched', async (_label, payload) => {
       const canary = seedRelease(db, CAP, 2, 'canary');
 

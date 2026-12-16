@@ -11,7 +11,7 @@ import {
 import type { EvalRepo } from '../repos/eval.js';
 import type { ReleaseRepo } from '../repos/release.js';
 import type { AuditChain } from '../audit/chain.js';
-import { assessEvaluationHistory, measuredRun, MINIMUM_RELEASE_EVALUATION_SCORE } from './release-evaluation.js';
+import { assessEvaluationHistory, measuredRun, MINIMUM_RELEASE_EVALUATION_SCORE, noEvidenceWithinWindow, runsWithinWindow } from './release-evaluation.js';
 
 /**
  * Result of assessing one release for automatic rollback. `rollback_failed`
@@ -43,7 +43,8 @@ export interface CanaryComparison {
 
 /**
  * How a live release stands by the rule the rollback monitor applies.
- * - `unknown`: not a live release of the organization, or no finished evaluation to judge yet.
+ * - `unknown`: not a live release of the organization, or no finished evaluation to judge yet
+ *   (with a canary window, none that finished within it).
  * - `failing`: its newest evaluation failed or scored below the floor.
  * - `regressed`: it cleared the floor, but its cases regressed from the active release's.
  * - `healthy`: it cleared the floor and, when compared, did not regress.
@@ -67,6 +68,11 @@ const SYSTEM_ACTOR_ID = 'api';
  * rule the promotion gate uses. A canary that clears that floor is also
  * tested case by case against the active release it would replace, and
  * rolled back when the sequential test finds it regressed.
+ *
+ * A release whose canary rule sets a window is judged only on its runs that
+ * finished within that window (see {@link runsWithinWindow}); with none, it is
+ * left alone and the assessment says so. The active release it is compared
+ * with is judged on its newest finished runs, whatever their age.
  */
 export class CanaryRollbackService {
   constructor(
@@ -75,6 +81,8 @@ export class CanaryRollbackService {
     private readonly audit: AuditChain,
     private readonly minimumScore = MINIMUM_RELEASE_EVALUATION_SCORE,
     private readonly regressionTest: RegressionTestOptions = DEFAULT_REGRESSION_TEST,
+    /** The current time in epoch milliseconds, against which canary windows are measured. */
+    private readonly now: () => number = Date.now,
   ) {}
 
   /**
@@ -119,24 +127,25 @@ export class CanaryRollbackService {
     if (release.status !== 'canary' && release.status !== 'active') {
       return { status: 'unknown', reason: `release is ${release.status}` };
     }
-    const { verdict, run } = assessEvaluationHistory(
-      this.evaluations.findRunsByReleaseIdInOrg(releaseId, organizationId),
-      this.minimumScore,
-    );
-    if (verdict === 'none') return { status: 'unknown', reason: 'no evaluation result is available' };
+    const windowSeconds = release.canaryWindowSeconds ?? null;
+    const runs = runsWithinWindow(this.evaluations.findRunsByReleaseIdInOrg(releaseId, organizationId), windowSeconds, this.now());
+    const { verdict, run } = assessEvaluationHistory(runs, this.minimumScore);
+    if (verdict === 'none') {
+      return { status: 'unknown', reason: windowSeconds === null ? 'no evaluation result is available' : noEvidenceWithinWindow(windowSeconds) };
+    }
     if (verdict === 'pending') return { status: 'unknown', reason: 'evaluation is still running' };
     if (!run) return { status: 'unknown', reason: 'evaluation is healthy' };
     if (verdict === 'fail') return { status: 'failing', release, run };
-    return this.compareWithActive(release, run, organizationId);
+    return this.compareWithActive(release, run, runs, organizationId);
   }
 
-  /** Judges a canary that cleared the floor against the active release it would replace. */
-  private compareWithActive(release: Release, run: EvalRun, organizationId: string): CanaryHealth {
+  /** Judges a canary that cleared the floor, on `runs`, against the active release it would replace. */
+  private compareWithActive(release: Release, run: EvalRun, runs: readonly EvalRun[], organizationId: string): CanaryHealth {
     const healthy: CanaryHealth = { status: 'healthy', release, run, reason: 'evaluation is healthy' };
     if (release.status !== 'canary') return healthy;
     const baseline = this.releases.findActivePeerInOrg(release, organizationId);
     if (!baseline) return healthy;
-    const comparison = this.compare(release.id, baseline.id, organizationId);
+    const comparison = this.compare(runs, baseline.id, organizationId);
     if (!comparison) return healthy;
     const { sequential, paired } = comparison;
     if (sequential.decision !== 'regressed') {
@@ -151,18 +160,18 @@ export class CanaryRollbackService {
   }
 
   /**
-   * Tests the canary's newest finished case outcomes against the active
-   * release's on the datasets both were evaluated on, or null when they
-   * share none.
+   * Tests the case outcomes of the canary's newest finished runs among
+   * `canaryRuns` against the active release's on the datasets both were
+   * evaluated on, or null when they share none.
    */
-  private compare(canaryId: string, baselineId: string, organizationId: string): CanaryComparison | null {
-    const canaryRuns = newestFinishedRunPerDataset(this.evaluations.findRunsByReleaseIdInOrg(canaryId, organizationId));
+  private compare(canaryRuns: readonly EvalRun[], baselineId: string, organizationId: string): CanaryComparison | null {
+    const canaryRunsByDataset = newestFinishedRunPerDataset(canaryRuns);
     const baselineRuns = newestFinishedRunPerDataset(this.evaluations.findRunsByReleaseIdInOrg(baselineId, organizationId));
     const outcomes: boolean[] = [];
     const pairs: Array<{ baseline: boolean; candidate: boolean }> = [];
     let baselinePasses = 0;
     let baselineTotal = 0;
-    for (const [datasetId, canaryRun] of canaryRuns) {
+    for (const [datasetId, canaryRun] of canaryRunsByDataset) {
       const baselineRun = baselineRuns.get(datasetId);
       if (!baselineRun) continue;
       const candidate = [...this.evaluations.findResultsByRunId(canaryRun.id)].sort((a, b) => a.seq - b.seq);

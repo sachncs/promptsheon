@@ -45,6 +45,11 @@
       "import": "./dist/src/types/config.js",
       "default": "./dist/src/types/config.js"
     },
+    "./canary-segment": {
+      "types": "./dist/src/canary-segment.d.ts",
+      "import": "./dist/src/canary-segment.js",
+      "default": "./dist/src/canary-segment.js"
+    },
     "./http-retry": {
       "types": "./dist/src/http-retry.d.ts",
       "import": "./dist/src/http-retry.js",

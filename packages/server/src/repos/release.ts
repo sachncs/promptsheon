@@ -22,6 +22,8 @@ const ReleaseRowSchema = z.object({
   signed_key_id: z.string().nullable(),
   signed_at: z.string().nullable(),
   promotion_proposal_id: z.string().nullable().optional(),
+  canary_window_seconds: z.number().int().positive().nullable().optional(),
+  canary_segment_expr: z.string().nullable().optional(),
 });
 
 function toRelease(row: unknown): Release {
@@ -44,7 +46,19 @@ function toRelease(row: unknown): Release {
     signedKeyId: value.signed_key_id,
     signedAt: value.signed_at,
     promotionProposalId: value.promotion_proposal_id ?? null,
+    canaryWindowSeconds: value.canary_window_seconds ?? null,
+    canarySegmentExpr: value.canary_segment_expr ?? null,
   };
+}
+
+/** A canary a request may be routed to, with the hash of the manifest it runs. */
+export interface RoutableCanary {
+  id: string;
+  canaryPercent: number;
+  capabilityVersionId: string | null;
+  /** The canary rule's segment expression; null targets every request. */
+  segmentExpr: string | null;
+  manifestHash: string;
 }
 
 /** Who performed a rollback and why; recorded as `release_transitions` rows. */
@@ -198,6 +212,7 @@ export class ReleaseRepo {
       capabilityVersionId: data.capabilityVersionId, manifest: data.manifest,
       environment: data.environment as Release['environment'], status: 'draft', createdBy: data.createdBy ?? '',
       approvedBy: '', canaryPercent: data.canaryPercent ?? 0, createdAt: now,
+      canaryWindowSeconds: null, canarySegmentExpr: null,
       replacesReleaseId: null, activatedAt: null,
       signature: null, signedKeyId: null, signedAt: null,
     };
@@ -398,6 +413,39 @@ export class ReleaseRepo {
     return row ? toRelease(row) : null;
   }
 
+  /**
+   * The organization's canaries of the same capability and environment as release `stableId`,
+   * oldest first, each with the hash of its manifest: the releases a request routed to the stable
+   * release may be diverted to under their canary rules. A canary whose manifest does not hash is
+   * left out, since it could not be run.
+   */
+  findCanariesOfReleaseInOrg(stableId: string, organizationId: string): RoutableCanary[] {
+    const canaries = this.db.prepare(
+      `SELECT r.* FROM releases r
+       JOIN releases s ON s.capability_id = r.capability_id AND s.environment = r.environment
+       JOIN capabilities c ON c.id = r.capability_id
+       JOIN projects p ON p.id = c.project_id
+       JOIN workspaces w ON w.id = p.workspace_id
+       WHERE s.id = ? AND r.status = 'canary' AND w.org_id = ?
+       ORDER BY r.created_at ASC, r.rowid ASC`,
+    ).all(stableId, organizationId).map(toRelease);
+    return canaries.flatMap((canary) => {
+      let manifestHash: string;
+      try {
+        manifestHash = this.computeManifestHash(canary.manifest);
+      } catch {
+        return [];
+      }
+      return [{
+        id: canary.id,
+        canaryPercent: canary.canaryPercent,
+        capabilityVersionId: canary.capabilityVersionId,
+        segmentExpr: canary.canarySegmentExpr ?? null,
+        manifestHash,
+      }];
+    });
+  }
+
   listCanaryReleases(): Array<{ releaseId: string; organizationId: string }> {
     const rows = this.db.prepare(
       `SELECT r.id AS release_id, w.org_id AS organization_id
@@ -462,6 +510,28 @@ export class ReleaseRepo {
         AND status IN ('canary', 'active')
     `).run(percent, new Date().toISOString(), id, organizationId);
     return { ...existing, canaryPercent: percent };
+  }
+
+  /**
+   * Replaces the canary rule of the organization's release: its traffic share, evaluation window
+   * and segment expression (null clears either). Returns null and changes nothing when the release
+   * is not the organization's or is not canary or active at the time of the write. The segment's
+   * source must already have been validated with `parseCanarySegment`.
+   */
+  updateCanaryRuleInOrg(
+    id: string,
+    organizationId: string,
+    rule: { percent: number; windowSeconds: number | null; segmentExpr: string | null },
+  ): Release | null {
+    const update = this.db.prepare(`
+      UPDATE releases SET canary_percent = ?, canary_window_seconds = ?, canary_segment_expr = ?, updated_at = ?
+      WHERE id = ? AND status IN ('canary', 'active') AND EXISTS (
+        SELECT 1 FROM capabilities c JOIN projects p ON p.id = c.project_id
+        JOIN workspaces w ON w.id = p.workspace_id
+        WHERE c.id = releases.capability_id AND w.org_id = ?
+      )
+    `).run(rule.percent, rule.windowSeconds, rule.segmentExpr, new Date().toISOString(), id, organizationId);
+    return update.changes === 1 ? this.findByIdInOrg(id, organizationId) : null;
   }
 
   /** The actor of the release's creation transition (the one from no status), or null when none is recorded. */

@@ -20,6 +20,7 @@ export type { Org };
 import { clearSession } from './session';
 import { arrayBufferDownload, retryWhenDatabaseBusy } from './busy-retry';
 import { EvalSuiteSchema, parseCreatedEvalSuite } from './eval-suite-schema';
+import type { CanaryRule } from './canary-rule';
 
 export class ApiError extends Error {
   readonly status: number | undefined;
@@ -627,6 +628,10 @@ export interface Release {
   createdBy: string;
   activatedAt: string | null;
   canaryPercent: number;
+  /** Seconds back the canary monitor and rotation look for evaluations; null: the newest, however old. */
+  canaryWindowSeconds?: number | null | undefined;
+  /** The canary rule's segment expression; null: every request. */
+  canarySegmentExpr?: string | null | undefined;
   signature?: string | null | undefined;
   signedKeyId?: string | null | undefined;
   signedAt?: string | null | undefined;
@@ -1122,6 +1127,8 @@ const ReleaseSchema = z.object({
   createdBy: z.string(),
   activatedAt: z.string().nullable(),
   canaryPercent: z.number().int().min(0).max(100),
+  canaryWindowSeconds: z.number().int().positive().nullable().optional(),
+  canarySegmentExpr: z.string().nullable().optional(),
   signature: z.string().nullable().optional(),
   signedKeyId: z.string().nullable().optional(),
   signedAt: z.string().nullable().optional(),
@@ -1831,6 +1838,11 @@ export const releaseApi = {
   },
   transition: async (id: string, to: 'draft' | 'review' | 'approved' | 'canary' | 'active' | 'rolled_back', reason?: string): Promise<{ data: Release }> => {
     const r = await client.post<unknown>(`/releases/${id}/transition`, { to, ...(reason ? { reason } : {}) });
+    return { data: parseRelease(r.data) };
+  },
+  /** Replaces the release's canary rule whole; a null window or segment clears it. */
+  canaryRule: async (id: string, rule: CanaryRule): Promise<{ data: Release }> => {
+    const r = await client.put<unknown>(`/releases/${id}/canary-rule`, rule);
     return { data: parseRelease(r.data) };
   },
   canary: async (id: string, percent: number): Promise<{ data: Release }> => {

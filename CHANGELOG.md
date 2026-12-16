@@ -174,6 +174,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- The canary rule's evaluation window and segment are now stored and used;
+  `PUT /api/releases/:id/canary-rule` used to check and audit them but keep
+  only the percent (migration 132 adds `releases.canary_window_seconds` and
+  `canary_segment_expr`; both export with the organization). With
+  `windowSeconds` set (1 second to 30 days, up from at most a day, and no
+  longer 0) the rollback monitor and scheduled rotation judge a canary only
+  on its own evaluation runs that finished within the window, and when none
+  did they do nothing and say so (`no evaluation finished within the canary
+  window`). `segmentExpr` is a small declarative language (`organization`,
+  `user`, `environment` and `header.x-segment-*` compared with `==`, `!=`
+  and `in [...]`, joined by `and`, `or`, `not`), parsed when written and
+  refused with `422` naming what is wrong and where; it is never executed.
+  The rule replaces the stored one whole, so a window or segment left out is
+  cleared.
+- Canaries now take traffic. A run used to be served only by active releases
+  of its manifest, so a canary's percent sent it nothing. A run of an active
+  release's manifest may now be routed to a canary of the same capability
+  and environment: a request inside the canary's segment goes to it with
+  probability equal to its percent, any other request stays on the active
+  release. The canary's own manifest runs and the execution is recorded
+  against the canary and its version. `POST /api/executions` passes the
+  caller, organization, environment and `X-Segment-*` headers to the
+  segment; no other header can be matched.
+- The release page's canary control sets the whole rule (percent, window,
+  segment), checking the segment with the server's parser before it sends,
+  and shows the stored window and segment.
 - The datasets page lists a dataset's cases (inputs, expected answer,
   description) with a Remove action, paged. A sealed dataset's cases show as
   hidden to anyone but an admin.

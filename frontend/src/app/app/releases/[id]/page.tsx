@@ -6,9 +6,10 @@ import { useParams } from 'next/navigation';
 import {
   ArrowLeft, GitBranch, ShieldCheck, AlertCircle, Play, RotateCcw, FastForward, KeyRound,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useRequireSession } from '@/hooks/use-session';
 import { releaseApi, approvalApi, auditApi, evalApi, type ApprovalEntry, type AuditEntry, type Release } from '@/lib/api';
+import { canaryRuleFormOf, readCanaryRuleForm, type CanaryRuleErrors, type CanaryRuleForm } from '@/lib/canary-rule';
 import { releaseAuditFilter } from '@/lib/release-audit';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -42,7 +43,8 @@ export default function ReleaseDetailPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [canaryOpen, setCanaryOpen] = useState(false);
-  const [canaryPercent, setCanaryPercent] = useState('10');
+  const [ruleForm, setRuleForm] = useState<CanaryRuleForm>({ percent: '10', windowSeconds: '', segmentExpr: '' });
+  const [ruleErrors, setRuleErrors] = useState<CanaryRuleErrors>({});
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const [signOpen, setSignOpen] = useState(false);
   const [signingKeyId, setSigningKeyId] = useState('');
@@ -101,19 +103,30 @@ export default function ReleaseDetailPage() {
     }
   };
 
+  const openCanaryRule = (current: Release) => {
+    setRuleForm(canaryRuleFormOf(current));
+    setRuleErrors({});
+    setCanaryOpen(true);
+  };
+
+  const editRule = (field: keyof CanaryRuleForm, value: string) => {
+    setRuleForm((form) => ({ ...form, [field]: value }));
+    setRuleErrors((errors) => ({ ...errors, [field]: undefined }));
+  };
+
   const handleCanary = async () => {
-    const pct = Number(canaryPercent);
-    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
-      toast({ title: 'Invalid percent', variant: 'warning', description: 'Canary percent must be 0-100.' });
+    const read = readCanaryRuleForm(ruleForm);
+    if (!read.ok) {
+      setRuleErrors(read.errors);
       return;
     }
     try {
-      await releaseApi.canary(id, Math.round(pct));
+      await releaseApi.canaryRule(id, read.rule);
       setCanaryOpen(false);
       refreshRelease();
-      toast({ title: `Canary at ${pct}%`, variant: 'success', description: 'Weighted rollout updated.' });
+      toast({ title: `Canary rule saved: ${read.rule.percent}%`, variant: 'success', description: read.rule.segmentExpr ? 'Only matching requests can reach this canary.' : 'Every request can reach this canary.' });
     } catch (err) {
-      toast({ title: 'Canary failed', variant: 'destructive', description: getErrorMessage(err) });
+      toast({ title: 'Canary rule failed', variant: 'destructive', description: getErrorMessage(err) });
     }
   };
 
@@ -229,7 +242,7 @@ export default function ReleaseDetailPage() {
                 <Play className="mr-1.5 h-3.5 w-3.5" />Activate
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => setCanaryOpen(true)} disabled={!canaryOrActive || isTerminal}>
+            <Button size="sm" variant="outline" onClick={() => openCanaryRule(r)} disabled={!canaryOrActive || isTerminal}>
               <FastForward className="mr-1.5 h-3.5 w-3.5" />Canary {r.canaryPercent ?? 10}%
             </Button>
             <Button size="sm" variant="outline" onClick={() => setRollbackOpen(true)} disabled={!canaryOrActive || isTerminal}>
@@ -343,15 +356,22 @@ export default function ReleaseDetailPage() {
                 <div className="space-y-4">
                   <div className="flex items-baseline justify-between">
                     <div className="font-mono text-3xl font-semibold text-text-strong">{pct}%</div>
-                    <div className="text-xs text-text-muted">of production traffic</div>
+                    <div className="text-xs text-text-muted">of its segment&apos;s traffic</div>
                   </div>
                   <div className="h-3 overflow-hidden rounded-full bg-surface-2">
                     <div className="h-full bg-brand" style={{ width: `${pct}%` }} />
                   </div>
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                    <dt className="text-text-subtle">Segment</dt>
+                    <dd className="font-mono text-text-strong break-all">{r.canarySegmentExpr ?? 'every request'}</dd>
+                    <dt className="text-text-subtle">Evaluation window</dt>
+                    <dd className="font-mono text-text-strong">{r.canaryWindowSeconds ? `last ${r.canaryWindowSeconds}s` : 'newest evaluation, however old'}</dd>
+                  </dl>
                   <p className="text-sm text-text-muted leading-relaxed">
-                    Canary releases route a configurable percentage of traffic to the new manifest while
-                    live eval scores monitor for drift. Increase the canary percent over time, or activate to
-                    send 100% of traffic to this release.
+                    While this release is a canary, requests to its active release that match the segment are
+                    sent to it at this percentage; other requests stay on the active release. Rollback and
+                    rotation judge it on its own evaluation runs that finished within the window, and do nothing
+                    while the window holds none.
                   </p>
                   <Button size="sm" variant="outline" onClick={handleAutoRollback} disabled={isTerminal || (releaseStatus !== 'canary' && releaseStatus !== 'active')}>
                     <AlertCircle className="mr-1.5 h-3.5 w-3.5" />Assess health &amp; auto-rollback
@@ -385,26 +405,44 @@ export default function ReleaseDetailPage() {
       </Tabs>
 
       <Dialog open={canaryOpen} onOpenChange={setCanaryOpen}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Set canary percent</DialogTitle>
-            <DialogDescription>Weighted traffic split for this release. Live eval scores are watched while canary is non-zero.</DialogDescription>
+            <DialogTitle>Canary rule</DialogTitle>
+            <DialogDescription>
+              Which requests this canary may serve, what share of them, and how recent the evaluations it is judged on must be.
+            </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2">
-            <label htmlFor="release-canary-percent" className="text-xs uppercase tracking-wider text-text-subtle">Percent</label>
-            <Input id="release-canary-percent"
-              type="number"
-              min={0}
-              max={100}
-              value={canaryPercent}
-              onChange={(e) => setCanaryPercent(e.target.value)}
-              className="font-mono"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCanaryOpen(false)}>Cancel</Button>
-            <Button onClick={handleCanary}>Apply</Button>
-          </DialogFooter>
+          <form
+            className="space-y-4"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleCanary();
+            }}
+          >
+            <CanaryRuleField id="release-canary-percent" label="Percent" error={ruleErrors.percent}
+              hint="Share of matching requests sent to this canary, 0-100.">
+              <Input id="release-canary-percent" type="number" min={0} max={100} inputMode="numeric"
+                value={ruleForm.percent} onChange={(e) => editRule('percent', e.target.value)}
+                aria-invalid={Boolean(ruleErrors.percent)} aria-describedby="release-canary-percent-note" className="font-mono" />
+            </CanaryRuleField>
+            <CanaryRuleField id="release-canary-window" label="Evaluation window (seconds)" error={ruleErrors.windowSeconds}
+              hint="Judge rollback and rotation only on evaluations that finished this recently. Blank: the newest, however old.">
+              <Input id="release-canary-window" type="number" min={1} inputMode="numeric" placeholder="none"
+                value={ruleForm.windowSeconds} onChange={(e) => editRule('windowSeconds', e.target.value)}
+                aria-invalid={Boolean(ruleErrors.windowSeconds)} aria-describedby="release-canary-window-note" className="font-mono" />
+            </CanaryRuleField>
+            <CanaryRuleField id="release-canary-segment" label="Segment" error={ruleErrors.segmentExpr}
+              hint='e.g. header.x-segment-cohort == "beta" or user in ["u1", "u2"]. Blank: every request.'>
+              <Input id="release-canary-segment" placeholder="every request"
+                value={ruleForm.segmentExpr} onChange={(e) => editRule('segmentExpr', e.target.value)}
+                aria-invalid={Boolean(ruleErrors.segmentExpr)} aria-describedby="release-canary-segment-note" className="font-mono" />
+            </CanaryRuleField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCanaryOpen(false)}>Cancel</Button>
+              <Button type="submit">Save rule</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -451,6 +489,19 @@ export default function ReleaseDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/** One field of the canary rule form, with its hint or, once it is wrong, what to fix. */
+function CanaryRuleField({ id, label, hint, error, children }: { id: string; label: string; hint: string; error: string | undefined; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="text-xs uppercase tracking-wider text-text-subtle">{label}</label>
+      {children}
+      <p id={`${id}-note`} className={error ? 'text-xs text-destructive' : 'text-xs text-text-muted'} role={error ? 'alert' : undefined}>
+        {error ?? hint}
+      </p>
     </div>
   );
 }

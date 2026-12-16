@@ -21,4 +21,5 @@ export * from './redteam/attacks.js';
 export * from './builtin-tools.js';
 export * from './regex-safety.js';
 export * from './text.js';
+export * from './canary-segment.js';
 export * from './knowledge/index.js';

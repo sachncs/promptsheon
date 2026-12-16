@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   CreateReleaseSchema,
   PaginationSchema,
+  CanaryRuleSchema,
 } from '@promptsheon/shared';
 import type { ReleaseRepo } from '../repos/release.js';
 import type { ReleaseOverlayRepo } from '../repos/release-overlay.js';
@@ -71,12 +72,6 @@ const EnvironmentQuerySchema = z.object({
   environment: z.string().min(1).max(60).default('prod'),
 });
 
-const CanaryRuleSchema = z.object({
-  percent: z.number().int().min(0).max(100),
-  segmentExpr: z.string().optional(),
-  windowSeconds: z.number().int().min(0).max(86400).optional(),
-});
-
 const ReleaseParamsSchema = z.object({ id: z.string().uuid() });
 
 /** The refusal for a traffic change to a release that is not canary or active, at the time of the write. */
@@ -89,11 +84,6 @@ function actorOf(request: FastifyRequest): string {
   return request.userId === 'development' ? 'api' : request.userId ?? 'api';
 }
 
-/**
- * Select a release for an invocation using per-request random canary split.
- * Each active release in the (capability, env) pool gets weight = canaryPercent.
- * Falls back to the only active release if there's only one.
- */
 /** Starts an evaluation of a release by executing its own manifest; satisfied by `ReleaseEvaluationRunner`. */
 export interface ReleaseEvaluationStarter {
   start(releaseId: string, organizationId: string, startedBy?: string): ReleaseEvaluationStart;
@@ -327,11 +317,13 @@ export function registerReleaseRoutes(
     if (!repo.findByIdInOrg(id, organizationId)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
     }
+    // The rule replaces the stored one whole: a window or segment left out is cleared.
+    const rule = { percent: parsed.data.percent, windowSeconds: parsed.data.windowSeconds ?? null, segmentExpr: parsed.data.segmentExpr ?? null };
     // The write re-checks the state inside its transaction, so a release that stopped serving is refused here too.
     const updated = deps.auditChain.recordChange(
-      () => repo.updateCanaryPercentInOrg(id, organizationId, parsed.data.percent),
+      () => repo.updateCanaryRuleInOrg(id, organizationId, rule),
       (release) => release
-        ? { userId: actorOf(request), action: 'release.canary_rule', resource: 'release', details: JSON.stringify({ releaseId: id, rule: parsed.data }), resourceKind: 'release', resourceId: id, organizationId }
+        ? { userId: actorOf(request), action: 'release.canary_rule', resource: 'release', details: JSON.stringify({ releaseId: id, rule }), resourceKind: 'release', resourceId: id, organizationId }
         : null,
     );
     if (!updated) return reply.code(409).send(INVALID_CANARY_STATE);

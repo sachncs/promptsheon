@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { FilesystemReachSchema, NetworkReachSchema, SecretsReachSchema } from './agent-specification.js';
 import { validateRegexPattern } from './regex-safety.js';
+import { CANARY_SEGMENT_MAX_LENGTH, describeCanarySegmentError, parseCanarySegment } from './canary-segment.js';
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, DEFAULT_NODE_TIMEOUT_MS, LLM_PROVIDERS } from './types/config.js';
 import { ALERT_RULE_TYPES } from './types/alert.js';
 import type { Manifest, SubCapabilityManifest } from './types/manifest.js';
@@ -346,7 +347,29 @@ export const CreateReleaseSchema = z.object({
   canaryPercent: z.number().int().min(0).max(100).optional().default(0),
 });
 
-/** Zod schema validating the request body that creates a dataset. */
+/** The longest evaluation window a canary rule accepts: thirty days, in seconds. */
+export const CANARY_WINDOW_MAX_SECONDS = 30 * 24 * 60 * 60;
+
+/**
+ * Zod schema validating a canary rule (`PUT /api/releases/:id/canary-rule`). The rule replaces the
+ * stored one whole: a window or segment left out, or null, is cleared. A segment expression must
+ * parse (see `parseCanarySegment`); the issue names what is wrong and where.
+ */
+export const CanaryRuleSchema = z.object({
+  percent: z.number().int().min(0).max(100),
+  windowSeconds: z.number().int().min(1).max(CANARY_WINDOW_MAX_SECONDS).nullable().optional(),
+  segmentExpr: z.string().max(CANARY_SEGMENT_MAX_LENGTH).nullable().optional().superRefine((source, ctx) => {
+    if (source === null || source === undefined) return;
+    const parsed = parseCanarySegment(source);
+    if (!parsed.ok) ctx.addIssue({ code: 'custom', message: `invalid segment expression: ${describeCanarySegmentError(parsed)}` });
+  }),
+});
+
+/**
+ * Zod schema validating the request body that creates a dataset. A `sealed`
+ * dataset is a held-out test: only admins may create one, see its cases or
+ * change it, so whoever builds an agent cannot tune it to what grades it.
+ */
 export const CreateDatasetSchema = z.object({
   capabilityId: z.string().uuid(),
   name: z.string().min(1).max(255),

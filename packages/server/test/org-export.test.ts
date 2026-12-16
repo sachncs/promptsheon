@@ -125,6 +125,12 @@ describe('POST /api/orgs/:id/export', () => {
     expect(recorded).toEqual({ blobPath: body.blobPath, sha256: body.sha256 });
   });
 
+  it('carries each release\'s canary rule: its window and segment expression', () => {
+    db.prepare("UPDATE releases SET canary_window_seconds = 900, canary_segment_expr = 'user == \"alpha\"' WHERE capability_id = ?").run(alpha.capabilityId);
+    const exported = exports.rows(alpha.orgId).filter((entry) => entry.table === 'releases').map((entry) => entry.row);
+    expect(exported).toEqual([expect.objectContaining({ canary_window_seconds: 900, canary_segment_expr: 'user == "alpha"' })]);
+  });
+
   it("never includes another organization's rows, org-less rows or secret material", () => {
     const rows = exports.rows(alpha.orgId);
     const text = JSON.stringify(rows);

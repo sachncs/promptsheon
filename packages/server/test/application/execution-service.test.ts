@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type Database from 'better-sqlite3';
-import type { Manifest } from '@promptsheon/shared';
+import type { CanaryRequestContext, Manifest } from '@promptsheon/shared';
+import { selectByCanary, type CanaryRelease } from '../../src/application/canary-routing.js';
 import { ExecutionService, type ExecutionManifestStore, type ExecutionReleaseStore } from '../../src/application/execution-service.js';
 import { buildTestDb } from '../helpers/db.js';
 import { startManifestRunQueue, type ManifestRunQueueHarness } from '../helpers/manifest-run-queue.js';
@@ -54,7 +55,7 @@ afterEach(async () => {
 });
 
 /** The service over a real durable queue in a fresh database, with mocked stores and runner. */
-function dependencies(overrides: { manifests?: ExecutionManifestStore; releases?: ExecutionReleaseStore; selectRelease?: () => string | null } = {}) {
+function dependencies(overrides: { manifests?: ExecutionManifestStore; releases?: ExecutionReleaseStore; selectRelease?: (pool: readonly CanaryRelease[], request: CanaryRequestContext) => string | null } = {}) {
   db = buildTestDb();
   for (const org of ['org-a', 'org-b']) {
     db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, '2026-01-01', '2026-01-01')").run(org, org, org);
@@ -76,6 +77,48 @@ function dependencies(overrides: { manifests?: ExecutionManifestStore; releases?
   ));
   return { service: queue.service, jobs: queue.jobs, traces, records, runner };
 }
+
+describe('ExecutionService canary routing', () => {
+  const STABLE = { id: 'stable', canaryPercent: 0, capabilityVersionId: 'version-1' };
+  const CANARY = { id: 'canary', canaryPercent: 30, capabilityVersionId: 'version-2', segmentExpr: 'user == "beta-tester"', manifestHash: 'hash-2' };
+  const releases = (canaries = [CANARY]): ExecutionReleaseStore => ({
+    findActiveByManifestHashInOrg: vi.fn(() => [STABLE]),
+    findCanariesOfReleaseInOrg: vi.fn(() => canaries),
+  });
+  /** Routes with the real rule and a fixed draw, so the outcome depends only on the request. */
+  const drawing = (draw: number) => (pool: readonly CanaryRelease[], request: CanaryRequestContext) => selectByCanary(pool, request, () => draw);
+  const start = (service: ExecutionService, routing: CanaryRequestContext) =>
+    service.start('hash-1', 'org-a', { executionId: crypto.randomUUID(), inputs: {}, environment: 'prod', routing });
+
+  it('runs the canary\'s own manifest, as its release and version, for a request in its segment', async () => {
+    const { service } = dependencies({ releases: releases(), selectRelease: drawing(0.1) });
+    const started = await start(service, { organizationId: 'org-a', userId: 'beta-tester' });
+    expect(started).toMatchObject({ kind: 'queued', pickedReleaseId: 'canary' });
+    if (started.kind !== 'queued') throw new Error('not queued');
+    expect(started.job.manifestRun).toMatchObject({ manifestHash: 'hash-2', releaseId: 'canary', capabilityVersionId: 'version-2' });
+  });
+
+  it('keeps a request outside the segment on the stable release', async () => {
+    const outside = dependencies({ releases: releases(), selectRelease: drawing(0.1) });
+    const elsewhere = await start(outside.service, { organizationId: 'org-a', userId: 'someone-else' });
+    if (elsewhere.kind !== 'queued') throw new Error('not queued');
+    expect(elsewhere.job.manifestRun).toMatchObject({ manifestHash: 'hash-1', releaseId: 'stable', capabilityVersionId: 'version-1' });
+  });
+
+  it('keeps a request above the canary percent on the stable release', async () => {
+    const { service } = dependencies({ releases: releases(), selectRelease: drawing(0.3) });
+    expect(await start(service, { organizationId: 'org-a', userId: 'beta-tester' })).toMatchObject({ kind: 'queued', pickedReleaseId: 'stable' });
+  });
+
+  it('leaves a canary whose manifest is not stored out of routing', async () => {
+    const { service } = dependencies({
+      manifests: { findByHashInOrg: vi.fn((hash: string) => (hash === 'hash-1' ? manifest : null)) },
+      releases: releases(),
+      selectRelease: drawing(0),
+    });
+    expect(await start(service, { organizationId: 'org-a', userId: 'beta-tester' })).toMatchObject({ kind: 'queued', pickedReleaseId: 'stable' });
+  });
+});
 
 describe('ExecutionService', () => {
   it('does not invoke infrastructure when the manifest is outside the organization', async () => {

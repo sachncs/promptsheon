@@ -1,6 +1,6 @@
 import type { EvalRun, Release } from '@promptsheon/shared';
 import { describeRefusal, type AutonomyGovernor } from './autonomy-governor.js';
-import { assessEvaluationHistory } from './release-evaluation.js';
+import { assessEvaluationHistory, noEvidenceWithinWindow, runsWithinWindow } from './release-evaluation.js';
 import {
   InvalidReleaseTransitionError,
   ReleaseApprovalRequiredError,
@@ -78,7 +78,9 @@ export type CanaryRotationAtomically = <T>(work: () => T) => T;
  * {@link CANARY_STEP_PERCENT} and promotes it once it reaches full traffic.
  *
  * Only a passing newest evaluation advances a canary. A failing one is left to the rollback
- * monitor, which owns rollback; an unevaluated or still-evaluating one waits.
+ * monitor, which owns rollback; an unevaluated or still-evaluating one waits. A canary whose rule
+ * sets a window is judged only on runs that finished within it (see {@link runsWithinWindow}),
+ * and waits, saying so, when none did.
  *
  * A rotation fires on a schedule with no person in the loop, so every change it makes (a raise,
  * a promotion, or a promotion the gates refused) is recorded as a platform decision, settled with
@@ -100,6 +102,8 @@ export class CanaryRotationService {
     private readonly audit: CanaryRotationAudit,
     private readonly decisions: Pick<AutonomyGovernor, 'recordPlatform' | 'permitCanaryRotation'>,
     private readonly atomically: CanaryRotationAtomically,
+    /** The current time in epoch milliseconds, against which canary windows are measured. */
+    private readonly now: () => number = Date.now,
   ) {}
 
   /**
@@ -113,8 +117,12 @@ export class CanaryRotationService {
     if (!release) throw new Error(`release ${releaseId} no longer exists`);
     if (release.status !== 'canary') return { action: 'skipped', reason: `release is ${release.status}, not a canary` };
 
-    const { verdict, run } = assessEvaluationHistory(this.evaluations.findRunsByReleaseIdInOrg(releaseId, organizationId));
-    if (verdict === 'none') return { action: 'skipped', reason: 'no evaluation result is available' };
+    const windowSeconds = release.canaryWindowSeconds ?? null;
+    const runs = runsWithinWindow(this.evaluations.findRunsByReleaseIdInOrg(releaseId, organizationId), windowSeconds, this.now());
+    const { verdict, run } = assessEvaluationHistory(runs);
+    if (verdict === 'none') {
+      return { action: 'skipped', reason: windowSeconds === null ? 'no evaluation result is available' : noEvidenceWithinWindow(windowSeconds) };
+    }
     if (verdict === 'pending') return { action: 'skipped', reason: 'evaluation is still running' };
     if (verdict === 'fail') return { action: 'skipped', reason: 'latest evaluation failed; rollback is left to the canary monitor' };
     const permit = this.decisions.permitCanaryRotation(organizationId);

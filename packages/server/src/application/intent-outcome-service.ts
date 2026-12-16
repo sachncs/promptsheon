@@ -452,6 +452,8 @@ export function durableStewardRunner(
       try {
         result = await service.run(manifestHash, organizationId, {
           executionId: options.executionId, inputs: options.inputs, environment, organizationId, preview: true,
+          // A steward run has no request of its own: canary segments see only its organization and environment.
+          routing: { organizationId, environment },
           ...(options.memory ? { memory: [...options.memory] } : {}),
           ...(options.maxCostUsd !== undefined ? { maxCostUsd: options.maxCostUsd } : {}),
           ...(options.signal ? { signal: options.signal } : {}),

@@ -23,6 +23,24 @@ export function measuredRun(run: EvalRun): boolean {
   return run.status === 'passed' || run.status === 'failed' || run.status === 'error';
 }
 
+/**
+ * The runs a canary rule's evaluation window admits as evidence at `nowMs`:
+ * every run still running, and each other run that finished within the last
+ * `windowSeconds` (a run with no recorded finish is dated by its start).
+ * Without a window every run is admitted, so the newest finished run decides
+ * however old it is.
+ */
+export function runsWithinWindow(runs: readonly EvalRun[], windowSeconds: number | null | undefined, nowMs: number): readonly EvalRun[] {
+  if (windowSeconds === null || windowSeconds === undefined) return runs;
+  const cutoff = nowMs - windowSeconds * 1000;
+  return runs.filter((run) => run.status === 'running' || Date.parse(run.finishedAt ?? run.startedAt) >= cutoff);
+}
+
+/** Why a release with a window was left alone when no evaluation of it finished within the window. */
+export function noEvidenceWithinWindow(windowSeconds: number): string {
+  return `no evaluation finished within the canary window (the last ${windowSeconds}s)`;
+}
+
 /** A verdict together with the run that decided it, when one did. */
 export interface EvaluationAssessment {
   verdict: EvaluationVerdict;

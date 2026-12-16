@@ -1,4 +1,4 @@
-import type { Manifest } from '@promptsheon/shared';
+import type { CanaryRequestContext, Manifest } from '@promptsheon/shared';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { safeErrorMessage } from '../observability/error-message.js';
@@ -8,6 +8,7 @@ import type { NodeReview } from '../agents/executor/executor.js';
 import { ExecutionPausedError, ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
 import { NO_REACH, type AgentPermissions, type CheckpointPort, type DataClass, type ToolAuthorizer } from './execution-ports.js';
 import type { ManifestToolAccess } from '../repos/intent.js';
+import type { CanaryRelease } from './canary-routing.js';
 
 /**
  * The trace of a run as stored on its job and returned to the caller. The
@@ -50,6 +51,8 @@ export interface ExecutionRunOptions {
   maxCostUsd?: number;
   /** The person who started the run, who may cancel it, as may an admin. */
   actorId?: string | null;
+  /** What canary segments may match of the request that started the run; without it only untargeted canaries can serve it. */
+  routing?: CanaryRequestContext;
 }
 
 /** Port for loading an organization-owned manifest. */
@@ -70,6 +73,14 @@ export interface ExecutionReleaseStore {
     manifestHash: string,
     organizationId: string,
   ): Array<{ id: string; canaryPercent: number; capabilityVersionId: string | null }>;
+  /**
+   * The canaries that may take traffic from active release `stableId` (same capability and
+   * environment), with the hash of the manifest each runs. Without it no canary is routed to.
+   */
+  findCanariesOfReleaseInOrg?(
+    stableId: string,
+    organizationId: string,
+  ): Array<{ id: string; canaryPercent: number; capabilityVersionId: string | null; segmentExpr: string | null; manifestHash: string }>;
 }
 
 /** Port for recording trace lifecycle events. */
@@ -202,7 +213,8 @@ export class ExecutionService {
     private readonly traces: ExecutionTraceStore,
     private readonly records: ExecutionRecordStore,
     private readonly runner: ExecutionRunner,
-    private readonly selectRelease: (pool: Array<{ id: string; canaryPercent: number }>) => string | null,
+    /** Picks the release that serves a request; see `selectByCanary`. */
+    private readonly selectRelease: (pool: readonly CanaryRelease[], request: CanaryRequestContext) => string | null,
     private readonly queue?: ManifestRunQueue,
     /** Gives the review each completed node of a run gets; a returned reason pauses the run. */
     private readonly reviewerFor?: (organizationId: string, manifestHash: string) => NodeReviewer | undefined,
@@ -249,7 +261,9 @@ export class ExecutionService {
    * Queue a run of the organization's manifest and return at once; the
    * caller follows the job, whose id is `options.executionId`. A preview runs
    * a draft without an active release; otherwise a release is picked as
-   * {@link run} picks it.
+   * {@link run} picks it: one of the manifest's active releases, or a canary
+   * of it whose rule admits the request (`options.routing`), in which case
+   * the canary's own manifest runs.
    *
    * @throws UserQuotaExceededError when the person starting it is at their daily quota.
    */
@@ -260,17 +274,27 @@ export class ExecutionService {
     if (!manifest) return { kind: 'manifest-not-found' };
 
     const activeReleases = this.releases.findActiveByManifestHashInOrg(manifestHash, organizationId);
-    const pickedReleaseId = this.selectRelease(activeReleases);
+    const candidates = [
+      ...activeReleases.map((release) => ({ ...release, manifestHash })),
+      ...activeReleases.flatMap((stable) => (this.releases.findCanariesOfReleaseInOrg?.(stable.id, organizationId) ?? [])
+        // A canary whose manifest is not stored could not be run; its stable release keeps the traffic.
+        .filter((canary) => this.manifests.findByHashInOrg(canary.manifestHash, organizationId) !== null)
+        .map((canary) => ({ ...canary, canaryOf: stable.id }))),
+    ];
+    const pickedReleaseId = this.selectRelease(candidates, options.routing ?? { organizationId, environment: options.environment });
     if (!pickedReleaseId && !options.preview) return { kind: 'no-active-release' };
+    const picked = candidates.find((release) => release.id === pickedReleaseId);
     // The run belongs to the version its release released, not to whichever version shares its manifest's hash.
-    const capabilityVersionId = activeReleases.find((release) => release.id === pickedReleaseId)?.capabilityVersionId ?? null;
+    const capabilityVersionId = picked?.capabilityVersionId ?? null;
+    const runManifestHash = picked?.manifestHash ?? manifestHash;
 
     const job = this.queue.submitManifestRun({
       organizationId,
       executionId: options.executionId,
       ...(options.actorId === undefined ? {} : { actorId: options.actorId }),
       manifestRun: {
-        manifestHash,
+        // A canary runs its own manifest, not the one the request named.
+        manifestHash: runManifestHash,
         environment: options.environment,
         releaseId: pickedReleaseId,
         preview: options.preview ?? false,

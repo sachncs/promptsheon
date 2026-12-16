@@ -41,14 +41,14 @@ export function seedRelease(db: Database.Database, capabilityId: string, version
   return repo.updateStatusInOrg(created.id, organizationOfCapability(db, capabilityId), status) ?? created;
 }
 
-/** Inserts a finished (or running) evaluation run started at `startedAt`. */
+/** Inserts a finished (or running) evaluation run started at `startedAt`, and finished at `finishedAt` when given. */
 export function seedEvalRun(
   db: Database.Database,
-  input: { id: string; releaseId: string; datasetId: string; status: EvalRunStatus; score: number; startedAt: string; source?: EvalRunSource },
+  input: { id: string; releaseId: string; datasetId: string; status: EvalRunStatus; score: number; startedAt: string; finishedAt?: string; source?: EvalRunSource },
 ): void {
   // Runs default to the product's own execution of the release, the only kind that can promote it.
   db.prepare(
     `INSERT INTO eval_runs (id, release_id, dataset_id, source, scorer, score, passed, failed, total, status, started_at, finished_at)
-     VALUES (?, ?, ?, ?, 'deterministic', ?, 0, 0, 0, ?, ?, NULL)`,
-  ).run(input.id, input.releaseId, input.datasetId, input.source ?? 'release', input.score, input.status, input.startedAt);
+     VALUES (?, ?, ?, ?, 'deterministic', ?, 0, 0, 0, ?, ?, ?)`,
+  ).run(input.id, input.releaseId, input.datasetId, input.source ?? 'release', input.score, input.status, input.startedAt, input.finishedAt ?? null);
 }

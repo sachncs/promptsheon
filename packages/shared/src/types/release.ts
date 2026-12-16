@@ -38,6 +38,16 @@ export interface Release {
   createdBy: string;
   activatedAt: string | null;
   canaryPercent: number;
+  /**
+   * How far back, in seconds, the canary monitor and rotation look for evaluation evidence;
+   * null (or absent) judges on the newest finished run however old.
+   */
+  canaryWindowSeconds?: number | null;
+  /**
+   * The canary rule's segment expression (see `parseCanarySegment`): while the release is a
+   * canary only matching requests may be served by it. Null (or absent) means every request.
+   */
+  canarySegmentExpr?: string | null;
   signature?: string | null;
   signedKeyId?: string | null;
   signedAt?: string | null;
