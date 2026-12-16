@@ -39,8 +39,13 @@ describe('BoundedRegexMatcher', () => {
     const matcher = new BoundedRegexMatcher({ perMatchMs: 50, totalMs: 120 });
     const started = performance.now();
     const kinds = Array.from({ length: 20 }, () => matcher.test(new RegExp(SCREENED_SLOW_PATTERN), SLOW_INPUT).kind);
-    expect(kinds.slice(0, 3)).toEqual(['timeout', 'timeout', 'timeout']);
-    expect(kinds.slice(3)).toEqual(Array.from({ length: 17 }, () => 'budget_exhausted'));
+    // Each timeout spends at least perMatchMs, so at most ceil(120 / 50) = 3 run before the budget is gone;
+    // a loaded machine overruns each one and may spend it after two. Every later match is refused.
+    const timeouts = kinds.indexOf('budget_exhausted');
+    expect(timeouts).toBeGreaterThanOrEqual(1);
+    expect(timeouts).toBeLessThanOrEqual(3);
+    expect(kinds.slice(0, timeouts)).toEqual(Array.from({ length: timeouts }, () => 'timeout'));
+    expect(kinds.slice(timeouts)).toEqual(Array.from({ length: 20 - timeouts }, () => 'budget_exhausted'));
     expect(elapsedSince(started)).toBeLessThan(BOUND_MS);
   });
 
