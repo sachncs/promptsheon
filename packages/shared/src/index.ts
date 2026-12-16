@@ -22,4 +22,5 @@ export * from './builtin-tools.js';
 export * from './regex-safety.js';
 export * from './text.js';
 export * from './canary-segment.js';
+export * from './line-diff.js';
 export * from './knowledge/index.js';

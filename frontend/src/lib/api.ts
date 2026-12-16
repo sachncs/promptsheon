@@ -1,6 +1,16 @@
 import axios from 'axios';
 import { z } from 'zod';
-import { ManifestSchema, PlannedDagSchema, type KnowledgeConceptInput } from '@promptsheon/shared/validation';
+import {
+  ManifestSchema,
+  MergeRequestDiffSchema,
+  PlannedDagSchema,
+  ReleasePromotionChecksSchema,
+  ReleaseSigningPayloadSchema,
+  type KnowledgeConceptInput,
+  type MergeRequestDiff,
+  type ReleasePromotionChecks,
+  type ReleaseSigningPayload,
+} from '@promptsheon/shared/validation';
 import type { Manifest } from '@promptsheon/shared';
 import { IntentSpecSchema } from '@promptsheon/shared/intent-spec';
 import { IntentPlanSchema } from '@promptsheon/shared/intent-plan';
@@ -1835,6 +1845,20 @@ export const releaseApi = {
     const r = await client.post<unknown>('/releases', data);
     return { data: parseRelease(r.data) };
   },
+  /** The release's promotion gates as the server judges them now, and the refusal a promotion would give. */
+  promotionChecks: async (id: string): Promise<ReleasePromotionChecks> => {
+    const r = await client.get<unknown>(`/releases/${encodeURIComponent(id)}/promotion-checks`);
+    const parsed = ReleasePromotionChecksSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid promotion checks.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
+  /** Exactly what an operator signs for the release now: the message, its digest and the signing time to post back. */
+  signingPayload: async (id: string): Promise<ReleaseSigningPayload> => {
+    const r = await client.get<unknown>(`/releases/${encodeURIComponent(id)}/signing-payload`);
+    const parsed = ReleaseSigningPayloadSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid signing payload.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
   sign: async (id: string, data: { keyId: string; signature: string; signedAt: string }): Promise<{ data: Release }> => {
     const r = await client.post<unknown>(`/releases/${id}/sign`, data);
     return { data: parseRelease(r.data) };
@@ -3120,6 +3144,13 @@ export const repoApi = {
   }> => {
     const r = await client.get<unknown>(`/merge-requests/${id}`);
     return parseMergeRequestDetail(r.data);
+  },
+  /** The reviewed source commit's files against the target it merges onto, file by file. */
+  getMRDiff: async (id: string): Promise<MergeRequestDiff> => {
+    const r = await client.get<unknown>(`/merge-requests/${encodeURIComponent(id)}/diff`);
+    const parsed = MergeRequestDiffSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned an invalid merge request diff.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
   },
   decideMR: async (id: string, decision: 'approve' | 'request_changes', comment?: string): Promise<MergeRequestApproval> => {
     const r = await client.post<unknown>(`/merge-requests/${id}/decisions`, { decision, comment });

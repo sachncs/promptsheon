@@ -981,6 +981,11 @@
     },
     {
       "file": "packages/server/src/routes/mr.ts",
+      "method": "GET",
+      "path": "/api/merge-requests/:id/diff"
+    },
+    {
+      "file": "packages/server/src/routes/mr.ts",
       "method": "POST",
       "path": "/api/repos/:id/merge-requests"
     },
@@ -1243,6 +1248,16 @@
       "file": "packages/server/src/routes/release.ts",
       "method": "GET",
       "path": "/api/releases/:id/transitions"
+    },
+    {
+      "file": "packages/server/src/routes/release.ts",
+      "method": "GET",
+      "path": "/api/releases/:id/promotion-checks"
+    },
+    {
+      "file": "packages/server/src/routes/release.ts",
+      "method": "GET",
+      "path": "/api/releases/:id/signing-payload"
     },
     {
       "file": "packages/server/src/routes/release.ts",
@@ -1846,6 +1861,7 @@
     "packages/server/src/application/llm-settings-service.ts",
     "packages/server/src/application/manifest-approval-service.ts",
     "packages/server/src/application/manifest-run-service.ts",
+    "packages/server/src/application/merge-request-diff.ts",
     "packages/server/src/application/model-task-service.ts",
     "packages/server/src/application/model-tasks.ts",
     "packages/server/src/application/mutation-evaluation-service.ts",
@@ -2074,7 +2090,8 @@
     "packages/shared/db/migrations/130_vault_keyring_wrapped_keys.up.sql",
     "packages/shared/db/migrations/131_repo_commit_trees.up.sql",
     "packages/shared/db/migrations/132_release_canary_rule.up.sql",
-    "packages/shared/db/migrations/133_precondition_argv.up.sql"
+    "packages/shared/db/migrations/133_precondition_argv.up.sql",
+    "packages/shared/db/migrations/134_merge_request_base_tree.up.sql"
   ],
   "frontendRoutes": [
     {

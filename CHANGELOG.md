@@ -174,6 +174,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Merge requests show their change. `GET /api/merge-requests/:id/diff`
+  (any member) lists each file the reviewed source commit adds, modifies or
+  deletes against the target branch's head, with unified line hunks, and the
+  console's merge request page shows the file list and each file's diff.
+  Once merged, a request is diffed against the head its target had before
+  the merge (migration 134 records it; requests merged earlier answer
+  `409 MERGE_BASE_UNAVAILABLE`). Binary files and files over 256 KiB are
+  listed without hunks, and at most 300 files are listed.
+- `GET /api/releases/:id/promotion-checks` (any member) answers each
+  promotion gate as the server judges it (approvals counted under the
+  maker-checker rule, passing evaluation, verified signature) and
+  `blockedBy`, the refusal a promotion would give now.
+- `GET /api/releases/:id/signing-payload?signedAt=` (any member) answers
+  exactly what an operator signs: the U+001F-joined message, its SHA-256
+  digest and the signing time to post back, built by the functions the sign
+  route verifies with.
 - Capability preconditions are enforced. Before a run, a replay, a preview of
   a capability's draft and every attempt of a queued run (a resumed or retried
   one included), each enabled precondition of the capability runs on the
@@ -332,6 +348,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A release in review with every check met could not be moved on from the
+  console. Its page now offers Approve release once the server's promotion
+  checks pass, then Start canary and Activate as before; the checks it shows
+  come from the server, so they no longer count the maker's vote, an
+  editor's vote or a signature that does not verify.
+- The Sign release dialog shows what to sign (message, manifest hash, exact
+  signing time and digest) with OpenSSL and Node.js commands, picks the key
+  from the organization's active signing keys, and posts the signature with
+  the payload's own signing time. Before, it showed none of these and cut
+  the signing time to the minute, so a signature over the exact time failed.
+- The approval page shows what is being approved: the capability, a link to
+  the release, the promotion checks, the release's evaluation runs and its
+  manifest diff against the active release. A vote is confirmed with a toast.
+- Merge request list rows open from the keyboard: each title is a link.
 - An agent that answers in plain text could never pass evaluation, so its
   releases could never be promoted. The deterministic scorer compared the
   expected value as JSON (`"Paris"`, with quotes) with the raw answer

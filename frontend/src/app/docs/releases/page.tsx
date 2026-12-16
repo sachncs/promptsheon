@@ -13,12 +13,24 @@ export default function ReleasesDoc() {
       <h2>State machine</h2>
       <DocCurl
         cmd={`draft          -> open a release
-review         -> submit; non-author approves
-approved       -> approve with signature
-canary         -> approve posts canary rule
+review         -> send to review; approvers vote, the release is evaluated and signed
+approved       -> an approver or admin approves once every promotion check is met
+canary         -> start the canary
 active         -> promote out of canary
 rolled_back    -> atomic rollback to a previous release`}
       />
+
+      <h2>Promotion checks</h2>
+      <p>A release moves to <code>approved</code>, <code>canary</code> or <code>active</code> only when every check is met:
+        two approve votes from current approvers or admins other than its maker (the maker&apos;s own approve vote blocks it),
+        a passing evaluation of every dataset of its capability by the product&apos;s own runs, and a verified operator
+        signature. Votes never move a release by themselves: once the checks are met, an approver or admin moves it with
+        <code>POST /api/releases/:id/transition</code> <code>{"{ \"to\": \"approved\" }"}</code> (the console&apos;s
+        <em>Approve release</em>), then starts the canary. The server judges the checks again on every move.</p>
+      <DocCurl cmd="GET /api/releases/:id/promotion-checks" />
+      <p>It answers each check (<code>approvals.counted</code> of <code>approvals.required</code>, <code>evaluation.met</code>,
+        <code>signature.met</code>) and <code>blockedBy</code>, the refusal a move would give now, or <code>null</code> when
+        none would. Any member may read it.</p>
 
       <h2>Env overlays</h2>
       <p>Per-environment patches merged over the base manifest at build, eval, and execution time:</p>
@@ -73,10 +85,23 @@ header.x-segment-NAME   a request header named x-segment-NAME`}
         the canary but not which cases it is judged on.</p>
 
       <h2>Signed releases</h2>
-      <p>Operator uploads an ed25519 public key. Signing uses the canonic private key off-box; the platform
-        stores the detached signature on the merged commit. Verifier re-derives the payload and checks the
-        signature.</p>
-      <DocCurl cmd="GET /api/commits/:oid/verify" />
+      <p>An admin uploads the operator&apos;s Ed25519 public key under Settings › Signing keys; the private key stays
+        off-box. Ask the server what to sign at a moment of your choosing (default: now):</p>
+      <DocCurl cmd="GET /api/releases/:id/signing-payload?signedAt=2026-12-14T10:11:12.345Z" />
+      <p>It answers the <code>message</code> (release id, manifest hash and <code>signedAt</code> joined by U+001F), its
+        SHA-256 digest (<code>digestBase64</code>, <code>digestHex</code>) and the <code>signedAt</code> to send back. Sign
+        the digest bytes, for example with OpenSSL 3:</p>
+      <DocCurl
+        cmd={`printf '%s' "$DIGEST_BASE64" | openssl base64 -d -A > release.digest
+openssl pkeyutl -sign -inkey operator-key.pem -rawin -in release.digest | openssl base64 -A`}
+      />
+      <p>Then post the signature with the same <code>signedAt</code>; a signature made at any other time fails
+        verification (<code>422 BAD_SIGNATURE</code>). The console&apos;s Sign release dialog shows the payload and these
+        commands.</p>
+      <DocCurl
+        cmd={`POST /api/releases/:id/sign
+{ "keyId": "<signing key id>", "signature": "<base64>", "signedAt": "2026-12-14T10:11:12.345Z" }`}
+      />
 
       <DocNext href="/docs/retention" label="Retention &amp; purge" />
     </DocPage>

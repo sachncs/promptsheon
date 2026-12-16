@@ -79,6 +79,17 @@ export class MergeRequestRepo {
     return row ? this.toMR(row) : null;
   }
 
+  /**
+   * The committed tree `id`'s target branch had just before the request merged onto it, or null
+   * when the request has not merged or merged before bases were recorded (migration 134).
+   */
+  mergeBaseTreeOf(id: string, repositoryId: string): string | null {
+    const row = this.db
+      .prepare('SELECT merge_base_tree_oid FROM merge_requests WHERE id = ? AND repository_id = ?')
+      .get(id, repositoryId) as { merge_base_tree_oid: string | null } | undefined;
+    return row?.merge_base_tree_oid ?? null;
+  }
+
   nextNumber(repositoryId: string): number {
     const row = this.db
       .prepare('SELECT MAX(number) AS max FROM merge_requests WHERE repository_id = ?')
@@ -139,6 +150,8 @@ export class MergeRequestRepo {
    *
    * `landTree` runs inside the same transaction once the head has moved: it gives the target branch
    * the merged commit's files. If it throws, nothing is written and the error propagates.
+   * `baseTreeOid`, the target's committed tree before the move, is recorded with the merge so the
+   * merged change can still be diffed (see {@link mergeBaseTreeOf}).
    */
   completeMerge(
     input: {
@@ -147,6 +160,7 @@ export class MergeRequestRepo {
       targetBranch: string;
       expectedTargetHead: string | null;
       commitOid: string;
+      baseTreeOid: string;
     },
     landTree: () => void,
   ): MergeRequest | null {
@@ -162,10 +176,10 @@ export class MergeRequestRepo {
       landTree();
       const marked = this.db
         .prepare(
-          `UPDATE merge_requests SET status = 'merged', merge_commit_oid = ?, updated_at = ?, merged_at = ?
+          `UPDATE merge_requests SET status = 'merged', merge_commit_oid = ?, merge_base_tree_oid = ?, updated_at = ?, merged_at = ?
             WHERE id = ? AND repository_id = ? AND status = 'open'`,
         )
-        .run(input.commitOid, now, now, input.id, input.repositoryId);
+        .run(input.commitOid, input.baseTreeOid, now, now, input.id, input.repositoryId);
       if (marked.changes === 0) throw new MergeConflictError();
       return true;
     });

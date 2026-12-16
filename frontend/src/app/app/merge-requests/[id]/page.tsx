@@ -15,6 +15,7 @@ import { HashChip } from '@/components/brand/hash-chip';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { QueryError } from '@/components/brand/query-error';
+import { MergeRequestDiff } from '@/components/repos/merge-request-diff';
 
 /** Why the merge button is disabled, in words; null when the reviews allow the merge. */
 function blockerText(readiness: MergeReadiness): string | null {
@@ -60,6 +61,7 @@ export default function MergeRequestDetail() {
       qc.invalidateQueries({ queryKey: ['mr-detail', id] }),
       qc.invalidateQueries({ queryKey: ['mr', repositoryId] }),
       qc.invalidateQueries({ queryKey: ['branches', repositoryId] }),
+      qc.invalidateQueries({ queryKey: ['mr-diff', id] }),
     ]);
 
   const decide = useMutation({
@@ -235,6 +237,8 @@ export default function MergeRequestDetail() {
           <HashChip hash={m.sourceCommitOid} length={32} />
         </Surface>
       </div>
+
+      <MergeRequestDiff mergeRequestId={m.id} targetBranch={m.targetBranch} />
     </div>
   );
 }

@@ -53,6 +53,7 @@ interface BlobRow {
  * - list                                — enumerate the current tree
  * - pinTree                            — compute, pin and record the tree a commit takes
  * - committedTree                      — the files of a committed tree
+ * - readBlob                           — a blob's size and (bounded) bytes
  * - checkoutTree                       — replace a ref's files with a committed tree
  *
  * Trees are content-addressed: same set of (path, blob_oid) pairs
@@ -106,6 +107,18 @@ export class RepoStore {
       .prepare('SELECT content FROM repo_blobs WHERE oid = ?')
       .get(meta.blobOid) as BlobRow | undefined;
     return row ? row.content : null;
+  }
+
+  /**
+   * A blob's size, and its bytes when it is at most `maxBytes` long, so a caller bounding its work
+   * never loads a larger one. Null when no blob has `oid`. Blobs are content-addressed and shared,
+   * so callers take `oid` from a tree they have already scoped to an organization's repository.
+   */
+  readBlob(oid: string, maxBytes: number): { size: number; content: Buffer | null } | null {
+    const row = this.db
+      .prepare('SELECT size, CASE WHEN size <= ? THEN content END AS content FROM repo_blobs WHERE oid = ?')
+      .get(maxBytes, oid) as { size: number; content: Buffer | null } | undefined;
+    return row ? { size: row.size, content: row.content } : null;
   }
 
   list(repositoryId: string, ref: string): RepoEntry[] {

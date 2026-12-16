@@ -4,6 +4,7 @@ import {
   CreateReleaseSchema,
   PaginationSchema,
   CanaryRuleSchema,
+  type ReleasePromotionChecks,
 } from '@promptsheon/shared';
 import type { ReleaseRepo } from '../repos/release.js';
 import type { ReleaseOverlayRepo } from '../repos/release-overlay.js';
@@ -21,7 +22,7 @@ import {
 import type { CanaryRollbackService } from '../application/canary-rollback-service.js';
 import { ReleaseEvaluationMisconfiguredError, type ReleaseEvaluationStart } from '../application/release-evaluation-runner.js';
 import type { SigningKeyRepo } from '../repos/signing-key.js';
-import { releaseManifestHash, signedReleaseMessage } from '../application/release-signing.js';
+import { releaseManifestHash, releaseSigningPayload, signedReleaseMessage } from '../application/release-signing.js';
 import { registerFallbackRouteDoc, registerRouteDoc } from '../openapi.js';
 import { actingMemberId, organizationIdOf, requireOrganizationId, requireRole } from '../middleware/org-context.js';
 import { sendEvalRunError } from './eval-run-errors.js';
@@ -62,6 +63,11 @@ const SignReleaseSchema = z.object({
   keyId: z.string().trim().min(1).max(255),
   signature: z.string().min(1),
   signedAt: z.string().datetime({ offset: true }),
+});
+
+/** A signing time is the exact string later posted to the sign route, so it is kept verbatim. */
+const SigningPayloadQuerySchema = z.object({
+  signedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 const OverlaySchema = z.object({
@@ -139,6 +145,48 @@ export function registerReleaseRoutes(
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
     }
     return reply.send(repo.listTransitions(id));
+  });
+
+  app.get('/api/releases/:id/promotion-checks', async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const release = repo.findByIdInOrg(parsedParams.data.id, organizationId);
+    if (!release) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
+    const checks: ReleasePromotionChecks = {
+      releaseId: release.id,
+      status: release.status,
+      ...deps.releaseService.promotionChecks(release.id, organizationId),
+    };
+    return reply.send(checks);
+  });
+  registerRouteDoc({
+    method: 'get',
+    path: '/api/releases/:id/promotion-checks',
+    summary: 'The promotion gates of a release as the server judges them now: counted approvals, a passing evaluation, a valid operator signature, and blockedBy, the refusal a move to approved, canary or active would give (null when every gate is met)',
+    tags: ['releases'],
+    params: ReleaseParamsSchema,
+  });
+
+  app.get('/api/releases/:id/signing-payload', async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const parsedQuery = parseQuery(reply, SigningPayloadQuerySchema, request.query);
+    if (!parsedQuery.ok) return;
+    const release = repo.findByIdInOrg(parsedParams.data.id, organizationId);
+    if (!release) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
+    return reply.send(releaseSigningPayload(release, parsedQuery.data.signedAt ?? new Date().toISOString()));
+  });
+  registerRouteDoc({
+    method: 'get',
+    path: '/api/releases/:id/signing-payload',
+    summary: 'What an operator signs for the release at signedAt (default: now): the U+001F-joined message, its SHA-256 digest (the bytes an Ed25519 key signs) and the manifest hash. Post the signature to /api/releases/:id/sign with the same signedAt',
+    tags: ['releases'],
+    params: ReleaseParamsSchema,
+    query: SigningPayloadQuerySchema,
   });
 
   app.post('/api/releases', async (request, reply) => {

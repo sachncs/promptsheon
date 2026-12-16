@@ -761,3 +761,110 @@ export const SimulatePermissionsSchema = z.strictObject({
   secrets: SecretsReachSchema,
   delegation: z.boolean().default(false),
 });
+
+/** One line of a diff hunk (see `diffLines` in `line-diff.ts`). */
+export const DiffLineSchema = z.object({
+  kind: z.enum(['context', 'add', 'remove']),
+  text: z.string(),
+  oldLine: z.number().int().positive().nullable(),
+  newLine: z.number().int().positive().nullable(),
+});
+
+/** One unified-diff hunk (see `diffLines` in `line-diff.ts`). */
+export const DiffHunkSchema = z.object({
+  oldStart: z.number().int().nonnegative(),
+  oldLines: z.number().int().nonnegative(),
+  newStart: z.number().int().nonnegative(),
+  newLines: z.number().int().nonnegative(),
+  lines: z.array(DiffLineSchema),
+});
+
+/**
+ * What a merge request's diff says about one file's content: its line hunks,
+ * or why none are shown (a binary file, or one too large to diff in a request).
+ */
+export const MergeRequestFileContentSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('text'),
+    hunks: z.array(DiffHunkSchema),
+    additions: z.number().int().nonnegative(),
+    deletions: z.number().int().nonnegative(),
+  }),
+  z.object({ kind: z.literal('binary') }),
+  z.object({ kind: z.literal('too_large') }),
+]);
+
+/** One file a merge request adds, changes or deletes, compared with its base. */
+export const MergeRequestFileDiffSchema = z.object({
+  path: z.string(),
+  status: z.enum(['added', 'modified', 'deleted']),
+  oldBlobOid: z.string().nullable(),
+  newBlobOid: z.string().nullable(),
+  oldSize: z.number().int().nonnegative(),
+  newSize: z.number().int().nonnegative(),
+  content: MergeRequestFileContentSchema,
+});
+
+/**
+ * Answer of `GET /api/merge-requests/:id/diff`: the reviewed source commit's
+ * files against the base they merge onto. The base is the target branch's head
+ * while the request is open, and the head the target had when it was merged
+ * once it is. `truncated` is set when more files changed than are listed.
+ */
+export const MergeRequestDiffSchema = z.object({
+  mergeRequestId: z.string(),
+  base: z.object({ ref: z.string(), commitOid: z.string().nullable(), treeOid: z.string() }),
+  head: z.object({ commitOid: z.string(), treeOid: z.string() }),
+  files: z.array(MergeRequestFileDiffSchema),
+  truncated: z.boolean(),
+});
+
+/** Inferred type of {@link MergeRequestDiffSchema}. */
+export type MergeRequestDiff = z.infer<typeof MergeRequestDiffSchema>;
+/** Inferred type of {@link MergeRequestFileDiffSchema}. */
+export type MergeRequestFileDiff = z.infer<typeof MergeRequestFileDiffSchema>;
+
+/**
+ * Answer of `GET /api/releases/:id/promotion-checks`: the gates a release must
+ * pass before it may move to approved, canary or active, as the server judges
+ * them now. `blockedBy` is the refusal a transition would give, or null when
+ * every gate is met.
+ */
+export const ReleasePromotionChecksSchema = z.object({
+  releaseId: z.string(),
+  status: z.enum(['draft', 'review', 'approved', 'canary', 'active', 'rolled_back']),
+  approvals: z.object({
+    /** Approvals the maker-checker gate counts now: current approvers and admins other than the maker. */
+    counted: z.number().int().nonnegative(),
+    required: z.number().int().positive(),
+    met: z.boolean(),
+    /** Why the approvals do not satisfy the gate, or null when they do. */
+    detail: z.string().nullable(),
+  }),
+  evaluation: z.object({ required: z.boolean(), met: z.boolean() }),
+  signature: z.object({ required: z.boolean(), met: z.boolean() }),
+  blockedBy: z.string().nullable(),
+});
+
+/** Inferred type of {@link ReleasePromotionChecksSchema}. */
+export type ReleasePromotionChecks = z.infer<typeof ReleasePromotionChecksSchema>;
+
+/**
+ * Answer of `GET /api/releases/:id/signing-payload`: exactly what an operator
+ * signs for a release at `signedAt`. `message` is the text whose SHA-256
+ * digest is signed (fields joined by U+001F); `digestBase64`/`digestHex` are
+ * that digest, the bytes an Ed25519 key signs. The signature is then posted to
+ * `POST /api/releases/:id/sign` with the same `signedAt`.
+ */
+export const ReleaseSigningPayloadSchema = z.object({
+  releaseId: z.string(),
+  manifestHash: z.string(),
+  signedAt: z.string(),
+  message: z.string(),
+  digestHex: z.string().regex(/^[a-f0-9]{64}$/),
+  digestBase64: z.string(),
+  algorithm: z.literal('ed25519'),
+});
+
+/** Inferred type of {@link ReleaseSigningPayloadSchema}. */
+export type ReleaseSigningPayload = z.infer<typeof ReleaseSigningPayloadSchema>;

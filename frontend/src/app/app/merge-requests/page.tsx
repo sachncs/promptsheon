@@ -90,7 +90,13 @@ export default function MergeRequestsIndex() {
                 header: 'Title',
                 render: (r) => (
                   <div>
-                    <div className="font-medium text-text-strong">{r.title}</div>
+                    {/* The link is the row's keyboard and screen-reader way in; the row click is a mouse shortcut to it. */}
+                    <Link
+                      href={`/app/merge-requests/${r.id}`}
+                      className="font-medium text-text-strong underline-offset-2 hover:underline focus-visible:underline"
+                    >
+                      {r.title}
+                    </Link>
                     {r.repoName ? <div className="text-xs text-text-subtle">{r.repoName}</div> : null}
                   </div>
                 ),

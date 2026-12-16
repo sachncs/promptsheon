@@ -2,6 +2,7 @@ import {
   canTransition,
   type OrgRole,
   type Release,
+  type ReleasePromotionChecks,
   type ReleaseStatus,
 } from '@promptsheon/shared';
 import { randomUUID } from 'node:crypto';
@@ -195,6 +196,13 @@ export function approvalGate(
   return null;
 }
 
+/**
+ * A release's promotion gates as they stand: the maker-checker approvals, a passing evaluation and
+ * a valid operator signature (each `required` only when the service enforces it), and `blockedBy`,
+ * the refusal a promotion would give now or null when every gate is met.
+ */
+export type PromotionChecks = Omit<ReleasePromotionChecks, 'releaseId' | 'status'>;
+
 /** Application use case for controlled release state transitions. */
 export class ReleaseService {
   private readonly createId: () => string;
@@ -230,19 +238,41 @@ export class ReleaseService {
     return this.gateFailureOf(release, organizationId);
   }
 
-  private gateFailureOf(release: Release, organizationId: string): string | null {
+  /**
+   * Each promotion gate of the release as it stands now, and the refusal a move to `approved`,
+   * `canary` or `active` would give ({@link gateFailure}). Reads only, so the console can show
+   * which gate is unmet, and offer the move once none is, without guessing the rules itself.
+   *
+   * @throws ReleaseNotFoundError when the release is not the organization's.
+   */
+  promotionChecks(releaseId: string, organizationId: string): PromotionChecks {
+    const release = this.repo.findByIdInOrg(releaseId, organizationId);
+    if (!release) throw new ReleaseNotFoundError(releaseId);
+    return this.checksOf(release, organizationId);
+  }
+
+  private checksOf(release: Release, organizationId: string): PromotionChecks {
     // Releases created before the creator was recorded carry '' and are judged
     // against the actor of their creation transition instead.
     const createdBy = release.createdBy || (this.repo.creationActorOf(release.id) ?? '');
-    const approval = approvalGate({ createdBy, manifest: release.manifest }, this.manifestRepo, organizationId, this.voterRole);
-    if (approval) return approval;
-    if (this.evaluationGate && !this.evaluationGate.hasPassingEvaluation(release.id, organizationId)) {
-      return 'a passing evaluation run is required before release promotion';
-    }
-    if (this.signatureGate && !this.signatureGate.hasValidSignature(release, organizationId)) {
-      return 'a valid operator signature is required before release promotion';
-    }
-    return null;
+    const approvalFailure = approvalGate({ createdBy, manifest: release.manifest }, this.manifestRepo, organizationId, this.voterRole);
+    const votes = this.manifestRepo.findApprovals(this.manifestRepo.computeManifestHash(release.manifest), organizationId);
+    const counted = countingApprovers(votes, organizationId, this.voterRole).filter((userId) => userId !== createdBy).length;
+    const evaluationMet = this.evaluationGate ? this.evaluationGate.hasPassingEvaluation(release.id, organizationId) : true;
+    const signatureMet = this.signatureGate ? this.signatureGate.hasValidSignature(release, organizationId) : true;
+    const blockedBy = approvalFailure
+      ?? (evaluationMet ? null : 'a passing evaluation run is required before release promotion')
+      ?? (signatureMet ? null : 'a valid operator signature is required before release promotion');
+    return {
+      approvals: { counted, required: MIN_APPROVERS, met: approvalFailure === null, detail: approvalFailure },
+      evaluation: { required: this.evaluationGate !== undefined, met: evaluationMet },
+      signature: { required: this.signatureGate !== undefined, met: signatureMet },
+      blockedBy,
+    };
+  }
+
+  private gateFailureOf(release: Release, organizationId: string): string | null {
+    return this.checksOf(release, organizationId).blockedBy;
   }
 
   /**

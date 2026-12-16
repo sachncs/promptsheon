@@ -414,7 +414,7 @@ describe('merge request maker-checker', () => {
     it('merges at most once when the stored status changes under a merge', () => {
       const id = approvedMergeRequest();
       expect(mrRepo.close(id, REPO_ID)).not.toBeNull();
-      const merged = mrRepo.completeMerge({ id, repositoryId: REPO_ID, targetBranch: 'main', expectedTargetHead: null, commitOid: 'a'.repeat(64) }, () => {});
+      const merged = mrRepo.completeMerge({ id, repositoryId: REPO_ID, targetBranch: 'main', expectedTargetHead: null, commitOid: 'a'.repeat(64), baseTreeOid: EMPTY_TREE_OID }, () => {});
       expect(merged).toBeNull();
       expect(mainHead()).toBeNull();
     });

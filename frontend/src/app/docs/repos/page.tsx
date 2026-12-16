@@ -19,7 +19,11 @@ export default function ReposPage() {
         <li><strong>Merge request</strong> — lands exactly its reviewed source commit as a fast-forward of the target. Only
           votes of current approvers and admins count; one of them requesting changes blocks; the author&apos;s vote never counts.
           The target branch then carries the merged commit&apos;s files. A merge into an unprotected branch that has staged,
-          uncommitted files is refused (<code>409 TARGET_HAS_UNCOMMITTED_CHANGES</code>) rather than dropping them.</li>
+          uncommitted files is refused (<code>409 TARGET_HAS_UNCOMMITTED_CHANGES</code>) rather than dropping them.
+          Its diff (<code>GET /api/merge-requests/:id/diff</code>, readable by any member) lists each file the source commit
+          adds, modifies or deletes against the target&apos;s head, with unified hunks; once merged, against the head the target
+          had before the merge. Binary files and files over 256 KiB are listed without hunks, at most 300 files are listed,
+          and a request merged before bases were recorded answers <code>409 MERGE_BASE_UNAVAILABLE</code>.</li>
         <li><strong>Protected branch</strong> — the default branch, or one flagged protected. While a repository requires approvals
           or signed releases, it moves only through a merge request: direct commits and staging files on it are refused
           (<code>409 PROTECTED_BRANCH</code>), so its files are always its head commit&apos;s.</li>
@@ -39,6 +43,7 @@ export default function ReposPage() {
       <DocCurl cmd="PUT /api/repos/:id/contents/<path>?ref=<branch>" />
       <DocCurl cmd="POST /api/repos/:id/commits" />
       <DocCurl cmd="POST /api/repos/:id/merge-requests" />
+      <DocCurl cmd="GET /api/merge-requests/:id/diff" />
       <DocCurl cmd="POST /api/merge-requests/:id/decisions" />
       <DocCurl cmd="POST /api/merge-requests/:id/merge" />
       <DocCurl cmd="POST /api/commits/:oid/sign" />

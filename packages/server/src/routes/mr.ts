@@ -1,13 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { MergeRequest, MergeRequestApproval } from '@promptsheon/shared';
+import type { MergeRequest, MergeRequestApproval, MergeRequestDiff } from '@promptsheon/shared';
 import type { BranchRepo } from '../repos/branch.js';
 import type { CommitRepo } from '../repos/commit.js';
 import type { MergeRequestRepo } from '../repos/mr.js';
 import { branchMovesOnlyByMerge, type RepositoryService } from '../application/repository-service.js';
 import { EMPTY_TREE_OID, type RepoStore } from '../repos/repo-store.js';
 import { countingApprovers } from '../application/release-service.js';
+import { diffTrees } from '../application/merge-request-diff.js';
 import type { MemberRoleLookup } from '../middleware/effective-role.js';
 import type { SigningKeyRepo } from '../repos/signing-key.js';
 import { unsignedCommitError, verifyCommitSignature } from './signing.js';
@@ -66,8 +67,8 @@ export interface MRDeps {
   voterRole: MemberRoleLookup;
   /** Verifies the merged commit's signature when the repository requires signed releases. */
   signingKeyRepo: Pick<SigningKeyRepo, 'findByIdInOrg'>;
-  /** Reads the merged commit's files and lands them on the target branch. */
-  repoStore: Pick<RepoStore, 'committedTree' | 'workingTreeOid' | 'checkoutTree'>;
+  /** Reads the merged commit's files and lands them on the target branch; reads blobs for diffs. */
+  repoStore: Pick<RepoStore, 'committedTree' | 'workingTreeOid' | 'checkoutTree' | 'readBlob'>;
 }
 
 /** Thrown inside a merge transaction when an unprotected target has uncommitted files a merge would drop. */
@@ -179,6 +180,60 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
     method: 'get',
     path: '/api/merge-requests/:id',
     summary: 'Fetch a merge request with approvals + comments',
+    tags: ['merge-requests'],
+  });
+
+  app.get('/api/merge-requests/:id/diff', async (request, reply) => {
+    const parsedParams = parseParams(reply, MergeRequestParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const mr = deps.mrRepo.findById(parsedParams.data.id);
+    if (!mr || !repositoryForRequest(deps.repositoryService, request, mr.repositoryId)) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'merge request not found' } });
+    }
+    const source = deps.commitRepo.findInRepository(mr.repositoryId, mr.sourceCommitOid);
+    if (!source) return reply.code(404).send(COMMIT_NOT_FOUND);
+    // A merge fast-forwards the target onto the source, so a merged request is diffed against the
+    // tree its target had before the merge; any other against the target's head as it is now.
+    let base: MergeRequestDiff['base'];
+    if (mr.status === 'merged') {
+      const treeOid = deps.mrRepo.mergeBaseTreeOf(mr.id, mr.repositoryId);
+      if (!treeOid) {
+        return reply.code(409).send({
+          error: { code: 'MERGE_BASE_UNAVAILABLE', message: 'this merge request merged before its base was recorded, so its diff cannot be rebuilt' },
+        });
+      }
+      base = { ref: mr.targetBranch, commitOid: null, treeOid };
+    } else {
+      const target = deps.branchRepo.findByName(mr.repositoryId, mr.targetBranch);
+      if (!target) {
+        return reply.code(422).send({
+          error: { code: 'TARGET_BRANCH_MISSING', message: `target branch '${mr.targetBranch}' does not exist` },
+        });
+      }
+      const head = target.headCommitOid ? deps.commitRepo.findInRepository(mr.repositoryId, target.headCommitOid) : null;
+      base = { ref: mr.targetBranch, commitOid: head?.oid ?? null, treeOid: head?.treeOid ?? EMPTY_TREE_OID };
+    }
+    const baseFiles = deps.repoStore.committedTree({ repositoryId: mr.repositoryId, ref: mr.targetBranch, treeOid: base.treeOid });
+    const headFiles = deps.repoStore.committedTree(source);
+    if (!baseFiles || !headFiles) {
+      return reply.code(409).send({
+        error: { code: 'COMMIT_TREE_UNAVAILABLE', message: 'the files of a commit this diff compares were not recorded and its branch has changed since' },
+      });
+    }
+    const { files, truncated } = diffTrees(baseFiles, headFiles, (oid, maxBytes) => deps.repoStore.readBlob(oid, maxBytes));
+    const diff: MergeRequestDiff = {
+      mergeRequestId: mr.id,
+      base,
+      head: { commitOid: source.oid, treeOid: source.treeOid },
+      files,
+      truncated,
+    };
+    return reply.send(diff);
+  });
+  registerRouteDoc({
+    method: 'get',
+    path: '/api/merge-requests/:id/diff',
+    summary: "Diff a merge request's source commit against the target it merges onto (file list and unified hunks)",
     tags: ['merge-requests'],
   });
 
@@ -350,6 +405,7 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
           targetBranch: mr.targetBranch,
           expectedTargetHead: target.headCommitOid,
           commitOid: source.oid,
+          baseTreeOid: targetCommittedTree,
         },
         () => {
           if (keepsStagedFiles && deps.repoStore.workingTreeOid(mr.repositoryId, mr.targetBranch) !== targetCommittedTree) {

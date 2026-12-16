@@ -5,12 +5,12 @@
     "evidenced": 66,
     "partial": 0,
     "surfaces": 179,
-    "endpoints": 360,
-    "endpointsEvidenced": 360,
+    "endpoints": 363,
+    "endpointsEvidenced": 363,
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 384,
+    "testFiles": 387,
     "journeyFiles": 35,
     "evalReports": 8
   },
@@ -2511,7 +2511,7 @@
         "surfaces": 4,
         "endpoints": 6,
         "endpointsEvidenced": 6,
-        "tests": 4,
+        "tests": 5,
         "journeys": 3,
         "evals": 0,
         "gaps": 0
@@ -2565,6 +2565,7 @@
           "gaps": [],
           "tests": [
             "packages/server/test/approval-reconcile.test.ts",
+            "packages/server/test/release-promotion-checks.test.ts",
             "packages/server/test/tenancy-manifest-approval.test.ts"
           ],
           "journeys": [
@@ -2597,6 +2598,7 @@
       "tests": [
         "packages/server/test/approval-reconcile.test.ts",
         "packages/server/test/manifest-approval-route.test.ts",
+        "packages/server/test/release-promotion-checks.test.ts",
         "packages/server/test/tenancy-composition.test.ts",
         "packages/server/test/tenancy-manifest-approval.test.ts"
       ],
@@ -4305,9 +4307,9 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 6,
-        "endpoints": 13,
-        "endpointsEvidenced": 13,
-        "tests": 11,
+        "endpoints": 15,
+        "endpointsEvidenced": 15,
+        "tests": 12,
         "journeys": 6,
         "evals": 0,
         "gaps": 0
@@ -4329,6 +4331,14 @@
             },
             {
               "endpoint": "GET /api/releases/:id/transitions",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/releases/:id/promotion-checks",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/releases/:id/signing-payload",
               "evidenced": true
             },
             {
@@ -4377,6 +4387,7 @@
             "packages/server/test/audit-gaps-atomic.test.ts",
             "packages/server/test/release-approval-gate.test.ts",
             "packages/server/test/release-evaluate-route.test.ts",
+            "packages/server/test/release-promotion-checks.test.ts",
             "packages/server/test/release-read-routes.test.ts",
             "packages/server/test/release-route.test.ts",
             "packages/server/test/tenancy-composition.test.ts"
@@ -4451,6 +4462,7 @@
         "packages/server/test/redteam-campaigns.test.ts",
         "packages/server/test/release-approval-gate.test.ts",
         "packages/server/test/release-evaluate-route.test.ts",
+        "packages/server/test/release-promotion-checks.test.ts",
         "packages/server/test/release-read-routes.test.ts",
         "packages/server/test/release-route.test.ts",
         "packages/server/test/release-schedules.test.ts",
@@ -5198,7 +5210,7 @@
         "surfaces": 5,
         "endpoints": 17,
         "endpointsEvidenced": 17,
-        "tests": 3,
+        "tests": 4,
         "journeys": 3,
         "evals": 0,
         "gaps": 0
@@ -5254,6 +5266,7 @@
           "gaps": [],
           "tests": [
             "packages/server/test/admin-change-audit.test.ts",
+            "packages/server/test/mr-diff-route.test.ts",
             "packages/server/test/repo-routes.test.ts",
             "packages/server/test/repo-tag-routes.test.ts"
           ],
@@ -5279,6 +5292,7 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/mr-diff-route.test.ts",
             "packages/server/test/repo-routes.test.ts",
             "packages/server/test/repo-tag-routes.test.ts"
           ],
@@ -5339,6 +5353,7 @@
       ],
       "tests": [
         "packages/server/test/admin-change-audit.test.ts",
+        "packages/server/test/mr-diff-route.test.ts",
         "packages/server/test/repo-routes.test.ts",
         "packages/server/test/repo-tag-routes.test.ts"
       ],
@@ -5355,9 +5370,9 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 3,
-        "endpoints": 7,
-        "endpointsEvidenced": 7,
-        "tests": 3,
+        "endpoints": 8,
+        "endpointsEvidenced": 8,
+        "tests": 4,
         "journeys": 3,
         "evals": 0,
         "gaps": 0
@@ -5375,6 +5390,10 @@
             },
             {
               "endpoint": "GET /api/merge-requests/:id",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/merge-requests/:id/diff",
               "evidenced": true
             },
             {
@@ -5400,6 +5419,7 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/mr-diff-route.test.ts",
             "packages/server/test/mr-maker-checker.test.ts",
             "packages/server/test/mr-read-routes.test.ts",
             "packages/server/test/repo-routes.test.ts"
@@ -5429,6 +5449,7 @@
         }
       ],
       "tests": [
+        "packages/server/test/mr-diff-route.test.ts",
         "packages/server/test/mr-maker-checker.test.ts",
         "packages/server/test/mr-read-routes.test.ts",
         "packages/server/test/repo-routes.test.ts"

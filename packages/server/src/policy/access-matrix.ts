@@ -291,6 +291,7 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   // mr.ts
   'GET /api/repos/:id/merge-requests': READERS,
   'GET /api/merge-requests/:id': READERS,
+  'GET /api/merge-requests/:id/diff': READERS,
   'POST /api/repos/:id/merge-requests': CONTRIBUTORS,
   'POST /api/merge-requests/:id/decisions': CONTRIBUTORS,
   'POST /api/merge-requests/:id/comments': CONTRIBUTORS,
@@ -358,6 +359,8 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'GET /api/releases': READERS,
   'GET /api/releases/:id': READERS,
   'GET /api/releases/:id/transitions': READERS,
+  'GET /api/releases/:id/promotion-checks': READERS,
+  'GET /api/releases/:id/signing-payload': READERS,
   'POST /api/releases': CONTRIBUTORS,
   'POST /api/releases/:id/transition': APPROVERS,
   'POST /api/releases/:id/sign': APPROVERS,
