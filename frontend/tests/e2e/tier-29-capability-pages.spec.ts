@@ -119,11 +119,11 @@ test.describe('tier 29: a capability, its runs, its releases and a run\'s trace'
     // An admin adds a precondition the server enforces; a program the operator did not allow is refused.
     await page.goto(`/app/capabilities/${seeded.capabilityId}/preconditions`);
     await expect(page.getByText(/stops the invocation with PRECONDITION_FAILED/)).toBeVisible();
-    await page.getByLabel('Name').fill('Database reachable');
-    await page.getByLabel('Command').fill('/usr/bin/pg_isready -h localhost');
+    await page.getByLabel('Name', { exact: true }).fill('Database reachable');
+    await page.getByLabel('Command', { exact: true }).fill('/usr/bin/pg_isready -h localhost');
     await page.getByRole('button', { name: 'Create precondition' }).click();
-    await expect(page.getByText('Create failed')).toBeVisible();
-    await page.getByLabel('Command').fill('/usr/bin/true');
+    await expect(page.getByText('Create failed', { exact: true })).toBeVisible();
+    await page.getByLabel('Command', { exact: true }).fill('/usr/bin/true');
     await page.getByRole('button', { name: 'Create precondition' }).click();
     await expect(page.getByRole('cell', { name: 'Database reachable', exact: true })).toBeVisible();
     await page.reload();
