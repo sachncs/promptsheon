@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Activity, AlertTriangle, Coins, Cpu, Gauge, Layers, ShieldAlert } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
@@ -15,20 +16,32 @@ import { ThemedSelect } from '@/components/brand/themed-select';
 import { QueryError } from '@/components/brand/query-error';
 import type { LucideIcon } from 'lucide-react';
 import { formatUsd } from '@/lib/utils';
+import { readTraceWindow } from '@/lib/alerts';
 
 export default function TracesPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-text-muted">Loading…</div>}>
+      <TracesView />
+    </Suspense>
+  );
+}
+
+function TracesView() {
   const session = useRequireSession();
   const [status, setStatus] = useState<string>('');
   const [environment, setEnvironment] = useState<string>('');
+  // An alert links here with the window it measured, so the list shows the runs that window counted.
+  const timeWindow = readTraceWindow(useSearchParams());
 
   const traces = useQuery({
-    queryKey: ['traces', { status, environment }],
+    queryKey: ['traces', { status, environment, from: timeWindow?.from, to: timeWindow?.to }],
     queryFn: () =>
       traceApi.list({
         page: 1,
         pageSize: 50,
         ...(status ? { status } : {}),
         ...(environment ? { environment } : {}),
+        ...(timeWindow ? { fromTime: timeWindow.from, toTime: timeWindow.to } : {}),
       }),
     enabled: Boolean(session),
     refetchInterval: 10_000,
@@ -191,8 +204,10 @@ export default function TracesPage() {
       <Surface padded={false}>
         <SurfaceHeader
           className="px-5 pt-5"
-          title="Recent runs"
-          description="Across every workspace in this organisation, newest first. Auto-refreshes every 10s."
+          title={timeWindow ? 'Runs in the alert window' : 'Recent runs'}
+          description={timeWindow
+            ? `Runs that started between ${new Date(timeWindow.from).toLocaleString()} and ${new Date(timeWindow.to).toLocaleString()}, newest first.`
+            : 'Across every workspace in this organisation, newest first. Auto-refreshes every 10s.'}
           actions={
             <div className="flex items-center gap-2">
               <ThemedSelect
@@ -220,14 +235,21 @@ export default function TracesPage() {
             </div>
           }
         />
+        {timeWindow && (
+          <div className="px-5 pt-2 text-xs">
+            <Link href="/app/traces" className="text-brand-highlight hover:underline">Show every run</Link>
+          </div>
+        )}
         {traces.isLoading ? (
           <div className="px-5 py-12 text-sm text-text-muted">Loading traces…</div>
         ) : runList.length === 0 ? (
           <EmptyState
             className="m-5 border-0 bg-transparent shadow-none p-12"
             icon={Layers}
-            title="No traces yet"
-            description="Once a manifest runs, the trace appears here. Traces also feed the cost dashboard."
+            title={timeWindow ? 'No runs in this window' : 'No traces yet'}
+            description={timeWindow
+              ? 'No run started in the window the alert measured. A run that started earlier may still have spent in it.'
+              : 'Once a manifest runs, the trace appears here. Traces also feed the cost dashboard.'}
           />
         ) : (
           <ul className="divide-y divide-border-subtle">
@@ -273,51 +295,56 @@ function SummaryTile({
   );
 }
 
+/**
+ * One run. Its name is the link and stretches over the whole row (the name's ::after), so the
+ * row opens the trace; the copy button sits above that overlay and outside the link, so the two
+ * controls never nest.
+ */
 function TraceRow({ run }: { run: TraceRunSummary }) {
   const startedMs = Date.parse(run.startTime);
   const durationMs = run.endTime
     ? Math.max(0, Date.parse(run.endTime) - startedMs)
     : null;
   return (
-    <li>
-      <Link
-        href={`/app/traces/${run.id}`}
-        className="flex items-start gap-3 px-5 py-3 hover:bg-surface-2/40"
-      >
-        <div className="grid h-8 w-8 place-items-center rounded-md bg-surface-2 text-text-subtle">
-          <Activity className="h-4 w-4" />
+    <li className="relative flex items-start gap-3 px-5 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-brand/40 hover:bg-surface-2/40">
+      <div className="grid h-8 w-8 place-items-center rounded-md bg-surface-2 text-text-subtle">
+        <Activity className="h-4 w-4" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <Link
+            href={`/app/traces/${run.id}`}
+            className="truncate font-mono text-sm text-text-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+          >
+            {run.name}
+          </Link>
+          <StatusPill
+            kind={run.status === 'success' ? 'active' : run.status === 'error' ? 'error' : 'review'}
+            label={run.status}
+          />
+          <span className="text-xs text-text-subtle">{run.environment}</span>
+          {run.model && (
+            <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] uppercase tracking-wider text-text-muted">
+              {run.model}
+            </span>
+          )}
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
-            <span className="truncate font-mono text-sm text-text-strong">{run.name}</span>
-            <StatusPill
-              kind={run.status === 'success' ? 'active' : run.status === 'error' ? 'error' : 'review'}
-              label={run.status}
-            />
-            <span className="text-xs text-text-subtle">{run.environment}</span>
-            {run.model && (
-              <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] uppercase tracking-wider text-text-muted">
-                {run.model}
-              </span>
-            )}
-          </div>
-          <div className="mt-0.5 flex items-center gap-3 text-xs text-text-muted">
-            <span>{new Date(run.startTime).toLocaleString()}</span>
-            <span>·</span>
-            <span>{durationMs === null ? 'Running' : `${durationMs} ms`}</span>
-            <span>·</span>
-            <span>{run.totalTokens.toLocaleString()} tokens</span>
-            <span>·</span>
-            <span>{formatUsd(run.totalCostUsd)}</span>
-            {run.executionId && (
-              <>
-                <span>·</span>
-                <HashChip hash={run.executionId} length={12} />
-              </>
-            )}
-          </div>
+        <div className="mt-0.5 flex items-center gap-3 text-xs text-text-muted">
+          <span>{new Date(run.startTime).toLocaleString()}</span>
+          <span>·</span>
+          <span>{durationMs === null ? 'Running' : `${durationMs} ms`}</span>
+          <span>·</span>
+          <span>{run.totalTokens.toLocaleString()} tokens</span>
+          <span>·</span>
+          <span>{formatUsd(run.totalCostUsd)}</span>
+          {run.executionId && (
+            <>
+              <span>·</span>
+              <HashChip hash={run.executionId} length={12} className="relative z-10" />
+            </>
+          )}
         </div>
-      </Link>
+      </div>
     </li>
   );
 }

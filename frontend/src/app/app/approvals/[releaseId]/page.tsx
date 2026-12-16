@@ -12,6 +12,7 @@ import { DiffView } from '@/components/brand/diff-view';
 import { useToast } from '@/components/brand/toast';
 import { PromotionChecks } from '@/components/release/promotion-checks';
 import { useRequireSession } from '@/hooks/use-session';
+import { useMemberName } from '@/hooks/use-member-name';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { HashChip } from '@/components/brand/hash-chip';
@@ -57,6 +58,8 @@ export default function ReleaseApprovalPage() {
     queryFn: () => evalApi.list(releaseId).then((r) => r.data),
     enabled: Boolean(releaseId),
   });
+
+  const makerName = useMemberName(release.data?.createdBy || null);
 
   const [decision, setDecision] = useState<'approve' | 'reject'>('approve');
   const [comment, setComment] = useState('');
@@ -110,7 +113,7 @@ export default function ReleaseApprovalPage() {
       <PageHeader
         eyebrow="Approval"
         title={data ? `${capability.data?.name ?? 'Release'} v${data.capabilityVersion}` : 'Release approval'}
-        subtitle={data ? `${data.environment} · ${data.status} · created by ${data.createdBy || 'unknown'}` : 'Approve or reject this release.'}
+        subtitle={data ? `${data.environment} · ${data.status} · created by ${makerName}` : 'Approve or reject this release.'}
         actions={
           <div className="flex items-center gap-2">
             {data?.status ? <StatusPill kind={statusKindOf(data.status)} /> : null}

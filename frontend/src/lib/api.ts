@@ -371,6 +371,27 @@ export interface EvalRun {
   freshStartReason?: string | undefined;
 }
 
+/**
+ * An eval run as the run lists give it: with the names of the capability, release and dataset it
+ * evaluated, and whether that dataset is sealed (its results are for admins only).
+ */
+export interface EvalRunListItem extends EvalRun {
+  capabilityId: string;
+  capabilityName: string;
+  releaseVersion: number;
+  releaseEnvironment: string;
+  /** Null when the dataset is gone. */
+  datasetName: string | null;
+  datasetSealed: boolean;
+}
+
+/** The dataset case a result scored, as it reads now. */
+export interface EvalResultCase {
+  inputs: string;
+  expected: string;
+  description: string;
+}
+
 export interface EvalResult {
   id: string;
   runId: string;
@@ -380,6 +401,8 @@ export interface EvalResult {
   actual: string;
   error: string;
   latencyMs: number;
+  /** The case it scored; null when the case was removed since, absent where the server does not say. */
+  case?: EvalResultCase | null | undefined;
 }
 
 export type MergeRequestStatus = 'open' | 'merged' | 'closed';
@@ -837,6 +860,15 @@ const EvalRunSchema = z.object({
   freshStartReason: z.string().optional(),
 });
 
+const EvalRunListItemSchema = EvalRunSchema.extend({
+  capabilityId: z.string(),
+  capabilityName: z.string(),
+  releaseVersion: z.number().int(),
+  releaseEnvironment: z.string(),
+  datasetName: z.string().nullable(),
+  datasetSealed: z.boolean(),
+});
+
 /** An eval run as the start and cancel routes answer it. */
 const EvalRunEnvelopeSchema = z.object({ run: EvalRunSchema });
 
@@ -849,6 +881,7 @@ const EvalResultSchema = z.object({
   actual: z.string(),
   error: z.string(),
   latencyMs: z.number().nonnegative(),
+  case: z.object({ inputs: z.string(), expected: z.string(), description: z.string() }).nullable().optional(),
 });
 
 const MergeRequestSchema = z.object({
@@ -1411,8 +1444,10 @@ function parseEvalRun(raw: unknown): EvalRun {
   return parsed.data;
 }
 
-function parseEvalRuns(raw: unknown): EvalRun[] {
-  return unwrapList<unknown>(raw).map(parseEvalRun);
+function parseEvalRunList(raw: unknown): EvalRunListItem[] {
+  const parsed = z.array(EvalRunListItemSchema).safeParse(unwrapList<unknown>(raw));
+  if (!parsed.success) throw new ApiError('The server returned invalid eval run data.', { code: 'INVALID_RESPONSE' });
+  return parsed.data;
 }
 
 function parseEvalResults(raw: unknown): EvalResult[] {
@@ -2216,9 +2251,10 @@ export const datasetApi = {
 };
 
 export const evalApi = {
-  list: async (releaseId?: string): Promise<{ data: EvalRun[] }> => {
+  /** The organization's runs, or `releaseId`'s, newest first, each naming what it evaluated. */
+  list: async (releaseId?: string): Promise<{ data: EvalRunListItem[] }> => {
     const r = await client.get<unknown>('/eval-runs', { params: { releaseId } });
-    return { data: parseEvalRuns(r.data) };
+    return { data: parseEvalRunList(r.data) };
   },
   get: async (id: string): Promise<{ data: EvalRun }> => {
     const r = await client.get<unknown>(`/eval-runs/${id}`);
@@ -2853,6 +2889,13 @@ export const userApi = {
   },
   updateRole: async (id: string, role: UserRole): Promise<{ data: User }> => {
     const r = await client.put<unknown>(`/users/${encodeURIComponent(id)}/role`, { role });
+    const parsed = UserSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid user data.', { code: 'INVALID_RESPONSE' });
+    return { data: parsed.data };
+  },
+  /** A member of the caller's organization; readable by every member, unlike the admin-only list. */
+  get: async (id: string): Promise<{ data: User }> => {
+    const r = await client.get<unknown>(`/users/${encodeURIComponent(id)}`);
     const parsed = UserSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid user data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
@@ -3800,7 +3843,8 @@ export const PlaygroundSweepSchema = z.object({
 });
 
 export const traceApi = {
-  list: async (opts: { page?: number; pageSize?: number; environment?: string; status?: string; nameLike?: string } = {}): Promise<{ items: TraceRunSummary[]; total: number }> => {
+  /** Runs newest first; `fromTime`/`toTime` (ISO-8601, inclusive) keep those that started in that span. */
+  list: async (opts: { page?: number; pageSize?: number; environment?: string; status?: string; nameLike?: string; fromTime?: string; toTime?: string } = {}): Promise<{ items: TraceRunSummary[]; total: number }> => {
     const r = await client.get<unknown>('/traces', { params: opts });
     const parsed = TraceListSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid trace list data.', { code: 'INVALID_RESPONSE' });

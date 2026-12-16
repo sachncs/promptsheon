@@ -4,8 +4,8 @@ import * as React from 'react';
 import { useParams } from 'next/navigation';
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Lock, Plus, Trash2 } from 'lucide-react';
-import { datasetApi, userApi, type Dataset } from '@/lib/api';
-import { caseDraft, SEALED_DATASET_EXPLANATION, type CaseDraft } from '@/lib/dataset-cases';
+import { datasetApi, executionApi, userApi, versionApi, type Dataset } from '@/lib/api';
+import { caseDraft, inputsTemplate, INPUTS_TEMPLATE_HINT, SEALED_DATASET_EXPLANATION, type CaseDraft } from '@/lib/dataset-cases';
 import { useRequireSession } from '@/hooks/use-session';
 import { useToast } from '@/components/brand/toast';
 import { PageHeader } from '@/components/brand/page-header';
@@ -45,11 +45,28 @@ export default function DatasetsPage() {
 
   const [name, setName] = React.useState('');
   const [sealed, setSealed] = React.useState(false);
-  const [inputs, setInputs] = React.useState('{"question": ""}');
+  // Null until the person edits the field; until then it shows the template the agent's inputs suggest.
+  const [editedInputs, setInputs] = React.useState<string | null>(null);
   const [expected, setExpected] = React.useState('');
   const [caseError, setCaseError] = React.useState<Extract<CaseDraft, { ok: false }> | null>(null);
   const [activeDatasetId, setActiveDatasetId] = React.useState<string | null>(null);
   const [caseDescription, setCaseDescription] = React.useState('');
+
+  // A new case starts from what the agent reads: its newest manifest's input schema, else the fields of its latest run.
+  const versions = useQuery({
+    queryKey: ['versions', capabilityId],
+    queryFn: () => versionApi.list(capabilityId!).then((r) => r.data),
+    enabled: Boolean(capabilityId) && Boolean(session),
+  });
+  const newestVersion = versions.data?.reduce<(typeof versions.data)[number] | undefined>((newest, v) => (!newest || v.version > newest.version ? v : newest), undefined);
+  const latestRuns = useQuery({
+    queryKey: ['executions', 'version', newestVersion?.id],
+    queryFn: () => executionApi.list(newestVersion!.id).then((r) => r.data.items),
+    enabled: Boolean(newestVersion),
+  });
+  const latestRun = latestRuns.data?.reduce<(typeof latestRuns.data)[number] | undefined>((newest, run) => (!newest || Date.parse(run.timestamp) > Date.parse(newest.timestamp) ? run : newest), undefined);
+  const template = inputsTemplate(newestVersion?.manifest, latestRun?.inputs);
+  const inputs = editedInputs ?? template.text;
 
   const createDataset = useMutation({
     mutationFn: () => datasetApi.create({ capabilityId: capabilityId!, name, ...(sealed ? { sealed: true } : {}) }),
@@ -230,10 +247,12 @@ export default function DatasetsPage() {
                 value={inputs}
                 onChange={(e) => setInputs(e.target.value)}
                 aria-invalid={caseError?.field === 'inputs'}
-                aria-describedby={caseError?.field === 'inputs' ? 'dataset-case-error' : undefined}
+                aria-describedby={caseError?.field === 'inputs' ? 'dataset-case-error dataset-case-inputs-hint' : 'dataset-case-inputs-hint'}
+                placeholder={'{"question": "What is the capital of France?"}'}
                 className="mt-2 min-h-32 font-mono text-xs"
                 rows={6}
               />
+              <p id="dataset-case-inputs-hint" className="mt-1 text-xs text-text-muted">{INPUTS_TEMPLATE_HINT[template.source]}</p>
             </div>
             <div>
               <label htmlFor="dataset-case-expected" className="text-xs uppercase tracking-wider text-text-subtle">Expected answer (text or JSON)</label>

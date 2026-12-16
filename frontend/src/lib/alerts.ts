@@ -58,21 +58,78 @@ const EVIDENCE: AlertLink = { label: 'Execution evidence', href: '/app/evidence'
 const OPERATIONS: AlertLink = { label: 'Job queue (Operations)', href: '/app/operations' };
 const RULES: AlertLink = { label: 'Alert rules', href: '/app/alerts/rules' };
 
+const WindowDetailsSchema = z.object({ windowSeconds: z.number().int().positive() });
+
+/** The trace list's query parameter naming the start of the time window it shows. */
+export const TRACE_WINDOW_FROM_PARAM = 'from';
+/** The trace list's query parameter naming the end of the time window it shows. */
+export const TRACE_WINDOW_TO_PARAM = 'to';
+
+/** A span of time a list of runs is narrowed to, both ends ISO-8601 instants, `from` before `to`. */
+export interface TraceWindow {
+  readonly from: string;
+  readonly to: string;
+}
+
+/**
+ * The window a run-level alert measured: the `windowSeconds` its details record, ending when it
+ * fired. Null when the details name no window or the firing time is unreadable.
+ */
+export function alertWindow(alert: Pick<Alert, 'details' | 'triggeredAt'>): TraceWindow | null {
+  const firedMs = Date.parse(alert.triggeredAt);
+  if (!alert.details || Number.isNaN(firedMs)) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(alert.details) as unknown;
+  } catch {
+    return null;
+  }
+  const parsed = WindowDetailsSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  return { from: new Date(firedMs - parsed.data.windowSeconds * 1000).toISOString(), to: new Date(firedMs).toISOString() };
+}
+
+/** The trace list narrowed to `window`. */
+export function traceWindowHref(window: TraceWindow): string {
+  const query = new URLSearchParams({ [TRACE_WINDOW_FROM_PARAM]: window.from, [TRACE_WINDOW_TO_PARAM]: window.to });
+  return `/app/traces?${query.toString()}`;
+}
+
+/**
+ * The window a trace list URL asks for, from its `from` and `to` parameters. Null unless both
+ * are readable instants with `from` not after `to`, so a hand-edited URL shows every run.
+ */
+export function readTraceWindow(params: { get(name: string): string | null }): TraceWindow | null {
+  const from = params.get(TRACE_WINDOW_FROM_PARAM);
+  const to = params.get(TRACE_WINDOW_TO_PARAM);
+  if (!from || !to) return null;
+  const fromMs = Date.parse(from);
+  const toMs = Date.parse(to);
+  if (Number.isNaN(fromMs) || Number.isNaN(toMs) || fromMs > toMs) return null;
+  return { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() };
+}
+
+/** The runs an alert measured, when its window is known; the whole trace list otherwise. */
+function tracesOf(alert: Pick<Alert, 'details' | 'triggeredAt'>): AlertLink {
+  const window = alertWindow(alert);
+  return window ? { label: 'Runs in the alert window (Traces)', href: traceWindowHref(window) } : TRACES;
+}
+
 /**
  * Where to look into `alert`, which a rule of `ruleType` raised (undefined when the rule is
- * gone): the spend and run views for run-level rules, and the releases it names for
- * release-level ones. Always at least one link.
+ * gone): the runs in the window it measured (and the spend view) for run-level rules, and
+ * the releases it names for release-level ones. Always at least one link.
  */
-export function alertLinks(alert: Pick<Alert, 'details'>, ruleType: string | undefined): AlertLink[] {
+export function alertLinks(alert: Pick<Alert, 'details' | 'triggeredAt'>, ruleType: string | undefined): AlertLink[] {
   switch (ruleType) {
     case 'spend-burn':
-      return [TRACES, COST];
+      return [tracesOf(alert), COST];
     case 'error-rate':
     case 'latency':
-      return [TRACES];
+      return [tracesOf(alert)];
     case 'watchdog-trip':
     case 'context-loss':
-      return [EVIDENCE, TRACES];
+      return [EVIDENCE, tracesOf(alert)];
     case 'queue-age':
       return [OPERATIONS];
     case 'eval-regression':

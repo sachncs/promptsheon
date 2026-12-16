@@ -207,8 +207,8 @@ export function registerEvalRoutes(
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
     const { releaseId, page, pageSize } = parsed.data;
-    if (releaseId) return reply.send(repo.findRunsByReleaseIdInOrg(releaseId, organizationId));
-    return reply.send(repo.findManyInOrg(organizationId, { page, pageSize }));
+    if (releaseId) return reply.send(repo.listForReleaseInOrg(releaseId, organizationId));
+    return reply.send(repo.listInOrg(organizationId, { page, pageSize }));
   });
 
   app.get('/api/eval-runs/:id', async (request, reply) => {
@@ -249,7 +249,8 @@ export function registerEvalRoutes(
     if (datasetRepo.findByIdInOrg(run.datasetId, organizationId)?.sealed && request.orgContext?.role !== 'admin') {
       return reply.code(403).send({ error: SEALED_RESULTS });
     }
-    return reply.send(repo.findResultsByRunId(id));
+    // Each result carries its case's input and expected output, which the sealed check above withholds with the results.
+    return reply.send(repo.findResultsWithCasesByRunIdInOrg(id, organizationId));
   });
 
   app.post('/api/eval/run', async (request, reply) => {

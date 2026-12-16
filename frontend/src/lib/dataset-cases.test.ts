@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { caseDraft, expectedView } from './dataset-cases.ts';
+import { caseDraft, expectedView, inputsTemplate } from './dataset-cases.ts';
 
 describe('caseDraft', () => {
   it('sends a plain-text expected answer as typed, and a JSON one unchanged', () => {
@@ -38,5 +38,30 @@ describe('expectedView', () => {
     assert.deepEqual(expectedView('"Paris"'), { kind: 'text', text: 'Paris' });
     assert.deepEqual(expectedView('Paris'), { kind: 'text', text: 'Paris' });
     assert.deepEqual(expectedView('{"city":"Paris"}'), { kind: 'json', text: '{"city":"Paris"}' });
+  });
+});
+
+describe('inputsTemplate', () => {
+  const manifest = (inputsSchema: unknown) => JSON.stringify({ name: 'agent', context: { inputsSchema, outputsSchema: {}, requiredContextVars: [] } });
+
+  it('lists the fields of the input schema, each blank for its type', () => {
+    const schema = { type: 'object', properties: { input: { type: 'string' }, limit: { type: 'integer' }, strict: { type: 'boolean' }, tags: { type: 'array' } } };
+    assert.deepEqual(inputsTemplate(manifest(schema), '{"other":"x"}'), {
+      source: 'schema',
+      text: JSON.stringify({ input: '', limit: 0, strict: false, tags: [] }, null, 2),
+    });
+  });
+
+  it("falls back to the fields of the latest run's inputs when the schema names none", () => {
+    assert.deepEqual(inputsTemplate(manifest({}), '{"input":"What is the capital of France?","n":3}'), {
+      source: 'run',
+      text: JSON.stringify({ input: '', n: 0 }, null, 2),
+    });
+  });
+
+  it('is empty when neither says what the agent reads, or both are unreadable', () => {
+    assert.deepEqual(inputsTemplate(manifest({}), '{}'), { text: '', source: 'none' });
+    assert.deepEqual(inputsTemplate('not json', 'not json'), { text: '', source: 'none' });
+    assert.deepEqual(inputsTemplate(undefined, undefined), { text: '', source: 'none' });
   });
 });

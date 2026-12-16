@@ -62,3 +62,83 @@ export function expectedView(raw: string): ExpectedView {
   }
   return typeof value === 'string' ? { kind: 'text', text: value } : { kind: 'json', text: raw };
 }
+
+/**
+ * A starting point for a new case's inputs: the fields the agent declares in its manifest's
+ * input schema (`context.inputsSchema.properties`), else the fields of an input it was already
+ * run on, each blanked; empty (`none`) when neither says what the agent reads.
+ */
+export interface InputsTemplate {
+  readonly text: string;
+  readonly source: 'schema' | 'run' | 'none';
+}
+
+/** What `inputsTemplate` says about where the prefilled inputs came from, for the field's hint. */
+export const INPUTS_TEMPLATE_HINT: Readonly<Record<InputsTemplate['source'], string>> = {
+  schema: "Prefilled with the fields of the agent's input schema; fill in their values.",
+  run: "Prefilled with the fields of this capability's latest run; fill in their values.",
+  none: 'Write the JSON object the agent is run on, such as {"question": "What is the capital of France?"}. This capability declares no input schema and has no run to copy the fields from.',
+};
+
+const NO_TEMPLATE: InputsTemplate = { text: '', source: 'none' };
+
+function parseJson(text: string | undefined): unknown {
+  if (text === undefined) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The empty value of a JSON Schema `type`, or of the value an example holds. */
+function blankOf(type: unknown): unknown {
+  switch (type) {
+    case 'number':
+    case 'integer':
+      return 0;
+    case 'boolean':
+      return false;
+    case 'array':
+      return [];
+    case 'object':
+      return {};
+    default:
+      return '';
+  }
+}
+
+function typeOfValue(value: unknown): string {
+  if (Array.isArray(value)) return 'array';
+  if (value === null) return 'string';
+  return typeof value;
+}
+
+function templateOf(fields: Array<[string, unknown]>): string {
+  return JSON.stringify(Object.fromEntries(fields), null, 2);
+}
+
+/**
+ * The inputs a new case of a capability starts with, from its newest `manifest` (JSON text) and
+ * the inputs of its latest run (JSON text), either of which may be missing or unreadable.
+ */
+export function inputsTemplate(manifest: string | undefined, latestRunInputs: string | undefined): InputsTemplate {
+  const parsedManifest = parseJson(manifest);
+  const context = isRecord(parsedManifest) ? parsedManifest['context'] : undefined;
+  const schema = isRecord(context) ? context['inputsSchema'] : undefined;
+  const properties = isRecord(schema) ? schema['properties'] : undefined;
+  if (isRecord(properties) && Object.keys(properties).length > 0) {
+    const fields = Object.entries(properties).map(([name, property]): [string, unknown] => [name, blankOf(isRecord(property) ? property['type'] : undefined)]);
+    return { text: templateOf(fields), source: 'schema' };
+  }
+  const example = parseJson(latestRunInputs);
+  if (isRecord(example) && Object.keys(example).length > 0) {
+    const fields = Object.entries(example).map(([name, value]): [string, unknown] => [name, blankOf(typeOfValue(value))]);
+    return { text: templateOf(fields), source: 'run' };
+  }
+  return NO_TEMPLATE;
+}

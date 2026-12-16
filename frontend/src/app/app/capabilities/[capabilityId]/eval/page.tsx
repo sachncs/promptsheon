@@ -3,7 +3,7 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
-import { evalApi, releaseApi, datasetApi, type EvalRun, type Dataset } from '@/lib/api';
+import { evalApi, releaseApi, datasetApi, type EvalRunListItem, type Dataset } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -13,6 +13,8 @@ import { Progress } from '@/components/ui/progress';
 import { EmptyState } from '@/components/brand/empty-state';
 import { FlaskConical } from 'lucide-react';
 import { FreshStartNote } from '@/components/eval/fresh-start-note';
+import { EvalRunDataset, EvalRunRelease } from '@/components/eval/eval-run-subject';
+import { useEvaluateRelease } from '@/components/release/use-evaluate-release';
 import { QueryError } from '@/components/brand/query-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -86,23 +88,9 @@ export default function EvalRunsPage() {
     onError: (err) => toast({ title: 'Eval run failed', description: getErrorMessage(err), variant: 'destructive' }),
   });
 
-  const evaluateRelease = useMutation({
-    mutationFn: () => releaseApi.evaluate(selectedReleaseId),
-    onSuccess: (started) => {
-      queryClient.invalidateQueries({ queryKey: ['eval-runs', capabilityId] });
-      toast({
-        title: 'Release evaluation started',
-        // An interrupted evaluation that could not be continued starts afresh, executing (and charging) every case again: say why.
-        description: started.freshStartReason
-          ? `Started afresh, since the interrupted evaluation could not be continued: ${started.freshStartReason}.`
-          : 'Its runs appear below as each dataset finishes.',
-        variant: 'success',
-      });
-    },
-    onError: (err) => toast({ title: 'Could not evaluate the release', description: getErrorMessage(err), variant: 'destructive' }),
-  });
+  const evaluateRelease = useEvaluateRelease('Its runs appear below as each dataset finishes.');
 
-  const rows: EvalRun[] = data ?? [];
+  const rows: EvalRunListItem[] = data ?? [];
   // The selected release's evaluation still running, if any; cancelling one of its runs cancels it all.
   const runningEvaluation = rows.find((run) => run.releaseId === selectedReleaseId && run.source === 'release' && run.status === 'running');
   const cancelEvaluation = useMutation({
@@ -173,7 +161,7 @@ export default function EvalRunsPage() {
                 {cancelEvaluation.isPending ? 'Cancelling…' : 'Cancel evaluation'}
               </Button>
             ) : (
-              <Button variant="outline" onClick={() => evaluateRelease.mutate()} disabled={!selectedReleaseId || evaluateRelease.isPending}>
+              <Button variant="outline" onClick={() => evaluateRelease.mutate(selectedReleaseId)} disabled={!selectedReleaseId || evaluateRelease.isPending}>
                 {evaluateRelease.isPending ? 'Starting…' : 'Evaluate release'}
               </Button>
             )}
@@ -201,6 +189,9 @@ export default function EvalRunsPage() {
             onRowClick={(r) => router.push(`/app/eval/${r.id}`)}
             columns={[
               { key: 'id', header: 'Run', render: (r) => <span className="font-mono text-xs">{r.id.slice(0, 12)}…</span> },
+              // A release evaluation makes one run per dataset: these two tell its runs apart.
+              { key: 'release', header: 'Release', render: (r) => <EvalRunRelease run={r} withCapability={false} /> },
+              { key: 'dataset', header: 'Dataset', render: (r) => <EvalRunDataset run={r} /> },
               { key: 'scorer', header: 'Scorer', render: (r) => r.scorer || '—' },
               {
                 key: 'score',

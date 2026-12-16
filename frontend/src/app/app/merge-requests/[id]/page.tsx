@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, GitMerge, ShieldCheck, MessageSquareWarning } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
+import { useMemberName } from '@/hooks/use-member-name';
 import { orgApi, repoApi } from '@/lib/api';
 import { mergeReadiness, mergeRequestErrorMessage, type MergeReadiness } from '@/lib/repo-workflow';
 import { PageHeader } from '@/components/brand/page-header';
@@ -55,6 +56,7 @@ export default function MergeRequestDetail() {
     queryFn: () => orgApi.members(session?.orgId ?? ''),
     enabled: Boolean(session?.orgId),
   });
+  const authorName = useMemberName(mr.data?.mr.authorId);
 
   const refresh = () =>
     Promise.all([
@@ -101,7 +103,7 @@ export default function MergeRequestDetail() {
         <PageHeader
           eyebrow={`Merge request #${m.number}`}
           title={m.title}
-          subtitle={`${m.sourceBranch} → ${m.targetBranch} · ${m.authorId}`}
+          subtitle={`${m.sourceBranch} → ${m.targetBranch} · by ${authorName}`}
           actions={
             <StatusPill
               kind={status === 'open' ? 'review' : status === 'merged' ? 'active' : 'rolled-back'}

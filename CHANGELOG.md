@@ -368,6 +368,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A release page listed "Passing evaluation: required" but offered no way to
+  evaluate and no link to the capability, and its title was the capability's
+  UUID. It is now titled with the capability's name and version, links the
+  capability ("Open <name>", and in Identity) and its "Evaluation runs", and
+  has an "Evaluate release" action (the same evaluation the capability's
+  Evaluations page starts, shared as `useEvaluateRelease`). It reads
+  "Evaluating…" while the release's runs are running and reads the promotion
+  checks again when they end.
+- Each run on the Traces list was a link containing a "Copy hash" button, so
+  clicking the row also pressed the button; when the browser refused the copy
+  the page threw an unhandled rejection and showed nothing. The run's name is
+  now the link, stretched over the row, and the copy button sits outside it
+  (the Goals list had the same nesting and is fixed the same way).
+  `HashChip` now reports a refused copy in a "Copy failed" toast that shows
+  the full value.
+- A spend, error-rate or latency alert's Traces link opened the whole trace
+  list. It now opens the runs that started in the window the alert measured
+  (`/app/traces?from=…&to=…`, from the alert's `windowSeconds` and firing
+  time), with "Show every run" to widen it. `GET /api/traces` `fromTime` and
+  `toTime` must now be UTC ISO-8601 instants (422 otherwise), the form runs'
+  start times are stored and compared in.
+- Pages named people and subjects by UUID. The approval page names the
+  release's maker, and a merge request's subtitle its author (through `GET
+  /api/users/:id`, readable by every member). `GET /api/eval-runs` rows now
+  carry `capabilityId`, `capabilityName`, `releaseVersion`,
+  `releaseEnvironment`, `datasetName` and `datasetSealed`, read in the same
+  query, so the Eval runs list shows the release (linked) and the dataset
+  with a "Sealed" marker, and a capability's Evaluations page shows each
+  run's release version and dataset, telling a release evaluation's runs
+  apart.
+- A new dataset case's Inputs started as `{"question": ""}` whatever the
+  agent reads. It now starts with the fields of the capability's newest
+  manifest's input schema, else the fields of its latest run's inputs, each
+  blank; with neither it starts empty and says what to write.
+- An eval run's per-case results showed the agent's answer without the case.
+  `GET /api/eval-runs/:id/results` now gives each result its `case`
+  (`inputs`, `expected`, `description`; null once the case is removed), and
+  the run page shows the case's description, input and expected answer next
+  to the actual one. A sealed dataset's results, cases included, stay
+  withheld from non-admins (403 `DATASET_SEALED`).
 - Cost & analytics (`/app/admin/cost`) and the budget forecast showed no
   spend while the spend alerts reported it: their daily rollups were written
   only by `POST /api/analytics/rollups`, which no run called. The cost ledger

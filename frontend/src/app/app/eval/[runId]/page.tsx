@@ -7,6 +7,7 @@ import * as React from 'react';
 import { AlertTriangle, ArrowLeft, FlaskConical, ListChecks } from 'lucide-react';
 import { ApiError, evalApi, getErrorMessage, type EvalResult, type EvalRun } from '@/lib/api';
 import { evalRunResultsView, scoredCasesText, type EvalRunResultsView } from '@/lib/eval-run-results';
+import { expectedView } from '@/lib/dataset-cases';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -148,7 +149,7 @@ export default function EvalRunPage() {
         <SurfaceHeader
           className="px-5 pt-5"
           title="Per-case results"
-          description="Actual outputs, failures, and latency for each evaluated case."
+          description="Each case's input, the answer it expected and the answer the agent gave, with failures and latency."
           actions={<ListChecks className="h-4 w-4 text-text-muted" />}
         />
         <DataTable
@@ -156,8 +157,20 @@ export default function EvalRunPage() {
           rows={rows}
           rowKey={(row) => row.id}
           columns={[
-            { key: 'case', header: 'Case', render: (row) => row.caseId ?? `Case ${row.seq}` },
-            { key: 'actual', header: 'Actual', render: (row) => <span className="font-mono text-xs text-text-default">{row.actual.slice(0, 80)}</span> },
+            {
+              key: 'case',
+              header: 'Case',
+              render: (row) => (
+                <span className="text-xs">
+                  <span className="text-text-strong">Case {row.seq}</span>
+                  {row.case?.description ? <span className="block text-text-muted">{row.case.description}</span> : null}
+                  {row.case === null ? <span className="block text-text-muted">Removed from its dataset</span> : null}
+                </span>
+              ),
+            },
+            { key: 'input', header: 'Input', render: (row) => <ClippedText text={row.case?.inputs} /> },
+            { key: 'expected', header: 'Expected', render: (row) => <ClippedText text={row.case ? expectedView(row.case.expected).text : undefined} /> },
+            { key: 'actual', header: 'Actual', render: (row) => <ClippedText text={row.actual} /> },
             { key: 'error', header: 'Error', render: (row) => row.error ? <span className="inline-flex items-center gap-1 text-xs text-destructive"><AlertTriangle className="size-3" />{row.error.slice(0, 80)}</span> : '—' },
             { key: 'latency', header: 'Latency', render: (row) => `${row.latencyMs.toLocaleString()}ms` },
             { key: 'decision', header: 'Decision', render: (row) => <StatusPill kind={row.passed ? 'approved' : 'rejected'} label={row.passed ? 'pass' : 'fail'} /> },
@@ -167,6 +180,16 @@ export default function EvalRunPage() {
       </Surface>
     </div>
   );
+}
+
+/** Longest text a per-case cell shows; the whole text is its tooltip. */
+const CELL_TEXT_MAX = 120;
+
+/** A case value in a table cell, cut at {@link CELL_TEXT_MAX} characters; a dash when it is not known. */
+function ClippedText({ text }: { text: string | undefined }) {
+  if (text === undefined) return <span className="text-text-muted">—</span>;
+  const clipped = text.length > CELL_TEXT_MAX ? `${text.slice(0, CELL_TEXT_MAX)}…` : text;
+  return <span title={clipped === text ? undefined : text} className="break-all font-mono text-xs text-text-default">{clipped}</span>;
 }
 
 /** What the per-case table says when it has no rows: why it has none. */

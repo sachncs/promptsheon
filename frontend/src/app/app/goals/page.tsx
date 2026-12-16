@@ -52,26 +52,28 @@ export default function GoalsPage() {
         ) : (
           <ul className="divide-y divide-border-subtle">
             {list.map((g) => (
-              <li key={g.manifestHash}>
-                <Link
-                  href={`/app/goals/${g.manifestHash}`}
-                  className="flex items-center gap-5 px-5 py-4 hover:bg-surface-2/40"
-                >
-                  <div className="grid h-10 w-10 place-items-center rounded-lg bg-surface-2 text-brand-highlight">
-                    <Sparkles className="h-4 w-4" />
+              // The title link stretches over the row (its ::after); the copy-hash button sits
+              // above it, outside the link, so the two controls never nest.
+              <li key={g.manifestHash} className="relative flex items-center gap-5 px-5 py-4 focus-within:ring-2 focus-within:ring-inset focus-within:ring-brand/40 hover:bg-surface-2/40">
+                <div className="grid h-10 w-10 place-items-center rounded-lg bg-surface-2 text-brand-highlight">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <Link
+                    href={`/app/goals/${g.manifestHash}`}
+                    className="text-sm font-medium text-text-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+                  >
+                    Evolution cycle
+                  </Link>
+                  <div className="mt-0.5 flex items-center gap-2">
+                    <HashChip hash={g.manifestHash} className="relative z-10" />
+                    <StatusPill kind={g.bestScore >= 0.7 ? 'active' : 'review'} label={`iter ${g.iterations}`} />
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-text-strong">Evolution cycle</div>
-                    <div className="mt-0.5 flex items-center gap-2">
-                      <HashChip hash={g.manifestHash} />
-                      <StatusPill kind={g.bestScore >= 0.7 ? 'active' : 'review'} label={`iter ${g.iterations}`} />
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-mono text-sm text-text-strong">{(g.bestScore * 100).toFixed(1)}%</div>
-                    <div className="text-xs text-text-muted">{new Date(g.lastUpdated).toLocaleTimeString()}</div>
-                  </div>
-                </Link>
+                </div>
+                <div className="text-right">
+                  <div className="font-mono text-sm text-text-strong">{(g.bestScore * 100).toFixed(1)}%</div>
+                  <div className="text-xs text-text-muted">{new Date(g.lastUpdated).toLocaleTimeString()}</div>
+                </div>
               </li>
             ))}
           </ul>

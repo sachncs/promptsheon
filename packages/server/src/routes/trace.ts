@@ -11,8 +11,9 @@ const ListQuerySchema = z.object({
   status: z.enum(['running', 'success', 'error']).optional(),
   nameLike: z.string().min(1).max(120).optional(),
   actorId: z.string().min(1).max(120).optional(),
-  fromTime: z.string().min(1).max(80).optional(),
-  toTime: z.string().min(1).max(80).optional(),
+  // Runs' start times are stored as UTC ISO-8601 instants and compared as text, so only that form compares correctly.
+  fromTime: z.iso.datetime().optional(),
+  toTime: z.iso.datetime().optional(),
 });
 
 const RollupQuerySchema = z.object({
@@ -28,7 +29,8 @@ const PromptRiskQuerySchema = z.object({
 const TraceParamsSchema = z.object({ id: z.string().uuid() });
 
 /**
- * GET /api/traces — list trace runs for the active org, newest first.
+ * GET /api/traces — list trace runs for the active org, newest first; `fromTime`/`toTime`
+ *   (UTC ISO-8601, inclusive) keep the runs that started in that span.
  * GET /api/traces/:id — fetch one run with its full span tree.
  * GET /api/traces/rollup — per-day tokens + cost for the active org.
  * GET /api/traces/summary — throughput, latency, errors, cost, tokens, and model health.

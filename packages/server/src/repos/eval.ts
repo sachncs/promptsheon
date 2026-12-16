@@ -1,4 +1,4 @@
-import type { EvalRun, EvalRunSource, EvalRunStatus, EvalResult } from '@promptsheon/shared';
+import type { EvalRun, EvalRunListItem, EvalRunSource, EvalRunStatus, EvalResult, EvalResultWithCase } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { camelize } from './base.js';
@@ -79,6 +79,38 @@ const ORG_SCOPE = `JOIN releases r ON r.id = er.release_id
        JOIN projects p ON p.id = c.project_id
        JOIN workspaces w ON w.id = p.workspace_id`;
 
+/** Columns a listed run carries besides its own: what it evaluated, by name. */
+const LISTING_COLUMNS = `er.*, c.id AS listed_capability_id, c.name AS listed_capability_name,
+       r.capability_version AS listed_release_version, r.environment AS listed_release_environment,
+       d.name AS listed_dataset_name, d.sealed AS listed_dataset_sealed`;
+
+interface ListedRunRow extends RunRow {
+  listed_capability_id: string;
+  listed_capability_name: string;
+  listed_release_version: number;
+  listed_release_environment: string;
+  listed_dataset_name: string | null;
+  listed_dataset_sealed: number | null;
+}
+
+function toListedRun(row: ListedRunRow): EvalRunListItem {
+  return {
+    ...toRun(row),
+    capabilityId: row.listed_capability_id,
+    capabilityName: row.listed_capability_name,
+    releaseVersion: row.listed_release_version,
+    releaseEnvironment: row.listed_release_environment,
+    datasetName: row.listed_dataset_name,
+    datasetSealed: row.listed_dataset_sealed === 1,
+  };
+}
+
+interface ResultCaseColumns {
+  case_inputs: string | null;
+  case_expected: string | null;
+  case_description: string | null;
+}
+
 function toResult(row: Record<string, unknown>): EvalResult {
   const value = camelize(row);
   return { ...value, passed: Boolean(value['passed']) } as unknown as EvalResult;
@@ -114,13 +146,45 @@ export class EvalRepo {
     ).all(releaseId, organizationId).map((row) => toRun(row as RunRow));
   }
 
-  findManyInOrg(organizationId: string, opts: { page: number; pageSize: number }): { items: EvalRun[]; total: number } {
-    const scope = `FROM eval_runs er ${ORG_SCOPE} WHERE w.org_id = ?`;
+  /** The organization's runs, newest first, each with the names of what it evaluated. */
+  listInOrg(organizationId: string, opts: { page: number; pageSize: number }): { items: EvalRunListItem[]; total: number } {
+    const scope = `FROM eval_runs er ${ORG_SCOPE} LEFT JOIN datasets d ON d.id = er.dataset_id WHERE w.org_id = ?`;
     const total = (this.db.prepare(`SELECT COUNT(*) AS count ${scope}`).get(organizationId) as { count: number }).count;
-    const items = this.db.prepare(`SELECT er.* ${scope} ORDER BY er.started_at DESC LIMIT ? OFFSET ?`)
+    const items = this.db.prepare(`SELECT ${LISTING_COLUMNS} ${scope} ORDER BY er.started_at DESC LIMIT ? OFFSET ?`)
       .all(organizationId, opts.pageSize, (opts.page - 1) * opts.pageSize)
-      .map((row) => toRun(row as RunRow));
+      .map((row) => toListedRun(row as ListedRunRow));
     return { items, total };
+  }
+
+  /** Every run of the organization's release `releaseId`, newest first, each with the names of what it evaluated. */
+  listForReleaseInOrg(releaseId: string, organizationId: string): EvalRunListItem[] {
+    return this.db.prepare(
+      `SELECT ${LISTING_COLUMNS} FROM eval_runs er ${ORG_SCOPE} LEFT JOIN datasets d ON d.id = er.dataset_id
+       WHERE er.release_id = ? AND w.org_id = ?
+       ORDER BY er.started_at DESC`,
+    ).all(releaseId, organizationId).map((row) => toListedRun(row as ListedRunRow));
+  }
+
+  /**
+   * The case results of the organization's run `runId` in order, each with the dataset case it
+   * scored as that case reads now; empty for another organization's run. Callers decide who may
+   * read a sealed dataset's results.
+   */
+  findResultsWithCasesByRunIdInOrg(runId: string, organizationId: string): EvalResultWithCase[] {
+    return this.db.prepare(
+      `SELECT res.*, dc.inputs AS case_inputs, dc.expected AS case_expected, dc.description AS case_description
+       FROM eval_results res
+       JOIN eval_runs er ON er.id = res.run_id
+       ${ORG_SCOPE}
+       LEFT JOIN dataset_cases dc ON dc.id = res.case_id
+       WHERE res.run_id = ? AND w.org_id = ? ORDER BY res.seq`,
+    ).all(runId, organizationId).map((raw) => {
+      const { case_inputs: inputs, case_expected: expected, case_description: description, ...row } = raw as Record<string, unknown> & ResultCaseColumns;
+      return {
+        ...toResult(row),
+        case: inputs === null || expected === null ? null : { inputs, expected, description: description ?? '' },
+      };
+    });
   }
 
   findResultsByRunId(runId: string): EvalResult[] {

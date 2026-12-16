@@ -11,6 +11,7 @@ import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { DataTable } from '@/components/brand/data-table';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
 import { FreshStartNote } from '@/components/eval/fresh-start-note';
+import { EvalRunDataset, EvalRunRelease } from '@/components/eval/eval-run-subject';
 import { NewEvalRunDialog } from '@/components/eval/new-eval-run-dialog';
 import { EmptyState } from '@/components/brand/empty-state';
 import { QueryError } from '@/components/brand/query-error';
@@ -62,8 +63,8 @@ export default function EvalListPage() {
                   </Link>
                 ),
               },
-              { key: 'release', header: 'Release', render: (r) => r.releaseId },
-              { key: 'dataset', header: 'Dataset', render: (r) => r.datasetId },
+              { key: 'release', header: 'Release', render: (r) => <EvalRunRelease run={r} /> },
+              { key: 'dataset', header: 'Dataset', render: (r) => <EvalRunDataset run={r} /> },
               { key: 'scorer', header: 'Scorer', render: (r) => r.scorer },
               { key: 'score', header: 'Score', render: (r) => `${(r.score * 100).toFixed(0)}%` },
               {

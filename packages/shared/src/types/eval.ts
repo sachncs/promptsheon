@@ -62,3 +62,34 @@ export interface EvalResult {
   error: string;
   latencyMs: number;
 }
+
+/**
+ * An eval run as the run lists give it (`GET /api/eval-runs`): with the names
+ * of the capability, release and dataset it evaluated, so a list can name
+ * them without reading each one.
+ */
+export interface EvalRunListItem extends EvalRun {
+  capabilityId: string;
+  capabilityName: string;
+  releaseVersion: number;
+  releaseEnvironment: string;
+  /** Null when the dataset is gone. */
+  datasetName: string | null;
+  /** Whether the dataset's cases and results are for admins only. */
+  datasetSealed: boolean;
+}
+
+/** The dataset case a result scored, as it reads now. */
+export interface EvalResultCase {
+  inputs: string;
+  expected: string;
+  description: string;
+}
+
+/**
+ * A case result with the case it scored (`GET /api/eval-runs/:id/results`);
+ * `case` is null when the case was removed from its dataset since.
+ */
+export interface EvalResultWithCase extends EvalResult {
+  case: EvalResultCase | null;
+}

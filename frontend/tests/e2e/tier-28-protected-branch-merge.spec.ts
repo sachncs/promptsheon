@@ -83,7 +83,8 @@ test.describe('tier 28: protected branch to merged merge request', () => {
     await expect(page).toHaveURL(/\/app\/merge-requests\/[0-9a-f-]+$/);
     const mergeRequestUrl = page.url();
     await expect(page.getByRole('heading', { name: 'Add greeting prompt' })).toBeVisible();
-    await expect(page.getByText('change/greeting → main')).toBeVisible();
+    // The subtitle names the author, not their user id.
+    await expect(page.getByText(`change/greeting → main · by ${admin.userName}`)).toBeVisible();
     await expect(page.getByTestId('approval-progress')).toHaveText('0 of 1 required approval');
     await expect(page.getByRole('button', { name: 'Merge into main' })).toBeDisabled();
     // The author cannot review their own change.

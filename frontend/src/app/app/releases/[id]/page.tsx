@@ -4,11 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
-  ArrowLeft, GitBranch, ShieldCheck, AlertCircle, Play, RotateCcw, FastForward, KeyRound,
+  ArrowLeft, GitBranch, ShieldCheck, AlertCircle, Play, RotateCcw, FastForward, KeyRound, FlaskConical,
 } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRequireSession } from '@/hooks/use-session';
-import { releaseApi, approvalApi, auditApi, type ApprovalEntry, type AuditEntry, type Release } from '@/lib/api';
+import { releaseApi, approvalApi, auditApi, capabilityApi, evalApi, type ApprovalEntry, type AuditEntry, type EvalRun, type Release } from '@/lib/api';
 import { canaryRuleFormOf, readCanaryRuleForm, type CanaryRuleErrors, type CanaryRuleForm } from '@/lib/canary-rule';
 import { AUDIT_QUERY_ROOT, releaseAuditFilter, releaseAuditQueryKey } from '@/lib/release-audit';
 import { PageHeader } from '@/components/brand/page-header';
@@ -21,13 +21,22 @@ import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/brand/tabs';
 import { useToast } from '@/components/brand/toast';
-import { PromotionChecks, usePromotionChecks } from '@/components/release/promotion-checks';
+import { PromotionChecks, promotionChecksKey, usePromotionChecks } from '@/components/release/promotion-checks';
+import { useEvaluateRelease } from '@/components/release/use-evaluate-release';
 import { SignReleaseDialog } from '@/components/release/sign-release-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+
+/** How often the release's evaluation runs are read again while one is running. */
+const EVALUATION_POLL_MS = 3_000;
+
+/** Whether one of the release's own evaluation runs is still running. */
+function evaluationRunning(runs: readonly EvalRun[] | undefined): boolean {
+  return runs?.some((run) => run.source === 'release' && run.status === 'running') ?? false;
+}
 
 const RAIL_STEPS: Step[] = [
   { id: 'draft', label: 'Draft', description: 'Initial capability manifest.', status: 'draft' },
@@ -68,6 +77,30 @@ export default function ReleaseDetailPage() {
     queryFn: () => auditApi.list(releaseAuditFilter(id)).then((r) => r.data),
     enabled: Boolean(id),
   });
+
+  const capabilityId = release.data?.capabilityId;
+  const capability = useQuery({
+    queryKey: ['capability', capabilityId],
+    queryFn: () => capabilityApi.get(capabilityId!).then((r) => r.data),
+    enabled: Boolean(capabilityId),
+  });
+
+  // The release's own evaluation runs (one per dataset), read again while one runs; the same key as the approval page's.
+  const evaluations = useQuery({
+    queryKey: ['eval-runs', 'release', id],
+    queryFn: () => evalApi.list(id).then((r) => r.data),
+    enabled: Boolean(id),
+    refetchInterval: (query) => (evaluationRunning(query.state.data) ? EVALUATION_POLL_MS : false),
+  });
+  const evaluating = evaluationRunning(evaluations.data);
+  const evaluateRelease = useEvaluateRelease('Its runs are listed on the capability\'s Evaluations page; the promotion checks update when it finishes.');
+
+  // When the evaluation finishes, the "passing evaluation" check may have changed: read the checks again.
+  const wasEvaluating = useRef(false);
+  useEffect(() => {
+    if (wasEvaluating.current && !evaluating) void qc.invalidateQueries({ queryKey: promotionChecksKey(id) });
+    wasEvaluating.current = evaluating;
+  }, [evaluating, id, qc]);
 
   const currentStep = useMemo(() => {
     const s = release.data?.status ?? 'draft';
@@ -193,16 +226,23 @@ export default function ReleaseDetailPage() {
   const isTerminal = releaseStatus === 'rolled_back';
   const canaryOrActive = releaseStatus === 'canary' || releaseStatus === 'active';
   const readyToApprove = releaseStatus === 'review' && promotionChecks.data?.blockedBy === null;
+  const capabilityName = capability.data?.name ?? 'Capability';
+  const capabilityHref = `/app/capabilities/${encodeURIComponent(r.capabilityId)}`;
 
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/app/releases" className="inline-flex items-center gap-1.5 text-xs text-text-muted hover:text-text-default">
-          <ArrowLeft className="h-3 w-3" />Releases
-        </Link>
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <Link href="/app/releases" className="inline-flex items-center gap-1.5 text-text-muted hover:text-text-default">
+            <ArrowLeft className="h-3 w-3" />Releases
+          </Link>
+          <Link href={capabilityHref} className="text-brand-highlight hover:underline">
+            Open {capability.data?.name ?? 'the capability'}
+          </Link>
+        </div>
         <PageHeader
           eyebrow={`Release · ${r.environment ?? 'production'}`}
-          title={`${r.capabilityId} v${r.capabilityVersion}`}
+          title={`${capabilityName} v${r.capabilityVersion}`}
           subtitle="Governed progression through draft → review → approved → canary → active. Rollback is one click."
           actions={
             <div className="flex items-center gap-2">
@@ -254,7 +294,19 @@ export default function ReleaseDetailPage() {
             <div className="mt-3">
               <PromotionChecks releaseId={id} />
             </div>
-            <div className="mt-3 flex justify-end">
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <Link href={`${capabilityHref}/eval`} className="mr-auto text-xs text-brand-highlight hover:underline">
+                Evaluation runs
+              </Link>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => evaluateRelease.mutate(id)}
+                disabled={isTerminal || evaluating || evaluateRelease.isPending}
+              >
+                <FlaskConical className="mr-1.5 h-3.5 w-3.5" />
+                {evaluating ? 'Evaluating…' : evaluateRelease.isPending ? 'Starting…' : 'Evaluate release'}
+              </Button>
               <Button size="sm" variant="outline" onClick={() => setSignOpen(true)} disabled={isTerminal}>
                 <KeyRound className="mr-1.5 h-3.5 w-3.5" />{r.signature ? 'Replace signature' : 'Sign release'}
               </Button>
@@ -277,7 +329,11 @@ export default function ReleaseDetailPage() {
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
           <div>
                 <dt className="text-xs uppercase tracking-wider text-text-subtle">Capability</dt>
-                <dd className="mt-1 font-mono text-xs text-text-default">{r.capabilityId}</dd>
+                <dd className="mt-1 text-text-default">
+                  <Link href={capabilityHref} className="text-brand-highlight hover:underline">
+                    {capability.data?.name ?? r.capabilityId}
+                  </Link>
+                </dd>
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-wider text-text-subtle">Version</dt>

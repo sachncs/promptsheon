@@ -74,6 +74,34 @@ describe('trace read routes', () => {
     expect(anonymous.statusCode).toBe(401);
   });
 
+  describe('GET /api/traces', () => {
+    it('keeps the runs that started within fromTime and toTime, for the caller\'s organization only', async () => {
+      const recent = run(OURS, { name: 'recent' });
+      const old = run(OURS, { name: 'old' });
+      backdate(old.id, 2);
+      const theirs = run(THEIRS, { name: 'theirs' });
+      const from = new Date(Date.now() - DAY_MS).toISOString();
+      const to = new Date(Date.now() + 60_000).toISOString();
+
+      const windowed = await get(`/api/traces?fromTime=${encodeURIComponent(from)}&toTime=${encodeURIComponent(to)}`);
+      expect(windowed.statusCode).toBe(200);
+      const body = windowed.json() as { items: Array<{ id: string }>; total: number };
+      expect(body.items.map((item) => item.id)).toEqual([recent.id]);
+      expect(body.total).toBe(1);
+      expect(body.items.map((item) => item.id)).not.toContain(theirs.id);
+
+      const all = (await get('/api/traces')).json() as { total: number };
+      expect(all.total).toBe(2);
+    });
+
+    it('refuses a window bound that is not a UTC ISO-8601 instant', async () => {
+      for (const bad of ['yesterday', '2026-12-14 10:00:00', '2026-12-14T10:00:00+02:00']) {
+        const response = await get(`/api/traces?fromTime=${encodeURIComponent(bad)}`);
+        expect(response.statusCode, bad).toBe(422);
+      }
+    });
+  });
+
   describe('GET /api/traces/rollup', () => {
     it('sums tokens, cost and runs per day over the window, for the caller\'s organization only', async () => {
       run(OURS, { tokens: 100, cost: 0.25 });

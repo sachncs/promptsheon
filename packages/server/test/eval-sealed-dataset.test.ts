@@ -82,7 +82,7 @@ describe('a sealed dataset in the eval routes', () => {
     });
     expect(created.statusCode).toBe(422);
     expect(created.json()).toEqual({ error: SEALED });
-    expect(evals.findManyInOrg(ORG, { page: 1, pageSize: 10 }).total).toBe(0);
+    expect(evals.listInOrg(ORG, { page: 1, pageSize: 10 }).total).toBe(0);
 
     const open = await app.inject({ method: 'POST', url: '/api/eval-runs', payload: { releaseId, datasetId: openId, scorer: 'exact-match' } });
     expect(open.statusCode).toBe(201);
@@ -128,5 +128,55 @@ describe('a sealed dataset in the eval routes', () => {
     const shown = await app.inject({ method: 'GET', url: `/api/eval-runs/${sealedRun!.id}/results`, headers: { 'x-role': 'admin' } });
     expect(shown.statusCode).toBe(200);
     expect(shown.json()).toHaveLength(1);
+  });
+
+  it('gives each result the input and expected output of its case, and withholds both with a sealed run\'s results', async () => {
+    const datasets = new DatasetRepo(db);
+    const [sealedCase] = datasets.findCases(sealedId);
+    const [openCase] = datasets.findCases(openId);
+    const [sealedRun, openRun] = evals.startReleaseRuns(
+      { releaseId, datasetIds: [sealedId, openId], scorer: 'exact-match', startedBy: null, staleBefore: new Date(0).toISOString() }, ORG,
+    )!;
+    evals.addResult({ runId: sealedRun!.id, caseId: sealedCase!.id, seq: 1, passed: true, actual: '"a"', error: '', latencyMs: 1 });
+    evals.addResult({ runId: openRun!.id, caseId: openCase!.id, seq: 1, passed: false, actual: 'x', error: '', latencyMs: 1 });
+    evals.addResult({ runId: openRun!.id, caseId: null, seq: 2, passed: false, actual: 'y', error: '', latencyMs: 1 });
+
+    const open = await app.inject({ method: 'GET', url: `/api/eval-runs/${openRun!.id}/results`, headers: { 'x-role': 'viewer' } });
+    expect(open.statusCode).toBe(200);
+    expect(open.json()).toMatchObject([
+      { seq: 1, actual: 'x', case: { inputs: '{"q":"dev"}', expected: '"b"', description: '' } },
+      { seq: 2, actual: 'y', case: null },
+    ]);
+
+    const hidden = await app.inject({ method: 'GET', url: `/api/eval-runs/${sealedRun!.id}/results`, headers: { 'x-role': 'editor' } });
+    expect(hidden.statusCode).toBe(403);
+    expect(hidden.body).not.toContain('held-out secret');
+    const shown = await app.inject({ method: 'GET', url: `/api/eval-runs/${sealedRun!.id}/results`, headers: { 'x-role': 'admin' } });
+    expect(shown.json()).toMatchObject([{ case: { inputs: SECRET_INPUT, expected: '"a"' } }]);
+  });
+
+  it('names the capability, release and dataset of each listed run, and marks a sealed dataset', async () => {
+    const [sealedRun, openRun] = evals.startReleaseRuns(
+      { releaseId, datasetIds: [sealedId, openId], scorer: 'exact-match', startedBy: null, staleBefore: new Date(0).toISOString() }, ORG,
+    )!;
+    const named = { capabilityId: 'cap-1', capabilityName: 'C', releaseVersion: 1, releaseEnvironment: 'prod' };
+
+    const all = await app.inject({ method: 'GET', url: '/api/eval-runs', headers: { 'x-role': 'viewer' } });
+    expect(all.statusCode).toBe(200);
+    const listed = (all.json() as { items: Array<{ id: string }>; total: number });
+    expect(listed.total).toBe(2);
+    expect(listed.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: sealedRun!.id, ...named, datasetName: 'Held out', datasetSealed: true }),
+      expect.objectContaining({ id: openRun!.id, ...named, datasetName: 'Dev', datasetSealed: false }),
+    ]));
+
+    const ofRelease = await app.inject({ method: 'GET', url: `/api/eval-runs?releaseId=${releaseId}` });
+    expect(ofRelease.json()).toEqual(expect.arrayContaining([expect.objectContaining({ id: sealedRun!.id, datasetName: 'Held out', datasetSealed: true })]));
+    expect(evals.listInOrg('org-2', { page: 1, pageSize: 10 })).toEqual({ items: [], total: 0 });
+    expect(evals.listForReleaseInOrg(releaseId, 'org-2')).toEqual([]);
+    const [sealedCase] = new DatasetRepo(db).findCases(sealedId);
+    evals.addResult({ runId: sealedRun!.id, caseId: sealedCase!.id, seq: 1, passed: true, actual: '"a"', error: '', latencyMs: 1 });
+    expect(evals.findResultsWithCasesByRunIdInOrg(sealedRun!.id, ORG)).toHaveLength(1);
+    expect(evals.findResultsWithCasesByRunIdInOrg(sealedRun!.id, 'org-2')).toEqual([]);
   });
 });

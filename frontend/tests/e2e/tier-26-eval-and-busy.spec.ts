@@ -46,17 +46,23 @@ async function signedIn(page: Page, baseURL: string | undefined, name: string): 
   await seedSession(page, admin);
 }
 
-/** An eval run as the server reports it, with `overrides` applied. */
+/** An eval run as the run lists report it (naming what it evaluated), with `overrides` applied. */
 function evalRun(id: string, overrides: Record<string, unknown> = {}) {
   return {
     id, releaseId: RELEASE_ID, datasetId: 'dataset-e2e-26-reviews', source: 'release', scorer: 'deterministic', score: 0.5,
     passed: 1, failed: 1, total: 3, status: 'passed', startedAt: '2026-12-12T10:00:00.000Z', finishedAt: '2026-12-12T10:01:00.000Z',
-    startedBy: 'u-admin', error: null, ...overrides,
+    startedBy: 'u-admin', error: null,
+    capabilityId: 'cap-e2e-26', capabilityName: 'Review tagger', releaseVersion: 1, releaseEnvironment: 'staging', datasetName: 'reviews', datasetSealed: false,
+    ...overrides,
   };
 }
 
+/** A case result with the case it scored: its input and the answer it expected. */
 function evalResult(runId: string, seq: number) {
-  return { id: `${runId}-r${seq}`, runId, caseId: `case-${seq}`, seq, passed: seq % 2 === 0, actual: `answer ${seq}`, error: '', latencyMs: 12 };
+  return {
+    id: `${runId}-r${seq}`, runId, caseId: `case-${seq}`, seq, passed: seq % 2 === 0, actual: `answer ${seq}`, error: '', latencyMs: 12,
+    case: { inputs: `{"review":"review ${seq}"}`, expected: `"expected ${seq}"`, description: `case about review ${seq}` },
+  };
 }
 
 /** Answers the run page's reads of `run` and, through `results`, of its results. */
@@ -126,6 +132,11 @@ test.describe('tier 26: eval results states, fresh starts, and downloads on a bu
     await expect(casesCard(page)).toContainText('2');
     await expect(casesCard(page)).not.toContainText('—');
     await expect(page.getByText('answer 2')).toBeVisible();
+    // Each case shows its input and the answer it expected next to the agent's answer.
+    const secondCase = page.getByRole('row').filter({ hasText: 'answer 2' });
+    await expect(secondCase).toContainText('{"review":"review 2"}');
+    await expect(secondCase).toContainText('expected 2');
+    await expect(secondCase).toContainText('case about review 2');
   });
 
   test('a run whose results retention deleted shows them deleted, and the Cases card counts nothing', async ({ page, baseURL }) => {
@@ -156,8 +167,15 @@ test.describe('tier 26: eval results states, fresh starts, and downloads on a bu
     await expect(note).toContainText(`could not be continued: ${FRESH_START_REASON}.`);
     await expectNoWcagViolations(page, 'the eval run page of a run started afresh');
 
+    const sealedRun = evalRun('run-e2e-26-sealed', { datasetName: 'reviews-holdout', datasetSealed: true, startedAt: '2026-12-10T10:00:00.000Z' });
+    await page.route((url) => url.pathname === '/api/eval-runs', (route) => route.fulfill({ status: 200, json: { items: [fresh, plain, sealedRun] } }));
     await page.goto('/app/eval');
-    await expect(page.getByText('2 runs')).toBeVisible();
+    await expect(page.getByText('3 runs')).toBeVisible();
+    // Runs name their release and dataset, and mark a sealed dataset.
+    await expect(page.getByRole('link', { name: 'Review tagger v1 · staging' }).first()).toHaveAttribute('href', `/app/releases/${RELEASE_ID}`);
+    const sealedRow = page.getByRole('row').filter({ hasText: 'reviews-holdout' });
+    await expect(sealedRow).toContainText('Sealed');
+    await expect(page.getByRole('main')).not.toContainText('dataset-e2e-26-reviews');
     // Only the run that started afresh carries the note.
     await expect(page.getByText(`Started afresh: ${FRESH_START_REASON}`)).toHaveCount(1);
     await expectNoWcagViolations(page, 'the eval list with a run started afresh');
@@ -175,6 +193,9 @@ test.describe('tier 26: eval results states, fresh starts, and downloads on a bu
     });
     await page.goto('/app/capabilities/cap-e2e-26/eval');
     await expect(page.getByText('2 recorded')).toBeVisible();
+    // A release evaluation's runs are told apart by their dataset.
+    await expect(page.getByRole('row').filter({ hasText: 'reviews' })).toHaveCount(2);
+    await expect(page.getByRole('link', { name: 'v1 · staging' }).first()).toBeVisible();
     await expect(page.getByText(`Started afresh: ${FRESH_START_REASON}`)).toHaveCount(1);
     // Each run's score bar is named and reads its value, not an indeterminate bar.
     await expect(page.getByRole('progressbar', { name: 'Score of run run-e2e-26-f' })).toHaveAttribute('aria-valuenow', '50');
