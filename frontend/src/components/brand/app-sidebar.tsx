@@ -9,7 +9,7 @@ import {
   GitBranch, Target, Activity, CalendarClock, FlaskConical, Beaker,
   ShieldCheck, ScrollText, Users, KeyRound, Webhook, Cog, Search, GitMerge, ListChecks, GitPullRequest, FileSearch,
   ChevronDown, ChevronRight, ChevronUp, Inbox, Lightbulb, LogOut, Monitor, Moon, Sun,
-  Power, ShieldAlert,
+  Power, ShieldAlert, Bell, BellRing,
 } from 'lucide-react';
 import { Logo } from '@/brand/logo';
 import { ThemedSelect } from '@/components/brand/themed-select';
@@ -19,7 +19,9 @@ import { Separator } from '@/components/ui/separator';
 import { chooseWorkspace, useActiveWorkspace } from '@/lib/active-workspace';
 import { clearSession } from '@/lib/session';
 import { authApi } from '@/lib/api';
+import { ACTIVE_ALERTS_HREF, unacknowledgedAlerts } from '@/lib/alerts';
 import { useSession } from '@/hooks/use-session';
+import { useActiveAlerts } from '@/hooks/use-active-alerts';
 import { useTheme } from '@/components/theme/theme-provider';
 import { cn } from '@/lib/utils';
 
@@ -37,7 +39,10 @@ interface NavGroup {
 const groups: NavGroup[] = [
   {
     label: 'Overview',
-    items: [{ href: '/app', label: 'Control plane', icon: LayoutDashboard }],
+    items: [
+      { href: '/app', label: 'Control plane', icon: LayoutDashboard },
+      { href: ACTIVE_ALERTS_HREF, label: 'Alerts', icon: BellRing },
+    ],
   },
   {
     label: 'Repositories',
@@ -75,6 +80,7 @@ const groups: NavGroup[] = [
     label: 'Observability',
     items: [
       { href: '/app/traces', label: 'Traces', icon: Activity },
+      { href: '/app/alerts/rules', label: 'Alert rules', icon: Bell },
       { href: '/app/evidence', label: 'Evidence', icon: FileSearch },
       { href: '/app/playground', label: 'Playground', icon: Beaker },
       { href: '/app/audit', label: 'Audit log', icon: ScrollText },
@@ -128,21 +134,40 @@ function isNavItemActive(pathname: string, href: string): boolean {
   return !allNavHrefs.some((other) => other.length > href.length && matchesNavHref(pathname, other));
 }
 
+/**
+ * A count beside a nav entry, such as the alerts still firing unacknowledged. The number is
+ * shown; the words are for screen readers, which would otherwise read a bare number.
+ */
+function NavCount({ count, noun }: { count: number; noun: string }) {
+  return (
+    // Destructive text on its own tint: solid white-on-destructive falls short of 4.5:1 in the dark theme.
+    <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-destructive/15 px-1.5 text-[11px] font-semibold leading-5 text-destructive ring-1 ring-inset ring-destructive/30">
+      {count}
+      <span className="sr-only"> {noun}</span>
+    </span>
+  );
+}
+
 function NavGroupSection({
   group,
   pathname,
   hasActive,
   last,
   onNavigate,
+  counts,
 }: {
   group: NavGroup;
   pathname: string;
   hasActive: boolean;
   last?: boolean;
   onNavigate?: (() => void) | undefined;
+  /** Counts to show beside entries, by href; zero is not shown. */
+  counts: ReadonlyMap<string, { count: number; noun: string }>;
 }) {
   const [open, setOpen] = React.useState(hasActive);
   const groupId = `navigation-${group.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  // A collapsed group still shows its entries' counts, so a firing alert is seen from any page.
+  const groupCount = group.items.reduce((sum, item) => sum + (counts.get(item.href)?.count ?? 0), 0);
 
   return (
     <div className={cn('py-2', !last && 'border-b border-border-subtle')}>
@@ -154,7 +179,10 @@ function NavGroupSection({
         className="flex w-full items-center justify-between px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-subtle hover:text-text-muted"
       >
         <span>{group.label}</span>
-        {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+        <span className="flex items-center gap-2">
+          {!open && groupCount > 0 && <NavCount count={groupCount} noun={groupCount === 1 ? 'alert firing' : 'alerts firing'} />}
+          {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+        </span>
       </button>
       {open && (
         <nav id={groupId} aria-label={`${group.label} navigation`} className="space-y-0.5 px-2">
@@ -176,6 +204,9 @@ function NavGroupSection({
               >
                 <Icon className="h-4 w-4 opacity-70" />
                 {item.label}
+                {(counts.get(item.href)?.count ?? 0) > 0 && (
+                  <NavCount count={counts.get(item.href)?.count ?? 0} noun={counts.get(item.href)?.noun ?? ''} />
+                )}
               </Link>
             );
           })}
@@ -200,6 +231,9 @@ export function AppSidebar({
   const userMenuRef = React.useRef<HTMLDivElement | null>(null);
 
   const { workspaces, workspace: currentWs } = useActiveWorkspace({ enabled: Boolean(session) });
+  const activeAlerts = useActiveAlerts();
+  const firing = unacknowledgedAlerts(activeAlerts.data ?? []).length;
+  const counts = new Map([[ACTIVE_ALERTS_HREF, { count: firing, noun: firing === 1 ? 'alert firing' : 'alerts firing' }]]);
   const workspaceList = workspaces.data ?? [];
   const currentWsId = currentWs?.id;
 
@@ -292,6 +326,7 @@ export function AppSidebar({
               hasActive={hasActive}
               last={i === groups.length - 1}
               onNavigate={onMobileClose}
+              counts={counts}
             />
           );
         })}

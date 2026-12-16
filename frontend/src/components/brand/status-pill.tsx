@@ -13,9 +13,8 @@ export type StatusKind =
   | 'warning'
   | 'neutral';
 
-// The destructive tints are lighter than the others: on a 15% tint, small destructive
-// text measures 4.47:1 in the light theme, short of WCAG AA's 4.5:1 (tier 27 found it
-// on a failed eval run); on 10% it passes.
+// Each status colour is also the pill's text on its own tint; the theme tokens hold 4.5:1 on
+// tints of up to 20% in both themes (see status-contrast.test.ts).
 const styles: Record<StatusKind, { dot: string; ring: string; text: string; label: string }> = {
   draft: { dot: 'bg-text-subtle', ring: 'bg-text-subtle/15', text: 'text-text-muted', label: 'Draft' },
   review: { dot: 'bg-warning', ring: 'bg-warning/15', text: 'text-warning', label: 'In review' },

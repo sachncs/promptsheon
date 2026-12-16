@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { GitBranch, ArrowUpRight } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
@@ -23,7 +22,6 @@ type ReleaseRow = Release & { capabilityName: string };
 
 export default function ReleasesPage() {
   const session = useRequireSession();
-  const router = useRouter();
   const [filter, setFilter] = useState<FilterState>('all');
   const [search, setSearch] = useState('');
 
@@ -144,16 +142,21 @@ export default function ReleasesPage() {
             const hash = r.id;
             const updated = new Date(r.createdAt);
             return (
-              <button
+              // The card is one link stretched over it (the name's ::after), not a button: the
+              // copy-hash button inside it would otherwise be a control nested in a control.
+              <article
                 key={id}
-                type="button"
-                onClick={() => router.push(`/app/releases/${id}`)}
-                className="group rounded-2xl border border-border-subtle bg-surface-1 p-5 text-left shadow-1 transition-all hover:border-border-strong hover:shadow-2"
+                className="group relative rounded-2xl border border-border-subtle bg-surface-1 p-5 text-left shadow-1 transition-all focus-within:ring-2 focus-within:ring-brand/40 hover:border-border-strong hover:shadow-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-text-subtle">v{version} · {env}</div>
-                    <div className="mt-1 truncate font-semibold text-text-strong">{name}</div>
+                    <Link
+                      href={`/app/releases/${id}`}
+                      className="mt-1 block truncate font-semibold text-text-strong after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:outline-none"
+                    >
+                      {name}
+                    </Link>
                   </div>
                   <ArrowUpRight className="size-4 shrink-0 text-text-subtle opacity-0 transition-opacity group-hover:opacity-100" />
                 </div>
@@ -169,10 +172,10 @@ export default function ReleasesPage() {
                   )}
                 </div>
                 <div className="mt-4 flex items-center justify-between">
-                  <HashChip hash={hash} />
+                  <HashChip hash={hash} className="relative z-10" />
                   <span className="text-xs text-text-subtle">{updated.toLocaleDateString()}</span>
                 </div>
-              </button>
+              </article>
             );
           })}
         </div>

@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, AlertCircle, Beaker, Clock, Cpu, Coins, GitBranch, Radio, type LucideIcon } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
-import { TRACE_SCORE_PAGE_SIZE, traceApi, traceScoreApi, type EvidenceRecord, type TraceScore, type TraceSpan } from '@/lib/api';
+import { TRACE_SCORE_PAGE_SIZE, executionApi, traceApi, traceScoreApi, type EvidenceRecord, type TraceScore, type TraceSpan } from '@/lib/api';
+import { nodeOutputs } from '@/lib/run-output';
 import { Button } from '@/components/ui/button';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { HashChip } from '@/components/brand/hash-chip';
@@ -37,6 +38,14 @@ export default function TraceDetailPage() {
     queryKey: ['trace-evidence', id],
     queryFn: () => traceApi.evidence(id),
     enabled: Boolean(session && id),
+  });
+  // The run this trace recorded holds the agent's answer; the trace itself keeps only spans and evidence.
+  const executionId = trace.data?.run.executionId ?? null;
+  const execution = useQuery({
+    queryKey: ['execution', executionId],
+    queryFn: () => executionApi.get(executionId ?? '').then((r) => r.data),
+    enabled: Boolean(session && executionId),
+    retry: false,
   });
   const autoEval = useMutation({
     mutationFn: () => traceScoreApi.autoEval(id),
@@ -112,11 +121,29 @@ export default function TraceDetailPage() {
           <SummaryCell label="Spans" value={String(spans.length)} Icon={GitBranch} />
         </dl>
         {run.executionId && (
-          <div className="border-t border-border-subtle px-5 py-3 text-xs text-text-muted">
-            executionId <HashChip hash={run.executionId} length={24} />
+          <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle px-5 py-3 text-xs text-text-muted">
+            <span>Run <HashChip hash={run.executionId} length={24} /></span>
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/app/executions/${encodeURIComponent(run.executionId)}`}>Open run</Link>
+            </Button>
           </div>
         )}
       </Surface>
+
+      {run.executionId ? (
+        <Surface padded={false}>
+          <SurfaceHeader className="px-5 pt-5" title="Answer" description="What each node of the run returned." />
+          <div className="px-5 pb-5">
+            {execution.isError ? (
+              <QueryError message={execution.error} onRetry={() => void execution.refetch()} />
+            ) : execution.isPending ? (
+              <p className="text-sm text-text-muted">Loading the run&apos;s answer…</p>
+            ) : (
+              <RunAnswer outputs={execution.data.outputs} error={execution.data.error} />
+            )}
+          </div>
+        </Surface>
+      ) : null}
 
       <Surface padded={false}>
         <SurfaceHeader
@@ -337,6 +364,32 @@ function SpanNode({
         </ul>
       )}
     </li>
+  );
+}
+
+/** Each node's output text, or why there is none. */
+function RunAnswer({ outputs, error }: { outputs: string; error: string }) {
+  const answers = nodeOutputs(outputs);
+  return (
+    <div className="space-y-3">
+      {error ? <p role="alert" className="text-sm text-destructive">The run failed: {error}</p> : null}
+      {answers.length === 0 ? (
+        !error && <p className="text-sm text-text-muted">The run recorded no output.</p>
+      ) : (
+        <dl className="space-y-3">
+          {answers.map((answer) => (
+            <div key={answer.nodeId}>
+              <dt className="font-mono text-xs text-text-muted">{answer.nodeId}</dt>
+              <dd>
+                <pre tabIndex={0} className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-md bg-surface-0 p-3 font-mono text-xs leading-relaxed text-text-default">
+                  {answer.output}
+                </pre>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
   );
 }
 

@@ -38,6 +38,7 @@ import type { IncomingWebhookService } from '../application/incoming-webhook-ser
 import { registerChaosRoutes } from './chaos.js';
 import { AuditChain } from '../audit/chain.js';
 import { registerAuditRoutes } from './audit.js';
+import { AuditEntryLabeler } from '../application/audit-entry-labels.js';
 import { registerUserRoutes } from './users.js';
 import { registerApiKeyRoutes } from './api-keys.js';
 import { registerBootstrapRoutes } from './bootstrap.js';
@@ -392,6 +393,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerAuditRoutes(app, {
     auditChain: deps.auditChain,
     replication: new AuditReplicationService(deps.auditChain),
+    labeler: new AuditEntryLabeler({ users: deps.userRepo, releases: deps.releaseRepo, capabilities: deps.capabilityRepo }),
     ...(deps.auditReplicaIngestToken === undefined ? {} : { replicaIngestToken: deps.auditReplicaIngestToken }),
   });
   registerUserRoutes(app, {

@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FlaskConical, Plus } from 'lucide-react';
+import { FlaskConical } from 'lucide-react';
 import { evalApi } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
@@ -11,8 +11,8 @@ import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { DataTable } from '@/components/brand/data-table';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
 import { FreshStartNote } from '@/components/eval/fresh-start-note';
+import { NewEvalRunDialog } from '@/components/eval/new-eval-run-dialog';
 import { EmptyState } from '@/components/brand/empty-state';
-import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
 
 export default function EvalListPage() {
@@ -33,11 +33,7 @@ export default function EvalListPage() {
         eyebrow="Quality"
         title="Evaluation engine"
         subtitle="Run datasets, score with deterministic or LLM-judge scorers, gate releases on thresholds, detect regressions."
-        actions={
-          <Link href="/app/capabilities">
-            <Button><Plus className="mr-1.5 h-3.5 w-3.5" />New eval run</Button>
-          </Link>
-        }
+        actions={<NewEvalRunDialog />}
       />
 
       {rows.length === 0 ? (
@@ -45,9 +41,7 @@ export default function EvalListPage() {
           icon={FlaskConical}
           title="No eval runs yet"
           description="Create a dataset and trigger a release-scoped run. Pass/fail thresholds gate activation."
-          action={
-            <Link href="/app/capabilities"><Button variant="outline">Open a release</Button></Link>
-          }
+          action={<NewEvalRunDialog triggerLabel="Start an eval run" variant="outline" />}
         />
       ) : (
         <Surface padded={false}>
@@ -58,6 +52,16 @@ export default function EvalListPage() {
             rowKey={(r) => r.id}
             onRowClick={(r) => { router.push(`/app/eval/${r.id}`); }}
             columns={[
+              {
+                key: 'run',
+                header: 'Run',
+                // A link, so the run opens from the keyboard too; the row click is a mouse shortcut.
+                render: (r) => (
+                  <Link href={`/app/eval/${r.id}`} className="font-mono text-xs text-brand-highlight hover:underline">
+                    {r.id.slice(0, 8)}…
+                  </Link>
+                ),
+              },
               { key: 'release', header: 'Release', render: (r) => r.releaseId },
               { key: 'dataset', header: 'Dataset', render: (r) => r.datasetId },
               { key: 'scorer', header: 'Scorer', render: (r) => r.scorer },

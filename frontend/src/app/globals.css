@@ -67,14 +67,17 @@
   --accent: var(--brand-50);
   --accent-foreground: var(--brand-700);
 
-  /* Status colours double as text on their own 10–15% tints, so each holds 4.5:1 there. */
-  --destructive: oklch(0.520 0.214 25);
+  /* Status colours double as text on their own tints (status pills, badges), so each holds
+     4.6:1 on a tint of up to 20% over surfaces 0–2 (WCAG 1.4.3 asks 4.5:1). The earlier,
+     lighter stops measured 3.7–4.1:1 on a 15% tint, which axe flagged on warning and success
+     pills. The dark theme's brighter stops already clear 4.6:1 there. */
+  --destructive: oklch(0.460 0.214 25);
   --destructive-foreground: oklch(0.985 0 0);
-  --success: oklch(0.480 0.150 155);
+  --success: oklch(0.445 0.150 155);
   --success-foreground: oklch(0.150 0 0);
-  --warning: oklch(0.520 0.140 70);
+  --warning: oklch(0.480 0.140 70);
   --warning-foreground: oklch(0.180 0 0);
-  --info: oklch(0.500 0.100 230);
+  --info: oklch(0.465 0.100 230);
   --info-foreground: oklch(0.160 0 0);
 
   --border: var(--border-subtle);

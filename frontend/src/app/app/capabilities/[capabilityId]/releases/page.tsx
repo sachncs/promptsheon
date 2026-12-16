@@ -2,6 +2,7 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { Play } from 'lucide-react';
 import { releaseApi } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
@@ -56,7 +57,12 @@ export default function ReleasesPage() {
             rowKey={(r) => r.id}
             onRowClick={(r) => router.push(`/app/releases/${r.id}`)}
             columns={[
-              { key: 'env', header: 'Environment', render: (r) => <span className="font-medium">{r.environment}</span> },
+              {
+                key: 'env',
+                header: 'Environment',
+                // A link, so the release opens from the keyboard too; the row click is a mouse shortcut.
+                render: (r) => <Link href={`/app/releases/${r.id}`} className="font-medium text-brand-highlight hover:underline">{r.environment}</Link>,
+              },
               {
                 key: 'state',
                 header: 'Status',

@@ -10,7 +10,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useRequireSession } from '@/hooks/use-session';
 import { releaseApi, approvalApi, auditApi, type ApprovalEntry, type AuditEntry, type Release } from '@/lib/api';
 import { canaryRuleFormOf, readCanaryRuleForm, type CanaryRuleErrors, type CanaryRuleForm } from '@/lib/canary-rule';
-import { releaseAuditFilter } from '@/lib/release-audit';
+import { AUDIT_QUERY_ROOT, releaseAuditFilter, releaseAuditQueryKey } from '@/lib/release-audit';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
@@ -64,7 +64,7 @@ export default function ReleaseDetailPage() {
   });
 
   const audit = useQuery({
-    queryKey: ['audit', 'release', id],
+    queryKey: releaseAuditQueryKey(id),
     queryFn: () => auditApi.list(releaseAuditFilter(id)).then((r) => r.data),
     enabled: Boolean(id),
   });
@@ -76,12 +76,17 @@ export default function ReleaseDetailPage() {
     return 'draft';
   }, [release.data]);
 
-  const refreshRelease = () => qc.invalidateQueries({ queryKey: ['release', id] });
+  // Every transition appends to the audit log (and may change the capability's other releases), so those are read again too.
+  const refreshRelease = () => Promise.all([
+    qc.invalidateQueries({ queryKey: ['release', id] }),
+    qc.invalidateQueries({ queryKey: AUDIT_QUERY_ROOT }),
+    qc.invalidateQueries({ queryKey: ['releases'] }),
+  ]);
 
   const handleActivate = async () => {
     try {
       await releaseApi.transition(id, 'active');
-      refreshRelease();
+      void refreshRelease();
       toast({ title: 'Release activated', variant: 'success', description: 'Now receiving 100% of production traffic.' });
     } catch (err) {
       toast({ title: 'Activate failed', variant: 'destructive', description: getErrorMessage(err) });
@@ -91,7 +96,7 @@ export default function ReleaseDetailPage() {
   const handleTransition = async (to: 'review' | 'canary', label: string) => {
     try {
       await releaseApi.transition(id, to);
-      refreshRelease();
+      void refreshRelease();
       toast({ title: `${label} started`, variant: 'success', description: `Release moved to ${to}.` });
     } catch (err) {
       toast({ title: `${label} failed`, variant: 'destructive', description: getErrorMessage(err) });
@@ -129,7 +134,7 @@ export default function ReleaseDetailPage() {
     try {
       await releaseApi.rollback(id);
       setRollbackOpen(false);
-      refreshRelease();
+      void refreshRelease();
       toast({ title: 'Rolled back', variant: 'success', description: 'Atomic rollback completed.' });
     } catch (err) {
       toast({ title: 'Rollback failed', variant: 'destructive', description: getErrorMessage(err) });
@@ -139,7 +144,7 @@ export default function ReleaseDetailPage() {
   const handleAutoRollback = async () => {
     try {
       const assessment = await releaseApi.autoRollback(id);
-      refreshRelease();
+      void refreshRelease();
       // "No rollback" is not a health verdict: the reason may be that no evaluation has finished yet.
       const outcome = {
         rolled_back: { title: 'Regression detected — rolled back', variant: 'warning' },

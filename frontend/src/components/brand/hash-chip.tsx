@@ -31,7 +31,8 @@ export function HashChip({
       type="button"
       onClick={copy}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface-1 px-2 py-0.5 text-xs text-text-muted transition-colors hover:border-border-strong hover:text-text-default',
+        // At least 24 by 24 CSS pixels, the smallest pointer target WCAG 2.5.8 allows.
+        'inline-flex min-h-6 min-w-6 items-center gap-1.5 rounded-md border border-border-subtle bg-surface-1 px-2 py-0.5 text-xs text-text-muted transition-colors hover:border-border-strong hover:text-text-default',
         mono && 'font-mono tracking-tight',
         className,
       )}

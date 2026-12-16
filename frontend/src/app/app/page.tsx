@@ -29,6 +29,8 @@ import {
   type WorkspaceRow,
 } from '@/lib/api';
 import { QueryError } from '@/components/brand/query-error';
+import { FiringAlertsNotice } from '@/components/brand/firing-alerts-notice';
+import { auditActionLabel, auditActorLabel, auditResourceLabel } from '@/lib/audit-entry';
 
 export default function ControlPlanePage() {
   const session = useRequireSession();
@@ -151,6 +153,8 @@ function Dashboard() {
           </Link>
         }
       />
+
+      <FiringAlertsNotice />
 
       {onboard && (
         <Surface className="ps-aurora-bg overflow-hidden border-brand/30">
@@ -293,8 +297,8 @@ function Dashboard() {
               <Timeline
                 entries={auditList.slice(0, 8).map((a) => ({
                   id: a.id,
-                  title: a.action,
-                  description: a.resource,
+                  title: auditActionLabel(a.action),
+                  description: `${auditResourceLabel(a)} · ${auditActorLabel(a)}`,
                   timestamp: new Date(a.timestamp).toLocaleString(),
                   tone: 'neutral' as const,
                 }))}

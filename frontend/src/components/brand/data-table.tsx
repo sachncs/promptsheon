@@ -1,5 +1,16 @@
 import { cn } from '@/lib/utils';
 
+/** Elements that act on their own when clicked, so a click on one is not also a row click. */
+const CONTROL_SELECTOR = 'a, button, input, select, textarea, label, [role="button"], [role="switch"], [role="checkbox"]';
+
+/**
+ * Whether a click landed on a control inside the row (a link in the title cell, a copy
+ * button), which handles it itself: the row's click is only a mouse shortcut to its link.
+ */
+function isInsideControl(target: EventTarget): boolean {
+  return target instanceof Element && target.closest(CONTROL_SELECTOR) !== null;
+}
+
 /**
  * DataTable column descriptor. The render() callback receives the
  * strongly typed row, so callers no longer need `as unknown as T`
@@ -26,6 +37,11 @@ export interface DataTableProps<T> {
   empty?: React.ReactNode;
   className?: string;
   rowKey: (row: T, index: number) => string;
+  /**
+   * A mouse shortcut for opening a row. Rows are not focusable, so a row that opens something
+   * must also render a link (or button) to it in one of its cells for keyboard users; clicks on
+   * such controls are left to them.
+   */
   onRowClick?: (row: T) => void;
   /** Caption rendered above the table for screen readers; visually optional. */
   caption?: string;
@@ -102,7 +118,7 @@ export function DataTable<T>({
             {rows.map((row, idx) => (
               <tr
                 key={rowKey(row, idx)}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                onClick={onRowClick ? (event) => { if (!isInsideControl(event.target)) onRowClick(row); } : undefined}
                 className={cn(
                   'text-text-default transition-colors',
                   onRowClick && 'cursor-pointer hover:bg-surface-2/40',

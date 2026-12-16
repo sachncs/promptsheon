@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bell, Plus, Trash2 } from 'lucide-react';
 import { alertApi, type AlertRule } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
+import { useAlertRules } from '@/hooks/use-active-alerts';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { DataTable } from '@/components/brand/data-table';
@@ -37,10 +38,7 @@ export default function AlertRulesPage() {
   const session = useRequireSession();
   const qc = useQueryClient();
 
-  const rules = useQuery({
-    queryKey: ['alert-rules'],
-    queryFn: () => alertApi.listRules().then((r) => r.data),
-  });
+  const rules = useAlertRules();
   const rows: AlertRule[] = rules.data ?? [];
 
   const [name, setName] = useState('');

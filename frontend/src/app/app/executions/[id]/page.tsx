@@ -5,7 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Play, ArrowLeft, Clock, DollarSign, Hash, Activity, RotateCcw } from 'lucide-react';
-import { executionApi } from '@/lib/api';
+import { executionApi, runContextApi, versionApi } from '@/lib/api';
+import { capabilitySectionHref } from '@/lib/capability-sections';
 import { isJobActive, JOB_POLL_MS, manifestRunApi, replayRunApi, type ReplayRun } from '@/lib/background-runs-api';
 import { BackgroundJobStatus } from '@/components/brand/background-job';
 import { getErrorMessage } from '@/lib/errors';
@@ -33,6 +34,23 @@ export default function ExecutionDetailPage() {
     enabled: Boolean(id),
     retry: false,
   });
+
+  // The run's trace and capability are found through what it recorded, so the page links to both.
+  const context = useQuery({
+    queryKey: ['execution', id, 'context'],
+    queryFn: () => runContextApi.get(id),
+    enabled: Boolean(session && id && detail.data),
+    retry: false,
+  });
+  const capabilityVersionId = detail.data?.capabilityVersionId ?? null;
+  const version = useQuery({
+    queryKey: ['capability-version', capabilityVersionId],
+    queryFn: () => versionApi.get(capabilityVersionId ?? '').then((r) => r.data),
+    enabled: Boolean(session && capabilityVersionId),
+    retry: false,
+  });
+  const traceRunId = context.data?.traceRunId ?? null;
+  const capabilityId = version.data?.capabilityId ?? null;
 
   // A replay is a server-side run: it goes on if the page is left, and a reopened page picks the newest one up.
   const replayKey = ['execution', id, 'replay'] as const;
@@ -78,9 +96,15 @@ export default function ExecutionDetailPage() {
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/app/releases" className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-default">
-          <ArrowLeft className="size-3" /> Back to releases
-        </Link>
+        {capabilityId ? (
+          <Link href={capabilitySectionHref(capabilityId, 'executions')} className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-default">
+            <ArrowLeft className="size-3" /> Back to the capability&apos;s runs
+          </Link>
+        ) : (
+          <Link href="/app/traces" className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-default">
+            <ArrowLeft className="size-3" /> Back to traces
+          </Link>
+        )}
       </div>
 
       <PageHeader
@@ -97,6 +121,16 @@ export default function ExecutionDetailPage() {
             {data ? (
               <Button asChild variant="outline" size="sm">
                 <Link href={`/app/executions/${encodeURIComponent(id)}/context`}>What it received</Link>
+              </Button>
+            ) : null}
+            {traceRunId ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/app/traces/${encodeURIComponent(traceRunId)}`}>Open trace</Link>
+              </Button>
+            ) : null}
+            {capabilityId ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href={capabilitySectionHref(capabilityId, '')}>Open capability</Link>
               </Button>
             ) : null}
             {canReplay ? (
@@ -160,7 +194,7 @@ export default function ExecutionDetailPage() {
               label="Cost"
               value={formatUsd(data.costUsd)}
               icon={DollarSign}
-              hint="micros / 1,000,000"
+              hint={`${data.totalTokens.toLocaleString()} tokens`}
             />
             <StatCard
               label="Manifest"

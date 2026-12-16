@@ -174,6 +174,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Every page of a capability is linked from a section bar above it (Overview,
+  Runs, Datasets, Evaluations, Releases, Preconditions, Self-evolve) under a
+  Registry › capability breadcrumb. Datasets and evaluations could only be
+  reached by typing their URL.
+- Alerts are in the sidebar (Overview › Alerts, Observability › Alert rules)
+  with a count of active alerts nobody has acknowledged, shown on the group
+  even while it is collapsed, and the control plane lists them above
+  everything else. The count is read again each minute. Each alert links to
+  where to look: a spend alert to Traces and Cost & analytics, a release
+  alert to each release it names. The alerts page lists only active alerts
+  and can acknowledge one.
+- `GET /api/audit` names each entry's actor (`actorName`) and resource
+  (`resourceLabel`, such as `City namer v2 · production` for a release) and
+  gives a release's `capabilityId`, all looked up in the caller's
+  organization and null where they cannot be resolved. The audit log shows
+  actions in words with the names, and an entry links to the page of what it
+  records and to its capability.
+- The trace page shows the run's answer, node by node, and links to the run;
+  the run page links to its trace and its capability, and its back link
+  returns to the capability's runs instead of the releases list.
 - Merge requests show their change. `GET /api/merge-requests/:id/diff`
   (any member) lists each file the reviewed source commit adds, modifies or
   deletes against the target branch's head, with unified line hunks, and the
@@ -348,6 +368,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- "New eval run" on the eval runs page asks which capability to evaluate and
+  opens its Evaluations page; it used to lead back to the capability
+  registry, which linked to no evaluation.
+- A release's Audit tab, and the audit log, show a transition's entry as soon
+  as it is made; they kept their old entries until the page was reloaded.
+- Accessibility: warning, success, info and destructive status text measured
+  3.7–4.1:1 on its own pill tint in the light theme; the light tokens are
+  darker so each holds 4.5:1 on tints of up to 20% (a unit test now checks
+  both themes). Copy-hash chips are at least 24×24 px. A release card on
+  the releases list is a link instead of a button holding the copy button
+  (nested controls, and a hydration error). Eval runs, a capability's
+  releases and audit entries each open from the keyboard, and a click on a
+  control inside a table row no longer also opens the row.
 - A release in review with every check met could not be moved on from the
   console. Its page now offers Approve release once the server's promotion
   checks pass, then Start canary and Activate as before; the checks it shows

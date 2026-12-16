@@ -84,9 +84,6 @@ export default function CapabilityDetailPage() {
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/app/capabilities" className="inline-flex items-center gap-1.5 text-xs text-text-muted hover:text-text-default">
-          <ArrowLeft className="h-3 w-3" />Registry
-        </Link>
         <PageHeader
           eyebrow="Capability"
           title={c.name ?? 'Untitled capability'}
@@ -193,7 +190,12 @@ export default function CapabilityDetailPage() {
               rowKey={(r) => r.id}
               onRowClick={(r) => { router.push(`/app/releases/${r.id}`); }}
               columns={[
-                { key: 'v', header: 'Version', render: (r) => `v${r.capabilityVersion}` },
+                {
+                  key: 'v',
+                  header: 'Version',
+                  // A link, so the release opens from the keyboard too; the row click is a mouse shortcut.
+                  render: (r) => <Link href={`/app/releases/${r.id}`} className="font-medium text-brand-highlight hover:underline">v{r.capabilityVersion}</Link>,
+                },
                 { key: 'env', header: 'Environment', render: (r) => <span className="font-mono text-xs">{r.environment}</span> },
                 { key: 'state', header: 'State', render: (r) => <StatusPill kind={statusKindOf(r.status)} /> },
                 { key: 'hash', header: 'Identifier', render: (r) => <HashChip hash={r.id} /> },

@@ -1,9 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, ScrollText, ShieldCheck } from 'lucide-react';
-import { auditApi } from '@/lib/api';
+import { auditApi, type AuditEntry } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
@@ -17,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Drawer, DrawerContent } from '@/components/brand/drawer';
 import { ThemedSelect } from '@/components/brand/themed-select';
 import { QueryError } from '@/components/brand/query-error';
+import { auditActionLabel, auditActorLabel, auditCapabilityHref, auditResourceHref, auditResourceLabel } from '@/lib/audit-entry';
 
 const DATE_RANGES = ['24h', '7d', '30d', 'all'] as const;
 type DateRange = (typeof DATE_RANGES)[number];
@@ -68,7 +70,10 @@ export default function AuditPage() {
       if (!withinRange(r.timestamp, range)) return false;
       if (resource && r.resource !== resource) return false;
       if (action && r.action !== action) return false;
-      if (actorFilter && !r.userId.toLowerCase().includes(actorFilter.toLowerCase())) return false;
+      if (actorFilter) {
+        const needle = actorFilter.toLowerCase();
+        if (!r.userId.toLowerCase().includes(needle) && !(r.actorName ?? '').toLowerCase().includes(needle)) return false;
+      }
       return true;
     });
   }, [allRows, range, resource, action, actorFilter]);
@@ -83,7 +88,7 @@ export default function AuditPage() {
       <PageHeader
         eyebrow="Release"
         title="Audit log"
-        subtitle="Hash-linked, append-only record of every mutation. Verifiable at /api/audit/verify."
+        subtitle="Hash-linked, append-only record of every change: who did what, to which resource. Open an entry for its details and a link to what it records."
       />
 
       <Surface>
@@ -157,21 +162,27 @@ export default function AuditPage() {
               {
                 key: 'action',
                 header: 'Action',
-                render: (r) => <code className="font-mono text-xs">{r.action}</code>,
+                // A button, so an entry opens from the keyboard too; the row click is a mouse shortcut.
+                render: (r) => (
+                  <button
+                    type="button"
+                    onClick={() => setOpenId(r.id)}
+                    className="rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                  >
+                    <span className="block text-sm font-medium text-text-strong hover:underline">{auditActionLabel(r.action)}</span>
+                    <code className="block font-mono text-[11px] text-text-muted">{r.action}</code>
+                  </button>
+                ),
               },
               {
                 key: 'resource',
                 header: 'Resource',
-                render: (r) => (
-                  <span className="font-mono text-xs">
-                    {r.resourceKind}/{r.resourceId.slice(0, 12)}…
-                  </span>
-                ),
+                render: (r) => <span className="text-sm">{auditResourceLabel(r)}</span>,
               },
               {
                 key: 'actor',
                 header: 'Actor',
-                render: (r) => <span className="font-mono text-xs">{r.userId}</span>,
+                render: (r) => <span className="text-sm">{auditActorLabel(r)}</span>,
               },
               {
                 key: 'hash',
@@ -195,11 +206,19 @@ export default function AuditPage() {
       <Drawer open={Boolean(open)} onOpenChange={(o) => !o && setOpenId(null)}>
         {open && (
           <DrawerContent
-            title={open.action ?? 'event'}
-            description={new Date(open.timestamp).toLocaleString()}
+            title={auditActionLabel(open.action)}
+            description={`${open.action} · ${new Date(open.timestamp).toLocaleString()}`}
           >
             <div className="space-y-5">
               <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <div className="text-xs uppercase tracking-wider text-text-subtle">What</div>
+                  <div className="mt-1 text-sm text-text-default">{auditResourceLabel(open)}</div>
+                </div>
+                <div>
+                  <div className="text-xs uppercase tracking-wider text-text-subtle">Who</div>
+                  <div className="mt-1 text-sm text-text-default">{auditActorLabel(open)}</div>
+                </div>
                 <div>
                   <div className="text-xs uppercase tracking-wider text-text-subtle">Resource</div>
                   <div className="mt-1 font-mono text-xs text-text-default">{open.resourceKind}</div>
@@ -229,6 +248,7 @@ export default function AuditPage() {
                   </pre>
                 </div>
               )}
+              <AuditEntryLinks entry={open} />
               {/* The button renders as the link itself: a link inside a button is two nested controls. */}
               <Button variant="outline" className="w-full" asChild>
                 <a href="/api/audit/verify" target="_blank" rel="noreferrer">Run chain verification</a>
@@ -238,5 +258,26 @@ export default function AuditPage() {
         )}
       </Drawer>
     </div>
+  );
+}
+
+/** Links from an audit entry to the page of what it records and, for a release, its capability. */
+function AuditEntryLinks({ entry }: { entry: AuditEntry }) {
+  const resourceHref = auditResourceHref(entry);
+  const capabilityHref = auditCapabilityHref(entry);
+  if (!resourceHref && !capabilityHref) return null;
+  return (
+    <nav aria-label="Open what this entry records" className="flex flex-wrap gap-2">
+      {resourceHref ? (
+        <Button asChild size="sm" variant="secondary">
+          <Link href={resourceHref}>Open {entry.resourceKind.replace(/[_-]+/g, ' ')}</Link>
+        </Button>
+      ) : null}
+      {capabilityHref ? (
+        <Button asChild size="sm" variant="secondary">
+          <Link href={capabilityHref}>Open capability</Link>
+        </Button>
+      ) : null}
+    </nav>
   );
 }

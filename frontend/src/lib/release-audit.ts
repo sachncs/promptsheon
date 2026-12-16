@@ -18,3 +18,14 @@ export interface ResourceAuditFilter {
 export function releaseAuditFilter(releaseId: string): ResourceAuditFilter {
   return { resource: RELEASE_AUDIT_RESOURCE, resourceId: releaseId };
 }
+
+/**
+ * Root of every audit-log query key: invalidating it refreshes the audit log page and every
+ * release's audit tab, as each release transition appends an entry to both.
+ */
+export const AUDIT_QUERY_ROOT = ['audit'] as const;
+
+/** TanStack Query key of one release's audit tab, under {@link AUDIT_QUERY_ROOT}. */
+export function releaseAuditQueryKey(releaseId: string): readonly ['audit', 'release', string] {
+  return [...AUDIT_QUERY_ROOT, 'release', releaseId];
+}

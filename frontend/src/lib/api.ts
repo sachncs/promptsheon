@@ -681,6 +681,12 @@ export interface AuditEntry {
   entryHash: string;
   resourceKind: string;
   resourceId: string;
+  /** Display name of the actor, when the server could resolve it in the organization. */
+  actorName?: string | null | undefined;
+  /** What the entry is about in words (`City namer v2 · production`), when the server could name it. */
+  resourceLabel?: string | null | undefined;
+  /** The capability the resource belongs to, when it belongs to one. */
+  capabilityId?: string | null | undefined;
 }
 
 export type { Execution };
@@ -1205,6 +1211,10 @@ const AuditEntrySchema = z.object({
   entryHash: z.string(),
   resourceKind: z.string(),
   resourceId: z.string(),
+  // Names the server resolves in the caller's organization; absent from older servers.
+  actorName: z.string().nullable().optional(),
+  resourceLabel: z.string().nullable().optional(),
+  capabilityId: z.string().nullable().optional(),
 });
 
 const ExecutionSchema = z.object({
@@ -2501,8 +2511,9 @@ export const alertApi = {
   deleteRule: async (id: string): Promise<void> => {
     await client.delete(`/alert-rules/${id}`);
   },
-  listAlerts: async (): Promise<{ data: Alert[] }> => {
-    const r = await client.get<unknown>('/alerts');
+  /** The organization's alerts, oldest first; only those in `status` when it is given. */
+  listAlerts: async (status?: AlertStatus): Promise<{ data: Alert[] }> => {
+    const r = await client.get<unknown>('/alerts', { params: status ? { status } : undefined });
     return { data: parseAlerts(r.data) };
   },
   acknowledge: async (id: string): Promise<{ data: Alert }> => {

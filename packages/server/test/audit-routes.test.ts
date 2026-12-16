@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { AuditEntryLabeler } from '../src/application/audit-entry-labels.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'shared', 'db', 'migrations');
@@ -141,5 +142,41 @@ describe('audit routes', () => {
     audit.append({ userId: 'u-test', action: 'alpha', resource: 'r', details: '{}', resourceKind: 'r', resourceId: '1' });
     const res = await app.inject({ method: 'GET', url: '/api/audit?offset=5' });
     expect(res.json()).toEqual({ entries: [], limit: 100, offset: 5 });
+  });
+});
+
+describe('audit routes with entry labels', () => {
+  it("names each entry's actor and resource from the caller's organization, beside its ids", async () => {
+    const db = (await import('better-sqlite3')).default(':memory:');
+    applyMigrations(db, loadAllMigrations());
+    db.prepare(`INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES ('org-1', 'Org', 'org', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
+    db.prepare(`INSERT INTO users (id, org_id, email, name, role, created_at, updated_at) VALUES ('u-test', 'org-1', 'test@example.com', 'Test', 'admin', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
+    const audit = new AuditChain(db);
+    const labelsAskedFor: string[] = [];
+    const labeler = new AuditEntryLabeler({
+      users: { findByIdInOrg: (id, organizationId) => { labelsAskedFor.push(organizationId); return id === 'u-test' ? { name: 'Test' } : null; } },
+      releases: { findByIdInOrg: () => ({ capabilityId: 'cap-1', capabilityVersion: 3, environment: 'prod' }) },
+      capabilities: { findByIdInOrg: () => ({ id: 'cap-1', name: 'City namer' }) },
+    });
+    const app = Fastify({ logger: false });
+    app.addHook('preHandler', (request, _reply, done) => {
+      request.orgContext = { userId: 'u-test', orgId: 'org-1', role: 'viewer' };
+      done();
+    });
+    registerAuditRoutes(app, { auditChain: audit, replication: new AuditReplicationService(audit), labeler });
+    await app.ready();
+    audit.append({ userId: 'u-test', action: 'release.active', resource: 'release', details: '{}', resourceKind: 'release', resourceId: 'rel-1', organizationId: 'org-1' });
+
+    const response = await app.inject({ method: 'GET', url: '/api/audit' });
+
+    expect(response.json().entries).toEqual([expect.objectContaining({
+      resourceId: 'rel-1',
+      actorName: 'Test',
+      resourceLabel: 'City namer v3 · prod',
+      capabilityId: 'cap-1',
+    })]);
+    expect(new Set(labelsAskedFor)).toEqual(new Set(['org-1']));
+    await app.close();
+    db.close();
   });
 });

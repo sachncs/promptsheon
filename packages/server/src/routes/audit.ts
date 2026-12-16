@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AuditIngestError, type AuditChain, type AuditIngestErrorCode } from '../audit/chain.js';
 import type { AuditReplicationService } from '../application/audit-replication-service.js';
+import type { AuditEntryLabeler } from '../application/audit-entry-labels.js';
 import { constantTimeEqual, sha256Hex } from '../identity/apikey.js';
 import { parseQuery } from './validate.js';
 import { organizationIdOf } from '../middleware/org-context.js';
@@ -76,11 +77,13 @@ export function visibleAuditDetails(request: FastifyRequest, details: string): s
  * ({@link visibleAuditDetails}). When `replicaIngestToken` is given (the server runs as an audit
  * replica) it also serves `POST /api/audit/ingest` and `GET /api/audit/replication-state`, which
  * admit only `Authorization: Bearer <replicaIngestToken>`; organization API keys never reach
- * them. Without the token those two routes do not exist.
+ * them. Without the token those two routes do not exist. When `labeler` is given, each listed
+ * entry also carries `actorName`, `resourceLabel` and `capabilityId`, resolved within the
+ * caller's organization (null where they cannot be).
  */
 export function registerAuditRoutes(
   app: FastifyInstance,
-  deps: { auditChain: AuditChain; replication: AuditReplicationService; replicaIngestToken?: string },
+  deps: { auditChain: AuditChain; replication: AuditReplicationService; replicaIngestToken?: string; labeler?: AuditEntryLabeler },
 ) {
   app.get('/api/audit', async (request, reply) => {
     const organizationId = organizationIdOf(request);
@@ -101,8 +104,10 @@ export function registerAuditRoutes(
         offset,
       })
       .map((entry) => ({ ...entry, details: visibleAuditDetails(request, entry.details) }));
+    const labels = deps.labeler?.labelsFor(organizationId, rows);
+    const entries = labels ? rows.map((entry, index) => ({ ...entry, ...labels[index] })) : rows;
 
-    return reply.send({ entries: rows, limit, offset });
+    return reply.send({ entries, limit, offset });
   });
 
   // Public by design: anyone may check that the chain is intact. The check

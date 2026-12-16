@@ -19,7 +19,8 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldGroup } from '@/components/brand/field';
 import { ThemedSelect } from '@/components/brand/themed-select';
 import { Input } from '@/components/ui/input';
-import { releaseApi, versionApi, workspaceApi, projectApi, capabilityApi, parseList } from '@/lib/api';
+import { releaseApi, versionApi, parseList } from '@/lib/api';
+import { useOrganizationCapabilities } from '@/hooks/use-organization-capabilities';
 
 const CreateReleaseSchema = z.object({
   capabilityId: z.string().uuid({ message: 'pick a capability' }),
@@ -28,18 +29,12 @@ const CreateReleaseSchema = z.object({
   canaryPercent: z.coerce.number().int().min(0).max(100).optional().default(0),
 });
 
-interface CapabilitySummary {
-  id: string;
-  name: string;
-}
-
 interface VersionSummary {
   id: string;
   version: number;
   manifest: string;
 }
 
-const CapabilitySummarySchema = z.object({ id: z.string(), name: z.string() });
 const VersionSummarySchema = z.object({ id: z.string(), version: z.number(), manifest: z.string() });
 
 export interface NewReleaseDialogProps {
@@ -71,17 +66,7 @@ export function NewReleaseDialog({ capabilityId, capabilityVersion, triggerLabel
   const capabilityVersionValue = useWatch({ control: form.control, name: 'capabilityVersion' });
   const environmentValue = useWatch({ control: form.control, name: 'environment' });
 
-  const capabilities = useQuery<CapabilitySummary[]>({
-    queryKey: ['capabilities', 'new-release'],
-    queryFn: async () => {
-      const workspaces = await workspaceApi.list(1, 100);
-      const projects = (await Promise.all(workspaces.data.map((workspace) => projectApi.list(workspace.id))))
-        .flatMap((response) => response.data);
-      const capabilityLists = await Promise.all(projects.map((project) => capabilityApi.list(project.id)));
-      return capabilityLists.flatMap((response) => parseList(response.data, CapabilitySummarySchema));
-    },
-    enabled: open,
-  });
+  const capabilities = useOrganizationCapabilities(open);
   const versions = useQuery<VersionSummary[]>({
     queryKey: ['versions', 'by-cap', capabilityIdValue],
     queryFn: async () => {
