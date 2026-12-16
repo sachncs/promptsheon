@@ -1701,11 +1701,6 @@
     },
     {
       "file": "packages/server/src/routes/vault.ts",
-      "method": "POST",
-      "path": "/api/analytics/rollups"
-    },
-    {
-      "file": "packages/server/src/routes/vault.ts",
       "method": "GET",
       "path": "/api/analytics/cost"
     },
@@ -2092,7 +2087,8 @@
     "packages/shared/db/migrations/131_repo_commit_trees.up.sql",
     "packages/shared/db/migrations/132_release_canary_rule.up.sql",
     "packages/shared/db/migrations/133_precondition_argv.up.sql",
-    "packages/shared/db/migrations/134_merge_request_base_tree.up.sql"
+    "packages/shared/db/migrations/134_merge_request_base_tree.up.sql",
+    "packages/shared/db/migrations/135_cost_rollups_from_ledger.up.sql"
   ],
   "frontendRoutes": [
     {

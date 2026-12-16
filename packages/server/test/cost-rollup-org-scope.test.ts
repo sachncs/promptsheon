@@ -4,6 +4,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SqliteCostLedger } from '../src/repos/cost-ledger.js';
 import { CostRollupRepo } from '../src/repos/vault-extras.js';
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shared', 'db', 'migrations');
@@ -45,9 +46,9 @@ describe('CostRollupRepo.rollupsForOrg', () => {
   it('returns only the requested organization rollups', () => {
     const db = migratedDb();
     const repo = new CostRollupRepo(db);
-    const today = new Date().toISOString().slice(0, 10);
-    repo.record(seedCapability(db, 'org-a'), today, 1, 1, 100, 1);
-    repo.record(seedCapability(db, 'org-b'), today, 1, 1, 900, 1);
+    const ledger = new SqliteCostLedger(db);
+    ledger.record('org-a', seedCapability(db, 'org-a'), 0.0001);
+    ledger.record('org-b', seedCapability(db, 'org-b'), 0.0009);
 
     const rows = repo.rollupsForOrg('org-a', 30);
 

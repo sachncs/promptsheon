@@ -54,5 +54,30 @@ describe('SqliteCostLedger', () => {
   it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])('rejects an invalid cost of %s', (cost) => {
     expect(() => ledger.record('o1', 'c1', cost)).toThrow(/cost/i);
     expect(ledger.todayUsed('o1')).toBe(0);
+    expect(rollups()).toEqual([]);
+  });
+
+  function rollups(): Array<{ org_id: string; capability_id: string; day: string; cost_usd: number; calls: number }> {
+    return db.prepare('SELECT org_id, capability_id, day, cost_usd, calls FROM capability_cost_rollups ORDER BY day, org_id, capability_id').all() as never;
+  }
+
+  it('rolls every booked call up into its organization, capability and UTC day, estimated spend included', () => {
+    ledger.record('o1', 'c1', 0.1);
+    ledger.record('o1', 'c1', 0.2, undefined, 'estimated');
+    ledger.record('o2', 'c1', 5);
+    clock += 13 * HOUR_MS; // 2026-12-10T01:00Z
+    ledger.record('o1', 'c1', 0.4);
+    expect(rollups()).toEqual([
+      { org_id: 'o1', capability_id: 'c1', day: '2026-12-09', cost_usd: expect.closeTo(0.3, 10), calls: 2 },
+      { org_id: 'o2', capability_id: 'c1', day: '2026-12-09', cost_usd: 5, calls: 1 },
+      { org_id: 'o1', capability_id: 'c1', day: '2026-12-10', cost_usd: 0.4, calls: 1 },
+    ]);
+  });
+
+  it('keeps the daily rollup after the call rows behind it are pruned', () => {
+    ledger.record('o1', 'c1', 1);
+    clock += 8 * 24 * HOUR_MS;
+    ledger.record('o1', 'c1', 2);
+    expect(rollups().map((row) => [row.day, row.cost_usd])).toEqual([['2026-12-09', 1], ['2026-12-17', 2]]);
   });
 });

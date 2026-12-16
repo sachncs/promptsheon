@@ -16,6 +16,10 @@ describe('isTransientProviderError', () => {
     expect(isTransientProviderError(withFields('request timed out validating', { status }))).toBe(false);
   });
 
+  it.each([501, 505, 511])('treats HTTP status %i as permanent: the server cannot serve this request, so a durable retry repeats the refusal', (status) => {
+    expect(isTransientProviderError(withFields('service unavailable for this request', { status }))).toBe(false);
+  });
+
   it('reads statusCode and honours an explicit retryable flag over everything else', () => {
     expect(isTransientProviderError(withFields('x', { statusCode: 503 }))).toBe(true);
     expect(isTransientProviderError(withFields('rate limit', { retryable: false }))).toBe(false);

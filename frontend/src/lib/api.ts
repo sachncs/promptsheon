@@ -240,11 +240,17 @@ const VaultKeyRotationSchema = z.object({
   organizations: z.number().int().nonnegative(),
 });
 
+/** One day of an organization's model spend billed to one capability or platform agent. */
 export interface CostRollup {
+  /** A capability's id, or a platform agent's label such as `intent-planner`. */
   capabilityId: string;
+  /** The capability's name; null for a platform agent's label or a capability that no longer exists. */
+  capabilityName: string | null;
+  /** UTC date, `YYYY-MM-DD`. */
   day: string;
   costMicros: number;
-  executions: number;
+  /** Model calls booked that day. */
+  calls: number;
 }
 
 export interface EvalSuite {
@@ -694,9 +700,10 @@ export type { Schedule };
 
 const CostRollupSchema = z.object({
   capabilityId: z.string(),
+  capabilityName: z.string().nullable(),
   day: z.string(),
   costMicros: z.number().int().nonnegative(),
-  executions: z.number().int().nonnegative(),
+  calls: z.number().int().nonnegative(),
 });
 
 const EvalSuiteVersionSchema = z.object({
@@ -3391,9 +3398,6 @@ export const costApi = {
   forOrg: async (organizationId: string, days = 30): Promise<{ data: CostRollup[] }> => {
     const r = await client.get<unknown>(`/analytics/cost?organizationId=${encodeURIComponent(organizationId)}&days=${days}`);
     return { data: parseCostRollups(r.data) };
-  },
-  ingest: async (row: { capabilityId: string; input?: number; output?: number; costMicros?: number; executions?: number }): Promise<void> => {
-    await client.post('/analytics/rollups', row);
   },
 };
 

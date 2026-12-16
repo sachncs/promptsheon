@@ -31,14 +31,6 @@ const SearchQuerySchema = z.object({
   type: z.string().min(1).max(80).optional(),
 });
 
-const RollupIngestSchema = z.object({
-  capabilityId: z.string(),
-  input: z.number().int().min(0).optional(),
-  output: z.number().int().min(0).optional(),
-  costMicros: z.number().int().min(0).optional(),
-  executions: z.number().int().min(0).optional(),
-});
-
 const RotateKeySchema = z.object({
   label: z.string().min(1).max(120),
   reencrypt: z.boolean().optional(),
@@ -250,29 +242,7 @@ export function registerVaultRoutes(app: FastifyInstance, deps: VaultRouteDeps):
     return reply.send({ purgeId, queuedAt: entry.timestamp });
   });
 
-  // Cost / analytics
-  app.post('/api/analytics/rollups', async (request, reply) => {
-    const organizationId = organizationIdOf(request);
-    if (!organizationId) {
-      return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
-    }
-    const parsed = parseBody(reply, RollupIngestSchema, request.body);
-    if (!parsed.ok) return;
-    if (!deps.costRollupRepo.capabilityBelongsToOrg(parsed.data.capabilityId, organizationId)) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'capability not found' } });
-    }
-    const today = new Date().toISOString().slice(0, 10);
-    deps.costRollupRepo.record(
-      parsed.data.capabilityId,
-      today,
-      parsed.data.input ?? 0,
-      parsed.data.output ?? 0,
-      parsed.data.costMicros ?? 0,
-      parsed.data.executions ?? 0,
-    );
-    return reply.code(204).send();
-  });
-
+  // Cost / analytics: the daily rollups the cost ledger writes as it books each model call.
   app.get('/api/analytics/cost', async (request, reply) => {
     const parsed = parseQuery(reply, CostQuerySchema, request.query);
     if (!parsed.ok) return;

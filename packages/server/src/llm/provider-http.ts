@@ -71,7 +71,8 @@ async function attempt(request: ProviderHttpRequest): Promise<Response> {
  * Sends one provider request and returns the successful response.
  *
  * Every failure is a {@link ProviderError}. Transient failures (429, 529,
- * 5xx, timeouts, network) are retried per `retry`; 4xx responses never are.
+ * 5xx, timeouts, network) are retried per `retry`; 4xx responses, and a 5xx
+ * that says the server cannot serve the request (501, 505, ...), never are.
  */
 export function fetchProvider(request: ProviderHttpRequest): Promise<Response> {
   return request.retry ? withRetry(() => attempt(request), request.retry, request.signal) : attempt(request);

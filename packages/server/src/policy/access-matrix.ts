@@ -466,7 +466,6 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'POST /api/vault/keys/rotate': OPERATOR,
   'POST /api/orgs/:id/export': ADMINS,
   'POST /api/orgs/:id/purge': ADMINS,
-  'POST /api/analytics/rollups': ADMINS,
   'GET /api/analytics/cost': APPROVERS,
   'GET /api/search': READERS,
   // version.ts

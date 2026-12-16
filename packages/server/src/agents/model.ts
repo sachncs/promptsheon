@@ -13,6 +13,7 @@ import {
   type ProviderConnectionPolicy,
 } from '../llm/router.js';
 import { endpointKind, isAzureOpenAiEndpoint, providerBaseUrl, sdkEndpoint } from '../llm/provider-endpoint.js';
+import { isTransientHttpStatus } from '../llm/provider-error.js';
 import { withDispatcher } from '../security/outbound-url.js';
 
 /** Per-node override of the configured default provider and model. */
@@ -53,9 +54,27 @@ const CONVERSATION_CACHE: CacheConfig = {};
  * `Authorization` across origins, never `x-api-key` or `api-key`) to the host
  * the endpoint names. Connections go through `dispatcher` when one is given
  * (see {@link endpointDispatcher}).
+ *
+ * The SDKs resend every 5xx on their own unless the response says
+ * `x-should-retry: false`. A 5xx that {@link isTransientHttpStatus} calls
+ * permanent (a 501 says the server cannot serve the request, however often
+ * it is sent) is marked so, unless the server said itself whether to retry.
+ * Transient failures, and the SDKs' own rules for a 4xx, are left to the
+ * SDKs' bounded retry.
  */
 function providerFetch(dispatcher: Dispatcher | undefined): typeof fetch {
-  return (input, init) => fetch(input, withDispatcher({ ...init, redirect: 'error' }, dispatcher));
+  return async (input, init) => withRetryVerdict(await fetch(input, withDispatcher({ ...init, redirect: 'error' }, dispatcher)));
+}
+
+/** Header the Anthropic and OpenAI SDKs obey over their own status-based retry rule. */
+const SHOULD_RETRY_HEADER = 'x-should-retry';
+
+/** `response`, marked `x-should-retry: false` when it is a 5xx a resend cannot fix and the server did not say. */
+function withRetryVerdict(response: Response): Response {
+  if (response.status < 500 || isTransientHttpStatus(response.status) || response.headers.has(SHOULD_RETRY_HEADER)) return response;
+  const headers = new Headers(response.headers);
+  headers.set(SHOULD_RETRY_HEADER, 'false');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 /**

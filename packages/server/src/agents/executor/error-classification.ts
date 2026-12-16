@@ -1,8 +1,6 @@
 import { ModelThrottledError } from '@strands-agents/sdk';
 import { CircuitOpenError } from '../../application/execution-resilience.js';
-
-/** HTTP statuses that mean "try again later" rather than "your request is wrong". */
-const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([408, 425, 429, 529]);
+import { isTransientHttpStatus } from '../../llm/provider-error.js';
 
 /** Node and undici network error codes that indicate a recoverable connection problem. */
 const TRANSIENT_CODES: ReadonlySet<string> = new Set([
@@ -28,7 +26,7 @@ function classifyOne(error: Error): boolean | undefined {
   if (typeof retryable === 'boolean') return retryable;
   if (error instanceof ModelThrottledError || error instanceof CircuitOpenError) return true;
   const status = numericField(error, 'status') ?? numericField(error, 'statusCode');
-  if (status !== undefined) return status >= 500 || TRANSIENT_STATUSES.has(status);
+  if (status !== undefined) return isTransientHttpStatus(status);
   const code = (error as unknown as Record<string, unknown>)['code'];
   if (typeof code === 'string' && TRANSIENT_CODES.has(code)) return true;
   if (TRANSIENT_NAMES.has(error.name)) return true;
@@ -39,9 +37,9 @@ function classifyOne(error: Error): boolean | undefined {
  * Decides whether a model or tool failure is worth retrying later.
  *
  * An explicit `retryable` flag on the error wins; otherwise the HTTP status
- * (`status` / `statusCode`) decides, so a 4xx is never retried however its
- * message reads. Without either, known throttling, network and timeout
- * signals count as transient. Anything unrecognised is permanent: retrying a
+ * (`status` / `statusCode`) decides by {@link isTransientHttpStatus}, so a
+ * 4xx or a 501 is never retried however its message reads. Without either,
+ * known throttling, network and timeout signals count as transient. Anything unrecognised is permanent: retrying a
  * deterministic failure only repeats its cost.
  */
 export function isTransientProviderError(error: unknown): boolean {

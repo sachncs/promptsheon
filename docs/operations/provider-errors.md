@@ -8,7 +8,8 @@ Every failure that crosses the provider boundary is a `ProviderError`
 |---|---|---|
 | `rate_limited` | HTTP 429 | yes |
 | `overloaded` | HTTP 529 | yes |
-| `server_error` | HTTP 5xx | yes |
+| `server_error` | HTTP 5xx other than the ones below | yes |
+| `unsupported` | HTTP 501, 505, 506, 508, 510, 511: the server cannot serve the request (the record/replay server answers 501 for a request it has no recording of) | no |
 | `network`, `timeout` | connection loss, HTTP 408, timeout | yes |
 | `auth` | HTTP 401/403, bad key | no |
 | `client_error` | other 4xx, malformed request | no |
@@ -21,6 +22,11 @@ Every failure that crosses the provider boundary is a `ProviderError`
 
 - The router retries transient kinds up to `PROMPTSHEON_LLM_MAX_RETRIES`
   (default 5) within `PROMPTSHEON_LLM_TIMEOUT_MS` (default 120000).
+- Agent models call through the vendor SDKs, which resend any 5xx on their
+  own. The server marks an `unsupported` response `x-should-retry: false`, so
+  the SDK sends it once too. Every layer uses one rule,
+  `isTransientHttpStatus`; a deterministic refusal is sent exactly once, not
+  once per router attempt per job attempt.
 - A durable job trusts the error's `retryable` flag. A retryable failure
   requeues the job while attempts remain (`maxAttempts`, 1 to 10) with bounded
   jittered backoff. A provider's `retry-after` is honoured, capped at a fixed

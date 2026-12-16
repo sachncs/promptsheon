@@ -57,7 +57,7 @@ describe('provider retry policy', () => {
     expect(sleeps).toEqual([2000]);
   });
 
-  it.each([529, 500, 503])('retries a %i response', async (status) => {
+  it.each([529, 500, 502, 503, 504])('retries a %i response', async (status) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json('{}', status))
       .mockResolvedValueOnce(json(anthropicBody()));
@@ -79,6 +79,13 @@ describe('provider retry policy', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(error).toBeInstanceOf(ProviderError);
     expect(error).toMatchObject({ statusCode: status, retryable: false, provider: 'anthropic' });
+  });
+
+  it.each([501, 505, 511])('never retries a %i response: the server cannot serve this request, however often it is sent', async (status) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json('{"error":"no recorded exchange"}', status));
+    const error = await routerWith([], { maxAttempts: 6 }).complete(anthropicRequest()).catch((e: unknown) => e);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(error).toMatchObject({ name: 'ProviderError', statusCode: status, retryable: false, kind: 'unsupported' });
   });
 
   it('gives up after the attempt budget and surfaces a typed retryable error', async () => {

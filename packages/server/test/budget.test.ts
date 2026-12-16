@@ -142,9 +142,9 @@ describe('CostForecastService', () => {
       d.setUTCDate(d.getUTCDate() - i);
       const day = d.toISOString().slice(0, 10);
       db.prepare(
-        `INSERT INTO capability_cost_rollups (capability_id, day, input_tokens, output_tokens, cost_micros, executions)
-         VALUES ('cap1', ?, ?, ?, ?, ?)`,
-      ).run(day, 1000 * i, 500 * i, 100_000 * i, 10 * i);
+        `INSERT INTO capability_cost_rollups (org_id, capability_id, day, cost_usd, calls)
+         VALUES ('org-1', 'cap1', ?, ?, ?)`,
+      ).run(day, 0.1 * i, 10 * i);
     }
     const snapshot = service.snapshot('org-1', { windowDays: 14 });
     expect(snapshot).not.toBeNull();
@@ -171,9 +171,9 @@ describe('CostForecastService', () => {
       d.setUTCDate(d.getUTCDate() - i);
       const day = d.toISOString().slice(0, 10);
       db.prepare(
-        `INSERT INTO capability_cost_rollups (capability_id, day, input_tokens, output_tokens, cost_micros, executions)
-         VALUES ('cap1', ?, ?, ?, ?, ?)`,
-      ).run(day, 1000, 500, 1_000_000, 5); // 1M micros = $1/day for 14 days
+        `INSERT INTO capability_cost_rollups (org_id, capability_id, day, cost_usd, calls)
+         VALUES ('org-1', 'cap1', ?, ?, ?)`,
+      ).run(day, 1, 5); // $1/day for 14 days
     }
     const result = service.compute('org-1');
     expect(result).not.toBeNull();
@@ -197,9 +197,9 @@ describe('CostForecastService', () => {
       d.setUTCDate(d.getUTCDate() - i);
       const day = d.toISOString().slice(0, 10);
       db.prepare(
-        `INSERT INTO capability_cost_rollups (capability_id, day, input_tokens, output_tokens, cost_micros, executions)
-         VALUES ('cap1', ?, ?, ?, ?, ?)`,
-      ).run(day, 100, 50, 100_000, 5);
+        `INSERT INTO capability_cost_rollups (org_id, capability_id, day, cost_usd, calls)
+         VALUES ('org-1', 'cap1', ?, ?, ?)`,
+      ).run(day, 0.1, 5);
     }
     const result = service.compute('org-1');
     expect(result).not.toBeNull();
@@ -221,9 +221,9 @@ describe('CostForecastService', () => {
       d.setUTCDate(d.getUTCDate() - i);
       const day = d.toISOString().slice(0, 10);
       db.prepare(
-        `INSERT INTO capability_cost_rollups (capability_id, day, input_tokens, output_tokens, cost_micros, executions)
-         VALUES ('cap1', ?, ?, ?, ?, ?)`,
-      ).run(day, 100, 50, 1_000_000, 5);
+        `INSERT INTO capability_cost_rollups (org_id, capability_id, day, cost_usd, calls)
+         VALUES ('org-1', 'cap1', ?, ?, ?)`,
+      ).run(day, 1, 5);
     }
     const result = service.compute('org-1');
     expect(result!.alerts.find((a) => a.budgetId === b.id)).toBeUndefined();

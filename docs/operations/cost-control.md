@@ -47,8 +47,15 @@ configured, which it always is in production.
 Spend is written to the `cost_ledger` table (migration 073) after each call and
 read back as a rolling 24-hour sum. It survives restarts, so a restart cannot
 re-open an exhausted budget. Rows older than seven days are pruned on write.
-`GET /api/analytics/cost` reports spend per organization only; one tenant never
-sees another's totals.
+
+In the same transaction, each booked call is added to its day's row in
+`capability_cost_rollups` (migration 135): per organization, billed-to
+capability (or platform agent label, such as `intent-planner`) and UTC day,
+with the spend and the number of calls. The rollups are kept after the calls
+are pruned. Cost & analytics (`GET /api/analytics/cost`) and the budget
+forecast read them, so they count exactly the spend the caps and the spend
+alerts count. Nothing else writes them. `GET /api/analytics/cost` reports
+spend per organization only; one tenant never sees another's totals.
 
 Each row also keeps the call's prompt tokens and how many of them were read
 from or written to the prompt cache (migration 091), when the provider reported

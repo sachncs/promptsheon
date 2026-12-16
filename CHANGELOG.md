@@ -368,6 +368,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Cost & analytics (`/app/admin/cost`) and the budget forecast showed no
+  spend while the spend alerts reported it: their daily rollups were written
+  only by `POST /api/analytics/rollups`, which no run called. The cost ledger
+  now adds every model call it books to that day's rollup in the same
+  transaction, so the page, the forecast, the caps and the spend alerts all
+  count the same spend. Migration 135 rebuilds `capability_cost_rollups` per
+  organization (`org_id`, billed-to `capability_id`, UTC `day`, `cost_usd`,
+  `calls`), rolls up the spend still in `cost_ledger` (its last seven days),
+  and drops the rows posted by hand. Spend of platform work (drafting intents,
+  judging evaluations, ...) is listed under its agent's label.
+  `GET /api/analytics/cost` rows are now `{ capabilityId, capabilityName,
+  day, costMicros, calls }` (`executions` is replaced by `calls`, the model
+  calls booked that day). `POST /api/analytics/rollups` is removed: spend
+  reaches the rollups only by being booked. The page shows a loading state
+  instead of "No rollups yet" while it loads, names capabilities, and no
+  longer tells you to call the API.
+- A request a provider cannot serve was sent up to 18 times: every 5xx,
+  including 501 Not Implemented (how the record/replay server refuses a
+  request it has no recording of), counted as transient, so the router
+  retried it (`PROMPTSHEON_LLM_MAX_RETRIES` + 1 = 6 sends) and the durable run
+  retried that (3 attempts). 501, 505, 506, 508, 510 and 511 are now the
+  non-retryable `unsupported` kind, under one rule (`isTransientHttpStatus`)
+  that the router, the durable worker and agent models share; agent models
+  mark such a response `x-should-retry: false` so the vendor SDK does not
+  resend it either. Such a request is sent once. 429, 529, 408 and every
+  other 5xx are retried as before. A 425 is no longer retried by the durable
+  worker, matching the router.
+- Running a task from an intent sent a channel whose format declares JSON as
+  a string, so the agent received the JSON again inside a JSON string
+  (`{"new_review":"{\"review_id\":…}"}`). Such a channel now carries the
+  value its text parses to; text that is not JSON is still sent as typed.
 - `promptsheon release approve` and `promptsheon manifest scan` always failed:
   they called routes the server does not have. Approve now casts your
   maker-checker vote (`POST /api/releases/:id/approvals`); scan reads the

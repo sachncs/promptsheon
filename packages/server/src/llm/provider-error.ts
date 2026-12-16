@@ -21,7 +21,9 @@ export type ProviderErrorKind =
   | 'truncated'
   | 'unexpected_output'
   | 'protocol'
-  | 'configuration';
+  | 'configuration'
+  /** The server cannot serve this request at all (501, 505, ...): sending it again gets the same answer. */
+  | 'unsupported';
 
 /** Kinds that may succeed if the same request is sent again later. */
 const RETRYABLE_KINDS: ReadonlySet<ProviderErrorKind> = new Set<ProviderErrorKind>([
@@ -63,7 +65,7 @@ export class ProviderError extends Error {
   readonly kind: ProviderErrorKind;
   readonly statusCode?: number;
   readonly retryAfterMs?: number;
-  /** True only for transient failures: 429, 529, 5xx, timeouts and network errors. */
+  /** True only for transient failures: 429, 529, a 5xx other than an `unsupported` one, timeouts and network errors. */
   readonly retryable: boolean;
   /**
    * Set when the provider answered and charged for it but the answer was
@@ -84,14 +86,34 @@ export class ProviderError extends Error {
   }
 }
 
+/**
+ * 5xx statuses that say the server cannot serve the request rather than that
+ * it failed this time: 501 Not Implemented (also how the record/replay server
+ * refuses a request it has no recording of), 505 HTTP Version Not Supported,
+ * 506 Variant Also Negotiates, 508 Loop Detected, 510 Not Extended and
+ * 511 Network Authentication Required.
+ */
+const UNSUPPORTED_STATUSES: ReadonlySet<number> = new Set([501, 505, 506, 508, 510, 511]);
+
 /** Maps an upstream HTTP status to a failure kind. */
 export function classifyHttpStatus(status: number): ProviderErrorKind {
   if (status === 429) return 'rate_limited';
   if (status === 529) return 'overloaded';
   if (status === 408) return 'timeout';
   if (status === 401 || status === 403) return 'auth';
+  if (UNSUPPORTED_STATUSES.has(status)) return 'unsupported';
   if (status >= 500) return 'server_error';
   return 'client_error';
+}
+
+/**
+ * True when a response with this HTTP status may succeed if the same request
+ * is sent again later (429, 529, 408 and every other 5xx). The one rule every
+ * retry layer applies: the router, the durable worker's classification of a
+ * failed run, and the vendor SDKs agent models call through.
+ */
+export function isTransientHttpStatus(status: number): boolean {
+  return RETRYABLE_KINDS.has(classifyHttpStatus(status));
 }
 
 /**

@@ -295,110 +295,56 @@ export class OrgExportService {
   }
 }
 
-interface RollupRow {
-  capability_id: string;
+/** One day of an organization's model spend billed to one capability or platform agent. */
+export interface CostRollup {
+  /** What the spend was billed to: a capability's id, or a platform agent's label such as `intent-planner`. */
+  capabilityId: string;
+  /** The capability's name; null when `capabilityId` is a platform agent's label or names no capability of the organization. */
+  capabilityName: string | null;
+  /** UTC date, `YYYY-MM-DD`. */
   day: string;
-  input_tokens: number;
-  output_tokens: number;
-  cost_micros: number;
-  executions: number;
+  /** The day's booked spend in millionths of a US dollar, rounded to the nearest. */
+  costMicros: number;
+  /** Model calls booked that day. */
+  calls: number;
+}
+
+interface CostRollupRow {
+  capability_id: string;
+  capability_name: string | null;
+  day: string;
+  cost_usd: number;
+  calls: number;
 }
 
 /**
- * Cost rollups — per-(capability, day) ingest endpoint + readers.
- * The actual aggregation job is the schedulable task; this repo
- * only persists and reads.
+ * Reads the daily spend rollups. They are written only by
+ * {@link import('./cost-ledger.js').SqliteCostLedger}, as it books each model
+ * call, so they agree with the spend the caps and spend alerts count.
  */
 export class CostRollupRepo {
   constructor(public readonly db: Database.Database) {}
 
-  record(
-    capabilityId: string,
-    day: string,
-    input: number,
-    output: number,
-    costMicros: number,
-    executions: number,
-  ): void {
-    this.db
-      .prepare(
-        `INSERT INTO capability_cost_rollups (
-            capability_id, day, input_tokens, output_tokens, cost_micros, executions
-         ) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT (capability_id, day) DO UPDATE SET
-           input_tokens = input_tokens + excluded.input_tokens,
-           output_tokens = output_tokens + excluded.output_tokens,
-           cost_micros = cost_micros + excluded.cost_micros,
-           executions = executions + excluded.executions`,
-      )
-      .run(capabilityId, day, input, output, costMicros, executions);
-  }
-
-  capabilityBelongsToOrg(capabilityId: string, organizationId: string): boolean {
-    const row = this.db
-      .prepare(
-        `SELECT 1 AS present
-         FROM capabilities c
-         JOIN projects p ON p.id = c.project_id
-         JOIN workspaces w ON w.id = p.workspace_id
-         WHERE c.id = ? AND w.org_id = ?`,
-      )
-      .get(capabilityId, organizationId) as { present: number } | undefined;
-    return row?.present === 1;
-  }
-
-  forCapability(capabilityId: string, days: number): Array<{
-    day: string;
-    inputTokens: number;
-    outputTokens: number;
-    costMicros: number;
-    executions: number;
-  }> {
+  /** The organization's rollups of the last `days` days (today included), oldest day first. */
+  rollupsForOrg(organizationId: string, days: number): CostRollup[] {
     const rows = this.db
       .prepare(
-        `SELECT day, input_tokens, output_tokens, cost_micros, executions
-         FROM capability_cost_rollups
-         WHERE capability_id = ? AND day >= date('now', ?)
-         ORDER BY day ASC`,
-      )
-      .all(capabilityId, `-${days} days`) as RollupRow[];
-    return rows.map((r) => ({
-      day: r.day,
-      inputTokens: r.input_tokens,
-      outputTokens: r.output_tokens,
-      costMicros: r.cost_micros,
-      executions: r.executions,
-    }));
-  }
-
-  rollupsForOrg(organizationId: string, days: number): Array<{
-    capabilityId: string;
-    day: string;
-    costMicros: number;
-    executions: number;
-  }> {
-    const rows = this.db
-      .prepare(
-        `SELECT cr.capability_id, cr.day, cr.cost_micros, cr.executions
+        `SELECT cr.capability_id, c.name AS capability_name, cr.day, cr.cost_usd, cr.calls
          FROM capability_cost_rollups cr
-         JOIN capabilities c ON c.id = cr.capability_id
-         JOIN projects p ON p.id = c.project_id
-         JOIN workspaces w ON w.id = p.workspace_id
-         WHERE w.org_id = ?
+         LEFT JOIN capabilities c ON c.id = cr.capability_id
+           AND EXISTS (SELECT 1 FROM projects p JOIN workspaces w ON w.id = p.workspace_id
+                       WHERE p.id = c.project_id AND w.org_id = cr.org_id)
+         WHERE cr.org_id = ?
            AND cr.day >= date('now', ?)
-         ORDER BY cr.day ASC`,
+         ORDER BY cr.day ASC, cr.cost_usd DESC, cr.capability_id ASC`,
       )
-      .all(organizationId, `-${days} days`) as Array<{
-        capability_id: string;
-        day: string;
-        cost_micros: number;
-        executions: number;
-      }>;
+      .all(organizationId, `-${days} days`) as CostRollupRow[];
     return rows.map((r) => ({
       capabilityId: r.capability_id,
+      capabilityName: r.capability_name,
       day: r.day,
-      costMicros: r.cost_micros,
-      executions: r.executions,
+      costMicros: Math.round(r.cost_usd * 1_000_000),
+      calls: r.calls,
     }));
   }
 }

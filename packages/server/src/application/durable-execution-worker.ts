@@ -193,7 +193,7 @@ export class ExecutionPausedError extends Error {
 
 /**
  * Normalises a handler failure. A {@link ProviderError} carries its own
- * retry verdict (transient 429/5xx/network are retryable, 4xx/refusal are
+ * retry verdict (transient 429/5xx/network are retryable, 4xx/501/refusal are
  * not), so it is trusted over the generic non-retryable default.
  */
 function toWorkError(error: unknown): ExecutionWorkError {

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import { intentApi, outcomeApi, type CheckVerdict, type IntentOutcome, type OutcomeAttempt, type OutcomeRun } from '@/lib/api';
 import { getErrorMessage } from '@/lib/errors';
+import { taskInputsFromFields } from '@/lib/task-inputs';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -103,7 +104,7 @@ function Runner({ intentId, channels, checks, budgetUsd }: { intentId: string; c
   const active = isActive(run);
 
   const parsed: Parsed = channels.length > 0
-    ? withinLimit(Object.fromEntries(channels.map((channel) => [channel.name, fields[channel.name] ?? ''])))
+    ? withinLimit(taskInputsFromFields(channels, fields))
     : parseJsonInputs(json);
 
   const start = useMutation({

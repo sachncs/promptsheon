@@ -45,12 +45,36 @@ interface CacheUsageRow {
   cache_write_tokens: number;
 }
 
+/** One call's spend as {@link SqliteCostLedger.record} books it. */
+interface BookedCall {
+  orgId: string;
+  capabilityId: string;
+  costUsd: number;
+  /** Booking time, epoch milliseconds. */
+  now: number;
+  prompt: PromptTokenUsage | undefined;
+  estimated: boolean;
+}
+
+/** UTC calendar day (`YYYY-MM-DD`) of an epoch-millisecond instant. */
+function utcDay(epochMs: number): string {
+  return new Date(epochMs).toISOString().slice(0, 10);
+}
+
 /**
  * SQLite-backed {@link CostLedger}. Spend is persisted so a process restart
  * cannot reset a rolling 24-hour cap.
+ *
+ * Every booked call is also added to its day's row in
+ * `capability_cost_rollups`, in the same transaction, so the daily rollups
+ * that Cost & analytics and the budget forecast read always agree with the
+ * ledger the caps and spend alerts read. The ledger keeps a call for seven
+ * days; the rollup keeps the day.
  */
 export class SqliteCostLedger implements CostLedger {
   private readonly insert: Database.Statement<[string, string, number, number, number | null, number | null, number | null, number]>;
+  private readonly rollUp: Database.Statement<[string, string, string, number]>;
+  private readonly book: (call: BookedCall) => void;
   private readonly cacheByCapability: Database.Statement<[string, number], CacheUsageRow>;
   private readonly prune: Database.Statement<[number]>;
   private readonly sumOrg: Database.Statement<[string, number], SpendRow>;
@@ -65,6 +89,8 @@ export class SqliteCostLedger implements CostLedger {
         SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens
       FROM cost_ledger WHERE org_id = ? AND recorded_at > ? AND prompt_tokens IS NOT NULL
       GROUP BY capability_id ORDER BY prompt_tokens DESC, capability_id`);
+    this.rollUp = db.prepare(`INSERT INTO capability_cost_rollups (org_id, capability_id, day, cost_usd, calls) VALUES (?, ?, ?, ?, 1)
+      ON CONFLICT (org_id, capability_id, day) DO UPDATE SET cost_usd = cost_usd + excluded.cost_usd, calls = calls + 1`);
     this.prune = db.prepare('DELETE FROM cost_ledger WHERE recorded_at <= ?');
     this.sumOrg = db.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM cost_ledger WHERE org_id = ? AND recorded_at > ?');
     this.sumCapability = db.prepare(
@@ -73,6 +99,11 @@ export class SqliteCostLedger implements CostLedger {
 
     this.sumWindow = db.prepare(`SELECT COALESCE(SUM(cost_usd), 0) AS total, COALESCE(SUM(CASE WHEN estimated = 1 THEN cost_usd ELSE 0 END), 0) AS estimated
       FROM cost_ledger WHERE recorded_at >= ? AND recorded_at < ?`);
+    this.book = db.transaction(({ orgId, capabilityId, costUsd, now, prompt, estimated }: BookedCall) => {
+      this.prune.run(now - RETENTION_MS);
+      this.insert.run(orgId, capabilityId, costUsd, now, prompt?.promptTokens ?? null, prompt?.cacheReadTokens ?? null, prompt?.cacheWriteTokens ?? null, estimated ? 1 : 0);
+      this.rollUp.run(orgId, capabilityId, utcDay(now), costUsd);
+    });
   }
 
   /**
@@ -88,9 +119,7 @@ export class SqliteCostLedger implements CostLedger {
   record(orgId: string, capabilityId: string, costUsd: number, prompt?: PromptTokenUsage, basis: SpendBasis = 'reported'): void {
     if (!Number.isFinite(costUsd) || costUsd < 0) throw new Error(`cost must be a finite non-negative number, got ${costUsd}`);
     if (prompt && !isTokenSplit(prompt)) throw new Error(`prompt tokens must be non-negative integers with cached tokens within the prompt, got ${JSON.stringify(prompt)}`);
-    const now = this.now();
-    this.prune.run(now - RETENTION_MS);
-    this.insert.run(orgId, capabilityId, costUsd, now, prompt?.promptTokens ?? null, prompt?.cacheReadTokens ?? null, prompt?.cacheWriteTokens ?? null, basis === 'estimated' ? 1 : 0);
+    this.book({ orgId, capabilityId, costUsd, now: this.now(), prompt, estimated: basis === 'estimated' });
   }
 
   /**

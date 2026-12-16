@@ -84,7 +84,7 @@ export const TABLE_CLASSES: Readonly<Record<string, TableClass>> = {
   capabilities: via('project_id', 'projects'),
   capability_versions: via('capability_id', 'capabilities'),
   capability_contracts: via('capability_id', 'capabilities'),
-  capability_cost_rollups: via('capability_id', 'capabilities'),
+  capability_cost_rollups: tenant('org_id'),
   preconditions: via('capability_id', 'capabilities'),
   lineage_edges: via('capability_id', 'capabilities'),
   self_evolve_state: viaLogical('capability_id', 'capabilities', 'id', 'migration 019 declares no foreign key; capability_id is a capabilities.id'),

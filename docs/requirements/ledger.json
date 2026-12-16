@@ -5,12 +5,12 @@
     "evidenced": 66,
     "partial": 0,
     "surfaces": 179,
-    "endpoints": 363,
-    "endpointsEvidenced": 363,
+    "endpoints": 362,
+    "endpointsEvidenced": 362,
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 389,
+    "testFiles": 390,
     "journeyFiles": 35,
     "evalReports": 8
   },
@@ -1250,8 +1250,8 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 3,
-        "endpoints": 9,
-        "endpointsEvidenced": 9,
+        "endpoints": 8,
+        "endpointsEvidenced": 8,
         "tests": 5,
         "journeys": 5,
         "evals": 0,
@@ -1286,10 +1286,6 @@
             },
             {
               "endpoint": "POST /api/orgs/:id/purge",
-              "evidenced": true
-            },
-            {
-              "endpoint": "POST /api/analytics/rollups",
               "evidenced": true
             },
             {
@@ -3282,7 +3278,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 103,
+        "tests": 104,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3330,6 +3326,7 @@
             "packages/server/test/agent-delegation.test.ts",
             "packages/server/test/agent-memory.test.ts",
             "packages/server/test/agent-model-outbound-policy.test.ts",
+            "packages/server/test/agent-model-retry.test.ts",
             "packages/server/test/agent-security.test.ts",
             "packages/server/test/auto-eval.test.ts",
             "packages/server/test/bootstrap-routes.test.ts",
@@ -3435,6 +3432,7 @@
         "packages/server/test/agent-delegation.test.ts",
         "packages/server/test/agent-memory.test.ts",
         "packages/server/test/agent-model-outbound-policy.test.ts",
+        "packages/server/test/agent-model-retry.test.ts",
         "packages/server/test/agent-security.test.ts",
         "packages/server/test/auto-eval.test.ts",
         "packages/server/test/bootstrap-routes.test.ts",
@@ -3549,7 +3547,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 76,
+        "tests": 77,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -3565,6 +3563,7 @@
             "packages/server/test/agent-delegation.test.ts",
             "packages/server/test/agent-memory.test.ts",
             "packages/server/test/agent-model-outbound-policy.test.ts",
+            "packages/server/test/agent-model-retry.test.ts",
             "packages/server/test/agent-security.test.ts",
             "packages/server/test/builtin-tools.test.ts",
             "packages/server/test/chaos.test.ts",
@@ -3646,6 +3645,7 @@
         "packages/server/test/agent-delegation.test.ts",
         "packages/server/test/agent-memory.test.ts",
         "packages/server/test/agent-model-outbound-policy.test.ts",
+        "packages/server/test/agent-model-retry.test.ts",
         "packages/server/test/agent-security.test.ts",
         "packages/server/test/builtin-tools.test.ts",
         "packages/server/test/chaos.test.ts",
