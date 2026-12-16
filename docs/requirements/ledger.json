@@ -4098,7 +4098,8 @@
           ],
           "journeys": [
             "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
-            "frontend/tests/e2e/tier-27-real-server-states.spec.ts"
+            "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
+            "frontend/tests/e2e/tier-32-named-subjects.spec.ts"
           ]
         },
         {

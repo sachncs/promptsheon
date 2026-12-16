@@ -627,7 +627,7 @@ Evaluation runs are started, listed and inspected with their results, and output
 
 Status: **evidenced**
 
-- `api:eval` in `packages/server/src/routes/eval.ts`: 5 tests, 2 journeys
+- `api:eval` in `packages/server/src/routes/eval.ts`: 5 tests, 3 journeys
 - `page:/app/eval` in `frontend/src/app/app/eval/page.tsx`: 0 tests, 5 journeys
 - `page:/app/eval/:runId` in `frontend/src/app/app/eval/[runId]/page.tsx`: 0 tests, 3 journeys
 - `page:/app/capabilities/:capabilityId/eval` in `frontend/src/app/app/capabilities/[capabilityId]/eval/page.tsx`: 0 tests, 3 journeys
