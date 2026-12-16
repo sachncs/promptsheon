@@ -103,16 +103,29 @@ test('task 2: build a first agent from an intent and run it once', async ({ page
       for (const field of await form.getByRole('textbox').all()) await fill(walk, field, REVIEW, 'task input (new_review JSON)');
       await click(walk, runTask, 'Run task');
       const outcome = page.getByRole('region', { name: 'Outcome' });
-      const ended = await appears(outcome.getByText(/Failed|Succeeded|Met|Completed/), 120_000);
-      const outcomeText = ended ? (await outcome.innerText()).replace(/\s+/g, ' ') : '(the task was still running after two minutes)';
+      const ended = await appears(outcome.getByText(/^(Delivered|Incomplete|Failed)$/), 180_000);
+      const outcomeText = ended ? (await outcome.innerText()).replace(/\s+/g, ' ') : '(the task was still running after three minutes)';
       walk.note(`Run task outcome: ${outcomeText.slice(0, 600)}`);
-      await walk.finding(page, {
-        severity: 'blocker', kind: 'recording-blocker', where: '/app/intents/:id, Run a task',
-        what: `The built agent's first model call has no recorded Claude exchange, so the replay refuses it and the task ends: "${outcomeText.slice(0, 220)}". No output, cost or trace of the built agent can be shown without a live model.`,
-        why: 'The walk cannot see the built agent\'s output, cost and trace; this is a limit of the recordings, not a product defect.',
-        direction: 'Record one run of the intent-built Review tagger so this journey can be walked end to end.',
-      });
-      walk.fail('Run task on the intent-built agent: no recorded model exchange');
+      if (/no recorded Claude exchange|responded 501/.test(outcomeText)) {
+        await walk.finding(page, {
+          severity: 'blocker', kind: 'recording-blocker', where: '/app/intents/:id, Run a task',
+          what: `The built agent's model call has no recorded Claude exchange, so the replay refuses it and the task ends: "${outcomeText.slice(0, 220)}".`,
+          why: 'The walk cannot see the built agent\'s output, cost and trace; this is a limit of the recordings, not a product defect.',
+          direction: 'Record one run of the intent-built Review tagger so this journey can be walked end to end.',
+        });
+        walk.fail('Run task on the intent-built agent: no recorded model exchange');
+      } else if (!ended) {
+        walk.fail('Run task did not end within three minutes');
+      } else if (/^Incomplete/.test(outcomeText) && /not available to this run|no configured|setting was not/i.test(outcomeText)) {
+        await walk.finding(page, {
+          severity: 'major', kind: 'dead-end', where: '/app/intents/:id, Run a task',
+          what: `The built agent ran three attempts and stopped each time for a setting the intent requires but the run form never asks for: "${outcomeText.slice(0, 260)}".`,
+          why: 'A first-time builder cannot get a result from their agent: the task form offers only the input channels, so the agent refuses to work and the outcome ends Incomplete.',
+          direction: 'Ask for the settings the intent declares (such as a go-live cutoff) when the agent is built or a task is run, and pass them to the agent.',
+        });
+      } else if (!/^Delivered/.test(outcomeText)) {
+        walk.note('the task ended without delivering; see the outcome note');
+      }
       if (/\{"type":"error"/.test(outcomeText)) {
         await walk.finding(page, {
           severity: 'minor', kind: 'error', where: '/app/intents/:id, Run a task > Outcome',

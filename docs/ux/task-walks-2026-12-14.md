@@ -271,6 +271,15 @@ Task 2 still stops at Run task with "Anthropic responded 501: no recorded Claude
 - **What would produce it.** One local run of task 2 in record mode: `PROMPTSHEON_CLAUDE_RECORD=1` with the operator key (the replay records only Haiku and refuses to record in CI). It would write `e958c123bd1de74e729b2c9a3bcc4ea0.json`: one Haiku call of about 1.5k input tokens and at most 4,096 output tokens. Tier 20's own input would stay unrecorded, so its expected failure still holds. Nothing was recorded for this re-walk, and no model was called.
 - **Also seen.** The one Run task sent this same refused request 18 times (the outcome steward's three attempts, `STEWARD_MAX_ATTEMPTS`, `packages/server/src/application/steward.ts:8`, each retried). The walk fills the run form's `new_review` field with the review JSON, and that field carries it as a string, so the agent receives the review JSON-encoded inside a JSON string.
 
+### Follow-up: fixes for the re-walk's findings, and task 2 recorded (2026-12-16)
+
+- **N1** is fixed: the cost ledger adds each model call to its day's rollup in the same transaction (migration 135), and the manual ingest route is gone. **N2–N5** and **m8, m9, p6** are fixed: the release page evaluates and names its capability, the Traces and Goals rows no longer nest the copy button, and people, releases and datasets are named. A spend alert's Traces link opens the alert's window.
+- **The 18 sends** came from 501 being treated as transient (router retries × job attempts). 501-class refusals are no longer retried. **The JSON-in-a-string input** came from the Run task form, which now sends a JSON field's parsed value.
+- **Task 2 is recorded.** Tier 20 and task 2 were each run once in record mode (Haiku only, through the spend ledger: $0.0367 in all). Each run is three outcome attempts, and each attempt is the agent's call, one drift check and one verification per intent requirement. Tier 20 now asserts the recorded task completes with output, and a second, unrecorded task keeps the refused-run path covered.
+- **Task 2 now completes with friction** and surfaces a product finding the missing recording had hidden:
+
+**N6. The built agent stops for a setting the run form never asks for** (**major**, task 2, `/app/intents/:id` › Run a task). The Review tagger ran three attempts and ended *Incomplete* each time: "Configuration failure: run stopped (Step 0) … The go-live cutoff setting was not available to this run." The intent declares a go-live cutoff, but the task form offers only the input channels, so a first-time builder cannot get a result from their agent. Direction: ask for the settings an intent declares when the agent is built or a task is run, and pass them to the agent.
+
 ### Files changed for the re-walk
 
 - `frontend/tests/ux-walks/helpers/walk.ts`: `capabilitySection` (follow a capability section-bar link), `releaseCard` (a release card on `/app/releases`) and `Walk.consoleErrorsMatching`.
