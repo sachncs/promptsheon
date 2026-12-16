@@ -4473,6 +4473,8 @@ const CheckVerdictSchema = z.object({
   kind: z.enum(['criterion', 'non-goal']),
   statement: z.string(),
   met: z.boolean(),
+  /** False only when no verifier judged the check: the run ended first, or the verifier failed. */
+  checked: z.literal(false).optional(),
   evidence: z.string(),
 });
 const OutcomeAttemptSchema = z.object({
@@ -4491,7 +4493,10 @@ const IntentOutcomeSchema = z.object({
   missing: z.array(CheckVerdictSchema),
   costUsd: z.number(),
   budgetUsd: z.number(),
+  /** Why the outcome ended, in one plain sentence. */
   reason: z.string(),
+  /** The full message of the run failure it ended on, without server paths, when it says more than `reason`. */
+  detail: z.string().optional(),
   intentId: z.string(),
   intentSeq: z.number().int(),
   buildId: z.string(),

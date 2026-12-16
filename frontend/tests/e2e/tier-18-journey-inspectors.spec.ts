@@ -55,7 +55,7 @@ test.describe('tier 18: the intent journey and the inspectors', () => {
     await expect(versions.getByRole('listitem', { name: 'Version 1' })).toContainText('The first draft.');
     const confirmedVersion = versions.getByRole('listitem').filter({ has: page.getByText('Confirmed version', { exact: true }) });
     await expect(confirmedVersion).toHaveCount(1);
-    await expect(confirmedVersion.getByRole('list', { name: /^What changed in version/ })).toContainText('Example changed');
+    await expect(confirmedVersion.getByRole('list', { name: /^What changed in version/ })).toContainText('Example accepted: ');
 
     await page.getByRole('button', { name: /^Plan version \d+$/ }).click();
     await expect(page.getByRole('listitem', { name: /^Agent / }).first()).toBeVisible({ timeout: claudeTimeout(30_000) });

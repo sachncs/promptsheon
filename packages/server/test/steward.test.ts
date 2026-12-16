@@ -188,12 +188,26 @@ describe('steward', () => {
     const failing = stewardWith(new ScriptedRunner([{ fail: 'tool call denied by policy' }]), KEYWORDS);
     const failed = await failing.steward.deliver(task());
     expect(failed).toMatchObject({ status: 'failed', output: null, reason: 'the run did not complete: tool call denied by policy' });
+    expect(failed).not.toHaveProperty('detail');
     expect(failing.payloads).toHaveLength(0);
+    // Nothing was verified, so every check is reported as never checked rather than judged unmet.
+    expect(failed.missing.map((verdict) => [verdict.id, verdict.met, verdict.checked])).toEqual([['c1', false, false], ['c2', false, false], ['non-goal-1', false, false]]);
 
     const broken = stewardWith(new ScriptedRunner(Array(3).fill('Your refund confirmed for order #42.')), { ...KEYWORDS, 'delivery date': 'THROW' });
     const unverified = await broken.steward.deliver(task());
     expect(unverified.status).toBe('incomplete');
-    expect(unverified.missing).toEqual([expect.objectContaining({ id: 'non-goal-1', met: false, evidence: 'could not be verified: judge timed out' })]);
+    expect(unverified.missing).toEqual([expect.objectContaining({ id: 'non-goal-1', met: false, checked: false, evidence: 'could not be verified: judge timed out' })]);
+  });
+
+  it('ends a run the model provider refused on one plain sentence, keeping the provider\'s message, without server paths, as its detail', async () => {
+    const providerError = 'node root failed: Anthropic responded 501: {"type":"error","error":{"type":"api_error","message":"no recorded exchange in /srv/app/tests/cassettes; record it"}}';
+    const refused = await stewardWith(new ScriptedRunner([{ fail: providerError }]), KEYWORDS).steward.deliver(task());
+    expect(refused).toMatchObject({
+      status: 'failed',
+      reason: 'the run did not complete: step root got no answer from the model, because Anthropic refused the request (HTTP 501)',
+      detail: 'node root failed: Anthropic responded 501: {"type":"error","error":{"type":"api_error","message":"no recorded exchange in [server path]; record it"}}',
+    });
+    expect(refused.missing.every((verdict) => verdict.checked === false)).toBe(true);
   });
 
   it('reports each attempt\'s run and verification as they start, and each attempt as it ends, without stopping for a failing listener', async () => {

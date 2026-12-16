@@ -5,14 +5,24 @@ import { StewardCheckpointsInvalidError, type StewardAttempt, type StewardCheckp
 
 const RUN_STATUSES = ['completed', 'failed', 'cancelled'] as const;
 
-/** A verified check as it is stored. */
+/** What outcomes stored before `checked` existed said of a check the run never reached. */
+const LEGACY_UNCHECKED_EVIDENCE = 'not verified';
+
+/**
+ * A check's verdict as it is stored. A verdict stored before `checked`
+ * existed with the evidence {@link LEGACY_UNCHECKED_EVIDENCE} was never
+ * judged, and reads back as unchecked.
+ */
 export const CheckVerdictSchema = z.strictObject({
   id: z.string(),
   kind: z.enum(['criterion', 'non-goal']),
   statement: z.string(),
   met: z.boolean(),
+  checked: z.literal(false).optional(),
   evidence: z.string(),
-}) satisfies z.ZodType<CheckVerdict>;
+}).transform(({ checked, ...judged }): CheckVerdict => (
+  checked === false || (!judged.met && judged.evidence === LEGACY_UNCHECKED_EVIDENCE) ? { ...judged, checked: false } : judged
+)) satisfies z.ZodType<CheckVerdict>;
 
 /** An attempt of the Steward that ended, as it is stored. */
 export const StewardAttemptSchema = z.strictObject({

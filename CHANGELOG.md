@@ -369,6 +369,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- An intent outcome that ended on a failed run explains the failure in one sentence (details, without server paths, behind a disclosure) and shows criteria that were never checked as "Not checked", not "Not met". Intent versions label example reviews briefly.
 - A release page listed "Passing evaluation: required" but offered no way to
   evaluate and no link to the capability, and its title was the capability's
   UUID. It is now titled with the capability's name and version, links the

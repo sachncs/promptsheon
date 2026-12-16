@@ -3,6 +3,7 @@ import type { IntentSpec } from '@promptsheon/shared';
 import { outcomeChecks, type CheckVerdict, type CriterionVerifier, type OutcomeCheck } from '../agents/intent/criterion-verifier.js';
 import { actualFromTrace } from '../agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../agents/executor/executor.js';
+import { describeRunFailure } from './run-failure.js';
 
 /** Most attempts at one outcome: the first run and up to two revisions. */
 export const STEWARD_MAX_ATTEMPTS = 3;
@@ -148,7 +149,10 @@ export interface StewardOutcome {
   missing: CheckVerdict[];
   costUsd: number;
   budgetUsd: number;
+  /** Why it ended, in one plain sentence. */
   reason: string;
+  /** The full message of the run failure the outcome ended on, server paths removed, when it says more than `reason`. */
+  detail?: string;
 }
 
 /**
@@ -177,8 +181,8 @@ export class Steward {
     let spent = 0;
     let verifyReserve = Math.min(checks.length * (this.deps.verifyReserveUsdPerCheck ?? DEFAULT_VERIFY_RESERVE_USD_PER_CHECK), budgetUsd * MAX_VERIFY_RESERVE_SHARE);
     let feedback: string[] = [];
-    const end = (status: StewardOutcome['status'], reason: string, missing: CheckVerdict[], output: string | null): StewardOutcome =>
-      ({ status, output, attempts, missing, costUsd: spent, budgetUsd, reason });
+    const end = (status: StewardOutcome['status'], reason: string, missing: CheckVerdict[], output: string | null, detail?: string): StewardOutcome =>
+      ({ status, output, attempts, missing, costUsd: spent, budgetUsd, reason, ...(detail === undefined ? {} : { detail }) });
 
     if (checks.length === 0) return end('failed', 'the intent has no acceptance criteria to verify an outcome against', [], null);
     const saved = task.checkpoints ? continuable(await task.checkpoints.load()) : { ended: [], unfinished: null };
@@ -215,9 +219,10 @@ export class Steward {
       attempts.push(record);
 
       if (record.runStatus !== 'completed') {
+        const { summary, detail } = describeRunFailure(failure);
         // A revision that could not finish leaves the last verified result, and what it missed, as the answer.
-        if (last) return end('incomplete', `attempt ${attempt} did not complete: ${failure}`, unmet(last), last.output);
-        return end('failed', `the run did not complete: ${failure}`, unverified(checks), null);
+        if (last) return end('incomplete', `attempt ${attempt} did not complete: ${summary}`, unmet(last), last.output, detail);
+        return end('failed', `the run did not complete: ${summary}`, unverified(checks), null, detail);
       }
       verifyReserve = Math.max(verifyReserve, record.verifyCostUsd);
       const missing = unmet(record);
@@ -331,12 +336,12 @@ function summaryOf(attempt: StewardAttempt): StewardAttemptSummary {
   };
 }
 
-/** A check whose verification failed is not met: an outcome is delivered only on positive evidence. */
+/** A check whose verification failed is not met, since an outcome is delivered only on positive evidence, and is marked unchecked. */
 async function verifyFailClosed(verifier: CriterionVerifier, check: OutcomeCheck, task: { inputs: Record<string, unknown>; output: string }): Promise<CheckVerdict> {
   try {
     return await verifier.verify(check, task);
   } catch (error) {
-    return { ...check, met: false, evidence: `could not be verified: ${error instanceof Error ? error.message : String(error)}` };
+    return { ...check, met: false, checked: false, evidence: `could not be verified: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
@@ -344,8 +349,9 @@ function unmet(attempt: StewardAttempt): CheckVerdict[] {
   return attempt.verdicts.filter((verdict) => !verdict.met);
 }
 
+/** Every check, none of them judged: the outcome ended before there was a result to verify. */
 function unverified(checks: readonly OutcomeCheck[]): CheckVerdict[] {
-  return checks.map((check) => ({ ...check, met: false, evidence: 'not verified' }));
+  return checks.map((check) => ({ ...check, met: false, checked: false, evidence: 'not checked: the outcome ended before a result could be verified' }));
 }
 
 /** What the agent is told before it tries again: the requirements its last result missed, and why. */

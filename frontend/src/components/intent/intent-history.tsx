@@ -4,68 +4,13 @@ import { useQuery } from '@tanstack/react-query';
 import { intentApi, type IntentVersionView } from '@/lib/api';
 import { QueryError } from '@/components/brand/query-error';
 import { StatusPill } from '@/components/brand/status-pill';
-
-type Spec = IntentVersionView['spec'];
+import { ACCESS_LABEL, EXAMPLE_STATUS, criterionText, describeSpecChanges } from '@/lib/intent-changes';
 
 const CAUSE_LABEL: Record<IntentVersionView['cause'], string> = {
   elicited: 'Drafted from the request',
   answered: 'Questions answered',
   'example-reviewed': 'An example was reviewed',
 };
-const EXAMPLE_STATUS: Record<Spec['examples'][number]['status'], string> = { proposed: 'not reviewed', accepted: 'accepted', rejected: 'rejected', corrected: 'corrected' };
-const ACCESS_LABEL = { read: 'read', write: 'write', execute: 'run' } as const;
-
-const criterionText = (criterion: Spec['criteria'][number]): string => `Given ${criterion.given}, when ${criterion.when}, then ${criterion.then}`;
-
-/** What was added to and removed from a list of plain statements. */
-function listChanges(what: string, before: readonly string[], after: readonly string[]): string[] {
-  return [
-    ...after.filter((item) => !before.includes(item)).map((item) => `${what} added: ${item}`),
-    ...before.filter((item) => !after.includes(item)).map((item) => `${what} removed: ${item}`),
-  ];
-}
-
-/** What was added, removed and changed in a list of items keyed by `keyOf` and described by `textOf`. */
-function keyedChanges<T>(what: string, before: readonly T[], after: readonly T[], keyOf: (item: T) => string, textOf: (item: T) => string): string[] {
-  const old = new Map(before.map((item) => [keyOf(item), item]));
-  const now = new Map(after.map((item) => [keyOf(item), item]));
-  const changes: string[] = [];
-  for (const [key, item] of now) {
-    const previous = old.get(key);
-    if (!previous) changes.push(`${what} added: ${textOf(item)}`);
-    else if (textOf(previous) !== textOf(item)) changes.push(`${what} changed: ${textOf(previous)} → ${textOf(item)}`);
-  }
-  for (const [key, item] of old) if (!now.has(key)) changes.push(`${what} removed: ${textOf(item)}`);
-  return changes;
-}
-
-function exampleText(example: Spec['examples'][number]): string {
-  return `“${example.input}” → ${EXAMPLE_STATUS[example.status]}${example.status === 'corrected' ? ` (now “${example.correction}”)` : ''}`;
-}
-
-/**
- * Everything that differs between two versions of an intent, in words: the
- * goal, what it is given and gives, criteria, non-goals, constraints, data,
- * access, assumptions, examples (and how each was reviewed), budget and
- * autonomy.
- */
-export function describeSpecChanges(before: Spec, after: Spec): string[] {
-  return [
-    ...(before.goal === after.goal ? [] : [`Goal changed: ${before.goal} → ${after.goal}`]),
-    ...keyedChanges('User', before.users, after.users, (user) => user.role, (user) => `${user.role}: ${user.need}`),
-    ...keyedChanges('Input', before.inputs, after.inputs, (channel) => channel.name, (channel) => `${channel.name}: ${channel.description}`),
-    ...keyedChanges('Output', before.outputs, after.outputs, (channel) => channel.name, (channel) => `${channel.name}: ${channel.description}`),
-    ...keyedChanges('Criterion', before.criteria, after.criteria, (criterion) => criterion.id, criterionText),
-    ...listChanges('Non-goal', before.nonGoals, after.nonGoals),
-    ...listChanges('Constraint', before.constraints, after.constraints),
-    ...listChanges('Required data', before.requiredData, after.requiredData),
-    ...keyedChanges('Access', before.permissions, after.permissions, (permission) => `${permission.resource}:${permission.access}`, (permission) => `${ACCESS_LABEL[permission.access]} ${permission.resource}`),
-    ...keyedChanges('Assumption', before.assumptions, after.assumptions, (assumption) => assumption.id, (assumption) => `${assumption.statement} (${assumption.status})`),
-    ...keyedChanges('Example', before.examples, after.examples, (example) => example.id, exampleText),
-    ...(before.budget.maxCostUsdPerRun === after.budget.maxCostUsdPerRun ? [] : [`Budget per run changed: $${before.budget.maxCostUsdPerRun} → $${after.budget.maxCostUsdPerRun}`]),
-    ...(before.autonomy === after.autonomy ? [] : [`Autonomy changed: ${before.autonomy} → ${after.autonomy}`]),
-  ];
-}
 
 /**
  * The intent inspector: every version of the intent, newest first, with
@@ -95,7 +40,16 @@ export function IntentHistory({ intentId, confirmedSeq, headSeq }: { intentId: s
             {previous ? (
               changes.length === 0 ? <p className="text-text-muted">The spec did not change; only the restatement or questions did.</p> : (
                 <ul className="list-disc space-y-0.5 pl-5" aria-label={`What changed in version ${version.seq}`}>
-                  {changes.map((change, index) => <li key={`${index}:${change}`}>{change}</li>)}
+                  {changes.map((change, index) => (
+                    <li key={`${index}:${change.summary}`}>
+                      {change.detail === undefined ? change.summary : (
+                        <details>
+                          <summary className="cursor-pointer">{change.summary}</summary>
+                          <pre tabIndex={0} className="mt-1 max-h-60 overflow-auto rounded bg-surface-2 p-2 font-mono text-xs whitespace-pre-wrap break-words">{change.detail}</pre>
+                        </details>
+                      )}
+                    </li>
+                  ))}
                 </ul>
               )
             ) : <p className="text-text-muted">The first draft.</p>}

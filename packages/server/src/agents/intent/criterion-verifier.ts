@@ -20,9 +20,16 @@ export interface OutcomeCheck {
   statement: string;
 }
 
-/** What a verifier decided about one check. */
+/**
+ * What a verifier decided about one check. A check that was never judged
+ * (the run ended before there was a result, or the verifier itself failed)
+ * is not met, since an outcome is delivered only on positive evidence, and
+ * carries `checked: false` so it is not mistaken for one judged unmet.
+ */
 export interface CheckVerdict extends OutcomeCheck {
   met: boolean;
+  /** Present, and false, only when no verifier judged the check; absent for every judged verdict. */
+  checked?: false;
   /** A short quote or observation from the output that the verdict rests on. */
   evidence: string;
 }

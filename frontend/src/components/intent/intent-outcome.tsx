@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, XCircle } from 'lucide-react';
+import { CheckCircle2, CircleDashed, XCircle } from 'lucide-react';
 import { intentApi, outcomeApi, type CheckVerdict, type IntentOutcome, type OutcomeAttempt, type OutcomeRun } from '@/lib/api';
 import { getErrorMessage } from '@/lib/errors';
 import { taskInputsFromFields } from '@/lib/task-inputs';
@@ -28,6 +28,8 @@ const STATUS: Record<IntentOutcome['status'], { kind: StatusKind; label: string 
 };
 
 const usd = (value: number): string => `$${value.toFixed(4)}`;
+/** The server words reasons to follow a colon; on their own they read as a sentence. */
+const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
 
 type InputChannel = { name: string; description: string; format: string };
 type Parsed = { ok: true; inputs: Record<string, unknown> } | { ok: false; error: string };
@@ -265,7 +267,7 @@ function ProgressView({ run }: { run: OutcomeRun }) {
           <li key={attempt.executionId} className="flex flex-wrap items-center gap-2">
             <span className="text-text-default">
               Attempt {attempt.attempt}: run {attempt.runStatus}
-              {attempt.checks > 0 ? `, ${attempt.met} of ${attempt.checks} checks met` : ', not verified'}
+              {attempt.checks > 0 ? `, ${attempt.met} of ${attempt.checks} checks met` : ', not checked'}
               {` · ${usd(attempt.runCostUsd + attempt.verifyCostUsd)}`}
             </span>
             <Link href={`/app/executions/${encodeURIComponent(attempt.executionId)}`} className="text-xs text-brand hover:underline">Open the run</Link>
@@ -283,8 +285,14 @@ function OutcomeView({ outcome }: { outcome: IntentOutcome }) {
     <section aria-label="Outcome" className="space-y-3 rounded-lg border border-border-subtle p-4">
       <div className="flex flex-wrap items-center gap-3">
         <StatusPill kind={status.kind} label={status.label} />
-        <span className="text-text-default">{outcome.reason}</span>
+        <span className="text-text-default">{sentence(outcome.reason)}</span>
       </div>
+      {outcome.detail ? (
+        <details className="rounded border border-border-subtle p-3">
+          <summary className="cursor-pointer text-text-default">Error details</summary>
+          <pre tabIndex={0} className="mt-2 max-h-60 overflow-auto rounded bg-surface-2 p-3 font-mono text-xs whitespace-pre-wrap break-words">{outcome.detail}</pre>
+        </details>
+      ) : null}
       <p className="text-text-muted">
         Cost {usd(outcome.costUsd)} of a {usd(outcome.budgetUsd)} budget
         {outcome.costUsd > outcome.budgetUsd ? ' (over budget)' : ''}, over {outcome.attempts.length} attempt{outcome.attempts.length === 1 ? '' : 's'}.
@@ -297,7 +305,9 @@ function OutcomeView({ outcome }: { outcome: IntentOutcome }) {
       ) : null}
       {outcome.status !== 'delivered' && outcome.missing.length > 0 ? (
         <div>
-          <h4 className="text-xs font-medium text-text-strong">What is missing</h4>
+          <h4 className="text-xs font-medium text-text-strong">
+            {outcome.missing.every((verdict) => verdict.checked === false) ? 'Checks not run' : 'What is missing'}
+          </h4>
           <VerdictList verdicts={outcome.missing} />
         </div>
       ) : null}
@@ -317,7 +327,7 @@ function AttemptView({ attempt, open }: { attempt: OutcomeAttempt; open: boolean
     <details open={open} className="rounded border border-border-subtle p-3">
       <summary className="cursor-pointer text-text-default">
         Attempt {attempt.attempt}: run {attempt.runStatus}
-        {attempt.verdicts.length > 0 ? `, ${met} of ${attempt.verdicts.length} checks met` : ', not verified'}
+        {attempt.verdicts.length > 0 ? `, ${met} of ${attempt.verdicts.length} checks met` : ', not checked'}
         {` · ${usd(attempt.runCostUsd + attempt.verifyCostUsd)} (run ${usd(attempt.runCostUsd)}, verification ${usd(attempt.verifyCostUsd)})`}
       </summary>
       <p className="mt-2 text-xs">
@@ -328,26 +338,34 @@ function AttemptView({ attempt, open }: { attempt: OutcomeAttempt; open: boolean
   );
 }
 
+/** A check as judged: met, judged unmet, or never judged because the run ended first or the verifier failed. */
+function verdictState(verdict: CheckVerdict): { label: string; icon: React.ReactNode } {
+  if (verdict.met) return { label: 'Met', icon: <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" /> };
+  if (verdict.checked === false) return { label: 'Not checked', icon: <CircleDashed className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden="true" /> };
+  return { label: 'Not met', icon: <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" /> };
+}
+
 function VerdictList({ verdicts }: { verdicts: CheckVerdict[] }) {
   return (
     <ul className="mt-2 space-y-2">
-      {verdicts.map((verdict) => (
-        <li key={verdict.id} className="flex gap-2">
-          {verdict.met
-            ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
-            : <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />}
-          <div>
-            <p className="text-text-default">
-              <span className="font-medium">{verdict.met ? 'Met' : 'Not met'}</span>
-              {' · '}
-              <span className="text-text-muted">{verdict.kind === 'non-goal' ? 'Non-goal (must not happen)' : 'Criterion'}</span>
-              {': '}
-              {verdict.statement}
-            </p>
-            <p className="text-xs text-text-muted">Verifier: {verdict.evidence}</p>
-          </div>
-        </li>
-      ))}
+      {verdicts.map((verdict) => {
+        const state = verdictState(verdict);
+        return (
+          <li key={verdict.id} className="flex gap-2">
+            {state.icon}
+            <div>
+              <p className="text-text-default">
+                <span className="font-medium">{state.label}</span>
+                {' · '}
+                <span className="text-text-muted">{verdict.kind === 'non-goal' ? 'Non-goal (must not happen)' : 'Criterion'}</span>
+                {': '}
+                {verdict.statement}
+              </p>
+              <p className="text-xs text-text-muted">{verdict.checked === false ? 'Why' : 'Verifier'}: {verdict.evidence}</p>
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }

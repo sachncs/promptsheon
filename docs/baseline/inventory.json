@@ -1882,6 +1882,7 @@
     "packages/server/src/application/release-signing.ts",
     "packages/server/src/application/repository-service.ts",
     "packages/server/src/application/run-context.ts",
+    "packages/server/src/application/run-failure.ts",
     "packages/server/src/application/schedule-service.ts",
     "packages/server/src/application/self-evolve-service.ts",
     "packages/server/src/application/specification-guardrails.ts",

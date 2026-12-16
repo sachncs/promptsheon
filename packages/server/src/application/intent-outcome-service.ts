@@ -105,6 +105,7 @@ const IntentOutcomeSchema = z.strictObject({
   costUsd: z.number(),
   budgetUsd: z.number(),
   reason: z.string(),
+  detail: z.string().optional(),
   intentId: z.string(),
   intentSeq: z.number().int(),
   buildId: z.string(),
