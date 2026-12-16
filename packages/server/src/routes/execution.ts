@@ -166,7 +166,7 @@ export function registerExecutionRoutes(
 
     if (prefersRespondAsync(request)) {
       try {
-        const started = deps.executionService.start(manifestHash, organizationId, { executionId, inputs, environment, traceId, preview, actorId, routing });
+        const started = await deps.executionService.start(manifestHash, organizationId, { executionId, inputs, environment, traceId, preview, actorId, routing });
         if (started.kind === 'manifest-not-found') throw new NotFoundError('manifest', manifestHash);
         if (started.kind === 'no-active-release') return reply.code(404).send({ error: { code: 'NO_ACTIVE_RELEASE', message: 'No active release for manifest' } });
         return reply.code(202).header('location', `/api/executions/${executionId}/run`).send(deps.manifestRuns.viewOf(started.job));
@@ -317,7 +317,7 @@ export function registerExecutionRoutes(
    *
    * Errors:
    *  - 404: original execution not found, or its manifest link is broken.
-   *  - 409: original is pre-migration 049 and inputs were not captured, or a replay of it is already running.
+   *  - 409: original is pre-migration 049 and inputs were not captured, a replay of it is already running, or a precondition of its capability did not pass (PRECONDITION_FAILED).
    *  - 410: original's manifest is no longer in the CAS.
    *  - 429: the caller is at their daily quota, or the organization's queue is full.
    */
@@ -331,7 +331,7 @@ export function registerExecutionRoutes(
       return reply.code(404).send({ error: { code: 'EXECUTION_NOT_FOUND', message: `execution ${id} not found` } });
     }
     try {
-      const started = deps.replayService.start(id, organizationId, actingMemberId(request));
+      const started = await deps.replayService.start(id, organizationId, actingMemberId(request));
       if (prefersRespondAsync(request)) return reply.code(202).header('location', `/api/executions/${id}/replays/latest`).send(started);
       const ended = await deps.replayService.waitForEnd(organizationId, id, started.run.executionId, abortOnClientDisconnect(reply));
       if (ended.result) return reply.code(201).send(replayBody({ ...ended, result: ended.result }));

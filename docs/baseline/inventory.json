@@ -1853,6 +1853,7 @@
     "packages/server/src/application/observer-service.ts",
     "packages/server/src/application/permission-simulator.ts",
     "packages/server/src/application/playground-tasks.ts",
+    "packages/server/src/application/precondition-gate.ts",
     "packages/server/src/application/project-service.ts",
     "packages/server/src/application/provider-adapters.ts",
     "packages/server/src/application/record-completeness.ts",
@@ -2072,7 +2073,8 @@
     "packages/shared/db/migrations/129_users_email_per_organization.up.sql",
     "packages/shared/db/migrations/130_vault_keyring_wrapped_keys.up.sql",
     "packages/shared/db/migrations/131_repo_commit_trees.up.sql",
-    "packages/shared/db/migrations/132_release_canary_rule.up.sql"
+    "packages/shared/db/migrations/132_release_canary_rule.up.sql",
+    "packages/shared/db/migrations/133_precondition_argv.up.sql"
   ],
   "frontendRoutes": [
     {

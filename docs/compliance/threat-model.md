@@ -96,6 +96,12 @@ be given.
   verification is remembered per chain head and SQLite data version
   (`AuditChain.verifyCurrentHead`), so a repeat costs nothing until
   the chain changes.
+- **D-4**: A member floods invocations of a capability with
+  preconditions so the server spawns a process per call.
+  **Mitigation**: a check's result is reused for 15 seconds per
+  precondition and concurrent invocations share one run, so a
+  precondition starts at most about once per 15 seconds per server;
+  each run is bounded by its timeout and output cap.
 
 ### Elevation of privilege
 
@@ -128,6 +134,25 @@ be given.
   **Mitigation**: feature flags, organization creation and the
   red-team seed packs require a current admin of the operator
   organization (`platformOperatorCheck`).
+- **E-7**: A capability precondition is a program the API server
+  runs before each invocation, so whoever writes one executes code
+  as the server's user: shell injection through the command line,
+  reading the server's secrets from its environment, or a program
+  of the attacker's choosing. **Mitigation**: only admins may
+  create, change, switch or delete one, each change audited in the
+  same transaction; it runs without a shell as an argv (a command
+  line is split once, at write time, by a tokenizer that refuses
+  shell syntax), with an environment built from nothing (no API
+  key, vault key, JWT secret or database path), a throwaway
+  working directory, no stdin, and its process group killed on
+  timeout or past 64 KiB of output; and only programs the operator
+  lists by absolute path in `PROMPTSHEON_PRECONDITION_EXECUTABLES`
+  may run, none by default. **Residual**: an allowed program runs
+  with the server's filesystem and network access and an
+  admin-chosen argv, so the operator must list only read-only checks
+  (never a shell, interpreter, `env` or downloader); stronger
+  isolation (a dedicated user, container or seccomp) is the
+  deployment's job.
 
 ## Out of scope for promptsheon
 

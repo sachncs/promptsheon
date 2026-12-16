@@ -78,7 +78,8 @@ export type {
 } from './eval-suite.js';
 export type { AlertRule, Alert, AlertStatus, AlertSeverity, AlertRuleType } from './alert.js';
 export { ALERT_RULE_TYPES } from './alert.js';
-export type { Precondition } from './precondition.js';
+export type { Precondition, PreconditionCheckResult, PreconditionOutcome } from './precondition.js';
+export { PRECONDITION_OUTCOMES } from './precondition.js';
 export type { Schedule } from './schedule.js';
 export type { Approval } from './approval.js';
 export type { User, UserRole } from './user.js';

@@ -32,6 +32,26 @@ describe('validateConfig (issue #47 — boot-time validation gate)', () => {
     expect(() => validateConfig(baseConfig)).not.toThrow();
   });
 
+  it('accepts absolute precondition programs and rejects a relative or unnormalized one, naming the variable', () => {
+    expect(() => validateConfig({ ...baseConfig, preconditions: { executables: ['/usr/bin/pg_isready'] } })).not.toThrow();
+    for (const path of ['pg_isready', './bin/check', '/usr/bin/../bin/true']) {
+      expect(() => validateConfig({ ...baseConfig, preconditions: { executables: [path] } })).toThrow(/PROMPTSHEON_PRECONDITION_EXECUTABLES/);
+    }
+  });
+
+  it('reads the precondition programs from a comma-separated PROMPTSHEON_PRECONDITION_EXECUTABLES, none by default', () => {
+    const previous = process.env['PROMPTSHEON_PRECONDITION_EXECUTABLES'];
+    try {
+      delete process.env['PROMPTSHEON_PRECONDITION_EXECUTABLES'];
+      expect(loadConfig().preconditions).toEqual({ executables: [] });
+      process.env['PROMPTSHEON_PRECONDITION_EXECUTABLES'] = ' /usr/bin/pg_isready, ,/usr/bin/true ';
+      expect(loadConfig().preconditions).toEqual({ executables: ['/usr/bin/pg_isready', '/usr/bin/true'] });
+    } finally {
+      if (previous === undefined) delete process.env['PROMPTSHEON_PRECONDITION_EXECUTABLES'];
+      else process.env['PROMPTSHEON_PRECONDITION_EXECUTABLES'] = previous;
+    }
+  });
+
   it('passes when auth is enabled and jwtSecret is set', () => {
     const config: AppConfig = {
       ...baseConfig,

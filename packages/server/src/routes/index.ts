@@ -122,6 +122,7 @@ import type { ExecutionRepo } from '../repos/execution.js';
 import type { DatasetRepo } from '../repos/dataset.js';
 import type { EvalRepo } from '../repos/eval.js';
 import type { PreconditionRepo } from '../repos/precondition.js';
+import type { ExecutableAllowList } from '../preconditions/executables.js';
 import type { AlertRepo } from '../repos/alert.js';
 import type { ScheduleRepo } from '../repos/schedule.js';
 import { ScheduleService } from '../application/schedule-service.js';
@@ -165,6 +166,8 @@ export interface AppDeps {
   caseProposalService: CaseProposalService;
   evalRepo: EvalRepo;
   preconditionRepo: PreconditionRepo;
+  /** The programs the operator allows preconditions to run (`PROMPTSHEON_PRECONDITION_EXECUTABLES`). */
+  preconditionExecutables: ExecutableAllowList;
   alertRepo: AlertRepo;
   scheduleRepo: ScheduleRepo;
   sseHub: SseHub;
@@ -343,7 +346,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerDatasetRoutes(app, deps.datasetRepo);
   registerCaseProposalRoutes(app, deps.caseProposalService);
   registerEvalRoutes(app, deps.evalRepo, deps.evalAgent, deps.evalRouteConfig, deps.datasetRepo, deps.spendGate, deps.backgroundEvalRuns);
-  registerPreconditionRoutes(app, deps.preconditionRepo);
+  registerPreconditionRoutes(app, { repo: deps.preconditionRepo, auditChain: deps.auditChain, executables: deps.preconditionExecutables });
   registerAlertRoutes(app, deps.alertRepo);
   registerScheduleRoutes(app, new ScheduleService(deps.scheduleRepo), deps.scheduleRepo);
   registerSettingsRoutes(app, deps.settingsResolver, {

@@ -11,6 +11,7 @@ import { platformOperatorCheck } from '../../src/middleware/admin.js';
 import { CedarAuthorizer, installDefaultAuthorizer } from '../../src/policy/gate.js';
 import { buildRepos } from '../../src/repos/factory.js';
 import { AuditChain } from '../../src/audit/chain.js';
+import { ExecutableAllowList } from '../../src/preconditions/executables.js';
 import { SseHub } from '../../src/sse/hub.js';
 import { buildTestDb } from '../helpers/db.js';
 import { seedTenant, type SeededTenant } from '../tenancy-fixtures.js';
@@ -160,6 +161,7 @@ export async function buildRouteHarness(): Promise<RouteHarness> {
     scheduleRepo: repos.schedule,
     manifestRepo: repos.manifest,
     preconditionRepo: repos.precondition,
+    preconditionExecutables: ExecutableAllowList.of([]),
     alertRepo: repos.alert,
     datasetRepo: repos.dataset,
     evalRepo: repos.eval,

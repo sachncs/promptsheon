@@ -330,9 +330,10 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   // precondition.ts
   'GET /api/preconditions': READERS,
   'GET /api/preconditions/:id': READERS,
-  'POST /api/preconditions': CONTRIBUTORS,
-  'PUT /api/preconditions/:id': CONTRIBUTORS,
-  'DELETE /api/preconditions/:id': CONTRIBUTORS,
+  // A precondition is a program the server runs before every invocation of its capability.
+  'POST /api/preconditions': ADMINS,
+  'PUT /api/preconditions/:id': ADMINS,
+  'DELETE /api/preconditions/:id': ADMINS,
   // project.ts
   'GET /api/projects': READERS,
   'GET /api/projects/:id': READERS,

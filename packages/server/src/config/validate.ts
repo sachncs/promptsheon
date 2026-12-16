@@ -1,4 +1,5 @@
 import type { AppConfig } from '@promptsheon/shared';
+import { ExecutableAllowList } from '../preconditions/executables.js';
 
 const LOG_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
 /** Shortest accepted shared secret, matching the JWT secret floor. */
@@ -174,6 +175,8 @@ export function validateConfig(config: AppConfig): void {
     validateEndpointUrl('PROMPTSHEON_OTEL_ENDPOINT', config.server.otelEndpoint, { production: isProduction, carriesCredential: false });
   }
   validatePort('PROMPTSHEON_PORT', config.server.port);
+  // Throws naming PROMPTSHEON_PRECONDITION_EXECUTABLES when a listed program is not an absolute, normalized path.
+  ExecutableAllowList.of(config.preconditions?.executables ?? []);
   if (config.server.rateLimitMax !== undefined
     && (!Number.isInteger(config.server.rateLimitMax) || config.server.rateLimitMax < 1)) {
     throw new Error('PROMPTSHEON_RATE_LIMIT_MAX must be a positive integer');

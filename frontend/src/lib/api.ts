@@ -8,6 +8,7 @@ import type { Execution } from '@promptsheon/shared';
 import type { Schedule } from '@promptsheon/shared';
 import type { Dataset, DatasetCase } from '@promptsheon/shared';
 import type { AlertRule, Precondition } from '@promptsheon/shared';
+import { PRECONDITION_OUTCOMES } from '@promptsheon/shared/precondition';
 import type { User, UserRole } from '@promptsheon/shared';
 import type { FeatureFlag } from '@promptsheon/shared';
 import type { Org } from '@promptsheon/shared';
@@ -1082,11 +1083,19 @@ const PreconditionSchema = z.object({
   id: z.string(),
   capabilityId: z.string(),
   name: z.string(),
+  argv: z.array(z.string()),
   command: z.string(),
   timeoutSec: z.number(),
   enabled: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string().optional(),
+  lastCheck: z.object({
+    outcome: z.enum(PRECONDITION_OUTCOMES),
+    checkedAt: z.string(),
+    detail: z.string(),
+    exitCode: z.number().nullable(),
+    durationMs: z.number().nullable(),
+  }).nullable(),
 });
 
 const CapabilitySchema = z.object({
@@ -1472,25 +1481,19 @@ function parseAlertRules(raw: unknown): AlertRule[] {
 function parsePreconditions(raw: unknown): Precondition[] {
   const parsed = z.array(PreconditionSchema).safeParse(unwrapList<unknown>(raw));
   if (!parsed.success) throw new ApiError('The server returned invalid precondition data.', { code: 'INVALID_RESPONSE' });
-  return parsed.data.map((value) => {
-    const base = {
-      id: value.id,
-      capabilityId: value.capabilityId,
-      name: value.name,
-      command: value.command,
-      timeoutSec: value.timeoutSec,
-      enabled: value.enabled,
-      createdAt: value.createdAt,
-    };
-    return value.updatedAt === undefined ? base : { ...base, updatedAt: value.updatedAt };
-  });
+  return parsed.data.map(preconditionOf);
+}
+
+/** A parsed precondition with an absent `updatedAt` left out, as `exactOptionalPropertyTypes` requires. */
+function preconditionOf(value: z.infer<typeof PreconditionSchema>): Precondition {
+  const { updatedAt, ...base } = value;
+  return updatedAt === undefined ? base : { ...base, updatedAt };
 }
 
 function parsePrecondition(raw: unknown): Precondition {
   const parsed = PreconditionSchema.safeParse(raw);
   if (!parsed.success) throw new ApiError('The server returned invalid precondition data.', { code: 'INVALID_RESPONSE' });
-  const { updatedAt, ...base } = parsed.data;
-  return updatedAt === undefined ? base : { ...base, updatedAt };
+  return preconditionOf(parsed.data);
 }
 
 function parseCapabilities(raw: unknown): Capability[] {
@@ -2527,11 +2530,13 @@ export const preconditionApi = {
     const r = await client.get<unknown>('/preconditions', { params: { capabilityId } });
     return { data: parsePreconditions(r.data) };
   },
-  create: async (data: { capabilityId: string; name: string; command: string; enabled?: boolean }): Promise<{ data: Precondition }> => {
+  /** Admin only. `command` is split into an argv by the server once, when written; it never runs through a shell. */
+  create: async (data: { capabilityId: string; name: string; command: string; timeoutSec?: number; enabled?: boolean }): Promise<{ data: Precondition }> => {
     const r = await client.post<unknown>('/preconditions', data);
     return { data: parsePrecondition(r.data) };
   },
-  update: async (id: string, data: { name?: string; command?: string; enabled?: boolean }): Promise<{ data: Precondition }> => {
+  /** Admin only. */
+  update: async (id: string, data: { name?: string; command?: string; argv?: string[]; timeoutSec?: number; enabled?: boolean }): Promise<{ data: Precondition }> => {
     const r = await client.put<unknown>(`/preconditions/${id}`, data);
     return { data: parsePrecondition(r.data) };
   },

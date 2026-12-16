@@ -430,14 +430,46 @@ export const CreateAlertRuleSchema = z.object({
 /** Zod schema validating the request body that updates an alert rule; a field left out keeps its stored value. */
 export const UpdateAlertRuleSchema = z.object(AlertRuleFields).partial();
 
-/** Zod schema validating the request body that creates a precondition. */
+/**
+ * A precondition's program and arguments as given directly: run as they are,
+ * without a shell. The server checks the finer rules (no control characters,
+ * the program on the operator's allow-list).
+ */
+const PreconditionArgvSchema = z.array(z.string().max(4096)).min(1).max(64);
+
+/** A precondition's command typed as one line; the server splits it into an argv once, when written. */
+const PreconditionCommandSchema = z.string().trim().min(1).max(8192);
+
+const PreconditionTimeoutSchema = z.number().int().min(1).max(3600);
+
+/** Only one of `argv` and `command` may say what a precondition runs. */
+function oneCommandForm(value: { argv?: unknown; command?: unknown }): boolean {
+  return value.argv === undefined || value.command === undefined;
+}
+
+/**
+ * Zod schema validating the request body that creates a precondition. It
+ * runs `argv`, or `command` split into an argv; exactly one is required.
+ */
 export const CreatePreconditionSchema = z.object({
   capabilityId: z.string().uuid(),
   name: z.string().min(1).max(255),
-  command: z.string().min(1),
-  timeoutSec: z.number().int().min(1).max(3600).default(60),
+  argv: PreconditionArgvSchema.optional(),
+  command: PreconditionCommandSchema.optional(),
+  timeoutSec: PreconditionTimeoutSchema.default(60),
   enabled: z.boolean().default(true),
-});
+})
+  .refine(oneCommandForm, { message: 'give argv or command, not both' })
+  .refine((value) => value.argv !== undefined || value.command !== undefined, { message: 'argv or command is required' });
+
+/** Zod schema validating the request body that changes a precondition; `argv` and `command` replace each other. */
+export const UpdatePreconditionSchema = z.object({
+  name: z.string().min(1).max(255).optional(),
+  argv: PreconditionArgvSchema.optional(),
+  command: PreconditionCommandSchema.optional(),
+  timeoutSec: PreconditionTimeoutSchema.optional(),
+  enabled: z.boolean().optional(),
+}).refine(oneCommandForm, { message: 'give argv or command, not both' });
 
 /** Zod schema validating the request body that creates a schedule. */
 export const CreateScheduleSchema = z.object({

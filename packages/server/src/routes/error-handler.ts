@@ -2,6 +2,7 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 import { DATABASE_BUSY_ERROR_CODE } from '@promptsheon/shared/http-retry';
 import { UserQuotaExceededError, type ServerStoppingError } from '../application/durable-execution-service.js';
 import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
+import { PreconditionFailedError } from '../application/precondition-gate.js';
 import { isDatabaseBusy } from '../db/busy.js';
 import type { SpendAdmissionScopes } from '../hardening/spend-admissions.js';
 
@@ -125,10 +126,21 @@ export function sendFrameworkError(error: FastifyError, _request: FastifyRequest
 
 /**
  * Answers a job refused for its starter's daily quota (`USER_QUOTA_EXCEEDED`)
- * or for the organization's full queue (`QUEUE_CAPACITY_EXCEEDED`) with 429;
- * any other error is not answered and null is returned.
+ * or for the organization's full queue (`QUEUE_CAPACITY_EXCEEDED`) with 429,
+ * and one refused because a precondition of its capability did not pass
+ * (`PRECONDITION_FAILED`, naming it) with 409; any other error is not
+ * answered and null is returned.
  */
 export function sendRunRefused(reply: FastifyReply, error: unknown): FastifyReply | null {
+  if (error instanceof PreconditionFailedError) {
+    return reply.code(409).send({
+      error: {
+        code: 'PRECONDITION_FAILED',
+        message: error.message,
+        precondition: { ...error.precondition, outcome: error.check.outcome, checkedAt: error.check.checkedAt },
+      },
+    });
+  }
   if (error instanceof UserQuotaExceededError) {
     return reply.code(429).send({ error: { code: 'USER_QUOTA_EXCEEDED', message: error.message } });
   }

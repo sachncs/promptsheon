@@ -40,6 +40,7 @@ const SIDE_EFFECT_KINDS = {
       'sessions/legacy-import.ts': 'moves the legacy session file aside after importing it',
       'snapshots/store.ts': 'agent snapshot files',
       'repos/vault-extras.ts': 'writes organization export files, mode 0600, to the configured export directory',
+      'preconditions/command-runner.ts': 'a fresh empty working directory per precondition check, removed when the check ends',
     },
   },
   /** Child processes, threads and code evaluation: allowed only where nothing caller-supplied is evaluated. */
@@ -47,6 +48,7 @@ const SIDE_EFFECT_KINDS = {
     pattern: /from 'node:(?:child_process|worker_threads|cluster|vm)'|\beval\(|new Function\(/,
     allowed: {
       'security/bounded-regex.ts': 'node:vm only for its watchdog timeout around one fixed script, regex.test(input); caller-supplied patterns are data, never evaluated as code',
+      'preconditions/command-runner.ts': 'runs an admin-written precondition argv: no shell, an environment built from nothing, a temp working directory, no stdin, timeout and output cap; only operator-allowed programs reach it (PreconditionGate)',
     },
   },
   /** Provider model construction: models are built in one place and billed through the spend gate or the executor. */

@@ -10,7 +10,7 @@
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 380,
+    "testFiles": 384,
     "journeyFiles": 35,
     "evalReports": 8
   },
@@ -2774,7 +2774,7 @@
         "surfaces": 2,
         "endpoints": 5,
         "endpointsEvidenced": 5,
-        "tests": 2,
+        "tests": 1,
         "journeys": 3,
         "evals": 0,
         "gaps": 0
@@ -2809,8 +2809,7 @@
           ],
           "gaps": [],
           "tests": [
-            "packages/server/test/precondition-routes.test.ts",
-            "packages/server/test/preconditions-update.test.ts"
+            "packages/server/test/precondition-routes.test.ts"
           ],
           "journeys": []
         },
@@ -2828,8 +2827,7 @@
         }
       ],
       "tests": [
-        "packages/server/test/precondition-routes.test.ts",
-        "packages/server/test/preconditions-update.test.ts"
+        "packages/server/test/precondition-routes.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
@@ -2846,7 +2844,7 @@
         "surfaces": 6,
         "endpoints": 11,
         "endpointsEvidenced": 11,
-        "tests": 56,
+        "tests": 57,
         "journeys": 7,
         "evals": 1,
         "gaps": 0
@@ -2905,6 +2903,7 @@
             "packages/server/test/execution-replay.test.ts",
             "packages/server/test/execution-route.test.ts",
             "packages/server/test/manifest-run-attribution.test.ts",
+            "packages/server/test/precondition-enforcement.test.ts",
             "packages/server/test/run-events.test.ts",
             "packages/server/test/tenancy-execution-cancel.test.ts"
           ],
@@ -3072,6 +3071,7 @@
         "packages/server/test/outcome-benchmark-claude.test.ts",
         "packages/server/test/permissions-route.test.ts",
         "packages/server/test/platform-tools.test.ts",
+        "packages/server/test/precondition-enforcement.test.ts",
         "packages/server/test/redteam-attacker-claude.test.ts",
         "packages/server/test/redteam-campaigns.test.ts",
         "packages/server/test/redteam-claude.test.ts",

@@ -138,12 +138,27 @@ Exists only when `PROMPTSHEON_METRICS_TOKEN` is set. Requires `Authorization: Be
 
 ## Preconditions (`routes/precondition.ts`)
 
+A precondition is a program that must exit 0 before any version of its capability runs. Every enabled precondition of the capability runs on the server, in the order it was added, before `POST /api/executions` (a preview of a draft included), before `POST /api/executions/:id/replay`, and again before every attempt of a queued run on a worker. The first that does not pass refuses the invocation, before any trace or model call:
+
+```json
+{ "error": { "code": "PRECONDITION_FAILED", "message": "precondition \"db reachable\" did not pass: exited with code 2", "precondition": { "id": "…", "name": "db reachable", "outcome": "failed", "checkedAt": "…" } } }
+```
+
+with status `409`. An attempt already queued that fails one ends `failed` with an error starting `PRECONDITION_FAILED:`.
+
+**How it runs.** Without a shell: `argv[0]` is started with the rest of `argv` as its arguments, nothing expanded. It must be an absolute path the operator listed in `PROMPTSHEON_PRECONDITION_EXECUTABLES` (comma-separated, exact match); with none listed, the default, every enabled precondition is `refused` and its capability cannot be invoked. The process gets only `PATH=/usr/bin:/bin`, `HOME` and `TMPDIR` set to a fresh empty working directory (removed afterwards), and `LANG`/`LC_ALL=C`: none of the server's variables. It has no stdin, runs in its own process group, and the group is killed after `timeoutSec` or once it writes more than 64 KiB. A check's result is reused for 15 seconds per precondition, and a new check runs at once after an edit; each check that runs is stored as `lastCheck` and audited as `precondition.check`.
+
+**Writing one.** Admins only; each write is audited (`precondition.create`, `precondition.update` with before and after, `precondition.delete`) in the same transaction. Give `argv` (1–64 strings) or `command`, a line split once by a strict tokenizer: whitespace separates arguments, single quotes keep text literally, double quotes and backslashes work as in a POSIX shell, and unquoted shell syntax (`| & ; < > ( ) $ \` * ? [ ] { } ~ # !`), `$` or backquote inside double quotes and control characters are refused with `422 INVALID_COMMAND`. An enabled precondition whose program is not allowed is refused with `422 EXECUTABLE_NOT_ALLOWED`; a disabled one may name any program, and is checked again when enabled.
+
+`Precondition`: `{ id, capabilityId, name, argv, command, timeoutSec, enabled, createdAt, updatedAt, lastCheck }`; `command` is `argv` shell-quoted for display; `lastCheck` is `{ outcome: passed|failed|timed_out|output_exceeded|error|refused, checkedAt, detail, exitCode, durationMs }` or null. A precondition written before migration 134 whose command needed a shell has `argv: []`, is disabled, and keeps its text in `command` until an admin gives it an argv.
+
 | Method | Path | Purpose | Body | Response |
 |--------|------|---------|------|----------|
-| `GET` | `/api/preconditions` | List preconditions (optionally filtered by `capabilityId`) | — | `200 Precondition[]` |
+| `GET` | `/api/preconditions` | List a capability's preconditions, in the order they run (`capabilityId` query; none without it) | — | `200 Precondition[]` |
 | `GET` | `/api/preconditions/:id` | Fetch one precondition | — | `200 Precondition` / `404` |
-| `POST` | `/api/preconditions` | Create a precondition (named command hook) | `CreatePreconditionSchema` (`capabilityId`, `name`, `command`, `timeoutSec?`, `enabled?`) | `201 Precondition` |
-| `DELETE` | `/api/preconditions/:id` | Delete a precondition | — | `204` |
+| `POST` | `/api/preconditions` | Create a precondition (admin) | `CreatePreconditionSchema` (`capabilityId`, `name`, `argv` or `command`, `timeoutSec?` 1–3600, default 60, `enabled?`) | `201 Precondition` / `404` / `422 INVALID_COMMAND` / `422 EXECUTABLE_NOT_ALLOWED` |
+| `PUT` | `/api/preconditions/:id` | Change a precondition (admin) | `UpdatePreconditionSchema` (`name?`, `argv?` or `command?`, `timeoutSec?`, `enabled?`) | `200 Precondition` / `404` / `422` |
+| `DELETE` | `/api/preconditions/:id` | Delete a precondition (admin) | — | `204` |
 
 ---
 

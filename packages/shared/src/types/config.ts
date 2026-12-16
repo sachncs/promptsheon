@@ -153,6 +153,18 @@ export interface AppConfig {
     /** How often a live worker renews each lease it holds (`PROMPTSHEON_EXECUTION_HEARTBEAT_MS`); at most half the lease. */
     heartbeatMs: number;
   };
+  /**
+   * Precondition commands. Optional so hand-built configs stay valid; absent
+   * or with no executables, this server runs no precondition, and every
+   * invocation of a capability with an enabled one is refused.
+   */
+  preconditions?: {
+    /**
+     * Absolute paths of the only programs a precondition may run
+     * (`PROMPTSHEON_PRECONDITION_EXECUTABLES`, comma-separated), matched exactly.
+     */
+    executables: string[];
+  };
   llm: {
     defaultProvider: string;
     defaultModel: string;

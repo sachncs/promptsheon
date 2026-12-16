@@ -174,6 +174,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Capability preconditions are enforced. Before a run, a replay, a preview of
+  a capability's draft and every attempt of a queued run (a resumed or retried
+  one included), each enabled precondition of the capability runs on the
+  server, in the order it was added; the first that exits non-zero, runs past
+  its timeout, writes more than 64 KiB, cannot start or is refused stops the
+  invocation with `409 PRECONDITION_FAILED` naming it, before any trace or
+  model call. A queued attempt that fails one ends with an error starting
+  `PRECONDITION_FAILED:`. Each check is stored as the precondition's
+  `lastCheck` and appended to the audit chain (`precondition.check`); its
+  result is reused for 15 seconds, and at once replaced after an edit. The
+  console's preconditions page shows the last check, and lets admins edit a
+  precondition's command and timeout and delete it.
+- `PROMPTSHEON_PRECONDITION_EXECUTABLES`: the comma-separated absolute paths of
+  the only programs a precondition may run. Unset (the default), the server
+  runs none, and every invocation of a capability with an enabled
+  precondition is refused until the operator lists the program.
+- Migration 133 adds `preconditions.argv` and the last-check columns. At
+  startup the server splits each existing command line into an argv; one
+  that relied on a shell (a pipe, `$VARIABLE`, `;`, ...) is disabled, keeps its
+  text, gets a `refused` last check saying why, and is logged.
 - The canary rule's evaluation window and segment are now stored and used;
   `PUT /api/releases/:id/canary-rule` used to check and audit them but keep
   only the percent (migration 132 adds `releases.canary_window_seconds` and
@@ -832,6 +852,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both are fixed; the replication routes still check the token themselves.
 
 ### Security
+- Preconditions run without a shell, as an argv: `POST`/`PUT
+  /api/preconditions` take `argv` or a `command` line split once by a strict
+  tokenizer that refuses unquoted shell syntax, `$`/backquote inside double
+  quotes and control characters (`422 INVALID_COMMAND`). The program gets an
+  environment built from nothing (`PATH=/usr/bin:/bin`, `HOME` and `TMPDIR` at
+  a fresh empty working directory removed afterwards, `LANG`/`LC_ALL=C`; no API
+  key, vault key, JWT secret or database path), no stdin, and its own process
+  group, killed on timeout or excess output. An enabled precondition must
+  name an operator-allowed program (`422 EXECUTABLE_NOT_ALLOWED`).
+- Creating, changing, switching and deleting a precondition is for admins
+  only (editors and approvers could), and each change is audited
+  (`precondition.create`, `.update` with before and after, `.delete`) in the
+  same transaction.
 - Goal evolutions were not checked against the per-user quota when queued,
   and manifest runs reserved nothing while running, so concurrent runs could
   overshoot a person's daily tokens or cost. Evolutions now answer 429

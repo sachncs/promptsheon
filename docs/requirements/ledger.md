@@ -15,7 +15,7 @@ and must exist.
 - Endpoints exercised: 360 of 360
 - Pages with a journey: 83 of 83
 - Known gaps: 0
-- Test files: 380; journey files: 35; eval reports cited: 8
+- Test files: 384; journey files: 35; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -50,8 +50,8 @@ and must exist.
 | [REQ-MANIFEST-AND-RELEASE-APPROVALS](#req-manifest-and-release-approvals) | evidenced | 6/6 | 4 | 3 | 0 | 0 |
 | [REQ-CAPABILITIES](#req-capabilities) | evidenced | 5/5 | 1 | 9 | 0 | 0 |
 | [REQ-CAPABILITY-VERSIONS](#req-capability-versions) | evidenced | 5/5 | 2 | 4 | 0 | 0 |
-| [REQ-PRECONDITIONS](#req-preconditions) | evidenced | 5/5 | 2 | 3 | 0 | 0 |
-| [REQ-EXECUTIONS](#req-executions) | evidenced | 11/11 | 56 | 7 | 1 | 0 |
+| [REQ-PRECONDITIONS](#req-preconditions) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
+| [REQ-EXECUTIONS](#req-executions) | evidenced | 11/11 | 57 | 7 | 1 | 0 |
 | [REQ-DURABLE-EXECUTION](#req-durable-execution) | evidenced | 6/6 | 3 | 0 | 0 | 0 |
 | [REQ-SESSIONS](#req-sessions) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
 | [REQ-PLAYGROUND](#req-playground) | evidenced | 2/2 | 2 | 2 | 0 | 0 |
@@ -508,10 +508,10 @@ Preconditions that gate a capability are created, listed, updated and deleted.
 
 Status: **evidenced**
 
-- `api:precondition` in `packages/server/src/routes/precondition.ts`: 2 tests, 0 journeys
+- `api:precondition` in `packages/server/src/routes/precondition.ts`: 1 tests, 0 journeys
 - `page:/app/capabilities/:capabilityId/preconditions` in `frontend/src/app/app/capabilities/[capabilityId]/preconditions/page.tsx`: 0 tests, 3 journeys
 
-Tests: `packages/server/test/precondition-routes.test.ts`, `packages/server/test/preconditions-update.test.ts`
+Tests: `packages/server/test/precondition-routes.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`
 
@@ -521,14 +521,14 @@ Capabilities run on the executor with a tool loop, guardrails, tool-output scree
 
 Status: **evidenced**
 
-- `api:execution` in `packages/server/src/routes/execution.ts`: 6 tests, 5 journeys
+- `api:execution` in `packages/server/src/routes/execution.ts`: 7 tests, 5 journeys
 - `api:run-context` in `packages/server/src/routes/run-context.ts`: 1 tests, 1 journeys
 - `page:/app/executions/:id` in `frontend/src/app/app/executions/[id]/page.tsx`: 0 tests, 5 journeys
 - `page:/app/executions/:id/context` in `frontend/src/app/app/executions/[id]/context/page.tsx`: 0 tests, 1 journeys
 - `page:/app/capabilities/:capabilityId/executions` in `frontend/src/app/app/capabilities/[capabilityId]/executions/page.tsx`: 0 tests, 1 journeys
 - `module:server/agents/executor` in `packages/server/src/agents/executor`: 53 tests, 0 journeys
 
-Tests: `packages/server/test/agent-delegation.test.ts`, `packages/server/test/agent-memory.test.ts`, `packages/server/test/agent-security.test.ts`, `packages/server/test/architect.test.ts`, `packages/server/test/bounded-regex.test.ts`, `packages/server/test/builtin-tools.test.ts`, `packages/server/test/chaos.test.ts`, `packages/server/test/composition.test.ts`, `packages/server/test/cost-agents.test.ts`, `packages/server/test/cost-judge-billing.test.ts`, `packages/server/test/cost-run-budget-attempts.test.ts`, `packages/server/test/dag-durable-resume.test.ts`, `packages/server/test/dag-validator.test.ts`, `packages/server/test/durable-execution-outcome.test.ts`, `packages/server/test/durable-execution-service.test.ts`, `packages/server/test/editor-runs.test.ts`, `packages/server/test/error-classification.test.ts`, `packages/server/test/eval-run-lifecycle.test.ts`, `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/eval-trajectory.test.ts`, `packages/server/test/execution-replay.test.ts`, `packages/server/test/execution-route.test.ts`, `packages/server/test/executor-scheduling.test.ts`, `packages/server/test/executor-tool-loop-spend.test.ts`, `packages/server/test/executor-trajectory.test.ts`, `packages/server/test/goal-evolver-search.test.ts`, `packages/server/test/goal-evolver.test.ts`, `packages/server/test/guardrails.test.ts`, `packages/server/test/inspectors.test.ts`, `packages/server/test/intent-builds.test.ts`, `packages/server/test/intent-drift-review.test.ts`, `packages/server/test/knowledge-curator.test.ts`, `packages/server/test/knowledge-routes.test.ts`, `packages/server/test/loss-signals.test.ts`, `packages/server/test/manifest-run-attribution.test.ts`, `packages/server/test/metrics.test.ts`, `packages/server/test/node-context.test.ts`, `packages/server/test/outcome-benchmark-claude.test.ts`, `packages/server/test/permissions-route.test.ts`, `packages/server/test/platform-tools.test.ts`, `packages/server/test/redteam-attacker-claude.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/redteam-claude.test.ts`, `packages/server/test/redteam-engine.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/run-events.test.ts`, `packages/server/test/run-spend.test.ts`, `packages/server/test/secret-markers.test.ts`, `packages/server/test/self-evolve-governance.test.ts`, `packages/server/test/steward.test.ts`, `packages/server/test/suite-pass-rule.test.ts`, `packages/server/test/suite-subject-runner.test.ts`, `packages/server/test/tenancy-execution-cancel.test.ts`, `packages/server/test/tenancy-execution-events.test.ts`, `packages/server/test/tenancy-live-agents.test.ts`, `packages/server/test/worker-crash.test.ts`
+Tests: `packages/server/test/agent-delegation.test.ts`, `packages/server/test/agent-memory.test.ts`, `packages/server/test/agent-security.test.ts`, `packages/server/test/architect.test.ts`, `packages/server/test/bounded-regex.test.ts`, `packages/server/test/builtin-tools.test.ts`, `packages/server/test/chaos.test.ts`, `packages/server/test/composition.test.ts`, `packages/server/test/cost-agents.test.ts`, `packages/server/test/cost-judge-billing.test.ts`, `packages/server/test/cost-run-budget-attempts.test.ts`, `packages/server/test/dag-durable-resume.test.ts`, `packages/server/test/dag-validator.test.ts`, `packages/server/test/durable-execution-outcome.test.ts`, `packages/server/test/durable-execution-service.test.ts`, `packages/server/test/editor-runs.test.ts`, `packages/server/test/error-classification.test.ts`, `packages/server/test/eval-run-lifecycle.test.ts`, `packages/server/test/eval-run-resume.test.ts`, `packages/server/test/eval-trajectory.test.ts`, `packages/server/test/execution-replay.test.ts`, `packages/server/test/execution-route.test.ts`, `packages/server/test/executor-scheduling.test.ts`, `packages/server/test/executor-tool-loop-spend.test.ts`, `packages/server/test/executor-trajectory.test.ts`, `packages/server/test/goal-evolver-search.test.ts`, `packages/server/test/goal-evolver.test.ts`, `packages/server/test/guardrails.test.ts`, `packages/server/test/inspectors.test.ts`, `packages/server/test/intent-builds.test.ts`, `packages/server/test/intent-drift-review.test.ts`, `packages/server/test/knowledge-curator.test.ts`, `packages/server/test/knowledge-routes.test.ts`, `packages/server/test/loss-signals.test.ts`, `packages/server/test/manifest-run-attribution.test.ts`, `packages/server/test/metrics.test.ts`, `packages/server/test/node-context.test.ts`, `packages/server/test/outcome-benchmark-claude.test.ts`, `packages/server/test/permissions-route.test.ts`, `packages/server/test/platform-tools.test.ts`, `packages/server/test/precondition-enforcement.test.ts`, `packages/server/test/redteam-attacker-claude.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/redteam-claude.test.ts`, `packages/server/test/redteam-engine.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/run-events.test.ts`, `packages/server/test/run-spend.test.ts`, `packages/server/test/secret-markers.test.ts`, `packages/server/test/self-evolve-governance.test.ts`, `packages/server/test/steward.test.ts`, `packages/server/test/suite-pass-rule.test.ts`, `packages/server/test/suite-subject-runner.test.ts`, `packages/server/test/tenancy-execution-cancel.test.ts`, `packages/server/test/tenancy-execution-events.test.ts`, `packages/server/test/tenancy-live-agents.test.ts`, `packages/server/test/worker-crash.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`
 

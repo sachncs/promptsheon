@@ -841,6 +841,23 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     sql: 'DELETE FROM schedules WHERE id = ?',
     basis: 'caller-scoped',
     reason: 'ScheduleService.delete (application/schedule-service.ts:48) is only reached from DELETE /api/schedules/:id after scope.findByIdInOrg returns the row (routes/schedule.ts:96-97)',
+  },  {
+    at: 'src/repos/precondition.ts:209',
+    sql: 'SELECT id, name, command FROM preconditions WHERE argv IS NULL',
+    basis: 'cross-org-by-design',
+    reason: 'PreconditionRepo.convertLegacyCommands is called once at startup (index.ts, after migrations) to split every pre-migration-134 command line into an argv across the install; it returns only counts and ids to the startup log, never to a tenant',
+  },
+  {
+    at: 'src/repos/precondition.ts:210',
+    sql: 'UPDATE preconditions SET argv = ? WHERE id = ? AND argv IS NULL',
+    basis: 'cross-org-by-design',
+    reason: 'PreconditionRepo.convertLegacyCommands is called once at startup (index.ts, after migrations) to split every pre-migration-134 command line into an argv across the install; it returns only counts and ids to the startup log, never to a tenant; the id comes from the SELECT of the same transaction',
+  },
+  {
+    at: 'src/repos/precondition.ts:212',
+    sql: "UPDATE preconditions SET argv = '[]', enabled = 0, last_outcome = 'refused', last_checked_at = ?, last_detail = ?, last_exit_code = NULL, last_duration_ms = NULL WHERE id = ? AND argv IS NULL",
+    basis: 'cross-org-by-design',
+    reason: 'PreconditionRepo.convertLegacyCommands is called once at startup (index.ts, after migrations) to split every pre-migration-134 command line into an argv across the install; it returns only counts and ids to the startup log, never to a tenant; the id comes from the SELECT of the same transaction',
   },
 ];
 

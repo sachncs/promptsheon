@@ -160,6 +160,12 @@ export function loadConfig(): AppConfig {
       sseMaxConnections: envInt('PROMPTSHEON_SSE_MAX_CONNECTIONS', DEFAULT_SSE_MAX_CONNECTIONS),
     },
     execution: loadExecutionTiming(),
+    preconditions: {
+      executables: envString('PROMPTSHEON_PRECONDITION_EXECUTABLES', '')
+        .split(',')
+        .map((path) => path.trim())
+        .filter((path) => path.length > 0),
+    },
     llm: {
       defaultProvider: llmSelection.provider,
       defaultModel: llmSelection.model,

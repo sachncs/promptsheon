@@ -8,6 +8,7 @@ import type { NodeReview } from '../agents/executor/executor.js';
 import { ExecutionPausedError, ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
 import { NO_REACH, type AgentPermissions, type CheckpointPort, type DataClass, type ToolAuthorizer } from './execution-ports.js';
 import type { ManifestToolAccess } from '../repos/intent.js';
+import { PreconditionFailedError, type PreconditionCheck } from './precondition-gate.js';
 import type { CanaryRelease } from './canary-routing.js';
 
 /**
@@ -231,6 +232,8 @@ export class ExecutionService {
     private readonly spendGrant?: GrantSpender,
     /** Records each replay run's outcome against the execution it replays; without it replays leave no lineage. */
     private readonly replays?: ReplayLineage,
+    /** Runs the preconditions of the run's capability before it starts; without it none are checked. */
+    private readonly preconditions?: PreconditionCheck,
   ) {}
 
   /**
@@ -238,6 +241,7 @@ export class ExecutionService {
    * When `options.signal` aborts first, the run is cancelled.
    *
    * @throws ManifestRunFailedError when the run ended without a trace.
+   * @throws PreconditionFailedError when a precondition of the run's capability did not pass; nothing was queued.
    */
   async run(
     manifestHash: string,
@@ -245,7 +249,7 @@ export class ExecutionService {
     options: ExecutionRunOptions,
   ): Promise<ExecutionRunResult> {
     if (!this.queue) throw new Error('execution service has no run queue');
-    const started = this.start(manifestHash, organizationId, options);
+    const started = await this.start(manifestHash, organizationId, options);
     if (started.kind !== 'queued') return started;
     const { pickedReleaseId } = started;
     const ended = await this.queue.waitForEnd(organizationId, started.job.id, options.signal);
@@ -266,8 +270,9 @@ export class ExecutionService {
    * the canary's own manifest runs.
    *
    * @throws UserQuotaExceededError when the person starting it is at their daily quota.
+   * @throws PreconditionFailedError when a precondition of the run's capability did not pass; nothing was queued.
    */
-  start(manifestHash: string, organizationId: string, options: Omit<ExecutionRunOptions, 'signal'>): ExecutionStartResult {
+  async start(manifestHash: string, organizationId: string, options: Omit<ExecutionRunOptions, 'signal'>): Promise<ExecutionStartResult> {
     if (!this.queue) throw new Error('execution service has no run queue');
     // Drafts belong to the organization that saved them, so a preview finds them here too.
     const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
@@ -287,6 +292,7 @@ export class ExecutionService {
     // The run belongs to the version its release released, not to whichever version shares its manifest's hash.
     const capabilityVersionId = picked?.capabilityVersionId ?? null;
     const runManifestHash = picked?.manifestHash ?? manifestHash;
+    await this.assertPreconditions(organizationId, capabilityVersionId ?? this.manifests.findCapabilityVersionIdInOrg?.(runManifestHash, organizationId) ?? null, options.actorId ?? null);
 
     const job = this.queue.submitManifestRun({
       organizationId,
@@ -323,9 +329,18 @@ export class ExecutionService {
     const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
     if (!manifest) throw new ExecutionWorkError('manifest not found');
     const inputs = z.record(z.string(), z.unknown()).parse(JSON.parse(job.inputJson));
+    const runVersionId = capabilityVersionId ?? this.manifests.findCapabilityVersionIdInOrg?.(manifestHash, organizationId) ?? null;
+    // Checked again on every attempt, before any trace or model call: a resumed, retried or replayed run
+    // starts later than it was admitted, and a check that fails by then must stop it.
+    try {
+      await this.assertPreconditions(organizationId, runVersionId, job.actorId);
+    } catch (error) {
+      if (error instanceof PreconditionFailedError) throw new ExecutionWorkError(`PRECONDITION_FAILED: ${error.message}`);
+      throw error;
+    }
     const recordOf = (trace: ExecutionTrace | null, error: string): ExecutionRecord => ({
       // The version the run was submitted for; only a run that knows none falls back to the manifest's hash.
-      capabilityVersionId: capabilityVersionId ?? this.manifests.findCapabilityVersionIdInOrg?.(manifestHash, organizationId) ?? null,
+      capabilityVersionId: runVersionId,
       inputs: JSON.stringify(inputs),
       inputHash: hashInputs(inputs),
       outputs: trace ? JSON.stringify(trace.nodeResults) : '{}',
@@ -404,6 +419,12 @@ export class ExecutionService {
       trace.retryAfterMs,
       trace,
     );
+  }
+
+  /** Runs the preconditions of the version's capability; a run of no known version has none. */
+  private async assertPreconditions(organizationId: string, capabilityVersionId: string | null, actorId: string | null): Promise<void> {
+    if (!this.preconditions || capabilityVersionId === null) return;
+    await this.preconditions.assertSatisfied({ organizationId, capabilityVersionId, actorId });
   }
 
   private saveRecord(traceRunId: string, record: ExecutionRecord & { replayOf?: string }): unknown {

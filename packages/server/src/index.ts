@@ -109,6 +109,9 @@ import { durableStewardRunner, intentOutcomeProgressData, IntentOutcomeService }
 import { Steward } from './application/steward.js';
 import { ArchitectService, architectProgressData } from './application/architect-service.js';
 import { ExecutionReplayService } from './application/execution-replay-service.js';
+import { PreconditionGate } from './application/precondition-gate.js';
+import { ExecutableAllowList } from './preconditions/executables.js';
+import { runCommand } from './preconditions/command-runner.js';
 import { ManifestRunService } from './application/manifest-run-service.js';
 import { ModelTaskService, modelTaskProgressData } from './application/model-task-service.js';
 import { compileTask, curationTask, decompileTask } from './application/model-tasks.js';
@@ -185,6 +188,8 @@ async function main() {
   const vaultKeyring = repos.vault.secureKeyring();
   // Concepts saved before chunked retrieval existed have no chunks until chunked here.
   const conceptsChunked = repos.knowledge.chunks.backfill();
+  // Preconditions written as one command line before they ran without a shell get their argv; one that relied on a shell is disabled.
+  const preconditionConversion = repos.precondition.convertLegacyCommands();
   const repositoryService = new RepositoryService(repos.repo);
   const agentIdentities = new AgentIdentityRepo(db);
   const identityService = new IdentityService(agentIdentities);
@@ -229,6 +234,10 @@ async function main() {
 
   app.log.info({ corsOrigin: config.server.corsOrigin }, 'CORS configuration');
   if (conceptsChunked > 0) app.log.info({ conceptsChunked }, 'chunked existing knowledge for retrieval');
+  if (preconditionConversion.converted > 0) app.log.info({ converted: preconditionConversion.converted }, 'split existing precondition commands into argv');
+  for (const disabled of preconditionConversion.disabled) {
+    app.log.warn({ preconditionId: disabled.id, name: disabled.name, reason: disabled.reason }, 'disabled a precondition whose command needs a shell; give it an argv to enable it again');
+  }
 
   await app.register(cors, {
     origin: config.server.corsOrigin,
@@ -418,7 +427,10 @@ async function main() {
     events: { read: (organizationId, jobId) => repos.runEvent.listAfter(organizationId, jobId, 0).map((event) => event.data) },
   });
   // A replay is a durable run of the original's manifest; as it ends, its lineage and diff are recorded here.
-  const replayService = new ExecutionReplayService(repos.execution, repos.manifest, durableExecution, manifestRuns);
+  // Every enabled precondition of a capability runs, without a shell, before any invocation of it.
+  const preconditionExecutables = ExecutableAllowList.of(config.preconditions?.executables ?? []);
+  const preconditionGate = new PreconditionGate({ store: repos.precondition, audit: auditChain, run: runCommand, executables: preconditionExecutables });
+  const replayService = new ExecutionReplayService(repos.execution, repos.manifest, durableExecution, manifestRuns, preconditionGate);
   const executionService = new ExecutionService(
     repos.manifest,
     repos.release,
@@ -434,6 +446,7 @@ async function main() {
     // Each granted call spends one of its grant's calls; a grant with none left refuses it.
     (organizationId, grantId) => repos.intent.spendGrantCallInOrg(grantId, organizationId, new Date().toISOString()),
     replayService,
+    preconditionGate,
   );
   // Manifest runs are durable jobs too: a crash or deploy resumes them on another worker.
   const durableWorker = durableExecution.createWorker({
@@ -763,6 +776,7 @@ async function main() {
     backgroundEvalRuns,
     e2eSessionEnabled: config.server.e2eSessionEnabled ?? false,
     preconditionRepo: repos.precondition,
+    preconditionExecutables,
     alertRepo: repos.alert,
     scheduleRepo: repos.schedule,
     sseHub,

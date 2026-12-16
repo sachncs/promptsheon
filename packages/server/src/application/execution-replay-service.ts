@@ -5,6 +5,7 @@ import type { ExecutionJob, ManifestRun, ManifestRunJob } from '../repos/executi
 import { ExclusiveJobConflictError } from '../repos/execution-job.js';
 import type { ReplayLineage } from './execution-service.js';
 import type { ManifestRunView } from './manifest-run-service.js';
+import type { PreconditionCheck } from './precondition-gate.js';
 
 /** The execution records and replay lineage a replay reads and writes. */
 export interface ReplayExecutionStore {
@@ -94,9 +95,15 @@ export interface ReplayRunView {
 export class ExecutionReplayService implements ReplayLineage {
   constructor(
     private readonly executions: ReplayExecutionStore,
-    private readonly manifests: { findByHashInOrg(hash: string, organizationId: string): Manifest | null },
+    private readonly manifests: {
+      findByHashInOrg(hash: string, organizationId: string): Manifest | null;
+      /** A capability version whose manifest is `hash`, for an original that recorded none. */
+      findCapabilityVersionIdInOrg?(hash: string, organizationId: string): string | null;
+    },
     private readonly queue: ReplayRunQueue,
     private readonly runs: { viewOf(job: ExecutionJob): ManifestRunView },
+    /** Runs the preconditions of the replayed capability before the replay is queued; without it none are checked. */
+    private readonly preconditions?: PreconditionCheck,
   ) {}
 
   /**
@@ -109,8 +116,9 @@ export class ExecutionReplayService implements ReplayLineage {
    * @throws ReplayBusyError when a replay of the execution is queued or running.
    * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
    * @throws UserQuotaExceededError when `actorId` is at their daily quota.
+   * @throws PreconditionFailedError when a precondition of the replayed capability did not pass; nothing was queued.
    */
-  start(originalId: string, organizationId: string, actorId: string | null): ReplayRunView {
+  async start(originalId: string, organizationId: string, actorId: string | null): Promise<ReplayRunView> {
     const context = this.executions.findReplayContextInOrg(originalId, organizationId);
     if (!context) throw new ReplayNotFoundError(originalId);
     const { execution: original, manifestHash, parsedInputs } = context;
@@ -126,6 +134,10 @@ export class ExecutionReplayService implements ReplayLineage {
         diffSummary: JSON.stringify({ reason: 'manifest_missing', manifestHash }),
       });
       throw new ReplayManifestMissingError(originalId, manifestHash);
+    }
+    const capabilityVersionId = original.capabilityVersionId ?? this.manifests.findCapabilityVersionIdInOrg?.(manifestHash, organizationId) ?? null;
+    if (this.preconditions && capabilityVersionId !== null) {
+      await this.preconditions.assertSatisfied({ organizationId, capabilityVersionId, actorId });
     }
     let job: ManifestRunJob;
     try {

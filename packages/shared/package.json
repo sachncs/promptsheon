@@ -60,6 +60,16 @@
       "import": "./dist/src/errors.js",
       "default": "./dist/src/errors.js"
     },
+    "./line-diff": {
+      "types": "./dist/src/line-diff.d.ts",
+      "import": "./dist/src/line-diff.js",
+      "default": "./dist/src/line-diff.js"
+    },
+    "./precondition": {
+      "types": "./dist/src/types/precondition.d.ts",
+      "import": "./dist/src/types/precondition.js",
+      "default": "./dist/src/types/precondition.js"
+    },
     "./knowledge": {
       "types": "./dist/src/knowledge/index.d.ts",
       "import": "./dist/src/knowledge/index.js",

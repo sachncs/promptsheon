@@ -116,11 +116,14 @@ test.describe('tier 29: a capability, its runs, its releases and a run\'s trace'
     await expect(page.getByText('p99_latency_ms')).toBeVisible();
     await expectNoWcagViolations(page, 'the trace page with its scores');
 
-    // A precondition is recorded against the capability and listed, and the page says it is not yet enforced.
+    // An admin adds a precondition the server enforces; a program the operator did not allow is refused.
     await page.goto(`/app/capabilities/${seeded.capabilityId}/preconditions`);
-    await expect(page.getByText(/not yet run before an invocation/)).toBeVisible();
+    await expect(page.getByText(/stops the invocation with PRECONDITION_FAILED/)).toBeVisible();
     await page.getByLabel('Name').fill('Database reachable');
-    await page.getByLabel('Command').fill('pg_isready -h localhost');
+    await page.getByLabel('Command').fill('/usr/bin/pg_isready -h localhost');
+    await page.getByRole('button', { name: 'Create precondition' }).click();
+    await expect(page.getByText('Create failed')).toBeVisible();
+    await page.getByLabel('Command').fill('/usr/bin/true');
     await page.getByRole('button', { name: 'Create precondition' }).click();
     await expect(page.getByRole('cell', { name: 'Database reachable', exact: true })).toBeVisible();
     await page.reload();
