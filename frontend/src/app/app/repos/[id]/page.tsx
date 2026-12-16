@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Plus, History, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Pencil, Plus, History, ShieldCheck } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
 import { repoApi, type BranchItem } from '@/lib/api';
 import { PageHeader } from '@/components/brand/page-header';
@@ -17,7 +17,7 @@ import { ThemedSelect } from '@/components/brand/themed-select';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/brand/tabs';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
-import { CommitForm } from '@/components/repos/commit-form';
+import { COMMIT_CONTENT_FIELD_ID, CommitForm, type CommitFormPrefill } from '@/components/repos/commit-form';
 import { NewBranchDialog } from '@/components/repos/new-branch-dialog';
 import { branchProtection, protectionExplanation } from '@/lib/repo-workflow';
 
@@ -66,6 +66,17 @@ export default function RepositoryDetail() {
     queryFn: () => repoApi.getFile(id, viewed?.path ?? '', ref),
     enabled: Boolean(session && id && ref && viewed),
   });
+  // The file "Edit this file" loaded into the commit form; focus moves to its content once the file view closes.
+  const [editing, setEditing] = useState<CommitFormPrefill | null>(null);
+  const focusContentOnClose = useRef(false);
+  const viewedContent = viewedFile.data?.data.content ?? null;
+
+  const editViewedFile = () => {
+    if (!viewed || viewedContent === null) return;
+    setEditing({ path: viewed.path, content: viewedContent });
+    focusContentOnClose.current = true;
+    setViewed(null);
+  };
 
   const branchNames = useMemo(() => {
     const names = (branches.data ?? []).map((b: BranchItem) => b.name);
@@ -170,6 +181,14 @@ export default function RepositoryDetail() {
                 <DrawerContent
                   title={viewed?.path ?? ''}
                   description={viewed ? `blob ${viewed.blobOid.slice(0, 16)}…` : undefined}
+                  onCloseAutoFocus={(event) => {
+                    if (!focusContentOnClose.current) return;
+                    focusContentOnClose.current = false;
+                    event.preventDefault();
+                    const content = document.getElementById(COMMIT_CONTENT_FIELD_ID);
+                    content?.focus();
+                    content?.scrollIntoView({ block: 'center' });
+                  }}
                 >
                   {viewedFile.isError ? (
                     <QueryError message={viewedFile.error} onRetry={() => void viewedFile.refetch()} />
@@ -178,8 +197,15 @@ export default function RepositoryDetail() {
                       {viewedFile.data ? (viewedFile.data.data.content ?? '(binary)') : 'loading…'}
                     </pre>
                   )}
-                  <div className="mt-3 text-xs text-text-muted">
-                    Read-only view. Edit by staging a new version of this file on the left.
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-text-muted">
+                      {viewedFile.data && viewedContent === null
+                        ? 'Read-only view. A binary file cannot be edited here.'
+                        : `Read-only view. "Edit this file" loads it into the ${protection.movesOnlyByMerge ? 'Propose a change' : 'Stage a file'} form.`}
+                    </p>
+                    <Button size="sm" onClick={editViewedFile} disabled={viewedContent === null}>
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Edit this file
+                    </Button>
                   </div>
                 </DrawerContent>
               </Drawer>
@@ -197,6 +223,7 @@ export default function RepositoryDetail() {
                 protection={protection}
                 branchNames={branchNames}
                 onSelectBranch={setPickedRef}
+                prefill={editing}
               />
             </Surface>
           </div>

@@ -693,16 +693,10 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     reason: 'TraceRepo.findById: startRun read-back of a generated id (trace.ts:205) and AutoEvaluator.run, whose request path checks findByIdInOrg first (trace-service.ts:122)',
   },
   {
-    at: 'src/repos/trace.ts:389',
-    sql: 'SELECT COUNT(*) AS c FROM trace_runs WHERE ${conds.join(\' AND \')}',
+    at: 'src/repos/trace.ts:469',
+    sql: 'SELECT COUNT(*) AS c FROM trace_runs tr WHERE ${conds.join(\' AND \')}',
     basis: 'caller-scoped',
-    reason: 'listByOrg builds WHERE from conds whose first entry is always organization_id = ? (trace.ts:357-358)',
-  },
-  {
-    at: 'src/repos/trace.ts:394',
-    sql: 'SELECT * FROM trace_runs WHERE ${conds.join(\' AND \')} ORDER BY start_time DESC LIMIT ? OFFSET ?',
-    basis: 'caller-scoped',
-    reason: 'listByOrg builds WHERE from conds whose first entry is always organization_id = ? (trace.ts:357-358)',
+    reason: 'listByOrg builds WHERE from conds whose first entry is always tr.organization_id = ? (trace.ts:442); its page reuses the same WHERE',
   },
   {
     at: 'src/repos/user-quota.ts:94',

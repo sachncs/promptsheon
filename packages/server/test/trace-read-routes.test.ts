@@ -100,6 +100,16 @@ describe('trace read routes', () => {
         expect(response.statusCode, bad).toBe(422);
       }
     });
+
+    it('lists the most expensive runs first with sort=cost, and refuses an unknown order', async () => {
+      const cheap = run(OURS, { name: 'cheap', cost: 0.0002 });
+      const dear = run(OURS, { name: 'dear', cost: 0.0009 });
+      const sorted = (await get('/api/traces?sort=cost')).json() as { items: Array<{ id: string; capability: unknown }> };
+      expect(sorted.items.map((item) => item.id)).toEqual([dear.id, cheap.id]);
+      // A run that cannot be tied to a capability says so rather than omitting the field.
+      expect(sorted.items[0]?.capability).toBeNull();
+      expect((await get('/api/traces?sort=tokens')).statusCode).toBe(422);
+    });
   });
 
   describe('GET /api/traces/rollup', () => {

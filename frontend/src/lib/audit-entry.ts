@@ -42,8 +42,25 @@ function shortId(id: string): string {
   return id.length > SHORT_ID_LENGTH ? `${id.slice(0, SHORT_ID_LENGTH)}…` : id;
 }
 
-/** An action code in words: `release.rolled_back` reads "Release rolled back". */
+/**
+ * Actions whose code does not read well word by word: votes name their decision, and a release's
+ * transitions say what happened to it.
+ */
+const ACTION_LABELS: Readonly<Record<string, string>> = {
+  'release.vote.approve': 'Voted to approve',
+  'release.vote.reject': 'Voted to reject',
+  'release.create': 'Release created',
+  'release.review': 'Sent to review',
+  'release.active': 'Release activated',
+  'release.rollback': 'Release rolled back',
+  'release.auto_rollback': 'Release rolled back automatically',
+  'release.sign': 'Release signed',
+};
+
+/** An action code in words: `release.rolled_back` reads "Release rolled back", `release.vote.approve` "Voted to approve". */
 export function auditActionLabel(action: string): string {
+  const known = ACTION_LABELS[action];
+  if (known) return known;
   const words = action.replace(/[._-]+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : action;
 }
@@ -72,4 +89,24 @@ export function auditCapabilityHref(entry: Pick<AuditEntry, 'capabilityId' | 're
   // A capability entry's own link already is the capability's page.
   if (!entry.capabilityId || entry.resourceKind === 'capability') return null;
   return `/app/capabilities/${encodeURIComponent(entry.capabilityId)}`;
+}
+
+/**
+ * The reason or comment an entry's details record (a rollback's reason, a vote's comment), or
+ * null when there is none. Details are served to admins only, so other members see null.
+ */
+export function auditEntryNote(details: string): string | null {
+  if (!details) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(details);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  for (const key of ['reason', 'comment'] as const) {
+    const value: unknown = (parsed as Record<string, unknown>)[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
 }

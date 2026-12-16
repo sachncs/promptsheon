@@ -216,6 +216,63 @@ describe('POST /api/releases/:id/rollback', () => {
     expect(repo.listTransitions(v1).map((t) => [t.fromStatus, t.toStatus])).toEqual([['rolled_back', 'active']]);
   });
 
+  it('stores the reason given for a manual rollback on its transitions and audit entry', async () => {
+    const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
+    const v2 = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'rolled_back');
+    repo.updateStatusInOrg(v2, 'legacy', 'active');
+
+    const response = await app.inject({ method: 'POST', url: `/api/releases/${v2}/rollback`, payload: { reason: '  error rate doubled  ' } });
+
+    expect(response.statusCode).toBe(200);
+    expect(repo.listTransitions(v2).map((t) => t.reason)).toEqual(['error rate doubled']);
+    const [entry] = new AuditChain(db).recentPageForOrganization('legacy', { resource: 'release', resourceId: v2, action: 'release.rollback', limit: 10, offset: 0 });
+    expect(JSON.parse(entry!.details)).toEqual({ from: v2, to: v1, environment: 'prod', reason: 'error rate doubled' });
+  });
+
+  it('refuses a blank rollback reason', async () => {
+    const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
+    const v2 = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'rolled_back');
+    repo.updateStatusInOrg(v2, 'legacy', 'active');
+
+    const response = await app.inject({ method: 'POST', url: `/api/releases/${v2}/rollback`, payload: { reason: '   ' } });
+
+    expect(response.statusCode).toBe(422);
+    expect(repo.findByIdInOrg(v2, 'legacy')?.status).toBe('active');
+  });
+
+  it('previews the release a rollback would bring back, as the rollback picks it', async () => {
+    const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
+    const v2 = makeRelease(repo, 'cap1', 'prod', 2, 'alice');
+    const v3 = makeRelease(repo, 'cap1', 'prod', 3, 'alice');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
+    repo.updateStatusInOrg(v1, 'legacy', 'rolled_back');
+    repo.updateStatusInOrg(v2, 'legacy', 'active');
+    repo.updateStatusInOrg(v2, 'legacy', 'rolled_back');
+    repo.updateStatusInOrg(v3, 'legacy', 'active');
+
+    const preview = await app.inject({ method: 'GET', url: `/api/releases/${v3}/rollback-target` });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json()).toEqual({ releaseId: v3, target: { id: v2, capabilityVersion: 2, environment: 'prod', status: 'rolled_back' } });
+
+    const rolledBack = await app.inject({ method: 'POST', url: `/api/releases/${v3}/rollback`, payload: {} });
+    expect((rolledBack.json() as { reactivated: { id: string } }).reactivated.id).toBe(v2);
+  });
+
+  it('previews no rollback target when no earlier release can take over, and 404s an unknown release', async () => {
+    const v1 = makeRelease(repo, 'cap1', 'prod', 1, 'alice');
+    repo.updateStatusInOrg(v1, 'legacy', 'active');
+
+    const preview = await app.inject({ method: 'GET', url: `/api/releases/${v1}/rollback-target` });
+    expect(preview.json()).toEqual({ releaseId: v1, target: null });
+
+    const unknown = await app.inject({ method: 'GET', url: '/api/releases/00000000-0000-4000-8000-0000000000ff/rollback-target' });
+    expect(unknown.statusCode).toBe(404);
+  });
+
   it('rejects a rollback target from another capability or environment', async () => {
     const current = makeRelease(repo, 'cap1', 'prod', 3, 'alice');
     const otherEnv = makeRelease(repo, 'cap1', 'staging', 1, 'alice');

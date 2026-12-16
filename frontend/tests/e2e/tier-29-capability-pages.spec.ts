@@ -96,9 +96,10 @@ test.describe('tier 29: a capability, its runs, its releases and a run\'s trace'
     await devRelease.click();
     await expect(page).toHaveURL(new RegExp(`/app/releases/${releaseId}$`));
 
-    // The run's trace: its name, status, spans and evidence; auto-evaluation adds the deterministic scores.
+    // The run's trace: named by the capability version it ran, with its status, spans and evidence; auto-evaluation adds the deterministic scores.
     await page.goto(`/app/traces/${traceId}`);
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(`manifest:${seeded.manifestHash.slice(0, 12)}`);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(`${CAPABILITY_NAME} v1`);
+    await expect(page.getByText(`manifest:${seeded.manifestHash.slice(0, 12)}`)).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 })).toContainText('success');
     await expect(page.getByText('1 root span(s).')).toBeVisible();
     const modelSpan = page.getByRole('listitem').filter({ hasText: 'llm:respond' });

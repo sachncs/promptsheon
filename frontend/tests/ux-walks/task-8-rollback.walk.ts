@@ -101,6 +101,9 @@ test('task 8: find a regressed release in the audit log and roll it back', async
       });
     }
     await walk.scan(page, 'rollback dialog');
+    // The dialog asks for a reason, which the rollback's audit entry keeps.
+    const reason = dialog.getByLabel('Reason');
+    if (await appears(reason, 2_000)) await reason.fill('The new version regressed in production.');
     await click(walk, dialog.getByRole('button', { name: 'Roll back' }), 'confirm Roll back');
     await appears(page.getByRole('region', { name: /Notifications/ }).getByText(/Rolled back|Rollback failed/), 10_000);
     const toasts = await walk.readToasts(page);

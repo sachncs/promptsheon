@@ -180,4 +180,55 @@ describe('TraceRepo', () => {
     });
     expect(rows[0]?.signals).toEqual(['error-rate', 'token-burn']);
   });
+
+  describe('naming runs by the capability they ran', () => {
+    /** One organization with capability `name`, whose version 2 is `manifestHash`. */
+    function seedCapability(org: string, name: string, manifestHash: string): { capabilityId: string; versionId: string } {
+      const capabilityId = `cap-${org}`;
+      const versionId = `cv-${org}`;
+      db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run(org, org, org);
+      db.prepare("INSERT INTO workspaces (id, org_id, name, organization, created_at, updated_at) VALUES (?, ?, 'W', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run(`ws-${org}`, org);
+      db.prepare("INSERT INTO projects (id, workspace_id, name, description, created_at, updated_at) VALUES (?, ?, 'P', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run(`p-${org}`, `ws-${org}`);
+      db.prepare("INSERT INTO capabilities (id, project_id, name, description, created_at, updated_at) VALUES (?, ?, ?, '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").run(capabilityId, `p-${org}`, name);
+      db.prepare("INSERT INTO capability_versions (id, capability_id, version, manifest, manifest_hash, created_at) VALUES (?, ?, 2, '{}', ?, CURRENT_TIMESTAMP)").run(versionId, capabilityId, manifestHash);
+      db.prepare("INSERT INTO manifest_dag (id, capability_id, version, manifest_hash, manifest_json, created_at, organization_id) VALUES (?, ?, 2, ?, '{}', CURRENT_TIMESTAMP, ?)").run(`md-${org}`, capabilityId, manifestHash, org);
+      return { capabilityId, versionId };
+    }
+
+    it('names a run by the version its execution record was submitted for', () => {
+      const { capabilityId, versionId } = seedCapability('org-n', 'City namer', 'hash-n');
+      const run = repo.startRun({ organizationId: 'org-n', name: 'manifest:000000000000' });
+      db.prepare("INSERT INTO executions (id, capability_version_id, timestamp) VALUES ('exec-n', ?, CURRENT_TIMESTAMP)").run(versionId);
+      repo.attachExecution(run.id, 'exec-n');
+
+      expect(repo.findByIdInOrg(run.id, 'org-n')?.capability).toEqual({ id: capabilityId, name: 'City namer', version: 2 });
+      expect(repo.listByOrg('org-n').items[0]?.capability).toEqual({ id: capabilityId, name: 'City namer', version: 2 });
+    });
+
+    it('names a run with no execution record yet by the manifest hash it ran', () => {
+      const { capabilityId } = seedCapability('org-h', 'Review tagger', 'hash-h');
+      const run = repo.startRun({ organizationId: 'org-h', name: 'manifest:hash-h', attributes: { manifestHash: 'hash-h' } });
+
+      expect(repo.findByIdInOrg(run.id, 'org-h')?.capability).toEqual({ id: capabilityId, name: 'Review tagger', version: 2 });
+    });
+
+    it("never names a run by another organization's capability", () => {
+      seedCapability('org-x', 'Secret capability', 'hash-x');
+      const run = repo.startRun({ organizationId: 'org-y', name: 'manifest:hash-x', attributes: { manifestHash: 'hash-x' } });
+
+      expect(repo.findByIdInOrg(run.id, 'org-y')?.capability).toBeNull();
+    });
+  });
+
+  it('listByOrg sorts by cost, most expensive first, when asked', () => {
+    const cheap = repo.startRun({ organizationId: 'org-c', name: 'cheap' });
+    repo.finalize(cheap.id, 'success', { tokens: 10, costUsd: 0.0001 });
+    const dear = repo.startRun({ organizationId: 'org-c', name: 'dear' });
+    repo.finalize(dear.id, 'success', { tokens: 10, costUsd: 0.05 });
+    const middle = repo.startRun({ organizationId: 'org-c', name: 'middle' });
+    repo.finalize(middle.id, 'success', { tokens: 10, costUsd: 0.002 });
+
+    expect(repo.listByOrg('org-c', { sort: 'cost' }).items.map((r) => r.name)).toEqual(['dear', 'middle', 'cheap']);
+    expect(repo.listByOrg('org-c').items.map((r) => r.name)).toEqual(['middle', 'dear', 'cheap']);
+  });
 });

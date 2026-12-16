@@ -3,12 +3,18 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { auditActionLabel, auditActorLabel, auditCapabilityHref, auditResourceHref, auditResourceLabel } from './audit-entry.ts';
+import { auditActionLabel, auditActorLabel, auditCapabilityHref, auditEntryNote, auditResourceHref, auditResourceLabel } from './audit-entry.ts';
 
 describe('auditActionLabel', () => {
   it('reads an action code as words', () => {
     assert.equal(auditActionLabel('release.rolled_back'), 'Release rolled back');
     assert.equal(auditActionLabel('vault.secret-set'), 'Vault secret set');
+  });
+
+  it('names a release vote by its decision', () => {
+    assert.equal(auditActionLabel('release.vote.approve'), 'Voted to approve');
+    assert.equal(auditActionLabel('release.vote.reject'), 'Voted to reject');
+    assert.equal(auditActionLabel('release.rollback'), 'Release rolled back');
   });
 });
 
@@ -43,5 +49,19 @@ describe('auditCapabilityHref', () => {
     assert.equal(auditCapabilityHref({ resourceKind: 'release', capabilityId: 'cap-1' }), '/app/capabilities/cap-1');
     assert.equal(auditCapabilityHref({ resourceKind: 'capability', capabilityId: 'cap-1' }), null);
     assert.equal(auditCapabilityHref({ resourceKind: 'release', capabilityId: null }), null);
+  });
+});
+
+describe('auditEntryNote', () => {
+  it("reads a rollback's reason or a vote's comment from the details", () => {
+    assert.equal(auditEntryNote(JSON.stringify({ from: 'a', to: 'b', reason: 'error rate doubled' })), 'error rate doubled');
+    assert.equal(auditEntryNote(JSON.stringify({ decision: 'approve', comment: ' lgtm ' })), 'lgtm');
+  });
+
+  it('has none for empty, blank, withheld or malformed details', () => {
+    assert.equal(auditEntryNote(''), null);
+    assert.equal(auditEntryNote(JSON.stringify({ comment: '' })), null);
+    assert.equal(auditEntryNote('not json'), null);
+    assert.equal(auditEntryNote('[]'), null);
   });
 });

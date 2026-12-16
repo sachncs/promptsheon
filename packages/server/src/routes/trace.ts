@@ -14,6 +14,8 @@ const ListQuerySchema = z.object({
   // Runs' start times are stored as UTC ISO-8601 instants and compared as text, so only that form compares correctly.
   fromTime: z.iso.datetime().optional(),
   toTime: z.iso.datetime().optional(),
+  // Newest first by default; `cost` puts the most expensive runs first.
+  sort: z.enum(['newest', 'cost']).optional(),
 });
 
 const RollupQuerySchema = z.object({
@@ -29,9 +31,10 @@ const PromptRiskQuerySchema = z.object({
 const TraceParamsSchema = z.object({ id: z.string().uuid() });
 
 /**
- * GET /api/traces — list trace runs for the active org, newest first; `fromTime`/`toTime`
- *   (UTC ISO-8601, inclusive) keep the runs that started in that span.
- * GET /api/traces/:id — fetch one run with its full span tree.
+ * GET /api/traces — list trace runs for the active org, each with the capability version it ran
+ *   (`capability`, null when unknown), newest first or most expensive first (`sort=cost`);
+ *   `fromTime`/`toTime` (UTC ISO-8601, inclusive) keep the runs that started in that span.
+ * GET /api/traces/:id — fetch one run, with its capability, and its full span tree.
  * GET /api/traces/rollup — per-day tokens + cost for the active org.
  * GET /api/traces/summary — throughput, latency, errors, cost, tokens, and model health.
  *

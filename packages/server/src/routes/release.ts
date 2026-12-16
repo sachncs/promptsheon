@@ -4,6 +4,7 @@ import {
   CreateReleaseSchema,
   PaginationSchema,
   CanaryRuleSchema,
+  type Release,
   type ReleasePromotionChecks,
 } from '@promptsheon/shared';
 import type { ReleaseRepo } from '../repos/release.js';
@@ -51,9 +52,29 @@ const CanaryBodySchema = z.object({
   percent: z.number().int().min(0).max(100),
 });
 
+/**
+ * A manual rollback names, optionally, the release to bring back (default: the one
+ * {@link ReleaseRepo.findPreviousActiveInOrg} finds) and why it is rolled back. The reason is
+ * stored on the release transitions and in the audit entry; it stays optional so API clients
+ * written before it existed keep working, and the console always asks for one.
+ */
 const RollbackBodySchema = z.object({
   toReleaseId: z.string().uuid().optional(),
+  reason: z.string().trim().min(1).max(500).optional(),
 });
+
+/** The release a rollback would bring back, as the rollback-target route answers it. */
+interface RollbackTargetSummary {
+  id: string;
+  capabilityVersion: number;
+  environment: string;
+  status: string;
+}
+
+/** What a rollback of one release would bring back, or why it could not run. */
+type RollbackTarget =
+  | { ok: true; target: Release }
+  | { ok: false; status: 400 | 404 | 409; code: 'NO_PREVIOUS_RELEASE' | 'INVALID_ROLLBACK' | 'INVALID_ROLLBACK_TARGET'; message: string };
 
 const TransitionSchema = z.object({
   to: z.enum(['draft', 'review', 'approved', 'canary', 'active', 'rolled_back']),
@@ -88,6 +109,24 @@ function actorOf(request: FastifyRequest): string {
   // rows still require a real users.id, so use the seeded system actor for
   // persistence while preserving the principal for authorization.
   return request.userId === 'development' ? 'api' : request.userId ?? 'api';
+}
+
+/**
+ * The release a rollback of `current` brings back: `toReleaseId` when given, else the newest
+ * earlier version of the same capability and environment that was rolled back. The rollback
+ * route and its preview both read it here, so the console names the release the rollback
+ * will actually bring back.
+ */
+function rollbackTargetOf(repo: ReleaseRepo, current: Release, organizationId: string, toReleaseId?: string): RollbackTarget {
+  const target = toReleaseId
+    ? repo.findByIdInOrg(toReleaseId, organizationId)
+    : repo.findPreviousActiveInOrg(current.capabilityId, current.environment, current.capabilityVersion, organizationId);
+  if (!target) return { ok: false, status: 404, code: 'NO_PREVIOUS_RELEASE', message: 'No previous active release found for rollback' };
+  if (target.id === current.id) return { ok: false, status: 400, code: 'INVALID_ROLLBACK', message: 'Cannot rollback to the current release' };
+  if (target.capabilityId !== current.capabilityId || target.environment !== current.environment) {
+    return { ok: false, status: 409, code: 'INVALID_ROLLBACK_TARGET', message: 'Rollback target must belong to the same capability and environment' };
+  }
+  return { ok: true, target };
 }
 
 /** Starts an evaluation of a release by executing its own manifest; satisfied by `ReleaseEvaluationRunner`. */
@@ -398,6 +437,27 @@ export function registerReleaseRoutes(
     return reply.send(updated);
   });
 
+  app.get('/api/releases/:id/rollback-target', async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const current = repo.findByIdInOrg(parsedParams.data.id, organizationId);
+    if (!current) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
+    const found = rollbackTargetOf(repo, current, organizationId);
+    const target: RollbackTargetSummary | null = found.ok
+      ? { id: found.target.id, capabilityVersion: found.target.capabilityVersion, environment: found.target.environment, status: found.target.status }
+      : null;
+    return reply.send({ releaseId: current.id, target });
+  });
+  registerRouteDoc({
+    method: 'get',
+    path: '/api/releases/:id/rollback-target',
+    summary: 'The release a rollback of this one would bring back when no toReleaseId is given (the newest earlier rolled-back version of the same capability and environment), or target null when there is none',
+    tags: ['releases'],
+    params: ReleaseParamsSchema,
+  });
+
   app.post('/api/releases/:id/rollback', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
@@ -409,29 +469,19 @@ export function registerReleaseRoutes(
 
     const parsed = parseBody(reply, RollbackBodySchema, request.body ?? {});
     if (!parsed.ok) return;
-    const target = parsed.data.toReleaseId
-      ? repo.findByIdInOrg(parsed.data.toReleaseId, organizationId)
-      : repo.findPreviousActiveInOrg(current.capabilityId, current.environment, current.capabilityVersion, organizationId);
-
-    if (!target) {
-      return reply.code(404).send({ error: { code: 'NO_PREVIOUS_RELEASE', message: 'No previous active release found for rollback' } });
-    }
-    if (target.id === current.id) {
-      return reply.code(400).send({ error: { code: 'INVALID_ROLLBACK', message: 'Cannot rollback to the current release' } });
-    }
-
-    if (target.capabilityId !== current.capabilityId || target.environment !== current.environment) {
-      return reply.code(409).send({ error: { code: 'INVALID_ROLLBACK_TARGET', message: 'Rollback target must belong to the same capability and environment' } });
-    }
+    const found = rollbackTargetOf(repo, current, organizationId, parsed.data.toReleaseId);
+    if (!found.ok) return reply.code(found.status).send({ error: { code: found.code, message: found.message } });
+    const { target } = found;
+    const { reason } = parsed.data;
 
     // The rollback and its audit entry commit together, so a refused POST rolled nothing back and its retry finds the release live.
     const result = deps.auditChain.recordChange(
       () => repo.rollbackAtomicallyInOrg(current.id, target.id, organizationId, {
         actorId: actorOf(request),
-        reason: `manual rollback to ${target.id}`,
+        reason: reason ?? `manual rollback to ${target.id}`,
       }),
       (rolledBack) => rolledBack
-        ? { userId: actorOf(request), action: 'release.rollback', resource: 'release', details: JSON.stringify({ from: current.id, to: target.id, environment: current.environment }), resourceKind: 'release', resourceId: current.id, organizationId }
+        ? { userId: actorOf(request), action: 'release.rollback', resource: 'release', details: JSON.stringify({ from: current.id, to: target.id, environment: current.environment, ...(reason ? { reason } : {}) }), resourceKind: 'release', resourceId: current.id, organizationId }
         : null,
     );
     if (!result) {

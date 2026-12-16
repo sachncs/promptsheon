@@ -15,6 +15,7 @@ import { StatusPill, type StatusKind } from '@/components/brand/status-pill';
 import { EmptyState } from '@/components/brand/empty-state';
 import { QueryError } from '@/components/brand/query-error';
 import { formatUsd } from '@/lib/utils';
+import { formatSpanCost, spanCostShare, spanCosts, traceRunTitle, type SpanCosts } from '@/lib/trace-run';
 
 export default function TraceDetailPage() {
   const session = useRequireSession();
@@ -91,6 +92,7 @@ export default function TraceDetailPage() {
     Date.parse(a.startTime) - Date.parse(b.startTime);
   roots.sort(sortByStart);
   for (const arr of childrenByParent.values()) arr.sort(sortByStart);
+  const costs = spanCosts(spans);
 
   return (
     <div className="space-y-6">
@@ -99,7 +101,7 @@ export default function TraceDetailPage() {
       <div>
         <div className="text-xs uppercase tracking-wider text-text-subtle">Trace</div>
         <h1 className="mt-1 flex items-baseline gap-3 text-2xl font-semibold text-text-strong">
-          <span className="font-mono">{run.name}</span>
+          <span>{traceRunTitle(run)}</span>
           <StatusPill
             kind={run.status === 'success' ? 'active' : run.status === 'error' ? 'error' : 'review'}
             label={run.status}
@@ -109,7 +111,13 @@ export default function TraceDetailPage() {
         <p className="mt-1 text-sm text-text-muted">
           Started {new Date(run.startTime).toLocaleString()}
           {run.endTime ? ` · ended ${new Date(run.endTime).toLocaleString()}` : ' · still running'}
+          {run.capability ? <> · <span className="font-mono text-xs">{run.name}</span></> : null}
         </p>
+        {run.capability ? (
+          <Link href={`/app/capabilities/${encodeURIComponent(run.capability.id)}`} className="mt-1 inline-block text-xs text-brand-highlight hover:underline">
+            Open {run.capability.name}
+          </Link>
+        ) : null}
       </div>
 
       <Surface padded={false}>
@@ -168,10 +176,14 @@ export default function TraceDetailPage() {
       </Surface>
 
       <Surface padded={false}>
-        <SurfaceHeader className="px-5 pt-5" title="Span tree" description={`${roots.length} root span(s).`} />
+        <SurfaceHeader
+          className="px-5 pt-5"
+          title="Span tree"
+          description={`${roots.length} root span(s). Each span's cost is shown with its share of the run's span cost.`}
+        />
         <ul className="px-5 pb-5">
           {roots.map((s) => (
-            <SpanNode key={s.id} span={s} childrenByParent={childrenByParent} depth={0} />
+            <SpanNode key={s.id} span={s} childrenByParent={childrenByParent} depth={0} costs={costs} />
           ))}
         </ul>
       </Surface>
@@ -294,12 +306,16 @@ function SpanNode({
   span,
   childrenByParent,
   depth,
+  costs,
 }: {
   span: TraceSpan;
   /** Every span of the run keyed by its parent, so spans at any depth are shown. */
   childrenByParent: ReadonlyMap<string | null, TraceSpan[]>;
   depth: number;
+  /** The run's span cost, so each span shows its share, and which span cost the most. */
+  costs: SpanCosts;
 }) {
+  const mostExpensive = costs.mostExpensiveId === span.id;
   const nestedSpans = childrenByParent.get(span.id) ?? [];
   const startMs = Date.parse(span.startTime);
   const ms = span.endTime
@@ -331,7 +347,14 @@ function SpanNode({
               <span className="text-xs text-text-muted">· {span.totalTokens.toLocaleString()} tokens</span>
             )}
             {typeof span.costUsd === 'number' && span.costUsd > 0 && (
-              <span className="text-xs text-text-muted">· {formatUsd(span.costUsd)}</span>
+              <span className="text-xs text-text-muted">
+                · {formatSpanCost(span.costUsd)} ({spanCostShare(span.costUsd, costs.total)} of run)
+              </span>
+            )}
+            {mostExpensive && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-text-strong ring-1 ring-inset ring-warning/40">
+                <Coins className="h-3 w-3" aria-hidden="true" />Most expensive
+              </span>
             )}
           </div>
           {span.inputText && (
@@ -359,7 +382,7 @@ function SpanNode({
       {nestedSpans.length > 0 && (
         <ul>
           {nestedSpans.map((c) => (
-            <SpanNode key={c.id} span={c} childrenByParent={childrenByParent} depth={depth + 1} />
+            <SpanNode key={c.id} span={c} childrenByParent={childrenByParent} depth={depth + 1} costs={costs} />
           ))}
         </ul>
       )}

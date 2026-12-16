@@ -21,6 +21,24 @@ export interface TraceRun {
   model: string | null;
 }
 
+/** The capability version a trace run executed, so a run can be named by what it ran. */
+export interface TraceRunCapability {
+  id: string;
+  name: string;
+  version: number;
+}
+
+/**
+ * A trace run with the capability version it executed, or null when the run cannot be tied to
+ * one of its organization's capabilities (a draft preview, or a run of another kind).
+ */
+export interface NamedTraceRun extends TraceRun {
+  capability: TraceRunCapability | null;
+}
+
+/** How a list of trace runs is ordered: newest first, or most expensive first. */
+export type TraceRunSort = 'newest' | 'cost';
+
 /** One step within a trace, with timing, model, token usage, cost and its input and output text. */
 export interface TraceSpan {
   id: string;
@@ -116,6 +134,50 @@ function rowToRun(r: TraceRunRow): TraceRun {
     status: r.status as TraceRun['status'],
   };
 }
+
+/** The capability columns {@link NAMED_RUN_SELECT} adds to a trace run row. */
+interface NamedTraceRunRow extends TraceRunRow {
+  run_capability_id: string | null;
+  run_capability_name: string | null;
+  run_capability_version: number | null;
+}
+
+/**
+ * Trace runs (`tr`) with the capability version each executed. The run's execution record names
+ * the version it was submitted for; a run whose execution is not recorded yet, or that knew no
+ * version, falls back to the version whose manifest hash it ran (`attributes.manifestHash`). A
+ * capability is used only when it belongs to the run's own organization.
+ */
+const NAMED_RUN_SELECT = `
+  SELECT tr.*,
+         COALESCE(ec.id, mc.id) AS run_capability_id,
+         COALESCE(ec.name, mc.name) AS run_capability_name,
+         CASE WHEN ec.id IS NOT NULL THEN cv.version WHEN mc.id IS NOT NULL THEN md.version END AS run_capability_version
+    FROM trace_runs tr
+    LEFT JOIN executions e ON e.id = tr.execution_id
+    LEFT JOIN capability_versions cv ON cv.id = e.capability_version_id
+    LEFT JOIN capabilities ec ON ec.id = cv.capability_id
+      AND EXISTS (SELECT 1 FROM projects p JOIN workspaces w ON w.id = p.workspace_id
+                   WHERE p.id = ec.project_id AND w.org_id = tr.organization_id)
+    LEFT JOIN manifest_dag md ON md.organization_id = tr.organization_id
+      AND md.manifest_hash = json_extract(tr.attributes, '$.manifestHash')
+    LEFT JOIN capabilities mc ON mc.id = md.capability_id
+      AND EXISTS (SELECT 1 FROM projects p JOIN workspaces w ON w.id = p.workspace_id
+                   WHERE p.id = mc.project_id AND w.org_id = tr.organization_id)`;
+
+function rowToNamedRun(r: NamedTraceRunRow): NamedTraceRun {
+  const { run_capability_id: id, run_capability_name: name, run_capability_version: version, ...run } = r;
+  return {
+    ...rowToRun(run),
+    capability: id !== null && name !== null && version !== null ? { id, name, version } : null,
+  };
+}
+
+/** ORDER BY clause of each {@link TraceRunSort}; ties fall back to newest first. */
+const RUN_ORDER: Readonly<Record<TraceRunSort, string>> = {
+  newest: 'tr.start_time DESC, tr.rowid DESC',
+  cost: 'tr.total_cost_usd DESC, tr.start_time DESC, tr.rowid DESC',
+};
 
 function rowToSpan(s: TraceSpanRow): TraceSpan {
   const base = camelize(s as unknown as Record<string, unknown>);
@@ -319,12 +381,12 @@ export class TraceRepo {
     return row ? rowToRun(row) : null;
   }
 
-  /** Return a trace run only when it belongs to the requested organization. */
-  findByIdInOrg(id: string, organizationId: string): TraceRun | null {
+  /** Return a trace run, with the capability it ran, only when it belongs to the requested organization. */
+  findByIdInOrg(id: string, organizationId: string): NamedTraceRun | null {
     const row = this.db
-      .prepare('SELECT * FROM trace_runs WHERE id = ? AND organization_id = ?')
-      .get(id, organizationId) as TraceRunRow | undefined;
-    return row ? rowToRun(row) : null;
+      .prepare(`${NAMED_RUN_SELECT} WHERE tr.id = ? AND tr.organization_id = ?`)
+      .get(id, organizationId) as NamedTraceRunRow | undefined;
+    return row ? rowToNamedRun(row) : null;
   }
 
   /**
@@ -340,9 +402,9 @@ export class TraceRepo {
   }
 
   /**
-   * Paginated list of trace runs for an organization, newest first.
-   * Supports filtering by environment, status, and a free-text
-   * match against the run name.
+   * Paginated list of trace runs for an organization, each with the capability it ran; newest
+   * first, or most expensive first when `sort` is `cost`. Supports filtering by environment,
+   * status, actor, start time and a free-text match against the run name.
    */
   listByOrg(
     organizationId: string,
@@ -355,55 +417,45 @@ export class TraceRepo {
       actorId?: string;
       fromTime?: string;
       toTime?: string;
+      sort?: TraceRunSort;
     } = {},
-  ): { items: TraceRun[]; total: number } {
+  ): { items: NamedTraceRun[]; total: number } {
     const page = opts.page ?? 1;
     const pageSize = Math.min(opts.pageSize ?? 25, 200);
-    const conds: string[] = ['organization_id = ?'];
+    const conds: string[] = ['tr.organization_id = ?'];
     const args: unknown[] = [organizationId];
     if (opts.environment) {
-      conds.push('environment = ?');
+      conds.push('tr.environment = ?');
       args.push(opts.environment);
     }
     if (opts.status) {
-      conds.push('status = ?');
+      conds.push('tr.status = ?');
       args.push(opts.status);
     }
     if (opts.actorId) {
-      conds.push('actor_id = ?');
+      conds.push('tr.actor_id = ?');
       args.push(opts.actorId);
     }
     if (opts.nameLike) {
-      conds.push('name LIKE ?');
+      conds.push('tr.name LIKE ?');
       args.push(`%${opts.nameLike}%`);
     }
     if (opts.fromTime) {
-      conds.push('start_time >= ?');
+      conds.push('tr.start_time >= ?');
       args.push(opts.fromTime);
     }
     if (opts.toTime) {
-      conds.push('start_time <= ?');
+      conds.push('tr.start_time <= ?');
       args.push(opts.toTime);
     }
     const where = `WHERE ${conds.join(' AND ')}`;
-    const total = (this.db.prepare(`SELECT COUNT(*) AS c FROM trace_runs ${where}`).get(...args) as {
+    const total = (this.db.prepare(`SELECT COUNT(*) AS c FROM trace_runs tr ${where}`).get(...args) as {
       c: number;
     }).c;
     const rows = this.db
-      .prepare(
-        `SELECT * FROM trace_runs ${where}
-         ORDER BY start_time DESC LIMIT ? OFFSET ?`,
-      )
-      .all(...args, pageSize, (page - 1) * pageSize) as TraceSpanRow[];
-    const runs = rows.map((r) => {
-      const camel = camelize(r as unknown as Record<string, unknown>);
-      return {
-        ...(camel as unknown as TraceRun),
-        attributes: JSON.parse((r as unknown as { attributes: string }).attributes) as Record<string, unknown>,
-        status: (r as unknown as { status: string }).status as TraceRun['status'],
-      };
-    });
-    return { items: runs, total };
+      .prepare(`${NAMED_RUN_SELECT} ${where} ORDER BY ${RUN_ORDER[opts.sort ?? 'newest']} LIMIT ? OFFSET ?`)
+      .all(...args, pageSize, (page - 1) * pageSize) as NamedTraceRunRow[];
+    return { items: rows.map(rowToNamedRun), total };
   }
 
   /**

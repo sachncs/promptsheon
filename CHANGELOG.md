@@ -369,6 +369,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A release's Approvals and Audit tabs name voters and actions and list each vote; the Roll back dialog names the release that takes over and records a reason. Repository files offer Edit this file. Traces name runs by capability and version, sort by cost, and show each span's share of the run's cost.
 - An intent outcome that ended on a failed run explains the failure in one sentence (details, without server paths, behind a disclosure) and shows criteria that were never checked as "Not checked", not "Not met". Intent versions label example reviews briefly.
 - A release page listed "Passing evaluation: required" but offered no way to
   evaluate and no link to the capability, and its title was the capability's

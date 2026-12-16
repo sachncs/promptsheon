@@ -25,6 +25,9 @@ import { Textarea } from '@/components/ui/textarea';
 const DEFAULT_PATH = 'prompts/main.md';
 const DEFAULT_CONTENT = 'You are a careful assistant.';
 
+/** Id of the form's content field, so a page can move focus there after filling the form in. */
+export const COMMIT_CONTENT_FIELD_ID = 'repo-file-content';
+
 /** Props of {@link CommitForm}. */
 export interface CommitFormProps {
   repositoryId: string;
@@ -35,6 +38,17 @@ export interface CommitFormProps {
   branchNames: readonly string[];
   /** Selects a branch on the page, e.g. the one created before a later step failed. */
   onSelectBranch: (name: string) => void;
+  /**
+   * A file to edit: each new value fills the path and content in. Pass a new object to fill the
+   * form again, even with the same file. The content field's id is {@link COMMIT_CONTENT_FIELD_ID}.
+   */
+  prefill?: CommitFormPrefill | null | undefined;
+}
+
+/** A file the commit form is filled in with, for editing it. */
+export interface CommitFormPrefill {
+  path: string;
+  content: string;
 }
 
 /**
@@ -43,7 +57,7 @@ export interface CommitFormProps {
  * commits, so the form asks for a new branch and saves the change through a
  * merge request into the selected branch, then opens that merge request.
  */
-export function CommitForm({ repositoryId, branch, protection, branchNames, onSelectBranch }: CommitFormProps) {
+export function CommitForm({ repositoryId, branch, protection, branchNames, onSelectBranch, prefill }: CommitFormProps) {
   const router = useRouter();
   const qc = useQueryClient();
   const proposing = protection.movesOnlyByMerge;
@@ -69,6 +83,13 @@ export function CommitForm({ repositoryId, branch, protection, branchNames, onSe
   useEffect(() => {
     if (!branchEdited) form.setValue('newBranch', suggestBranchName(path, branchNames));
   }, [path, branchNames, branchEdited, form]);
+
+  // A file opened for editing replaces the path and content.
+  useEffect(() => {
+    if (!prefill) return;
+    form.setValue('path', prefill.path, { shouldDirty: true, shouldValidate: false });
+    form.setValue('content', prefill.content, { shouldDirty: true, shouldValidate: false });
+  }, [prefill, form]);
 
   const refreshRepository = () =>
     Promise.all([
@@ -143,8 +164,8 @@ export function CommitForm({ repositoryId, branch, protection, branchNames, onSe
         <Field label="Commit message" htmlFor="repo-commit-message" hint={`defaults to “Update ${path}”`} error={errors.message?.message}>
           <Input id="repo-commit-message" placeholder="Commit message…" {...form.register('message')} />
         </Field>
-        <Field label="Content" htmlFor="repo-file-content" className="sm:col-span-2" error={errors.content?.message}>
-          <Textarea id="repo-file-content" rows={4} className="font-mono text-xs" {...form.register('content')} />
+        <Field label="Content" htmlFor={COMMIT_CONTENT_FIELD_ID} className="sm:col-span-2" error={errors.content?.message}>
+          <Textarea id={COMMIT_CONTENT_FIELD_ID} rows={4} className="font-mono text-xs" {...form.register('content')} />
         </Field>
         {proposing ? (
           <Field

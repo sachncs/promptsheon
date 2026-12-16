@@ -6,6 +6,7 @@ import { registerApprovalRoutes } from '../src/routes/approval.js';
 import { ReleaseRepo } from '../src/repos/release.js';
 import { ManifestApprovalService } from '../src/application/manifest-approval-service.js';
 import { AuditChain } from '../src/audit/chain.js';
+import { UserRepo } from '../src/repos/user.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { MembershipRepo } from '../src/repos/org.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
@@ -87,7 +88,7 @@ describe('release-keyed votes', () => {
       request.userId = 'agent-1';
       request.agentOrgId = 'org-a';
     });
-    registerApprovalRoutes(app, { releaseRepo: new ReleaseRepo(db), manifestRepo: new ManifestRepo(db), voterRole: () => null });
+    registerApprovalRoutes(app, { releaseRepo: new ReleaseRepo(db), manifestRepo: new ManifestRepo(db), voterRole: () => null, audit: new AuditChain(db), users: new UserRepo(db) });
     const response = await app.inject({ method: 'POST', url: '/api/releases/rel-1/approvals', payload: { decision: 'approve' } });
     expect(response.statusCode).toBe(401);
     await app.close();

@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Activity, AlertTriangle, Coins, Cpu, Gauge, Layers, ShieldAlert } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
-import { traceApi, type TraceRunSummary } from '@/lib/api';
+import { traceApi, type TraceRunSort, type TraceRunSummary } from '@/lib/api';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { HashChip } from '@/components/brand/hash-chip';
@@ -17,6 +17,7 @@ import { QueryError } from '@/components/brand/query-error';
 import type { LucideIcon } from 'lucide-react';
 import { formatUsd } from '@/lib/utils';
 import { readTraceWindow } from '@/lib/alerts';
+import { traceRunTitle } from '@/lib/trace-run';
 
 export default function TracesPage() {
   return (
@@ -30,17 +31,19 @@ function TracesView() {
   const session = useRequireSession();
   const [status, setStatus] = useState<string>('');
   const [environment, setEnvironment] = useState<string>('');
+  const [sort, setSort] = useState<TraceRunSort>('newest');
   // An alert links here with the window it measured, so the list shows the runs that window counted.
   const timeWindow = readTraceWindow(useSearchParams());
 
   const traces = useQuery({
-    queryKey: ['traces', { status, environment, from: timeWindow?.from, to: timeWindow?.to }],
+    queryKey: ['traces', { status, environment, sort, from: timeWindow?.from, to: timeWindow?.to }],
     queryFn: () =>
       traceApi.list({
         page: 1,
         pageSize: 50,
         ...(status ? { status } : {}),
         ...(environment ? { environment } : {}),
+        ...(sort === 'cost' ? { sort } : {}),
         ...(timeWindow ? { fromTime: timeWindow.from, toTime: timeWindow.to } : {}),
       }),
     enabled: Boolean(session),
@@ -206,10 +209,19 @@ function TracesView() {
           className="px-5 pt-5"
           title={timeWindow ? 'Runs in the alert window' : 'Recent runs'}
           description={timeWindow
-            ? `Runs that started between ${new Date(timeWindow.from).toLocaleString()} and ${new Date(timeWindow.to).toLocaleString()}, newest first.`
-            : 'Across every workspace in this organisation, newest first. Auto-refreshes every 10s.'}
+            ? `Runs that started between ${new Date(timeWindow.from).toLocaleString()} and ${new Date(timeWindow.to).toLocaleString()}, ${sort === 'cost' ? 'most expensive' : 'newest'} first.`
+            : `Across every workspace in this organisation, ${sort === 'cost' ? 'most expensive' : 'newest'} first. Auto-refreshes every 10s.`}
           actions={
             <div className="flex items-center gap-2">
+              <ThemedSelect
+                ariaLabel="Sort runs"
+                value={sort}
+                onValueChange={(v) => setSort(v === 'cost' ? 'cost' : 'newest')}
+                options={[
+                  { value: 'newest', label: 'Newest first' },
+                  { value: 'cost', label: 'Most expensive first' },
+                ]}
+              />
               <ThemedSelect
                 ariaLabel="Filter runs by status"
                 value={status || 'all'}
@@ -314,9 +326,9 @@ function TraceRow({ run }: { run: TraceRunSummary }) {
         <div className="flex items-baseline gap-2">
           <Link
             href={`/app/traces/${run.id}`}
-            className="truncate font-mono text-sm text-text-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+            className="truncate text-sm font-medium text-text-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
           >
-            {run.name}
+            {traceRunTitle(run)}
           </Link>
           <StatusPill
             kind={run.status === 'success' ? 'active' : run.status === 'error' ? 'error' : 'review'}

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import type { ReleaseRepo } from '../repos/release.js';
 import type { ManifestRepo } from '../repos/manifest.js';
-import { NotFoundError } from '@promptsheon/shared';
+import { NotFoundError, type User } from '@promptsheon/shared';
+import type { AuditChain } from '../audit/chain.js';
 import { requireOrganizationId, requireOrgMember } from '../middleware/org-context.js';
 import type { MemberRoleLookup } from '../middleware/effective-role.js';
 import { countingApprovers } from '../application/release-service.js';
@@ -18,6 +19,40 @@ const ApprovalQuerySchema = z.object({
 });
 const ReleaseApprovalParamsSchema = z.object({ releaseId: z.string().trim().min(1).max(255) });
 
+/** A stored maker-checker vote, as the manifest repository returns it. */
+interface StoredApproval {
+  userId: string;
+  vote: string;
+  comment: string;
+  createdAt: string;
+}
+
+/** Where voters' display names are read, within one organization. */
+export interface VoterNames {
+  findByIdInOrg(id: string, organizationId: string): Pick<User, 'name'> | null;
+}
+
+/** Dependencies of the approval routes. */
+export interface ApprovalRouteDeps {
+  releaseRepo: ReleaseRepo;
+  manifestRepo: ManifestRepo;
+  voterRole: MemberRoleLookup;
+  /** Records each release vote with its audit entry in one transaction. */
+  audit: Pick<AuditChain, 'recordChange'>;
+  /** Names each vote's voter, so the console shows people rather than user ids. */
+  users: VoterNames;
+}
+
+/** `approvals` with each voter's display name, null for an id that names no member of the organization. */
+function namedApprovals(approvals: readonly StoredApproval[], organizationId: string, users: VoterNames) {
+  const names = new Map<string, string | null>();
+  const nameOf = (userId: string): string | null => {
+    if (!names.has(userId)) names.set(userId, users.findByIdInOrg(userId, organizationId)?.name ?? null);
+    return names.get(userId) ?? null;
+  };
+  return approvals.map((approval) => ({ ...approval, voterName: nameOf(approval.userId) }));
+}
+
 /**
  * Register approval-related HTTP routes.
  *
@@ -30,12 +65,11 @@ const ReleaseApprovalParamsSchema = z.object({ releaseId: z.string().trim().min(
  * activations share the same governance gate. The vote is recorded as the
  * authenticated organization member; agent credentials cannot vote.
  * `distinctApprovers` counts only the approvers the release gate would accept now, looked up
- * through `voterRole`, so it never shows more approvals than activation honours.
+ * through `voterRole`, so it never shows more approvals than activation honours. Each listed
+ * vote carries `voterName`, and each release vote is written to the audit log under the release
+ * (`release.vote.approve` or `release.vote.reject`) in the same transaction as the vote.
  */
-export function registerApprovalRoutes(
-  app: FastifyInstance,
-  deps: { releaseRepo: ReleaseRepo; manifestRepo: ManifestRepo; voterRole: MemberRoleLookup },
-) {
+export function registerApprovalRoutes(app: FastifyInstance, deps: ApprovalRouteDeps) {
   app.get('/api/approvals/pending', async (request, reply) => {
     const organizationId = requireOrganizationId(request, reply);
     if (!organizationId) return;
@@ -66,7 +100,7 @@ export function registerApprovalRoutes(
       releaseId,
       manifestHash,
       distinctApprovers: countingApprovers(approvals, organizationId, deps.voterRole).length,
-      approvals,
+      approvals: namedApprovals(approvals, organizationId, deps.users),
     });
   });
 
@@ -96,14 +130,27 @@ export function registerApprovalRoutes(
       });
     }
 
-    deps.manifestRepo.upsertApproval(manifestHash, organizationId, voter.userId, parsed.data.decision, parsed.data.comment);
+    const { decision, comment } = parsed.data;
+    // The vote and its audit entry commit together, so the release's audit tab lists every vote that counts.
+    deps.audit.recordChange(
+      () => deps.manifestRepo.upsertApproval(manifestHash, organizationId, voter.userId, decision, comment),
+      () => ({
+        userId: voter.userId,
+        action: `release.vote.${decision}`,
+        resource: 'release',
+        details: JSON.stringify({ releaseId: release.id, manifestHash, decision, comment }),
+        resourceKind: 'release',
+        resourceId: release.id,
+        organizationId,
+      }),
+    );
     const approvals = deps.manifestRepo.findApprovals(manifestHash, organizationId);
     return reply.code(201).send({
       releaseId,
-      decision: parsed.data.decision,
-      comment: parsed.data.comment,
+      decision,
+      comment,
       distinctApprovers: countingApprovers(approvals, organizationId, deps.voterRole).length,
-      approvals,
+      approvals: namedApprovals(approvals, organizationId, deps.users),
     });
   });
 }

@@ -1,8 +1,8 @@
-import type { TraceOperationalSummary, TracePromptRisk, TraceRun, TraceSpan } from '../repos/trace.js';
+import type { NamedTraceRun, TraceOperationalSummary, TracePromptRisk, TraceRun, TraceRunSort, TraceSpan } from '../repos/trace.js';
 import type { TraceScore } from '../repos/trace-score.js';
 
 /**
- * Filters and paging for listing traces: environment, status, name substring, actor and a time
+ * Filters, order and paging for listing traces: environment, status, name substring, actor and a time
  * range.
  */
 export interface TraceListOptions {
@@ -14,6 +14,8 @@ export interface TraceListOptions {
   actorId?: string;
   fromTime?: string;
   toTime?: string;
+  /** Newest first (the default), or most expensive first. */
+  sort?: TraceRunSort;
 }
 
 /** Look-back window in days and optional environment for trace roll-ups. */
@@ -37,9 +39,9 @@ export interface TraceAutoEvalOptions {
 }
 
 interface TraceStore {
-  findByIdInOrg(id: string, organizationId: string): TraceRun | null;
+  findByIdInOrg(id: string, organizationId: string): NamedTraceRun | null;
   findSpansByRun(traceRunId: string): TraceSpan[];
-  listByOrg(organizationId: string, options: TraceListOptions): { items: TraceRun[]; total: number };
+  listByOrg(organizationId: string, options: TraceListOptions): { items: NamedTraceRun[]; total: number };
   rollupByOrg(organizationId: string, options: TraceRollupOptions): Array<{
     day: string;
     tokens: number;
@@ -75,9 +77,9 @@ export interface TraceServiceDependencies {
   evaluator: TraceEvaluator;
 }
 
-/** A trace run with its spans. */
+/** A trace run, with the capability it ran, and its spans. */
 export interface TraceDetail {
-  run: TraceRun;
+  run: NamedTraceRun;
   spans: TraceSpan[];
 }
 
@@ -92,7 +94,7 @@ export interface TraceScores {
 export class TraceService {
   constructor(private readonly deps: TraceServiceDependencies) {}
 
-  list(organizationId: string, options: TraceListOptions): { items: TraceRun[]; total: number } {
+  list(organizationId: string, options: TraceListOptions): { items: NamedTraceRun[]; total: number } {
     return this.deps.traces.listByOrg(organizationId, options);
   }
 

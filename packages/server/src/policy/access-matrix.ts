@@ -369,6 +369,7 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'GET /api/releases/:id/overlay': READERS,
   'PUT /api/releases/:id/canary-rule': APPROVERS,
   'PUT /api/releases/:id/canary': APPROVERS,
+  'GET /api/releases/:id/rollback-target': READERS,
   'POST /api/releases/:id/rollback': APPROVERS,
   'POST /api/releases/:id/evaluate': AUTHORS,
   'POST /api/releases/:id/auto-rollback': APPROVERS,

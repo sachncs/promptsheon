@@ -1301,6 +1301,11 @@
     },
     {
       "file": "packages/server/src/routes/release.ts",
+      "method": "GET",
+      "path": "/api/releases/:id/rollback-target"
+    },
+    {
+      "file": "packages/server/src/routes/release.ts",
       "method": "POST",
       "path": "/api/releases/:id/rollback"
     },

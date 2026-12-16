@@ -11,6 +11,7 @@ import { useRequireSession } from '@/hooks/use-session';
 import { releaseApi, approvalApi, auditApi, capabilityApi, evalApi, type ApprovalEntry, type AuditEntry, type EvalRun, type Release } from '@/lib/api';
 import { canaryRuleFormOf, readCanaryRuleForm, type CanaryRuleErrors, type CanaryRuleForm } from '@/lib/canary-rule';
 import { AUDIT_QUERY_ROOT, releaseAuditFilter, releaseAuditQueryKey } from '@/lib/release-audit';
+import { auditActionLabel, auditActorLabel, auditEntryNote } from '@/lib/audit-entry';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { StatusPill, statusKindOf } from '@/components/brand/status-pill';
@@ -29,6 +30,10 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+
+/** Longest rollback reason the server stores. */
+const ROLLBACK_REASON_MAX = 500;
 
 /** How often the release's evaluation runs are read again while one is running. */
 const EVALUATION_POLL_MS = 3_000;
@@ -57,6 +62,8 @@ export default function ReleaseDetailPage() {
   const [ruleForm, setRuleForm] = useState<CanaryRuleForm>({ percent: '10', windowSeconds: '', segmentExpr: '' });
   const [ruleErrors, setRuleErrors] = useState<CanaryRuleErrors>({});
   const [rollbackOpen, setRollbackOpen] = useState(false);
+  const [rollbackReason, setRollbackReason] = useState('');
+  const [rollbackReasonError, setRollbackReasonError] = useState<string | null>(null);
   const [signOpen, setSignOpen] = useState(false);
   const promotionChecks = usePromotionChecks(id);
 
@@ -76,6 +83,13 @@ export default function ReleaseDetailPage() {
     queryKey: releaseAuditQueryKey(id),
     queryFn: () => auditApi.list(releaseAuditFilter(id)).then((r) => r.data),
     enabled: Boolean(id),
+  });
+
+  // The release a rollback would bring back, read when the dialog opens so it names the release that takes over.
+  const rollbackTarget = useQuery({
+    queryKey: ['release', id, 'rollback-target'],
+    queryFn: () => releaseApi.rollbackTarget(id),
+    enabled: Boolean(id) && rollbackOpen,
   });
 
   const capabilityId = release.data?.capabilityId;
@@ -163,12 +177,24 @@ export default function ReleaseDetailPage() {
     }
   };
 
+  const openRollback = () => {
+    setRollbackReason('');
+    setRollbackReasonError(null);
+    setRollbackOpen(true);
+  };
+
   const handleRollback = async () => {
+    const reason = rollbackReason.trim();
+    if (!reason) {
+      setRollbackReasonError('Say why this release is rolled back; the reason is kept in the audit log.');
+      return;
+    }
     try {
-      await releaseApi.rollback(id);
+      const { data } = await releaseApi.rollback(id, reason);
       setRollbackOpen(false);
       void refreshRelease();
-      toast({ title: 'Rolled back', variant: 'success', description: 'Atomic rollback completed.' });
+      void qc.invalidateQueries({ queryKey: ['release', data.reactivated.id] });
+      toast({ title: 'Rolled back', variant: 'success', description: `v${data.reactivated.capabilityVersion} is active again in ${data.reactivated.environment}.` });
     } catch (err) {
       toast({ title: 'Rollback failed', variant: 'destructive', description: getErrorMessage(err) });
     }
@@ -243,7 +269,7 @@ export default function ReleaseDetailPage() {
         <PageHeader
           eyebrow={`Release · ${r.environment ?? 'production'}`}
           title={`${capabilityName} v${r.capabilityVersion}`}
-          subtitle="Governed progression through draft → review → approved → canary → active. Rollback is one click."
+          subtitle="Governed progression through draft → review → approved → canary → active. A rollback brings back the previous release in one step."
           actions={
             <div className="flex items-center gap-2">
               <StatusPill kind={statusKindOf(releaseStatus, 'draft')} label={releaseStatus} />
@@ -285,7 +311,7 @@ export default function ReleaseDetailPage() {
             <Button size="sm" variant="outline" onClick={() => openCanaryRule(r)} disabled={!canaryOrActive || isTerminal}>
               <FastForward className="mr-1.5 h-3.5 w-3.5" />Canary {r.canaryPercent ?? 10}%
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setRollbackOpen(true)} disabled={!canaryOrActive || isTerminal}>
+            <Button size="sm" variant="outline" onClick={openRollback} disabled={!canaryOrActive || isTerminal}>
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" />Roll back
             </Button>
           </div>
@@ -376,13 +402,14 @@ export default function ReleaseDetailPage() {
             ) : approvals.data?.length ? (
               <ul className="space-y-3">
                 {approvals.data.map((a) => (
-                  <li key={`${a.userId}-${a.createdAt}`} className="flex items-center gap-3">
-                    <ShieldCheck className={`h-4 w-4 ${a.vote === 'approve' ? 'text-success' : 'text-destructive'}`} />
+                  <li key={`${a.userId}-${a.createdAt}`} className="flex items-start gap-3">
+                    <ShieldCheck aria-hidden="true" className={`mt-0.5 h-4 w-4 ${a.vote === 'approve' ? 'text-success' : 'text-destructive'}`} />
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm text-text-strong">{a.userId}</div>
+                      <div className="text-sm text-text-strong">{auditActorLabel({ userId: a.userId, actorName: a.voterName })}</div>
                       <div className="text-xs text-text-muted">
-                        {a.vote === 'approve' ? 'approved' : 'rejected'} · {new Date(a.createdAt).toLocaleString()}
+                        {a.vote === 'approve' ? 'Approved' : 'Rejected'} · <time dateTime={a.createdAt}>{new Date(a.createdAt).toLocaleString()}</time>
                       </div>
+                      {a.comment ? <p className="mt-1 text-sm text-text-default">{a.comment}</p> : null}
                     </div>
                   </li>
                 ))}
@@ -434,17 +461,18 @@ export default function ReleaseDetailPage() {
 
         <TabsContent value="audit">
           <Surface>
-            <SurfaceHeader title="Lifecycle" description="Append-only audit events for this release." />
+            <SurfaceHeader title="Lifecycle" description="Append-only audit events for this release, each approver's vote included." />
             {audit.isError ? (
               <QueryError message={audit.error} onRetry={() => void audit.refetch()} />
             ) : audit.data?.length ? (
               <Timeline
                 entries={audit.data.map((a: AuditEntry) => ({
                   id: a.id,
-                  title: a.action,
-                  actor: a.userId,
+                  title: auditActionLabel(a.action),
+                  description: auditEntryNote(a.details) ?? undefined,
+                  actor: auditActorLabel(a),
                   timestamp: new Date(a.timestamp).toLocaleString(),
-                  tone: 'info' as const,
+                  tone: auditTone(a.action),
                 }))}
               />
             ) : (
@@ -497,17 +525,73 @@ export default function ReleaseDetailPage() {
       </Dialog>
 
       <Dialog open={rollbackOpen} onOpenChange={setRollbackOpen}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Roll back this release</DialogTitle>
-            <DialogDescription>Atomically revert to the most recent active release in the same environment. This is recorded in the audit chain.</DialogDescription>
+            <DialogTitle>Roll back {capabilityName} v{r.capabilityVersion}</DialogTitle>
+            <DialogDescription>
+              This release stops serving and the release below takes over, in one step. The rollback and its reason are
+              recorded in the audit log.
+            </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRollbackOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleRollback}>
-              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />Roll back
-            </Button>
-          </DialogFooter>
+          <form
+            className="space-y-4"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleRollback();
+            }}
+          >
+            <div className="rounded-md border border-border-subtle bg-surface-2/40 px-3 py-2 text-sm" data-testid="rollback-target">
+              <div className="text-xs uppercase tracking-wider text-text-subtle">Takes over</div>
+              {rollbackTarget.isError ? (
+                <QueryError message={rollbackTarget.error} onRetry={() => void rollbackTarget.refetch()} />
+              ) : rollbackTarget.isPending ? (
+                <p className="mt-1 text-text-muted">Finding the release that takes over…</p>
+              ) : rollbackTarget.data ? (
+                <p className="mt-1 text-text-strong">
+                  <Link href={`/app/releases/${encodeURIComponent(rollbackTarget.data.id)}`} className="text-brand-highlight hover:underline">
+                    {capabilityName} v{rollbackTarget.data.capabilityVersion}
+                  </Link>{' '}
+                  in {rollbackTarget.data.environment}
+                </p>
+              ) : (
+                <p className="mt-1 text-text-muted">
+                  No earlier release of {capabilityName} in {r.environment} can take over, so this release cannot be rolled back.
+                </p>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="release-rollback-reason" className="text-xs uppercase tracking-wider text-text-subtle">Reason</label>
+              <Textarea
+                id="release-rollback-reason"
+                rows={3}
+                maxLength={ROLLBACK_REASON_MAX}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(rollbackReasonError)}
+                aria-describedby="release-rollback-reason-note"
+                placeholder="e.g. error rate doubled after the canary"
+                value={rollbackReason}
+                onChange={(event) => {
+                  setRollbackReason(event.target.value);
+                  setRollbackReasonError(null);
+                }}
+              />
+              <p
+                id="release-rollback-reason-note"
+                className={rollbackReasonError ? 'text-xs text-destructive' : 'text-xs text-text-muted'}
+                role={rollbackReasonError ? 'alert' : undefined}
+              >
+                {rollbackReasonError ?? 'Required. Kept with the rollback in the audit log.'}
+              </p>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setRollbackOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="destructive" disabled={!rollbackTarget.data}>
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />Roll back
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -527,4 +611,12 @@ function CanaryRuleField({ id, label, hint, error, children }: { id: string; lab
       </p>
     </div>
   );
+}
+
+/** The tone of a release audit entry: votes and activations read as good news, rejections and rollbacks as warnings. */
+function auditTone(action: string): 'info' | 'success' | 'warning' | 'danger' {
+  if (action === 'release.vote.approve' || action === 'release.approved' || action === 'release.active') return 'success';
+  if (action === 'release.vote.reject') return 'danger';
+  if (action === 'release.rollback' || action === 'release.auto_rollback' || action === 'release.rolled_back') return 'warning';
+  return 'info';
 }

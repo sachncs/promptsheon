@@ -359,7 +359,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerSelfEvolveRoutes(app, deps.selfEvolve);
   // Approver counts follow the release gate, which reads each voter's current role.
   const voterRole: MemberRoleLookup = (organizationId, userId) => deps.membershipRepo.findOrgRole(organizationId, userId);
-  registerApprovalRoutes(app, { releaseRepo: deps.releaseRepo, manifestRepo: deps.manifestRepo, voterRole });
+  registerApprovalRoutes(app, { releaseRepo: deps.releaseRepo, manifestRepo: deps.manifestRepo, voterRole, audit: deps.auditChain, users: deps.userRepo });
   registerCompilerRoutes(app, deps.compiler, deps.modelTasks);
   registerModelTaskRoutes(app, deps.modelTasks);
   registerMetricsRoutes(app, deps.metricsToken, deps.metricsSources);

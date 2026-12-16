@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TraceService, type TraceServiceDependencies } from '../../src/application/trace-service.js';
-import type { TraceRun } from '../../src/repos/trace.js';
+import type { NamedTraceRun } from '../../src/repos/trace.js';
 
-const run: TraceRun = {
+const run: NamedTraceRun = {
   id: 'trace-1',
   organizationId: 'org-a',
   actorId: null,
@@ -17,6 +17,7 @@ const run: TraceRun = {
   totalTokens: 0,
   totalCostUsd: 0,
   model: null,
+  capability: null,
 };
 
 function dependencies(): TraceServiceDependencies {

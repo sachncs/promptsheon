@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { applyMigrations } from '@promptsheon/shared';
 import { registerApprovalRoutes } from '../src/routes/approval.js';
 import { ReleaseRepo } from '../src/repos/release.js';
+import { UserRepo } from '../src/repos/user.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
@@ -109,7 +110,7 @@ describe('approval route reconciliation', () => {
       request.orgContext = testOrgContext(ORG_ID, 'viewer', VOTER);
       done();
     });
-    registerApprovalRoutes(app, { releaseRepo, manifestRepo, voterRole: (_organizationId, userId) => roles.get(userId) ?? null });
+    registerApprovalRoutes(app, { releaseRepo, manifestRepo, voterRole: (_organizationId, userId) => roles.get(userId) ?? null, audit: new AuditChain(db), users: new UserRepo(db) });
     await app.ready();
   });
 
@@ -177,6 +178,31 @@ describe('approval route reconciliation', () => {
     roles.set(VOTER, 'admin');
     const promoted = await app.inject({ method: 'GET', url: `/api/approvals?releaseId=${releaseId}` });
     expect((promoted.json() as { distinctApprovers: number }).distinctApprovers).toBe(1);
+  });
+
+  it('names each voter and writes each release vote to the release audit log', async () => {
+    db.prepare("INSERT INTO users (id, email, name, org_id, created_at, updated_at) VALUES (?, 'vera@example.test', 'Vera Voter', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+      .run(VOTER, ORG_ID);
+    const voted = await app.inject({
+      method: 'POST',
+      url: `/api/releases/${releaseId}/approvals`,
+      payload: { decision: 'reject', comment: 'needs work' },
+    });
+    expect(voted.statusCode).toBe(201);
+    expect(voted.json()).toMatchObject({ approvals: [{ userId: VOTER, vote: 'reject', voterName: 'Vera Voter' }] });
+
+    const read = await app.inject({ method: 'GET', url: `/api/approvals?releaseId=${releaseId}` });
+    expect(read.json()).toMatchObject({ approvals: [{ userId: VOTER, voterName: 'Vera Voter' }] });
+
+    const entries = new AuditChain(db).recentPageForOrganization(ORG_ID, { resource: 'release', resourceId: releaseId, limit: 10, offset: 0 });
+    expect(entries.map((entry) => [entry.action, entry.userId])).toEqual([['release.vote.reject', VOTER]]);
+    expect(JSON.parse(entries[0]!.details)).toMatchObject({ releaseId, decision: 'reject', comment: 'needs work' });
+  });
+
+  it('leaves voterName null for a voter who is not a member of the organization', async () => {
+    await app.inject({ method: 'POST', url: `/api/releases/${releaseId}/approvals`, payload: { decision: 'approve' } });
+    const read = await app.inject({ method: 'GET', url: `/api/approvals?releaseId=${releaseId}` });
+    expect(read.json()).toMatchObject({ approvals: [{ userId: VOTER, voterName: null }] });
   });
 
   it('POST /api/releases/:unknown/approvals 404', async () => {

@@ -14,17 +14,21 @@ export function DrawerContent({
   description,
   children,
   className,
+  onCloseAutoFocus,
 }: {
   side?: 'right' | 'left';
   title: string;
   description?: string | undefined;
   children: React.ReactNode;
   className?: string | undefined;
+  /** Called as the drawer returns focus on close; prevent its default to move focus elsewhere. */
+  onCloseAutoFocus?: ((event: Event) => void) | undefined;
 }) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0" />
       <DialogPrimitive.Content
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
           'fixed z-50 top-0 bottom-0 w-full max-w-md border-l border-border-subtle bg-surface-1 shadow-2',
           'data-[state=open]:animate-in data-[state=closed]:animate-out',

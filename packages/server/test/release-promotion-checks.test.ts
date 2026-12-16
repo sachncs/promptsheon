@@ -6,6 +6,7 @@ import { ReleasePromotionChecksSchema, ReleaseSigningPayloadSchema, type OrgRole
 import { registerReleaseRoutes } from '../src/routes/release.js';
 import { registerApprovalRoutes } from '../src/routes/approval.js';
 import { ReleaseRepo } from '../src/repos/release.js';
+import { UserRepo } from '../src/repos/user.js';
 import { ManifestRepo } from '../src/repos/manifest.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { ReleaseOverlayRepo } from '../src/repos/release-overlay.js';
@@ -100,7 +101,7 @@ describe('release promotion checks and the review → approved step', () => {
       releaseService,
       signingKeyRepo: signingKeys,
     });
-    registerApprovalRoutes(app, { releaseRepo: releases, manifestRepo: manifests, voterRole });
+    registerApprovalRoutes(app, { releaseRepo: releases, manifestRepo: manifests, voterRole, audit: auditChain, users: new UserRepo(db) });
     await app.ready();
   });
 

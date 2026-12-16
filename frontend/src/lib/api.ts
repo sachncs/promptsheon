@@ -684,6 +684,8 @@ export interface ApprovalEntry {
   vote: ApprovalVote;
   comment: string;
   createdAt: string;
+  /** Display name of the voter, when the server could resolve it in the organization. */
+  voterName?: string | null | undefined;
 }
 
 export interface ApprovalSummary {
@@ -1199,6 +1201,19 @@ const ReleaseSchema = z.object({
   signedAt: z.string().nullable().optional(),
 });
 
+/** The release a rollback would bring back, as `GET /api/releases/:id/rollback-target` names it. */
+export interface RollbackTarget {
+  id: string;
+  capabilityVersion: number;
+  environment: string;
+  status: string;
+}
+
+const RollbackTargetResponseSchema = z.object({
+  releaseId: z.string(),
+  target: z.object({ id: z.string(), capabilityVersion: z.number().int(), environment: z.string(), status: z.string() }).nullable(),
+});
+
 const CanaryAssessmentSchema = z.object({
   action: z.enum(['no_action', 'rolled_back', 'rollback_failed']),
   reason: z.string(),
@@ -1212,6 +1227,7 @@ const ApprovalEntrySchema = z.object({
   vote: z.enum(['approve', 'reject']),
   comment: z.string(),
   createdAt: z.string(),
+  voterName: z.string().nullable().optional(),
 });
 
 const ApprovalSummarySchema = z.object({
@@ -1928,13 +1944,21 @@ export const releaseApi = {
     const r = await client.put<unknown>(`/releases/${id}/canary`, { percent });
     return { data: parseRelease(r.data) };
   },
-  rollback: async (id: string, toReleaseId?: string): Promise<{ data: { rolledBack: Release; reactivated: Release } }> => {
-    const body: { toReleaseId?: string } = {};
+  /** Rolls `id` back, recording `reason` on its transitions and audit entry. */
+  rollback: async (id: string, reason: string, toReleaseId?: string): Promise<{ data: { rolledBack: Release; reactivated: Release } }> => {
+    const body: { reason: string; toReleaseId?: string } = { reason };
     if (toReleaseId !== undefined) body.toReleaseId = toReleaseId;
     const r = await client.post<unknown>(`/releases/${id}/rollback`, body);
     const parsed = z.object({ rolledBack: ReleaseSchema, reactivated: ReleaseSchema }).safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid rollback data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
+  },
+  /** The release a rollback of `id` would bring back, as the server's rollback picks it; null when there is none. */
+  rollbackTarget: async (id: string): Promise<RollbackTarget | null> => {
+    const r = await client.get<unknown>(`/releases/${id}/rollback-target`);
+    const parsed = RollbackTargetResponseSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid rollback target data.', { code: 'INVALID_RESPONSE' });
+    return parsed.data.target;
   },
   autoRollback: async (id: string): Promise<{ action: 'no_action' | 'rolled_back' | 'rollback_failed'; reason: string; releaseId: string; targetReleaseId?: string | undefined; evaluationId?: string | undefined }> => {
     const r = await client.post<unknown>(`/releases/${id}/auto-rollback`, {});
@@ -3621,6 +3645,13 @@ export const userQuotaApi = {
   remove: (id: string): Promise<void> => client.delete(`/admin/user-quotas/${encodeURIComponent(id)}`).then(() => undefined),
 };
 
+/** The capability version a trace run executed. */
+export interface TraceRunCapability {
+  id: string;
+  name: string;
+  version: number;
+}
+
 export interface TraceRunSummary {
   id: string;
   organizationId: string;
@@ -3633,7 +3664,12 @@ export interface TraceRunSummary {
   totalTokens: number;
   totalCostUsd: number;
   model: string | null;
+  /** The capability version the run executed; null when the server cannot tie it to one. */
+  capability?: TraceRunCapability | null | undefined;
 }
+
+/** How the trace list is ordered: newest first, or most expensive first. */
+export type TraceRunSort = 'newest' | 'cost';
 
 export interface TraceOperationalSummary {
   runs: number;
@@ -3688,6 +3724,7 @@ const TraceRunSummarySchema = z.object({
   totalTokens: z.number(),
   totalCostUsd: z.number(),
   model: z.string().nullable(),
+  capability: z.object({ id: z.string(), name: z.string(), version: z.number().int() }).nullable().optional(),
 });
 
 const TraceSpanSchema = z.object({
@@ -3853,8 +3890,8 @@ export const PlaygroundSweepSchema = z.object({
 });
 
 export const traceApi = {
-  /** Runs newest first; `fromTime`/`toTime` (ISO-8601, inclusive) keep those that started in that span. */
-  list: async (opts: { page?: number; pageSize?: number; environment?: string; status?: string; nameLike?: string; fromTime?: string; toTime?: string } = {}): Promise<{ items: TraceRunSummary[]; total: number }> => {
+  /** Runs newest first (or most expensive first with `sort: 'cost'`); `fromTime`/`toTime` (ISO-8601, inclusive) keep those that started in that span. */
+  list: async (opts: { page?: number; pageSize?: number; environment?: string; status?: string; nameLike?: string; fromTime?: string; toTime?: string; sort?: TraceRunSort } = {}): Promise<{ items: TraceRunSummary[]; total: number }> => {
     const r = await client.get<unknown>('/traces', { params: opts });
     const parsed = TraceListSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid trace list data.', { code: 'INVALID_RESPONSE' });
