@@ -174,6 +174,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- The datasets page lists a dataset's cases (inputs, expected answer,
+  description) with a Remove action, paged. A sealed dataset's cases show as
+  hidden to anyone but an admin.
+- An admin can create a sealed dataset from the console ("Sealed (admins
+  only)", with what sealing hides from whom). `POST /api/datasets` takes
+  `sealed`; a non-admin asking for a sealed dataset gets 403
+  `DATASET_SEALED`.
 - Browser tier 27 runs against the real server: a vault secret write refused
   as `DATABASE_BUSY` while another connection holds the write lock (retried
   three times and reported with nothing kept, or stored once when the lock is
@@ -279,6 +286,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- An agent that answers in plain text could never pass evaluation, so its
+  releases could never be promoted. The deterministic scorer compared the
+  expected value as JSON (`"Paris"`, with quotes) with the raw answer
+  (`Paris`). A JSON-string expected value now matches the plain-text answer
+  equal to it; structured (object/array) expected values still compare as
+  JSON. An expected value that is not JSON (`Paris`) is the expected answer
+  text, in release evaluations, goal evolutions and suite reference
+  transcripts alike, instead of failing every case with "expected value is
+  not valid JSON" (this also broke every red-team regression case, whose
+  expectation is prose).
+- The datasets page unquoted a JSON-string expected value before sending it,
+  so typing `"Paris"` stored `Paris`. It now sends the expected value as
+  typed, labels it "Expected answer (text or JSON)", and checks that inputs
+  are a JSON object before sending. The server refuses inputs that are not a
+  JSON object when the case is added (422), not when it is first evaluated.
+- Creating a sealed dataset answered with `sealed: false`.
+- Cost & analytics always failed with "organization not found": it queried
+  cost with the first workspace's id instead of the session's organization.
+- Creating an eval suite appeared to do nothing: the console read the suite
+  at the top of the `{ suite, version }` answer, treated the create as
+  failed and showed nothing. It now confirms the new suite with a toast and
+  shows a failed create's error under the form.
+- Eval suites could be opened only by mouse; a suite's name is now a link.
 - Manifest runs and goal evolutions did not record who started them, so their
   tokens and cost never reached the person's quota or the analytics
   leaderboard. A run's execution record was also attached by manifest hash,

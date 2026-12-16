@@ -80,3 +80,65 @@ describe('the cases of a sealed dataset', () => {
     expect(sealed.body).toContain('secret test');
   });
 });
+
+describe('creating datasets and cases', () => {
+  const CAPABILITY = '0b6d8f1e-3c1a-4c7e-9a52-6f1d2e3a4b5c';
+  let db: Database.Database;
+  let app: FastifyInstance;
+
+  const build = async (role: OrgRole) => {
+    app = Fastify();
+    app.addHook('preHandler', (request, _reply, done) => {
+      request.orgContext = testOrgContext('org-1', role);
+      done();
+    });
+    registerDatasetRoutes(app, new DatasetRepo(db));
+    await app.ready();
+  };
+  const create = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/datasets', payload: { capabilityId: CAPABILITY, name: 'Held out', ...payload } });
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    applyMigrations(db, loadMigrationsFromDirectory(MIGRATIONS));
+    seedCapability(db, 'org-1', CAPABILITY);
+  });
+
+  afterEach(async () => {
+    await app.close();
+    db.close();
+  });
+
+  it('lets an admin create a sealed dataset, and answers with it sealed', async () => {
+    await build('admin');
+    const created = await create({ sealed: true });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ name: 'Held out', sealed: true });
+    expect(new DatasetRepo(db).findByIdInOrg(created.json<{ id: string }>().id, 'org-1')?.sealed).toBe(true);
+  });
+
+  it('refuses a sealed dataset to an editor, who may still create an open one', async () => {
+    await build('editor');
+    const refused = await create({ sealed: true });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toEqual({ error: { code: 'DATASET_SEALED', message: 'only admins may create a sealed dataset' } });
+    const open = await create({});
+    expect(open.statusCode).toBe(201);
+    expect(open.json()).toMatchObject({ sealed: false });
+  });
+
+  it('takes a plain-text expected answer, and refuses inputs that are not a JSON object when the case is added', async () => {
+    await build('editor');
+    const datasetId = (await create({})).json<{ id: string }>().id;
+    const add = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/datasets/${datasetId}/cases`, payload });
+    const plain = await add({ inputs: '{"question":"Capital of France?"}', expected: 'Paris' });
+    expect(plain.statusCode).toBe(201);
+    expect(plain.json()).toMatchObject({ expected: 'Paris' });
+    for (const inputs of ['Capital of France?', '["a"]', '"text"']) {
+      const refused = await add({ inputs, expected: 'Paris' });
+      expect(refused.statusCode).toBe(422);
+      expect(refused.body).toContain('inputs must be a JSON object');
+    }
+    expect(new DatasetRepo(db).findCasesInOrg(datasetId, 'org-1')).toHaveLength(1);
+  });
+});

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  CreateDatasetCaseSchema,
   CreateDatasetSchema,
   PaginationSchema,
 } from '@promptsheon/shared';
@@ -13,18 +14,13 @@ const ListQuerySchema = PaginationSchema.extend({
   capabilityId: z.string().uuid().optional(),
 });
 
-const CreateCaseSchema = z.object({
-  inputs: z.string().min(1),
-  expected: z.string().min(1),
-  description: z.string().max(2000).optional().default(''),
-});
-
 const DatasetParamsSchema = z.object({ id: z.string().trim().min(1).max(255) });
 const DatasetCaseParamsSchema = z.object({
   datasetId: z.string().trim().min(1).max(255),
   caseId: z.string().trim().min(1).max(255),
 });
 
+const SEALED_CREATE = { code: 'DATASET_SEALED', message: 'only admins may create a sealed dataset' } as const;
 const SEALED_WRITE = { code: 'DATASET_SEALED', message: 'only admins may change a sealed dataset' } as const;
 
 /**
@@ -70,6 +66,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
     if (!organizationId) return;
     const parsed = parseBody(reply, CreateDatasetSchema, request.body);
     if (!parsed.ok) return;
+    if (parsed.data.sealed && request.orgContext?.role !== 'admin') return reply.code(403).send({ error: SEALED_CREATE });
     const item = repo.createInOrg(parsed.data, organizationId);
     if (!item) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'capability not found' } });
     return reply.code(201).send(item);
@@ -114,7 +111,7 @@ export function registerDatasetRoutes(app: FastifyInstance, repo: DatasetRepo) {
     const parsedParams = parseParams(reply, DatasetParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { id } = parsedParams.data;
-    const parsed = parseBody(reply, CreateCaseSchema, request.body);
+    const parsed = parseBody(reply, CreateDatasetCaseSchema, request.body);
     if (!parsed.ok) return;
     if (sealedAgainst(repo, id, organizationId, request.orgContext?.role)) return reply.code(403).send({ error: SEALED_WRITE });
     const item = repo.addCaseInOrg(id, organizationId, parsed.data);

@@ -3,6 +3,7 @@ import type { Dataset, DatasetCase, EvalSuite, Manifest, MutationProposal } from
 import { actualFromTrace } from '../agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../agents/executor/executor.js';
 import type { EvalRunCanceller } from './background-eval-runs.js';
+import { decodeExpected } from '../evaluation/expected.js';
 import type {
   EvalSuiteRunInput,
   EvalSuiteRunResult,
@@ -206,10 +207,6 @@ export class SuiteSubjectRunner {
 
 /** A case's expected answer as a reference transcript, when it is plain text. */
 function referenceOf(expected: string): string | undefined {
-  try {
-    const parsed: unknown = JSON.parse(expected);
-    return typeof parsed === 'string' ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
+  const decoded = decodeExpected(expected);
+  return typeof decoded === 'string' ? decoded : undefined;
 }

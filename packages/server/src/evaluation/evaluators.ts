@@ -1,4 +1,5 @@
 import type { AppConfig } from '@promptsheon/shared';
+import { comparableText } from './expected.js';
 import { LlmJudge, strandsJudgeTransport, type JudgeModelFactory } from './judge.js';
 
 /** One tool invocation made by the agent under evaluation. */
@@ -35,27 +36,23 @@ export interface Evaluator {
   evaluate(input: EvalInput): Promise<EvalResult>;
 }
 
+/**
+ * Exact match without a model: the answer passes when it equals the expected
+ * value as {@link comparableText} reads both, so a plain-text answer matches
+ * the JSON string it is expected to be and structured answers compare as JSON.
+ */
 class DeterministicEvaluator implements Evaluator {
   readonly name = 'deterministic';
 
   async evaluate(input: EvalInput): Promise<EvalResult> {
-    const actual = canonicalText(input.actual);
-    const expected = canonicalText(input.expected);
+    const actual = comparableText(input.actual);
+    const expected = comparableText(input.expected);
     const passed = actual === expected;
     return {
       score: passed ? 1 : 0,
       passed,
       reasoning: passed ? 'actual output matches expected output' : 'actual output does not match expected output',
     };
-  }
-}
-
-function canonicalText(value: string): string {
-  const trimmed = value.trim();
-  try {
-    return JSON.stringify(JSON.parse(trimmed));
-  } catch {
-    return trimmed;
   }
 }
 

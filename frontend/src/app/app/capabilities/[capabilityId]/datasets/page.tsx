@@ -3,8 +3,9 @@
 import * as React from 'react';
 import { useParams } from 'next/navigation';
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
-import { datasetApi, type Dataset } from '@/lib/api';
+import { ChevronLeft, ChevronRight, Lock, Plus, Trash2 } from 'lucide-react';
+import { datasetApi, userApi, type Dataset } from '@/lib/api';
+import { caseDraft, SEALED_DATASET_EXPLANATION, type CaseDraft } from '@/lib/dataset-cases';
 import { useRequireSession } from '@/hooks/use-session';
 import { useToast } from '@/components/brand/toast';
 import { PageHeader } from '@/components/brand/page-header';
@@ -18,6 +19,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
 import { CaseProposals } from '@/components/dataset/case-proposals';
+import { DatasetCases, datasetCasesKey } from '@/components/dataset/dataset-cases';
+import { Badge } from '@/components/ui/badge';
 
 /** Datasets shown per page. */
 const DATASET_PAGE_SIZE = 20;
@@ -37,18 +40,25 @@ export default function DatasetsPage() {
     placeholderData: keepPreviousData,
   });
 
+  const me = useQuery({ queryKey: ['me'], queryFn: () => userApi.me().then((r) => r.data), enabled: Boolean(session) });
+  const isAdmin = me.data?.role === 'admin';
+
   const [name, setName] = React.useState('');
-  const [inputs, setInputs] = React.useState('{}');
-  const [expected, setExpected] = React.useState('{}');
+  const [sealed, setSealed] = React.useState(false);
+  const [inputs, setInputs] = React.useState('{"question": ""}');
+  const [expected, setExpected] = React.useState('');
+  const [caseError, setCaseError] = React.useState<Extract<CaseDraft, { ok: false }> | null>(null);
   const [activeDatasetId, setActiveDatasetId] = React.useState<string | null>(null);
   const [caseDescription, setCaseDescription] = React.useState('');
 
   const createDataset = useMutation({
-    mutationFn: () => datasetApi.create({ capabilityId: capabilityId!, name }),
-    onSuccess: () => {
+    mutationFn: () => datasetApi.create({ capabilityId: capabilityId!, name, ...(sealed ? { sealed: true } : {}) }),
+    onSuccess: ({ data: dataset }) => {
       qc.invalidateQueries({ queryKey: ['datasets', capabilityId] });
       setName('');
-      toast({ title: 'Dataset created', variant: 'success' });
+      setSealed(false);
+      setActiveDatasetId(dataset.id);
+      toast({ title: dataset.sealed ? 'Sealed dataset created' : 'Dataset created', variant: 'success' });
     },
     onError: (err) => toast({ title: 'Create failed', variant: 'destructive', description: getErrorMessage(err) }),
   });
@@ -65,29 +75,24 @@ export default function DatasetsPage() {
   });
 
   const addCase = useMutation({
-    mutationFn: () => {
-      let parsedInputs: unknown;
-      let parsedExpected: unknown;
-      try { parsedInputs = JSON.parse(inputs); } catch { parsedInputs = inputs; }
-      try { parsedExpected = JSON.parse(expected); } catch { parsedExpected = expected; }
-      const payload: { inputs: string; expected: string; description?: string } = {
-        inputs: typeof parsedInputs === 'string' ? parsedInputs : JSON.stringify(parsedInputs),
-        expected: typeof parsedExpected === 'string' ? parsedExpected : JSON.stringify(parsedExpected),
-      };
-      if (caseDescription.trim()) payload.description = caseDescription.trim();
-      return datasetApi.addCase(activeDatasetId!, payload);
-    },
+    mutationFn: (payload: { inputs: string; expected: string; description?: string }) => datasetApi.addCase(activeDatasetId!, payload),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['datasets', capabilityId] });
-      setInputs('{}');
-      setExpected('{}');
+      qc.invalidateQueries({ queryKey: datasetCasesKey(activeDatasetId!) });
+      setExpected('');
       setCaseDescription('');
       toast({ title: 'Case added', variant: 'success' });
     },
     onError: (err) => toast({ title: 'Add case failed', variant: 'destructive', description: getErrorMessage(err) }),
   });
 
+  const submitCase = () => {
+    const draft = caseDraft(inputs, expected, caseDescription);
+    setCaseError(draft.ok ? null : draft);
+    if (draft.ok) addCase.mutate(draft.payload);
+  };
+
   const rows: Dataset[] = datasets.data?.data ?? [];
+  const activeDataset = rows.find((dataset) => dataset.id === activeDatasetId);
   const total = datasets.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / DATASET_PAGE_SIZE));
 
@@ -102,7 +107,7 @@ export default function DatasetsPage() {
       <PageHeader
         eyebrow="Capability"
         title="Datasets"
-        subtitle="Eval datasets scoped to this capability. Add JSON inputs and expected outputs to gate releases."
+        subtitle="Test cases for this capability: the inputs the agent is run on and the answer it should give. Releases are evaluated against every dataset."
       />
 
       <Surface>
@@ -117,6 +122,22 @@ export default function DatasetsPage() {
             {createDataset.isPending ? 'Creating…' : 'Create dataset'}
           </Button>
         </div>
+        <div className="mt-3 space-y-1">
+          <label htmlFor="dataset-sealed" className="flex items-center gap-2 text-sm text-text-default">
+            <input
+              id="dataset-sealed"
+              type="checkbox"
+              checked={sealed}
+              disabled={!isAdmin}
+              onChange={(e) => setSealed(e.target.checked)}
+              aria-describedby="dataset-sealed-help"
+            />
+            Sealed (admins only)
+          </label>
+          <p id="dataset-sealed-help" className="text-xs text-text-muted">
+            {SEALED_DATASET_EXPLANATION}{isAdmin ? '' : ' Only an admin can create one.'}
+          </p>
+        </div>
       </Surface>
 
       <Surface padded={false}>
@@ -125,7 +146,7 @@ export default function DatasetsPage() {
           <EmptyState
             icon={Plus}
             title="No datasets yet"
-            description="Create one above, then click a row to add cases."
+            description="Create one above, then choose it to see and add its cases."
             className="m-5 border-0 bg-transparent shadow-none p-12"
           />
         ) : (
@@ -139,13 +160,21 @@ export default function DatasetsPage() {
                 key: 'name',
                 header: 'Name',
                 render: (r) => (
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); setActiveDatasetId(r.id); }}
-                    className="font-medium text-text-strong hover:underline"
-                  >
-                    {r.name}
-                  </button>
+                  <span className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setActiveDatasetId(r.id); }}
+                      aria-pressed={r.id === activeDatasetId}
+                      className="font-medium text-text-strong hover:underline"
+                    >
+                      {r.name}
+                    </button>
+                    {r.sealed ? (
+                      <Badge variant="outline" title={SEALED_DATASET_EXPLANATION}>
+                        <Lock className="mr-1 size-3" aria-hidden="true" />Sealed
+                      </Badge>
+                    ) : null}
+                  </span>
                 ),
               },
               {
@@ -186,32 +215,40 @@ export default function DatasetsPage() {
         ) : null}
       </Surface>
 
-      {activeDatasetId && (
+      {activeDataset && <DatasetCases key={activeDataset.id} dataset={activeDataset} />}
+
+      {activeDataset && (
         <Surface>
           <SurfaceHeader
-            title="Add case to selected dataset"
-            description="Inputs and expected are JSON. Strings are passed through as-is if parsing fails."
+            title={`Add a case to ${activeDataset.name}`}
+            description="Inputs are the JSON object the agent is run on. Expected is the answer it should give: plain text such as Paris, or JSON such as {&quot;city&quot;: &quot;Paris&quot;} when the agent answers in JSON."
           />
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="dataset-case-inputs" className="text-xs uppercase tracking-wider text-text-subtle">Inputs (JSON)</label>
+              <label htmlFor="dataset-case-inputs" className="text-xs uppercase tracking-wider text-text-subtle">Inputs (JSON object)</label>
               <Textarea id="dataset-case-inputs"
                 value={inputs}
                 onChange={(e) => setInputs(e.target.value)}
+                aria-invalid={caseError?.field === 'inputs'}
+                aria-describedby={caseError?.field === 'inputs' ? 'dataset-case-error' : undefined}
                 className="mt-2 min-h-32 font-mono text-xs"
                 rows={6}
               />
             </div>
             <div>
-              <label htmlFor="dataset-case-expected" className="text-xs uppercase tracking-wider text-text-subtle">Expected (JSON)</label>
+              <label htmlFor="dataset-case-expected" className="text-xs uppercase tracking-wider text-text-subtle">Expected answer (text or JSON)</label>
               <Textarea id="dataset-case-expected"
                 value={expected}
                 onChange={(e) => setExpected(e.target.value)}
+                aria-invalid={caseError?.field === 'expected'}
+                aria-describedby={caseError?.field === 'expected' ? 'dataset-case-error' : undefined}
+                placeholder="Paris"
                 className="mt-2 min-h-32 font-mono text-xs"
                 rows={6}
               />
             </div>
           </div>
+          {caseError ? <p id="dataset-case-error" role="alert" className="mt-2 text-sm text-destructive">{caseError.message}</p> : null}
           <div className="mt-3">
             <label htmlFor="dataset-case-description" className="text-xs uppercase tracking-wider text-text-subtle">Description (optional)</label>
             <Input id="dataset-case-description"
@@ -223,7 +260,7 @@ export default function DatasetsPage() {
           </div>
           <div className="mt-4 flex items-center justify-end">
             <Button
-              onClick={() => addCase.mutate()}
+              onClick={submitCase}
               disabled={!inputs.trim() || !expected.trim() || addCase.isPending}
             >
               <Plus className="mr-1.5 size-3.5" />

@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { FlaskConical, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useRequireSession } from '@/hooks/use-session';
@@ -13,10 +14,13 @@ import { EmptyState } from '@/components/brand/empty-state';
 import { ThemedSelect } from '@/components/brand/themed-select';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
+import { useToast } from '@/components/brand/toast';
+import { getErrorMessage } from '@/lib/errors';
 
 export default function EvalSuitesPage() {
   const session = useRequireSession();
   const router = useRouter();
+  const { toast } = useToast();
   const suites = useQuery({
     queryKey: ['eval-suites'],
     queryFn: () => evalSuiteApi.list(),
@@ -67,9 +71,10 @@ export default function EvalSuitesPage() {
         },
       ],
     }),
-    onSuccess: () => {
-      suites.refetch();
+    onSuccess: ({ data: suite }) => {
+      void suites.refetch();
       setName('');
+      toast({ title: `Suite ${suite.name} created`, description: 'It is listed below; open it to run it.', variant: 'success' });
     },
   });
 
@@ -180,9 +185,12 @@ export default function EvalSuitesPage() {
             onClick={() => createSuite.mutate()}
             disabled={!capabilityId || !name || createSuite.isPending}
           >
-            <Plus className="mr-1.5 h-3.5 w-3.5" />Create suite (v1)
+            <Plus className="mr-1.5 h-3.5 w-3.5" />{createSuite.isPending ? 'Creating…' : 'Create suite (v1)'}
           </Button>
         </div>
+        {createSuite.isError ? (
+          <p role="alert" className="mt-2 text-sm text-destructive">Could not create the suite: {getErrorMessage(createSuite.error)}</p>
+        ) : null}
       </Surface>
 
       <Surface padded={false}>
@@ -200,7 +208,12 @@ export default function EvalSuitesPage() {
             rowKey={(r) => r.id}
             onRowClick={(r) => { router.push(`/app/eval/suites/${r.id}`); }}
             columns={[
-              { key: 'name', header: 'Name', render: (r) => <span className="font-medium text-text-strong">{r.name}</span> },
+              {
+                key: 'name',
+                header: 'Name',
+                // A link, so the suite opens from the keyboard too; the row click is a mouse shortcut.
+                render: (r) => <Link href={`/app/eval/suites/${r.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-text-strong hover:underline">{r.name}</Link>,
+              },
               { key: 'capability', header: 'Capability', render: (r) => <span className="font-mono text-xs">{r.capabilityId}</span> },
               { key: 'threshold', header: 'Threshold', render: (r) => `${(r.passThreshold * 100).toFixed(0)}%` },
               { key: 'borderline', header: 'Borderline', render: (r) => `±${(r.borderlineBand * 100).toFixed(0)}%` },

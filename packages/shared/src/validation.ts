@@ -351,11 +351,30 @@ export const CreateDatasetSchema = z.object({
   capabilityId: z.string().uuid(),
   name: z.string().min(1).max(255),
   description: z.string().max(2000).optional().default(''),
+  sealed: z.boolean().optional().default(false),
 });
-/** Zod schema validating the request body that creates a dataset case. */
+
+/** Whether `text` is the JSON of an object, the shape a dataset case's inputs take. */
+function isJsonObjectText(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Zod schema validating the request body that adds a case to a dataset.
+ * `inputs` is the JSON object the agent is run on. `expected` is JSON when it
+ * parses as JSON and is otherwise taken as the expected answer text, so
+ * `Paris` and `"Paris"` expect the same plain-text answer.
+ */
 export const CreateDatasetCaseSchema = z.object({
-  inputs: z.record(z.string(), z.unknown()),
-  expected: z.record(z.string(), z.unknown()),
+  inputs: z.string().min(1).refine(isJsonObjectText, {
+    message: 'inputs must be a JSON object, such as {"question": "What is the capital of France?"}',
+  }),
+  expected: z.string().min(1),
   description: z.string().max(2000).optional().default(''),
 });
 

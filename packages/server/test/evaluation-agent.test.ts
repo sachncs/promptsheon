@@ -135,6 +135,20 @@ describe('EvaluationAgent.runEval', () => {
     expect(replay.requests).toHaveLength(0);
   });
 
+  it('passes a plain-text answer on the deterministic scorer, whether its expected value is a JSON string or bare text', async () => {
+    const results: CaseResult[] = [];
+    const bare = { ...makeCase('b', GEOGRAPHY, 'Paris', 1), expected: 'Paris' };
+    const result = await claudeAgent().runEval(
+      { ...evalRun, scorer: 'deterministic' },
+      [makeCase('a', GEOGRAPHY, 'Paris'), bare],
+      answering({ [GEOGRAPHY]: 'Paris' }),
+      undefined, undefined, (r) => results.push(r),
+    );
+    expect(results.map((r) => r.outcome)).toEqual(['pass', 'pass']);
+    expect(result).toMatchObject({ passed: 2, failed: 0, status: 'passed' });
+    expect(replay.requests).toHaveLength(0);
+  });
+
   it('forwards the tool-call trajectory to the judge', async () => {
     await claudeAgent().runEval(
       { ...evalRun, scorer: 'trajectory' },

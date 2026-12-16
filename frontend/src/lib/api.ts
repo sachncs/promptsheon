@@ -19,6 +19,7 @@ export type { FeatureFlag };
 export type { Org };
 import { clearSession } from './session';
 import { arrayBufferDownload, retryWhenDatabaseBusy } from './busy-retry';
+import { EvalSuiteSchema, parseCreatedEvalSuite } from './eval-suite-schema';
 
 export class ApiError extends Error {
   readonly status: number | undefined;
@@ -674,20 +675,6 @@ const CostRollupSchema = z.object({
   day: z.string(),
   costMicros: z.number().int().nonnegative(),
   executions: z.number().int().nonnegative(),
-});
-
-const EvalSuiteSchema = z.object({
-  id: z.string(),
-  capabilityId: z.string(),
-  repositoryId: z.string().nullable(),
-  name: z.string(),
-  description: z.string().nullable(),
-  currentVersion: z.number().int().positive(),
-  passThreshold: z.number().min(0).max(1),
-  borderlineBand: z.number().min(0).max(1),
-  createdBy: z.string(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
 });
 
 const EvalSuiteVersionSchema = z.object({
@@ -2131,13 +2118,18 @@ export const datasetApi = {
     if (!parsed.success) throw new ApiError('The server returned invalid dataset data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
-  create: async (data: { capabilityId: string; name: string; description?: string }): Promise<{ data: Dataset }> => {
+  /** Creates a dataset; a `sealed` one (a held-out test) may be created by admins only. */
+  create: async (data: { capabilityId: string; name: string; description?: string; sealed?: boolean }): Promise<{ data: Dataset }> => {
     const r = await client.post<unknown>('/datasets', data);
     const parsed = DatasetSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid dataset data.', { code: 'INVALID_RESPONSE' });
     return { data: parsed.data };
   },
   delete: (id: string) => client.delete(`/datasets/${id}`),
+  /** Removes one case from a dataset; only admins may remove a case from a sealed dataset. */
+  deleteCase: async (datasetId: string, caseId: string): Promise<void> => {
+    await client.delete(`/datasets/${encodeURIComponent(datasetId)}/cases/${encodeURIComponent(caseId)}`);
+  },
   /** One page (by default the first, of the most the server allows) of a dataset's cases, in order. */
   getCases: async (id: string, page = 1, pageSize = 100): Promise<{ data: DatasetCase[]; total: number }> => {
     const r = await client.get<unknown>(`/datasets/${id}/cases`, { params: { page, pageSize } });
@@ -3169,9 +3161,9 @@ export const evalSuiteApi = {
     initialGraders?: Array<{ name: string; kind: string; weight: number; config: unknown }>;
   }): Promise<{ data: EvalSuite }> => {
     const r = await client.post<unknown>('/eval-suites', input);
-    const parsed = EvalSuiteSchema.safeParse(r.data);
-    if (!parsed.success) throw new ApiError('The server returned an invalid evaluation suite.', { code: 'INVALID_RESPONSE' });
-    return { data: parsed.data };
+    const suite = parseCreatedEvalSuite(r.data);
+    if (!suite) throw new ApiError('The server returned an invalid evaluation suite.', { code: 'INVALID_RESPONSE' });
+    return { data: suite };
   },
   /** Starts grading the trials with the suite; the server grades them in the background. */
   run: async (suiteId: string, trials: unknown): Promise<{ data: EvalSuiteRun }> => {

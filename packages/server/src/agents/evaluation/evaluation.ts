@@ -6,6 +6,7 @@ import {
   type ToolCallRecord,
 } from '../../evaluation/evaluators.js';
 import type { JudgeModelFactory } from '../../evaluation/judge.js';
+import { decodeExpected } from '../../evaluation/expected.js';
 import { EvaluatorRegistry } from './registry.js';
 import { intentOfManifest } from '../../evaluation/intent-fidelity.js';
 import type { CallScope, SpendGate } from '../../hardening/cost-caps.js';
@@ -29,15 +30,6 @@ export function parseEvaluationInputs(raw: string): Record<string, unknown> {
   const result = EvaluationInputsSchema.safeParse(parsed);
   if (!result.success) throw new Error('evaluation case inputs must be a JSON object');
   return result.data;
-}
-
-function parseEvaluationExpected(raw: string): unknown {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed;
-  } catch (error) {
-    throw new Error('evaluation case expected value is not valid JSON', { cause: error });
-  }
 }
 
 /** Per-case verdict. `error` means the case could not be scored at all. */
@@ -212,7 +204,7 @@ export class EvaluationAgent {
     let actual = '';
     try {
       const inputs = parseEvaluationInputs(testCase.inputs);
-      const expected = parseEvaluationExpected(testCase.expected);
+      const expected = decodeExpected(testCase.expected);
       const produced = normaliseActual(await getActual(inputs));
       actual = produced.output;
       const verdict = await score({

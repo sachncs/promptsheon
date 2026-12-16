@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Activity } from 'lucide-react';
 import { useMemo } from 'react';
 import { useRequireSession } from '@/hooks/use-session';
-import { workspaceApi, costApi, type CostRollup } from '@/lib/api';
+import { costApi } from '@/lib/api';
 import { PageHeader } from '@/components/brand/page-header';
 import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { StatCard } from '@/components/brand/stat-card';
@@ -16,18 +16,12 @@ import { formatUsd } from '@/lib/utils';
 
 export default function CostPage() {
   const session = useRequireSession();
-  const workspaces = useQuery({
-    queryKey: ['workspaces'],
-    queryFn: () => workspaceApi.list(1).then((r) => r.data),
-    enabled: Boolean(session),
-  });
-  const wsFirst = Array.isArray(workspaces.data) ? workspaces.data[0] : undefined;
-  const wsId = (wsFirst as { id?: string } | undefined)?.id;
-
+  // Cost is rolled up per organization: query the session's organization, never a workspace.
+  const orgId = session?.orgId;
   const costs = useQuery({
-    queryKey: ['cost', wsId],
-    queryFn: () => (wsId ? costApi.forOrg(wsId, 30).then((r) => r.data) : Promise.resolve([] as CostRollup[])),
-    enabled: Boolean(wsId),
+    queryKey: ['cost', orgId],
+    queryFn: () => costApi.forOrg(orgId!, 30).then((r) => r.data),
+    enabled: Boolean(orgId),
   });
 
   const rows = useMemo(() => costs.data ?? [], [costs.data]);
@@ -57,7 +51,6 @@ export default function CostPage() {
   }, [rows]);
 
   if (!session) return null;
-  if (workspaces.isError) return <QueryError message={workspaces.error} onRetry={() => void workspaces.refetch()} />;
   if (costs.isError) return <QueryError message={costs.error} onRetry={() => void costs.refetch()} />;
 
   return (

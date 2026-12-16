@@ -15,12 +15,13 @@ import type { EvaluatorName } from '../evaluation/registry.js';
 import type { TraceRepo } from '../../repos/trace.js';
 import { MutationProposalExistsError, type MutationProposalRepo } from '../../repos/mutation-proposal.js';
 import type { DatasetRepo } from '../../repos/dataset.js';
-import { actualFromTrace, type EvaluationAgent } from '../evaluation/evaluation.js';
+import { actualFromTrace, parseEvaluationInputs, type EvaluationAgent } from '../evaluation/evaluation.js';
 import type { GoalEvolutionRepo } from '../../repos/goal-evolution.js';
 import { computeCostUsd, isPriced, type TokenUsage } from '../../llm/pricing.js';
 import { BudgetExceededError, CostMeter } from './cost-meter.js';
 import { DEFAULT_HOLDOUT_FRACTION, splitCases } from './holdout.js';
 import { RunLock, type SharedRunLeases } from './run-lock.js';
+import { decodeExpected } from '../../evaluation/expected.js';
 
 export { EvolutionCapacityError, EvolutionInProgressError } from './run-lock.js';
 
@@ -1095,12 +1096,9 @@ function isImprovement(candidate: ScoredManifest, baseline: ScoredManifest, marg
 
 function parseCase(testCase: { id: string; inputs: string; expected: string }): LoadedCase {
   try {
-    const inputs: unknown = JSON.parse(testCase.inputs);
-    const expected: unknown = JSON.parse(testCase.expected);
-    if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) throw new Error('inputs must be an object');
-    return { id: testCase.id, inputs: z.record(z.string(), z.unknown()).parse(inputs), expected };
+    return { id: testCase.id, inputs: parseEvaluationInputs(testCase.inputs), expected: decodeExpected(testCase.expected) };
   } catch (error) {
-    throw new Error(`evaluation case ${testCase.id} contains invalid JSON: ${errorMessage(error)}`);
+    throw new Error(`evaluation case ${testCase.id} has unreadable inputs: ${errorMessage(error)}`);
   }
 }
 

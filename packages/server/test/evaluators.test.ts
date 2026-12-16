@@ -72,3 +72,26 @@ describe('buildEvaluatorRegistry', () => {
     await expect(reg.get('helpfulness')?.evaluate({ actual: 'a', expected: 'a', inputs: {} })).rejects.toThrow(UnsupportedProviderError);
   });
 });
+
+describe('deterministic evaluator', () => {
+  const deterministic = () => getEvaluator(buildEvaluatorRegistry(buildConfig(), unbilledModelFactory(buildConfig())), 'deterministic');
+  const verdict = async (actual: string, expected: string) => (await deterministic().evaluate({ actual, expected, inputs: {} })).passed;
+
+  it('matches a plain-text answer against the JSON string it is expected to equal', async () => {
+    expect(await verdict('Paris', '"Paris"')).toBe(true);
+    expect(await verdict('  Paris\n', '"Paris"')).toBe(true);
+    expect(await verdict('Lyon', '"Paris"')).toBe(false);
+  });
+
+  it('matches a plain-text answer against a plain-text expected value', async () => {
+    expect(await verdict('Paris', 'Paris')).toBe(true);
+    expect(await verdict('Paris', 'Lyon')).toBe(false);
+  });
+
+  it('still compares structured answers as JSON, whatever their whitespace', async () => {
+    expect(await verdict('{ "city": "Paris", "rank": [1, 2] }', '{"city":"Paris","rank":[1,2]}')).toBe(true);
+    expect(await verdict('{"city":"Lyon"}', '{"city":"Paris"}')).toBe(false);
+    expect(await verdict('Paris', '{"output":"Paris"}')).toBe(false);
+    expect(await verdict('4', '4')).toBe(true);
+  });
+});
