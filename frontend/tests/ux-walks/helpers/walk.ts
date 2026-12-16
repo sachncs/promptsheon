@@ -124,6 +124,11 @@ export class Walk {
     if (this.status === 'completed') this.status = 'completed-with-friction';
   }
 
+  /** The browser errors logged so far whose text matches `pattern`. */
+  consoleErrorsMatching(pattern: RegExp): string[] {
+    return this.consoleErrors.filter((error) => pattern.test(error));
+  }
+
   /** Reads the visible toasts now, keeping any that report a failure. */
   async readToasts(page: Page): Promise<string[]> {
     const items = await page.getByRole('region', { name: /Notifications/ }).getByRole('listitem').allInnerTexts().catch(() => [] as string[]);
@@ -207,6 +212,31 @@ export async function sidebar(page: Page, walk: Walk, group: string, link: strin
   await target.click();
   await page.waitForURL((url) => url.pathname === href);
   await page.getByRole('main').getByRole('heading', { level: 1 }).first().waitFor();
+}
+
+/**
+ * Follows one link of a capability's section bar (Overview, Runs, Datasets,
+ * Evaluations, Releases, …) from any of its pages, as a person does. Returns
+ * false, without clicking, when the page has no such link.
+ */
+export async function capabilitySection(page: Page, walk: Walk, capabilityName: string, section: string): Promise<boolean> {
+  const link = page.getByRole('navigation', { name: `${capabilityName} sections`, exact: true }).getByRole('link', { name: section, exact: true });
+  if (!(await appears(link, 5_000))) return false;
+  walk.step(`capability section bar: ${section}`);
+  const href = (await link.getAttribute('href')) ?? '';
+  await link.click();
+  await page.waitForURL((url) => url.pathname === href);
+  return true;
+}
+
+/**
+ * The card of a release on the releases list (`<article>` with the capability
+ * name as its link), found by capability name and its "vN · env" line.
+ */
+export function releaseCard(page: Page, capabilityName: string, versionLine: RegExp): Locator {
+  return page.getByRole('main').getByRole('article')
+    .filter({ has: page.getByRole('link', { name: capabilityName, exact: true }) })
+    .filter({ hasText: versionLine });
 }
 
 /** Clicks `locator` and counts it as a step. */

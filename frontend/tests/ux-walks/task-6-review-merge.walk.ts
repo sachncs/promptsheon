@@ -64,8 +64,16 @@ test('task 6: a reviewer approves and merges; the author confirms main', async (
     await click(walk, mrLink, 'the merge request row');
     await page.waitForURL(/\/app\/merge-requests\/[0-9a-f-]+$/);
     await page.getByTestId('approval-progress').waitFor();
-    const before = await mainText(page);
-    if (!before.includes(PROMPT_AFTER)) walk.note('the reviewer approves without being shown the change: the merge request has no diff (see task 5)');
+    const diff = page.getByRole('region', { name: `Changes to ${PROMPT_PATH}` });
+    if (await appears(diff, 15_000) && (await diff.innerText()).includes(PROMPT_AFTER)) {
+      walk.note(`the reviewer sees the change before approving: ${(await diff.innerText()).replace(/\s+/g, ' ').slice(0, 300)}`);
+    } else {
+      await walk.finding(page, {
+        severity: 'major', kind: 'missing-affordance', where: '/app/merge-requests/:id (reviewer)',
+        what: `The reviewer is asked to approve without being shown the change: ${(await mainText(page)).slice(0, 200)}`,
+        why: 'Code review without a diff is only a formality.', direction: 'Show the changed files as a line diff against the target branch.',
+      });
+    }
     await fill(walk, page.getByLabel('Review comment'), 'Looks right.', 'Review comment');
     await click(walk, page.getByRole('button', { name: 'Approve', exact: true }), 'Approve');
     await appears(page.getByTestId('approval-progress').getByText(/^1 of 1/), 10_000);

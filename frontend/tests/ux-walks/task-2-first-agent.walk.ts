@@ -1,5 +1,5 @@
 import { test, type Page } from '@playwright/test';
-import { appears, click, fill, sidebar, Walk } from './helpers/walk';
+import { appears, capabilitySection, click, fill, sidebar, Walk } from './helpers/walk';
 import { signIn, walkOrg } from './helpers/org';
 
 // Task 2: build a first agent from an intent and run it once. Done when the
@@ -204,34 +204,21 @@ test('task 2: build a first agent from an intent and run it once', async ({ page
       });
     }
 
-    // Can the run page (output) be reached from the capability?
-    await sidebar(page, walk, 'Build', 'Registry');
-    await click(walk, page.getByRole('link', { name: 'Support triage' }).first(), 'Support triage in the registry');
-    await page.getByRole('heading', { level: 1, name: 'Support triage' }).waitFor();
-    const tabs = await page.getByRole('tab').allInnerTexts();
-    const runsLink = page.getByRole('main').getByRole('link', { name: /runs|executions/i });
-    walk.note(`capability page tabs: ${tabs.join(', ')}; links: ${(await page.getByRole('main').getByRole('link').allInnerTexts()).join(', ')}`);
-    if ((await runsLink.count()) === 0 && !tabs.some((tab) => /run|execution/i.test(tab))) {
-      await walk.finding(page, {
-        severity: 'major', kind: 'missing-affordance', where: '/app/capabilities/:id (Overview, Versions, Graph, Releases tabs)',
-        what: 'The capability page has no way to its runs: /app/capabilities/:id/executions exists, but is linked only from an intent page, and the capability page also never links its datasets, evals, releases page or preconditions.',
-        why: 'The run page is the only page that shows an agent\'s output; a person who did not start from an intent cannot reach it.',
-        direction: 'Add Runs, Datasets, Evals and Releases to the capability page\'s own navigation.',
-      });
+    // The run page itself, from the trace's own link.
+    const openRun = page.getByRole('main').getByRole('link', { name: 'Open run' });
+    if (await appears(openRun, 10_000)) {
+      await click(walk, openRun, 'Open run (trace)');
+    } else {
       walk.fail('output of a run: no path from the trace or the capability to the run page');
+      const executions = await org.api.get('/api/executions', { headers: org.headers });
+      const items = ((await executions.json()) as { items: Array<{ id: string }> }).items;
+      walk.viaApi('looked up the execution id, since the trace does not link its run');
+      walk.step('type the run URL');
+      await page.goto(`/app/executions/${items[0]?.id ?? ''}`);
     }
-    await walk.scan(page, 'capability overview');
-
-    // The run page itself, reached by URL, to judge it.
-    const executionId = /executionId\s*([0-9a-f-]{8,})/.exec(trace)?.[1];
-    walk.note(`run page reached by URL only (/app/executions/${executionId ?? '?'}…) to judge its content`);
-    const executions = await org.api.get('/api/executions', { headers: org.headers });
-    const items = ((await executions.json()) as { items: Array<{ id: string }> }).items;
-    const fullId = items.find((item) => executionId && item.id.startsWith(executionId.replace(/…$/, '')))?.id ?? items[0]?.id;
-    walk.viaApi('looked up the full execution id, since the trace prints it truncated and unlinked');
-    walk.step('type the run URL');
-    await page.goto(`/app/executions/${fullId ?? ''}`);
     await page.getByText('Outputs', { exact: true }).waitFor();
+    // The links to the trace and the capability come with the run's own record, a moment after the page.
+    await appears(page.getByRole('main').getByRole('link', { name: 'Open trace' }), 10_000);
     const detail = await mainText(page);
     walk.note(`run page: ${detail.slice(0, 900)}`);
     if (/Back to releases/.test(detail)) {
@@ -253,7 +240,27 @@ test('task 2: build a first agent from an intent and run it once', async ({ page
         direction: 'Show cost in dollars only and render each node\'s output as text.',
       });
     }
+    walk.note(`run page links: ${(await page.getByRole('main').getByRole('link').allInnerTexts()).join(', ')}`);
     await walk.scan(page, 'run detail');
+
+    // Can the run page (output) be reached from the capability?
+    await sidebar(page, walk, 'Build', 'Registry');
+    await click(walk, page.getByRole('link', { name: 'Support triage', exact: true }).first(), 'Support triage in the registry');
+    await page.getByRole('heading', { level: 1, name: 'Support triage' }).waitFor();
+    const reachedRuns = await capabilitySection(page, walk, 'Support triage', 'Runs');
+    walk.note(`capability section bar: ${reachedRuns ? 'Runs reached from the capability page' : 'no Runs link'}`);
+    if (!reachedRuns) {
+      await walk.finding(page, {
+        severity: 'major', kind: 'missing-affordance', where: '/app/capabilities/:id',
+        what: 'The capability page has no way to its runs: /app/capabilities/:id/executions exists, but is linked only from an intent page.',
+        why: 'The run page is the only page that shows an agent\'s output; a person who did not start from an intent cannot reach it.',
+        direction: 'Add Runs, Datasets, Evals and Releases to the capability page\'s own navigation.',
+      });
+    } else {
+      await page.getByRole('heading', { level: 1 }).waitFor();
+      await walk.scan(page, 'capability runs');
+      walk.note(`capability runs page: ${(await mainText(page)).slice(0, 400)}`);
+    }
   } finally {
     await org.api.dispose();
     walk.save();

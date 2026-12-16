@@ -81,14 +81,19 @@ test('task 5: change a prompt on a new branch and open a merge request', async (
       return;
     }
     await page.getByRole('heading', { level: 1 }).waitFor();
+    // The diff loads after the page itself; a person waits for "Loading the changes…" to finish.
+    const diffTable = page.getByRole('region', { name: `Changes to ${PROMPT_PATH}` });
+    const diffSettled = await appears(diffTable, 15_000)
+      || await page.getByText('Loading the changes…').waitFor({ state: 'hidden', timeout: 5_000 }).then(() => true, () => false);
+    walk.note(`the Changes panel ${diffSettled ? 'finished loading' : 'was still loading after 20 s'}`);
     const mr = await mainText(page);
-    walk.note(`merge request page: ${mr.slice(0, 700)}`);
+    walk.note(`merge request page: ${mr.slice(0, 900)}`);
     const showsDiff = mr.includes(PROMPT_AFTER) && (mr.includes(PROMPT_BEFORE) || /[-+]\s*Answer/.test(mr));
     const showsPath = mr.includes(PROMPT_PATH);
     if (!showsDiff) {
       await walk.finding(page, {
         severity: 'blocker', kind: 'missing-affordance', where: '/app/merge-requests/:id',
-        what: `The merge request shows title, branches, description, comments, approvals and a source commit id, but no diff: ${showsPath ? 'the changed file is named (in the description)' : 'the changed file is not named'}, and ${mr.includes(PROMPT_AFTER) ? 'its new text appears without the old' : 'neither its old nor its new text appears'}.`,
+        what: `The merge request shows title, branches, description, comments, approvals and a source commit id, but no diff (Changes panel: ${(await page.getByRole('main').getByText(/^Changes$/).locator('xpath=ancestor::*[2]').innerText().catch(() => 'absent')).replace(/\s+/g, ' ').slice(0, 200)}): ${showsPath ? 'the changed file is named (in the description)' : 'the changed file is not named'}, and ${mr.includes(PROMPT_AFTER) ? 'its new text appears without the old' : 'neither its old nor its new text appears'}.`,
         why: 'A reviewer cannot see what they are approving; the review is a formality.',
         direction: 'Show the changed files with a line diff against the target branch.',
       });

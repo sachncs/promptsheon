@@ -178,3 +178,101 @@ During all eight walks, the browser logged only two other kinds of errors: the h
 - `frontend/tests/ux-walks/helpers/`: `walk.ts` (step, finding, screenshot, axe and JSON recording), `org.ts` (organisation, members, repository preconditions) and `release.ts` (releasable capability, operator key, API-only promotion used as a precondition).
 
 The walks are not part of the normal e2e run. `playwright.config.ts` only looks in `./tests/e2e`, and the visual config only in `./tests/visual`. No `package.json` script runs the walks config, and CI does not call it.
+
+## Re-walk after fixes (2026-12-16)
+
+After the fixes in ecff7a04..15a34ad0, the eight walks were run again on fresh e2e servers. Same setup as above: recorded-Claude replays only, no API key set, Chromium at 1280×800. The scripts were first brought up to date with the console as it is now. They still move only through what is on screen. They now follow the capability section bar, the "New eval run" capability picker, release cards as links, the Sign release dialog's digest and key picker, "Approve release", the merge request's Changes panel (which loads after the page) and the firing-alerts notice. A step is still recorded as broken only when the console lacks the affordance. The checks were not relaxed. Shortcuts that went away with the fixes were removed: typing the datasets, eval and run URLs, signing outside the console with a reconstructed message, moving the release to approved through the API, and editing the evaluation result in the database.
+
+- Screenshots and per-task JSON: `/private/tmp/claude-501/s/642255688390/scratchpad/ux4/` (screenshot names below are in that folder).
+- axe found **no WCAG 2.2 A/AA violations** in any of the 52 scans. The browser logged no hydration errors, and no API calls failed except the two expected 403s (a non-admin opening sealed cases and sealed results).
+
+### Before and after
+
+| # | Task | Before (2026-12-14) | After (2026-12-16) | Steps / time after | What broke, after |
+|---|------|---------------------|--------------------|-------------------:|-------------------|
+| 1 | Connect Claude, workspace, project | Completed with friction | Completed with friction | 18 / 10 s | — (same seven findings) |
+| 2 | First agent from an intent, run it | **Failed** (recording) | **Failed** (recording) | 38 / 45 s | Same test-setup limit: the built agent's model call is not recorded (see below). Run, trace and capability now link to each other |
+| 3 | Dataset with a sealed case, suite, failing case | **Failed** | Completed with friction | 42 / 15 s | — . Everything was done in the console: a sealed dataset, the listed cases, a suite, the failing case found, "Cases hidden" and "Results withheld" for the non-admin |
+| 4 | Release with canary, approval, promote | **Failed** | Completed with friction | 48 / 42 s | — . The evaluation passed in the UI, the signature was made from the digest the dialog shows, and "Approve release" moved the release on to canary and active |
+| 5 | Prompt change on a branch, MR | **Failed** | Completed with friction | 12 / 4 s | — . The MR shows the file-by-file diff |
+| 6 | Review and merge, confirm main | Completed with friction | Completed | 10 / 4 s | — . The reviewer sees the diff before approving, and list rows open from the keyboard |
+| 7 | From a cost alert, find the expensive span | **Failed** | Completed with friction | 6 / 70 s* | — . Started from the control plane's "1 alert firing" notice. Cost & analytics loads but is empty (N1) |
+| 8 | Regressed release in the audit log, roll back | Completed with friction | Completed | 8 / 9 s | — |
+
+\* Includes waiting for the spend alert to fire, as before.
+
+Five tasks failed before and one fails now. That one (task 2) is the recording gap, not the product. No task needs an API or database shortcut to get past a product blocker any more. One lookup shortcut is left: task 3 reads the sealed dataset's id through the API to pick its run out of `/app/eval`, which names datasets only by UUID (m9).
+
+### Original findings: resolved
+
+- **B1** Plain-text answers pass. In task 3 the case expecting `Paris` passed and the one expecting `Lyon` failed. In task 4 the release's evaluation passed at 100%.
+- **B2** "Approve release" appears once every promotion check is met ("Every promotion check is met."), and moves the release to approved. Start canary and Activate followed.
+- **B3** (capability side) Every capability page has a section bar (Overview, Runs, Datasets, Evaluations, Releases, Preconditions, Self-evolve). Datasets, evaluations and runs were all reached through it. The release-page side is still open (see R1).
+- **B4** The merge request shows "Changes" with each file's line diff against the target branch, loaded a moment after the page.
+- **B5** Cost & analytics loads. Its content is wrong, though (N1).
+- **B6** The sidebar shows the firing count ("Overview 1", "Alerts 1 alert firing"). The control plane shows "1 alert firing" with the alert and its links.
+- **M1** The sign dialog shows the manifest hash, the exact signing time, the message (␟-separated), the base64 digest, OpenSSL and Node.js commands, and a picker of registered keys. The signature made from the shown digest was accepted.
+- **M2** The approval page names the capability. It shows the promotion checks, the release's evaluation runs and a manifest diff, and links to the release and the capability. Votes now show a toast ("Approval recorded · 2 counted approval(s) so far").
+- **M5** Creating a suite shows the row and a toast ("Suite capitals created").
+- **M6** The cases of a dataset are listed (seq, inputs, expected, description, Remove).
+- **M7** "Sealed (admins only)" can be set on dataset create, and sealed datasets carry a badge. The non-admin saw "Cases hidden" on the dataset and "Results withheld" on its run.
+- **M9** "New eval run" opens a capability picker and continues to that capability's Evaluations page.
+- **M10** The trace shows each node's answer and links "Open run". The run page links "Open trace" and "Open capability", and goes back to the capability's runs.
+- **M14** Audit rows read "Release active · Rollback finder v2 · prod · Dana Admin".
+- **M15** The audit drawer links "Open release" and "Open capability". Task 8 reached the release from it.
+- **M16** The merge request, eval run and suite lists have a title link, and audit actions are buttons. Task 6's keyboard check passed.
+- **m11** The release's Audit tab showed `release.rollback` without a reload.
+- **p5** The run page's cost tile now reads in dollars, with no "micros" caption.
+- **Accessibility** The `color-contrast`, `target-size` and `nested-interactive` violations are gone, and so is the hydration error that came with the nested buttons.
+
+### Original findings: still open
+
+| # | Task | Where | Now | Screenshot |
+|---|------|-------|-----|------------|
+| R1 (B3/M3 rest) **major** | 4 | `/app/releases/:id` Promotion checks | The release lists "Passing evaluation: required" but has no Evaluate action and no link to the capability: its title is still the capability UUID. The walk reached the evaluation through Quality › Eval runs › New eval run. | `task4-02-missing-affordance.png` |
+| M4 | 5, 6 | `/app/capabilities/:id`, `/app/repos/:id` | Capability and repository are still unlinked. The merged prompt does not reach the agent. | `task5-01-misleading.png` |
+| M8 | 3 | `/app/eval/suites` | A suite still grades pasted trial JSON and cannot run a dataset. | `task3-01-misleading.png` |
+| M11 | 2 | `/app/editor/:hash` Run preview | Still sends a fixed input. | `task2-05-missing-affordance.png` |
+| M12 | 1 | `/app/settings` | Still no provider status or Test connection. | `task1-06-missing-affordance.png` |
+| M13 (partly) | 7 | `/app/alerts/active` | A spend alert now links to "Runs and their cost (Traces)" and "Cost & analytics" (`frontend/src/lib/alerts.ts:68`). These are the generic list and the empty cost page (N1), not the runs that spent the money in the alert's window. | — |
+| m1–m3 | 1 | onboarding, project header, sidebar | Unchanged. | `task1-02-misleading.png`, `task1-04-missing-affordance.png`, `task1-05-missing-affordance.png` |
+| m4–m7 | 2 | welcome panel, intent versions, outcome error, preview landing | Unchanged. | `task2-01-jargon.png`, `task2-02-misleading.png`, `task2-04-error.png`, `task2-07-missing-affordance.png` |
+| m8 | 3 | `/app/eval/:runId` | Per-case results still show Actual without the expected value, input or description (`frontend/src/app/app/eval/[runId]/page.tsx:159-163`). | `task3-03-missing-affordance.png` |
+| m9 | 3 | `/app/eval` | Release and dataset are still raw UUIDs, with no sealed marker (`frontend/src/app/app/eval/page.tsx:65-66`). | `task3-04-jargon.png` |
+| m10 | 4 | `/app/releases/:id` title | Still `<capability UUID> v1` (`frontend/src/app/app/releases/[id]/page.tsx:205`). | `task4-01-jargon.png` |
+| m12 | 4 | `/app/releases/:id` Audit tab | Actors are still UUIDs and actions are codes. The approvers' votes are not listed. | `task4-04-jargon.png` |
+| m13 | 5 | `/app/repos/:id` file view | Still no "Edit this file". | `task5-02-missing-affordance.png` |
+| m14, m15 | 7 | `/app/traces`, `/app/traces/:id` | Runs are still `manifest:<hex>`. Span costs all still show $0.0002. | `task7-02-jargon.png`, `task7-04-missing-affordance.png` |
+| m16 | 8 | Roll back dialog | Still does not name the release that takes over, and asks for no reason. | `task8-01-missing-affordance.png` |
+| p1–p4, p6 | 1, 2, 5 | onboarding, workspaces, settings, traces tile, MR subtitle | Unchanged. The MR subtitle still shows the author as a UUID (`frontend/src/app/app/merge-requests/[id]/page.tsx:104`). | `task1-01-misleading.png`, `task1-03-jargon.png`, `task1-07-jargon.png`, `task2-06-jargon.png`, `task5-03-jargon.png` |
+
+### New findings
+
+**N1. Cost & analytics loads, but always shows no spend** (**major**, task 7, `/app/admin/cost`, `task7-01-misleading.png`)
+- What happened: opened from the spend alert ("$0.0223 of model spend in the last 3600s"), the page shows 0 rollup rows, a total cost of $0.0000 and 0 executions. Both charts say "No rollups yet. Ingest via POST /api/analytics/rollups to populate."
+- Cause: `capability_cost_rollups` is written only by `POST /api/analytics/rollups` (`packages/server/src/routes/vault.ts:254`, through `CostRollupRepo.record`, `packages/server/src/repos/vault-extras.ts:325`). No run ever writes to it. The empty state tells the person to call the API (`frontend/src/app/app/admin/cost/page.tsx:84`, `:100`).
+- Why it matters: B5 is fixed in form only. The page a spend alert links to says nothing was spent.
+- Direction: roll each run's cost into the page as runs finish (or read it from the runs), and drop the ingest instruction.
+
+**N2. A release's evaluation runs on the capability's Evaluations page are not told apart** (**minor**, task 3, `/app/capabilities/:id/eval` › Recent runs, `task3-02-missing-affordance.png`). A release evaluation makes one run per dataset. The table shows Run, Scorer, Score, Status and Started, but not the dataset or the release, so the run of a sealed dataset looks like any other. Direction: show the dataset (with the sealed marker) and the release version.
+
+**N3. Opening a run in Traces also presses its "Copy hash" button** (**minor**, task 7 (also seen in task 2), `/app/traces` › Recent runs, `task7-03-error.png`). Each run is a link with a `HashChip` button inside it (`frontend/src/app/app/traces/page.tsx:283-315`). This is the button-in-a-control pattern that was fixed on release cards. A click on the middle of the row opened the trace and also tried to copy. Copying was not allowed, so `navigator.clipboard.writeText` rejected with nobody handling it (`frontend/src/components/brand/hash-chip.tsx:23`). The page threw "Write permission denied" and showed the person nothing. axe does not flag it. Direction: move the copy button out of the link, as on release cards, and report a failed copy.
+
+**N4. The approval page names the release's maker by UUID** (**polish**, task 4, `/app/approvals/:releaseId` subtitle, `task4-03-jargon.png`). The subtitle reads "prod · review · created by <user UUID>" (`frontend/src/app/app/approvals/[releaseId]/page.tsx:113`). Direction: show the maker's name.
+
+**N5. A new dataset's Inputs field starts as `{"question": ""}` for every capability** (**minor**, task 3, `/app/capabilities/:id/datasets` › Add a case; JSON note, no screenshot). The City namer takes `{"input": …}`, and the page does not say what shape the agent expects. A case written to the prefill would run the agent on an input it does not read. Direction: prefill from the capability's input schema or an accepted example.
+
+### Task 2: why the built agent's run cannot be replayed
+
+Task 2 still stops at Run task with "Anthropic responded 501: no recorded Claude exchange e958c123bd1de74e729b2c9a3bcc4ea0 (model claude-haiku-5-5)". To find out exactly which exchange is missing, the walk was run once more against a copy of the replay endpoint that also writes down each request it has no cassette for. That copy calls the same `startClaudeReplay` and `requestKey`, and it neither records nor forwards anything.
+
+- **The missing exchange.** It is the single model call of the built Review tagger's only node, `review-tagger`. The Review tagger is a tool-less node, so the executor sends it through the router as one user message (`buildNodePrompt`, `packages/server/src/agents/executor/prompt.ts`). The body is `{"model":"claude-haiku-5-5","max_tokens":4096,"messages":[{"role":"user","content":"\n\n<Review Tagger system prompt>\n\n# User input\n{\"new_review\":\"<the review JSON, as a string>\"}"}]}`. The message is 5,823 characters. The system prompt ("You are the Review Tagger. You classify app store reviews …") comes from the recorded agent design (cassette `ad78cb8d2ad2…`). The key recomputes to the same `e958c123…`. It is stable: every model call before it is replayed, so the prompt is the same on every run.
+- **Why it was never recorded.** The 22 cassettes in `frontend/tests/e2e/claude-cassettes/` cover the intent draft rounds, the plan, the build and the city and support-triage agents. No spec ever ran the built Review tagger successfully. Tier 20 (`frontend/tests/e2e/tier-20-outcome-runs.spec.ts`) runs a task on it *expecting* the 501 ("No exchange with the agent was recorded …"), with a different input (`{review: TASK}`), so its key is different too.
+- **What would produce it.** One local run of task 2 in record mode: `PROMPTSHEON_CLAUDE_RECORD=1` with the operator key (the replay records only Haiku and refuses to record in CI). It would write `e958c123bd1de74e729b2c9a3bcc4ea0.json`: one Haiku call of about 1.5k input tokens and at most 4,096 output tokens. Tier 20's own input would stay unrecorded, so its expected failure still holds. Nothing was recorded for this re-walk, and no model was called.
+- **Also seen.** The one Run task sent this same refused request 18 times (the outcome steward's three attempts, `STEWARD_MAX_ATTEMPTS`, `packages/server/src/application/steward.ts:8`, each retried). The walk fills the run form's `new_review` field with the review JSON, and that field carries it as a string, so the agent receives the review JSON-encoded inside a JSON string.
+
+### Files changed for the re-walk
+
+- `frontend/tests/ux-walks/helpers/walk.ts`: `capabilitySection` (follow a capability section-bar link), `releaseCard` (a release card on `/app/releases`) and `Walk.consoleErrorsMatching`.
+- `frontend/tests/ux-walks/helpers/release.ts`: doc comments brought up to date (the evaluation now passes, and the sign dialog shows the digest).
+- `frontend/tests/ux-walks/task-{2..8}-*.walk.ts`: walk the current console as described above. Task 1 was unchanged.

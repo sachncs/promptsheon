@@ -14,8 +14,8 @@ import type { SeededCityCapability } from '../../e2e/helpers/city-agent';
 
 /**
  * A capability ready to release: the recorded City namer, with one dataset
- * holding one case. Its expected value is the JSON string "Paris"; the
- * deterministic scorer still fails it (see {@link markEvaluationPassed}).
+ * holding one case. Its expected value is the JSON string "Paris", which the
+ * deterministic scorer decodes and compares with the plain-text answer.
  */
 export async function releasableCapability(org: WalkOrg, name: string): Promise<SeededCityCapability> {
   const city = await cityCapability(org, name);
@@ -41,8 +41,9 @@ export function operatorKey(): OperatorKey {
 
 /**
  * Signs a release the way the server verifies it: Ed25519 over the SHA-256 of
- * release id, manifest hash and timestamp joined by U+001F. The console does
- * not show this message; an operator must learn it from the source.
+ * release id, manifest hash and timestamp joined by U+001F. Task 4 signs the
+ * digest the Sign release dialog shows instead; this builds the same bytes
+ * for releases promoted as a precondition.
  */
 export function signRelease(key: OperatorKey, releaseId: string, manifestHash: string, timestamp: string): string {
   const message = createHash('sha256').update(`${releaseId}\x1f${manifestHash}\x1f${timestamp}`).digest();
@@ -104,10 +105,9 @@ export async function addCityVersion(org: WalkOrg, capabilityId: string, version
 
 /**
  * Records the release's finished evaluations as passed, directly in the e2e
- * database. No recorded agent can pass the deterministic scorer (it compares
- * the expected value's JSON with the plain-text answer), so the promotion
- * gate cannot be met with the replays. Walks use this only to get past that
- * documented blocker and observe the rest of the journey, and say so.
+ * database. Task 4 uses it only when the release's evaluation fails in the
+ * UI, to observe the rest of the journey past that blocker, and says so;
+ * {@link promoteViaApi} uses it so a precondition never depends on a score.
  */
 export function markEvaluationPassed(releaseId: string): number {
   const db = openE2eDatabase();

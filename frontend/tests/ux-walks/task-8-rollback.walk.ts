@@ -1,5 +1,5 @@
 import { test, type Page } from '@playwright/test';
-import { appears, click, rowReachableByKeyboard, sidebar, Walk } from './helpers/walk';
+import { appears, click, releaseCard, rowReachableByKeyboard, sidebar, Walk } from './helpers/walk';
 import { member, signIn, walkOrg } from './helpers/org';
 import { addCityVersion, promoteViaApi, releasableCapability } from './helpers/release';
 
@@ -72,13 +72,11 @@ test('task 8: find a regressed release in the audit log and roll it back', async
       walk.step('close the drawer');
       await page.keyboard.press('Escape');
       await sidebar(page, walk, 'Release', 'Releases');
-      const activeRow = page.getByRole('main').getByRole('button').filter({ hasText: /v2/ }).filter({ hasText: /active/ }).first();
-      const activeLink = page.getByRole('main').getByRole('link').filter({ hasText: /v2/ }).first();
+      const activeCard = releaseCard(page, 'Rollback finder', /v2 · prod/).filter({ hasText: /active/ }).getByRole('link', { name: 'Rollback finder', exact: true }).first();
       await appears(page.getByRole('main').getByText(/All \([1-9]/), 10_000);
       const listText = await mainText(page);
       walk.note(`releases list: ${listText.slice(0, 500)}`);
-      if (await appears(activeLink, 3_000)) await click(walk, activeLink, 'the active v2 release');
-      else if (await appears(activeRow, 3_000)) await click(walk, activeRow, 'the active v2 release');
+      if (await appears(activeCard, 3_000)) await click(walk, activeCard, 'the active v2 release');
       else {
         walk.step('type /app/releases/:id');
         await page.goto(`/app/releases/${regressed}`);

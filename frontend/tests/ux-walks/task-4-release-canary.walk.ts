@@ -1,7 +1,8 @@
 import { test, type Page } from '@playwright/test';
-import { appears, click, fill, sidebar, Walk } from './helpers/walk';
+import { sign } from 'node:crypto';
+import { appears, click, fill, releaseCard, sidebar, Walk } from './helpers/walk';
 import { member, signIn, walkOrg } from './helpers/org';
-import { markEvaluationPassed, operatorKey, releasableCapability, signRelease } from './helpers/release';
+import { markEvaluationPassed, operatorKey, releasableCapability } from './helpers/release';
 
 // Task 4: release a version with a canary, get a second person's approval and
 // promote it. Done when the release is active and its Audit tab shows each
@@ -9,7 +10,7 @@ import { markEvaluationPassed, operatorKey, releasableCapability, signRelease } 
 // (API): the recorded City namer with a one-case dataset it passes, and the
 // two approver members the promotion gate turns out to need.
 
-const SIGNED_AT_LOCAL = '2026-12-14T09:30';
+const CAPABILITY = 'Capital finder';
 
 async function mainText(page: Page): Promise<string> {
   return (await page.getByRole('main').innerText()).replace(/\s+/g, ' ');
@@ -20,7 +21,7 @@ test('task 4: release with a canary, approval by a second person, promote', asyn
   const walk = new Walk(4, 'Release with a canary, second-person approval, promote');
   walk.watch(page);
   const org = await walkOrg(baseURL);
-  const capability = await releasableCapability(org, 'Capital finder');
+  await releasableCapability(org, CAPABILITY);
   walk.viaApi('precondition: Capital finder (the recorded city agent), v1, with dataset "smoke" holding one case it passes');
   const ada = await member(org, 'Ada Approver', 'ada@acme.test', 'approver');
   const ben = await member(org, 'Ben Approver', 'ben@acme.test', 'approver');
@@ -51,10 +52,7 @@ test('task 4: release with a canary, approval by a second person, promote', asyn
     await click(walk, dialog.getByRole('button', { name: /create|save|draft/i }).last(), 'create the release');
     await dialog.waitFor({ state: 'hidden' });
     await walk.readToasts(page);
-    const row = page.getByRole('main').getByRole('button').filter({ hasText: /v1/ }).first();
-    const rowLink = page.getByRole('main').getByRole('link').filter({ hasText: /v1/ }).first();
-    if (await appears(rowLink, 3_000)) await click(walk, rowLink, 'the new release');
-    else await click(walk, row, 'the new release');
+    await click(walk, releaseCard(page, CAPABILITY, /v1 · prod/).getByRole('link', { name: CAPABILITY, exact: true }).first(), 'the new release card');
     await page.waitForURL(/\/app\/releases\/[0-9a-f-]{36}$/);
     const releaseId = new URL(page.url()).pathname.split('/').pop() ?? '';
     const title = (await page.getByRole('heading', { level: 1 }).textContent()) ?? '';
@@ -69,38 +67,45 @@ test('task 4: release with a canary, approval by a second person, promote', asyn
     await walk.scan(page, 'release (draft)');
     await click(walk, page.getByRole('button', { name: 'Send to review' }), 'Send to review');
     await page.getByRole('link', { name: 'Open approvals' }).or(page.getByRole('button', { name: 'Open approvals' })).first().waitFor();
-    const checks = await mainText(page);
-    const gateText = /Promotion checks.*?(Distinct approvals \S+).*?(Passing evaluation \S+).*?(Operator signature \S+)/.exec(checks);
-    walk.note(`promotion checks after review: ${gateText ? gateText.slice(1).join(' · ') : checks.slice(0, 300)}`);
-    if (/0\/2/.test(checks)) {
+    await page.getByRole('list', { name: 'Promotion checks' }).waitFor();
+    const checks = (await page.getByRole('list', { name: 'Promotion checks' }).innerText()).replace(/\s+/g, ' ');
+    const waitingFor = (await page.getByText(/^(Waiting for:|Every promotion check is met)/).first().innerText().catch(() => '')).trim();
+    walk.note(`promotion checks after review: ${checks}; ${waitingFor}`);
+
+    // Passing evaluation: is there a way to it from the release?
+    const evaluateHere = page.getByRole('main').getByRole('button', { name: /evaluat/i }).or(page.getByRole('main').getByRole('link', { name: /evaluat/i }));
+    const capabilityLink = page.getByRole('main').getByRole('link', { name: CAPABILITY, exact: true });
+    if ((await evaluateHere.count()) === 0 && /Passing evaluation/.test(checks)) {
       await walk.finding(page, {
-        severity: 'major', kind: 'misleading', where: '/app/releases/:id, Promotion checks',
-        what: 'Promotion needs two distinct approvers other than the maker, a passing evaluation of every dataset of the capability, and an operator Ed25519 signature; none of this is said before the release is created, and the evaluation can only be started from a page the release does not link to.',
-        why: 'A person expecting "get a second person\'s approval" discovers three gates, one at a time, after creating the release.',
-        direction: 'Show the gates and how to satisfy each, with a button per gate, on the release page.',
+        severity: 'major', kind: 'missing-affordance', where: '/app/releases/:id, Promotion checks',
+        what: `The release lists "Passing evaluation: required" among its checks, but offers no Evaluate action and no link to the capability's Evaluations page; the title is the capability's UUID and ${(await capabilityLink.count()) > 0 ? 'the capability name is linked' : 'nothing on the page links to the capability'}. The evaluation is found through Quality › Eval runs › New eval run instead.`,
+        why: 'The maker sees which check is unmet but not where to meet it.',
+        direction: 'Put "Evaluate" (or a link to the capability\'s Evaluations page) next to the unmet check.',
       });
     }
-
-    // Passing evaluation: the release page offers no way to start one.
-    const evaluateHere = await page.getByRole('main').getByRole('button', { name: /evaluat/i }).count();
-    if (evaluateHere === 0) walk.note('the release page has no "Evaluate" action; the evaluation is started from /app/capabilities/:id/eval, reached only by URL');
-    walk.step('type /app/capabilities/:id/eval');
-    await page.goto(`/app/capabilities/${capability.capabilityId}/eval`);
+    await sidebar(page, walk, 'Quality', 'Eval runs');
+    await click(walk, page.getByRole('main').getByRole('button', { name: /^(New eval run|Start an eval run)$/ }).first(), 'New eval run');
+    const runDialog = page.getByRole('dialog', { name: 'New eval run' });
+    await runDialog.waitFor();
+    walk.step(`choose Capability: ${CAPABILITY}`);
+    await runDialog.getByRole('combobox').click();
+    await page.getByRole('option', { name: CAPABILITY, exact: true }).click();
+    await click(walk, runDialog.getByRole('button', { name: 'Continue' }), 'Continue');
     await page.getByRole('button', { name: 'Evaluate release' }).waitFor();
     walk.step('choose Release: v1 · prod');
-    const releaseSelect = page.getByRole('main').getByRole('combobox').first();
-    await releaseSelect.click();
+    await page.getByRole('main').getByRole('combobox').first().click();
     await page.getByRole('option', { name: /prod/ }).first().click();
     await click(walk, page.getByRole('button', { name: 'Evaluate release' }), 'Evaluate release');
     await walk.readToasts(page);
     const passedRow = page.getByRole('main').getByRole('row').filter({ hasText: /passed/ });
-    const evaluated = await appears(passedRow, 60_000);
-    walk.note(`release evaluation ${evaluated ? 'passed' : 'did not pass within a minute'}: ${(await mainText(page)).slice(-300)}`);
+    const failedRow = page.getByRole('main').getByRole('row').filter({ hasText: /failed/ });
+    await appears(passedRow.or(failedRow), 60_000);
+    const evaluated = (await passedRow.count()) > 0 && (await failedRow.count()) === 0;
+    walk.note(`release evaluation ${evaluated ? 'passed' : 'did not pass within a minute'}: ${(await page.getByRole('main').getByRole('row').allInnerTexts()).slice(1).map((row) => row.replace(/\s+/g, ' ')).join(' || ')}`);
     if (!evaluated) {
-      const failedRun = page.getByRole('main').getByRole('row').filter({ hasText: /failed/ }).first();
       let detail = '';
-      if (await appears(failedRun, 5_000)) {
-        await click(walk, failedRun, 'the failed evaluation run');
+      if (await appears(failedRow, 5_000)) {
+        await click(walk, failedRow.first(), 'the failed evaluation run');
         await page.waitForURL(/\/app\/eval\/[^/]+$/);
         await page.getByRole('row').nth(1).waitFor().catch(() => undefined);
         detail = (await page.getByRole('row').nth(1).innerText().catch(() => '')).replace(/\s+/g, ' ');
@@ -108,9 +113,9 @@ test('task 4: release with a canary, approval by a second person, promote', asyn
       }
       await walk.finding(page, {
         severity: 'blocker', kind: 'error', where: '/app/capabilities/:id/eval, Evaluate release; /app/eval/:runId',
-        what: `The release evaluation fails the dataset's one case although the agent answers "Paris" and the case expects the JSON string "Paris" (${detail || 'see the run'}). The deterministic scorer compares the JSON of the expected value with the plain-text answer, so a plain-text answer can never match; and an expected value that is not JSON is refused as "not valid JSON". The "Passing evaluation" promotion check can therefore not be met for an agent that answers in text.`,
-        why: 'No release of such an agent can ever be promoted; the person has no way around it in the console.',
-        direction: 'Compare like with like (decode JSON strings, or compare text to text) and show the comparison on the failing case.',
+        what: `The release evaluation does not pass the dataset's one case although the agent answers "Paris" and the case expects "Paris" (${detail || 'see the run'}).`,
+        why: 'The "Passing evaluation" promotion check cannot be met; the release can never be promoted.',
+        direction: 'Compare like with like and show the comparison on the failing case.',
       });
       walk.fail('release evaluation gate cannot pass');
       walk.viaApi(`recorded this release's evaluation as passed directly in the e2e database (${markEvaluationPassed(releaseId)} run) to walk the rest of the release`);
@@ -128,33 +133,40 @@ test('task 4: release with a canary, approval by a second person, promote', asyn
     await appears(page.getByRole('cell', { name: keyLabel }), 10_000);
     const keyRow = (await page.getByRole('row').filter({ hasText: keyLabel }).first().innerText()).replace(/\s+/g, ' ');
     walk.note(`signing key row: ${keyRow}`);
-    const keys = await (await org.api.get(`/api/orgs/${org.admin.orgId}/signing-keys`, { headers: org.headers })).json() as { items?: Array<{ id: string; label: string }> } | Array<{ id: string; label: string }>;
-    const keyId = (Array.isArray(keys) ? keys : keys.items ?? []).find((item) => item.label === keyLabel)?.id ?? '';
-    if (!keyRow.includes(keyId.slice(0, 8))) walk.viaApi('read the signing key id through the API: the keys table does not show it in full');
 
-    walk.step('back to the release');
-    await page.goto(`/app/releases/${releaseId}`);
+    await sidebar(page, walk, 'Release', 'Releases');
+    await click(walk, releaseCard(page, CAPABILITY, /v1 · prod/).getByRole('link', { name: CAPABILITY, exact: true }).first(), 'the release card');
+    await page.waitForURL((url) => url.pathname === `/app/releases/${releaseId}`);
     await click(walk, page.getByRole('button', { name: 'Sign release' }), 'Sign release');
-    const signDialog = page.getByRole('dialog');
+    const signDialog = page.getByRole('dialog', { name: 'Sign release' });
     await signDialog.waitFor();
+    const digestBlock = signDialog.locator('div.space-y-1').filter({ hasText: /^Digest to sign/ }).locator('pre');
+    const shown = await appears(digestBlock, 10_000);
     const dialogText = (await signDialog.innerText()).replace(/\s+/g, ' ');
-    if (!/\\x1f|1f|sha-?256|message to sign|manifest hash/i.test(dialogText)) {
+    walk.note(`sign dialog: ${dialogText.slice(0, 600)}`);
+    if (!shown) {
       await walk.finding(page, {
         severity: 'major', kind: 'missing-affordance', where: '/app/releases/:id, Sign release dialog',
-        what: 'The dialog asks for a "base64 signature" of "the release message" but never shows that message, the manifest hash it covers, or the exact timestamp (the Signed at field shows minutes; the value signed carries seconds and milliseconds). The message (SHA-256 of release id, manifest hash and timestamp joined by U+001F) is found only in the server source.',
-        why: 'An operator cannot produce a signature the server will accept, so no release can be promoted without reading code.',
+        what: 'The dialog asks for a base64 signature but does not show the digest to sign.',
+        why: 'An operator cannot produce a signature the server will accept without reading code.',
         direction: 'Show the exact bytes or hash to sign, with a copy button and a one-line CLI example.',
       });
+      walk.fail('the sign dialog shows nothing to sign');
+      return;
     }
     await walk.scan(page, 'sign release dialog');
-    await fill(walk, signDialog.getByLabel('Registered key ID'), keyId, 'Registered key ID');
-    await fill(walk, signDialog.getByLabel('Signed at'), SIGNED_AT_LOCAL, 'Signed at');
-    const timestamp = new Date(SIGNED_AT_LOCAL).toISOString();
-    walk.viaApi('signature made outside the console with the operator key (as an external signing tool would)');
-    await fill(walk, signDialog.getByLabel('Base64 signature'), signRelease(key, releaseId, capability.manifestHash, timestamp), 'Base64 signature');
+    const digest = (await digestBlock.innerText()).trim();
+    walk.step('copy the digest and sign it with the operator key outside the console');
+    walk.viaApi('signature made outside the console with the operator key over the digest the dialog shows (what its Node.js command does)');
+    const signature = sign(null, Buffer.from(digest, 'base64'), key.privateKey).toString('base64');
+    walk.step(`choose Signing key: ${keyLabel}`);
+    await signDialog.getByRole('combobox', { name: 'Signing key' }).click();
+    await page.getByRole('option', { name: new RegExp(`^${keyLabel}`) }).click();
+    await fill(walk, signDialog.getByLabel('Base64 signature'), signature, 'Base64 signature');
     await click(walk, signDialog.getByRole('button', { name: 'Verify and sign' }), 'Verify and sign');
     const signedToast = await appears(page.getByRole('region', { name: /Notifications/ }).getByText('Release signed'), 10_000);
     walk.note(`signature ${signedToast ? 'accepted' : 'not accepted'}; toasts: ${(await walk.readToasts(page)).join(' | ')}`);
+    if (!signedToast) walk.fail('the signature made from the shown digest was refused');
 
     // The approvers.
     for (const approver of [ada, ben]) {
@@ -190,6 +202,14 @@ test('task 4: release with a canary, approval by a second person, promote', asyn
             direction: 'Show the capability, the diff against the active release, and the gates\' status beside the vote.',
           });
         }
+        if (/created by [0-9a-f]{8}-[0-9a-f]{4}/.test(approvalPage)) {
+          await walk.finding(page, {
+            severity: 'polish', kind: 'jargon', where: '/app/approvals/:releaseId, subtitle',
+            what: `The approval page names the release's maker by user UUID ("${/created by \S+/.exec(approvalPage)?.[0] ?? ''}").`,
+            why: 'The approver cannot see who asked for the release without looking the id up.',
+            direction: 'Show the maker\'s name.',
+          });
+        }
         await walk.scan(page, 'approval vote page');
       }
       await click(walk, page.getByRole('button', { name: /^Approve/ }), 'Approve');
@@ -206,22 +226,26 @@ test('task 4: release with a canary, approval by a second person, promote', asyn
     walk.step('sign in as Dana (maker)');
     await page.goto('/app');
     await sidebar(page, walk, 'Release', 'Releases');
-    const releaseLink = page.getByRole('main').getByRole('link').filter({ hasText: /v1/ }).first();
-    if (await appears(releaseLink, 3_000)) await click(walk, releaseLink, 'the release');
-    else await click(walk, page.getByRole('main').getByRole('button').filter({ hasText: /v1/ }).first(), 'the release');
+    await click(walk, releaseCard(page, CAPABILITY, /v1 · prod/).getByRole('link', { name: CAPABILITY, exact: true }).first(), 'the release card');
     await page.waitForURL(/\/app\/releases\/[0-9a-f-]{36}$/);
-    await page.getByText('Promotion checks').waitFor();
-    const status = (await mainText(page));
-    walk.note(`release after two approvals: ${/Promotion checks.{0,200}/.exec(status)?.[0] ?? status.slice(0, 300)}`);
+    await page.getByRole('list', { name: 'Promotion checks' }).waitFor();
+    await page.getByText(/^(Waiting for:|Every promotion check is met)/).first().waitFor();
+    const checksNow = (await page.getByRole('list', { name: 'Promotion checks' }).innerText()).replace(/\s+/g, ' ');
+    const verdict = (await page.getByText(/^(Waiting for:|Every promotion check is met)/).first().innerText()).trim();
+    walk.note(`release after two approvals: ${checksNow}; ${verdict}`);
+    const approveRelease = page.getByRole('button', { name: 'Approve release' });
     const startCanary = page.getByRole('button', { name: 'Start canary' });
-    if (!(await appears(startCanary, 5_000))) {
-      const approveButton = page.getByRole('button', { name: /approve/i });
+    if (await approveRelease.isVisible() && await approveRelease.isEnabled()) {
+      await click(walk, approveRelease, 'Approve release');
+      await appears(page.getByRole('region', { name: /Notifications/ }).getByText(/Release approved|Approve failed/), 10_000);
+      walk.note(`Approve release toasts: ${(await walk.readToasts(page)).join(' | ')}`);
+    }
+    if (!(await appears(startCanary, 10_000))) {
       await walk.finding(page, {
         severity: 'blocker', kind: 'dead-end', where: '/app/releases/:id after both approvals',
-        what: `The release stays "In review" with promotion checks "${/Distinct approvals.{0,120}/.exec(status)?.[0] ?? '?'}", and offers no step forward: there is no "Approve"/"Mark approved" action and no "Start canary"; the actions shown are: ${(await page.getByRole('main').getByRole('button').allInnerTexts()).join(', ')}. Votes do not move the release to Approved by themselves, and the only review action, "Open approvals", leads back to the vote page.`,
+        what: `The release stays in review with promotion checks "${checksNow}" (${verdict}) and offers no step forward; the actions shown are: ${(await page.getByRole('main').getByRole('button').allInnerTexts()).join(', ')}.`,
         why: 'The maker cannot move the release on.', direction: 'Advance the release when its gates are met, or offer the next step.',
       });
-      if (await approveButton.count()) walk.note('an approve action exists on the release page');
       walk.fail('release stays in review after approvals');
       const moved = await org.api.post(`/api/releases/${releaseId}/transition`, { headers: org.headers, data: { to: 'approved' } });
       walk.viaApi(`moved the release to approved through the API (${moved.status()} ${(await moved.text()).slice(0, 200)})`);
@@ -257,6 +281,7 @@ test('task 4: release with a canary, approval by a second person, promote', asyn
     const audit = (await page.getByRole('tabpanel').innerText()).replace(/\s+/g, ' ');
     walk.note(`audit tab: ${audit.slice(0, 900)}`);
     if (unreloaded.length < audit.length) walk.note(`before a reload the Audit tab showed fewer entries: ${unreloaded.slice(0, 300)}`);
+    walk.note(`the approvers' votes ${/Ada|Ben|vote/i.test(audit) ? 'are' : 'are not'} on the release's Audit tab`);
     const steps = ['review', 'approv', 'sign', 'canary', 'activ'];
     const missing = steps.filter((word) => !new RegExp(word, 'i').test(audit));
     if (missing.length > 0) {
