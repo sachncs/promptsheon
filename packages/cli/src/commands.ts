@@ -71,16 +71,20 @@ export async function releaseGetCommand(
   return r as ReleaseSummary;
 }
 
-/** Release status and approver after an approval. */
+/** The vote recorded by `release approve`, and how many approvers the release gate counts now. */
 export interface ReleaseApproveResult {
-  id: string;
-  status: string;
-  approvedBy: string[];
+  releaseId: string;
+  decision: 'approve';
+  distinctApprovers: number;
 }
 
+/** The maker-checker vote `release approve` casts. */
+const APPROVE_VOTE = { decision: 'approve' } as const;
+
 /**
- * Approves a release as the authenticated user. With `dryRun` it returns the request it would send
- * and sends nothing.
+ * Casts the authenticated member's approve vote on a release (maker-checker). The vote does not
+ * move the release on: an approver promotes it once every gate is met. With `dryRun` it returns
+ * the request it would send and sends nothing.
  */
 export async function releaseApproveCommand(
   client: ApiClient,
@@ -88,19 +92,12 @@ export async function releaseApproveCommand(
   opts: { dryRun: boolean },
 ): Promise<ReleaseApproveResult | { dryRun: true; wouldPost: unknown }> {
   if (!releaseId) throw new BadArgsError('release approve <id> — id is required');
+  const path = `/releases/${encodeURIComponent(releaseId)}/approvals`;
   if (opts.dryRun) {
-    return {
-      dryRun: true,
-      wouldPost: {
-        method: 'POST',
-        path: `/releases/${releaseId}/approve`,
-        body: { approverNote: '' },
-      },
-    };
+    return { dryRun: true, wouldPost: { method: 'POST', path, body: APPROVE_VOTE } };
   }
-  return client.post<ReleaseApproveResult>(`/releases/${releaseId}/approve`, {
-    approverNote: '',
-  });
+  const vote = await client.post<{ releaseId: string; decision: 'approve'; distinctApprovers: number }>(path, APPROVE_VOTE);
+  return { releaseId: vote.releaseId, decision: vote.decision, distinctApprovers: vote.distinctApprovers };
 }
 
 /** Verdict and finding count of a manifest scan. */
@@ -110,8 +107,9 @@ export interface ManifestScanResult {
 }
 
 /**
- * Scans a manifest for prompt-risk findings. With `dryRun` it returns the request it would send and
- * sends nothing.
+ * Scans a stored manifest for prompt-risk findings with the rules the server applies when a
+ * manifest is created. It reads the manifest, then posts it to the validation endpoint, which
+ * stores nothing. With `dryRun` it returns the request it would send and sends nothing.
  */
 export async function manifestScanCommand(
   client: ApiClient,
@@ -119,17 +117,14 @@ export async function manifestScanCommand(
   opts: { dryRun: boolean },
 ): Promise<ManifestScanResult | { dryRun: true; wouldPost: unknown }> {
   if (!manifestHash) throw new BadArgsError('manifest scan <hash> — hash is required');
+  const manifestPath = `/manifests/${encodeURIComponent(manifestHash)}`;
   if (opts.dryRun) {
-    return {
-      dryRun: true,
-      wouldPost: {
-        method: 'POST',
-        path: `/manifests/${manifestHash}/scan`,
-        body: {},
-      },
-    };
+    return { dryRun: true, wouldPost: { method: 'POST', path: '/manifests/validate', body: `the manifest GET ${manifestPath} returns` } };
   }
-  return client.post<ManifestScanResult>(`/manifests/${manifestHash}/scan`, {});
+  const manifest = await client.get<unknown>(manifestPath);
+  const checked = await client.post<{ security?: { verdict: ManifestScanResult['verdict']; findings: unknown[] } }>('/manifests/validate', manifest);
+  if (!checked.security) throw new Error(`manifest ${manifestHash} could not be scanned: it no longer passes validation`);
+  return { verdict: checked.security.verdict, findingsCount: checked.security.findings.length };
 }
 
 function workspaceId(): string {

@@ -368,6 +368,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- `promptsheon release approve` and `promptsheon manifest scan` always failed:
+  they called routes the server does not have. Approve now casts your
+  maker-checker vote (`POST /api/releases/:id/approvals`); scan reads the
+  manifest and scans it through `POST /api/manifests/validate`, storing
+  nothing. A test now fails when the CLI or SDK calls a route the server does
+  not register.
 - "New eval run" on the eval runs page asks which capability to evaluate and
   opens its Evaluations page; it used to lead back to the capability
   registry, which linked to no evaluation.

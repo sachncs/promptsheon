@@ -223,6 +223,34 @@ describe('commands: argument validation', () => {
   });
 });
 
+describe('commands: requests the server answers', () => {
+  it('releaseApproveCommand casts an approve vote on the release approvals route', async () => {
+    const sent: Array<[string, string, unknown]> = [];
+    const client = fakeClient((method, path, body) => {
+      sent.push([method, path, body]);
+      return { releaseId: 'rel 1', decision: 'approve', distinctApprovers: 1, approvals: [] };
+    });
+    const r = await releaseApproveCommand(client, 'rel 1', { dryRun: false });
+    expect(sent).toEqual([['POST', '/releases/rel%201/approvals', { decision: 'approve' }]]);
+    expect(r).toEqual({ releaseId: 'rel 1', decision: 'approve', distinctApprovers: 1 });
+  });
+  it('manifestScanCommand reads the manifest and scans it through validation, storing nothing', async () => {
+    const manifest = { version: '1', nodes: [] };
+    const sent: Array<[string, string, unknown]> = [];
+    const client = fakeClient((method, path, body) => {
+      sent.push([method, path, body]);
+      return method === 'GET' ? manifest : { valid: true, issues: [], security: { verdict: 'warn', findings: [{}, {}] } };
+    });
+    const r = await manifestScanCommand(client, 'h1', { dryRun: false });
+    expect(sent).toEqual([['GET', '/manifests/h1', undefined], ['POST', '/manifests/validate', manifest]]);
+    expect(r).toEqual({ verdict: 'warn', findingsCount: 2 });
+  });
+  it('manifestScanCommand fails when the stored manifest no longer validates', async () => {
+    const client = fakeClient((method) => (method === 'GET' ? {} : { valid: false, issues: [{ message: 'x' }] }));
+    await expect(manifestScanCommand(client, 'h1', { dryRun: false })).rejects.toThrow(/no longer passes validation/);
+  });
+});
+
 describe('commands: dry-run paths', () => {
   it('releaseApproveCommand dry-run does not call post', async () => {
     let called = false;

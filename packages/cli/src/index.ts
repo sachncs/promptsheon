@@ -61,7 +61,7 @@ Commands:
   repos list                         list repositories in the workspace
   eval gate <repoId> <trials.json>   gate a repo on graded trials; exits 9 if it fails
   release get <id>                   show a release's current state
-  release approve <id>               approve a release (maker-checker)
+  release approve <id>               vote to approve a release (maker-checker)
   manifest scan <hash>               scan a manifest through the T2-3 scanner
   spec validate <file>               validate an agent specification JSON file
   spec list                          list agent specification revisions

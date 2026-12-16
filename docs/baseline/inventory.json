@@ -1830,6 +1830,7 @@
     "packages/server/src/application/agent-memory-service.ts",
     "packages/server/src/application/alert-evaluator.ts",
     "packages/server/src/application/architect-service.ts",
+    "packages/server/src/application/audit-entry-labels.ts",
     "packages/server/src/application/audit-replication-service.ts",
     "packages/server/src/application/auto-release-service.ts",
     "packages/server/src/application/autonomy-governor.ts",
