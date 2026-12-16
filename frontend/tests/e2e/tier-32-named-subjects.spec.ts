@@ -107,6 +107,12 @@ test.describe('tier 32: named subjects and next steps', () => {
     await page.getByRole('button', { name: 'Evaluate release' }).click();
     expect((await evaluated).ok()).toBeTruthy();
     await expect(toast(page, 'Release evaluation started')).toBeVisible();
+    // The evaluation creates its runs in the background; wait until they exist and have ended.
+    await expect.poll(async () => {
+      const response = await seeded.api.get(`/api/eval-runs?releaseId=${releaseId}`, { headers: seeded.headers });
+      const runs = (await response.json()) as Array<{ status: string }>;
+      return runs.length > 0 && runs.every((run) => run.status !== 'running');
+    }, { timeout: EVALUATION_TIMEOUT_MS }).toBe(true);
     // While the evaluation runs the button reads "Evaluating…"; it is offered again once the run ends.
     await expect(page.getByRole('button', { name: 'Evaluate release' })).toBeEnabled({ timeout: EVALUATION_TIMEOUT_MS });
     await expectNoWcagViolations(page, 'the release page with its evaluate action');
@@ -118,13 +124,14 @@ test.describe('tier 32: named subjects and next steps', () => {
 
     // The eval list names the release and the dataset.
     await page.goto('/app/eval');
-    const row = page.getByRole('row').filter({ hasText: DATASET });
+    // An evaluation may leave several runs of the dataset (one per attempt); each names the same release.
+    const row = page.getByRole('row').filter({ hasText: DATASET }).first();
     await expect(row.getByRole('link', { name: `${CAPABILITY} v1 · staging` })).toHaveAttribute('href', `/app/releases/${releaseId}`);
     await expect(page.getByRole('main')).not.toContainText(releaseId);
 
     // The capability's Evaluations page tells a release evaluation's runs apart by dataset.
     await page.goto(`/app/capabilities/${capabilityId}/eval`);
-    await expect(page.getByRole('row').filter({ hasText: DATASET }).getByRole('link', { name: 'v1 · staging' })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: DATASET }).first().getByRole('link', { name: 'v1 · staging' })).toBeVisible();
 
     // A run's results show each case's input and expected answer next to the agent's.
     await page.goto('/app/eval');
