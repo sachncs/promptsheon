@@ -2,6 +2,7 @@ import { expect, request, test, type APIRequestContext, type Page, type Route } 
 import { blankManifest, leafManifest } from '@promptsheon/shared/manifest-draft';
 import { bootstrapAdminViaApi, clearClientState, seedSession, type SessionInfo } from './helpers/seed-session';
 import { expectNoWcagViolations } from './helpers/axe';
+import { admitToOrganization, issueMemberApiKey } from './helpers/e2e-database';
 
 // Tier 33: a newcomer's first steps say what they do. Onboarding creates the
 // organisation and says a workspace comes next; the control plane leads with
@@ -31,17 +32,36 @@ async function postJson<T>(seeded: Pick<Seeded, 'api' | 'headers'>, path: string
   return (await response.json()) as T;
 }
 
-/** An admin of a new organisation without a model, with a workspace and a project, created through the API. */
-async function seedProject(baseURL: string | undefined, name: string): Promise<Seeded> {
+/**
+ * An admin with a workspace and a project, created through the API: the
+ * shared e2e organisation's admin, or, with `ownOrganization`, the admin of
+ * a new organisation no other spec has filled, for a journey that must
+ * start from an empty one.
+ */
+async function seedProject(baseURL: string | undefined, name: string, ownOrganization = false): Promise<Seeded> {
   if (!baseURL) throw new Error('E2E base URL is required');
   const stamp = Date.now();
-  const admin = await bootstrapAdminViaApi(baseURL, { orgName: `${name} Org ${stamp}`, adminName: 'Dana Admin', adminEmail: `${name.toLowerCase().replaceAll(' ', '-')}-${stamp}@promptsheon.test` });
+  const slug = `${name.toLowerCase().replaceAll(' ', '-')}-${stamp}`;
+  const operator = await bootstrapAdminViaApi(baseURL, { orgName: `${name} Org ${stamp}`, adminName: 'Dana Admin', adminEmail: `${slug}@promptsheon.test` });
   const api = await request.newContext({ baseURL });
+  const admin = ownOrganization ? await adminOfNewOrganization({ api, headers: { Authorization: `Bearer ${operator.apiKey}` } }, name, slug) : operator;
   const headers = { Authorization: `Bearer ${admin.apiKey}` };
   const workspaceName = `Support ${stamp}`;
   const workspace = await postJson<{ id: string }>({ api, headers }, '/api/workspaces', { name: workspaceName });
   const project = await postJson<{ id: string }>({ api, headers }, '/api/projects', { workspaceId: workspace.id, name: 'Reviews', description: '' });
   return { admin, api, headers, workspace: { id: workspace.id, name: workspaceName }, project: { id: project.id, name: 'Reviews' } };
+}
+
+/** A new organisation, created by the platform operator, and a new admin of it signed in with their own key. */
+async function adminOfNewOrganization(operator: Pick<Seeded, 'api' | 'headers'>, name: string, slug: string): Promise<SessionInfo> {
+  const org = await postJson<{ id: string; name: string }>(operator, '/api/orgs', { name: `${name} own Org`, slug: `own-${slug}` });
+  const email = `own-${slug}@promptsheon.test`;
+  const user = await postJson<{ id: string; name: string }>(operator, '/api/users', { email, name: 'Dana Admin', role: 'admin' });
+  admitToOrganization(user.id, org.id, 'admin');
+  return {
+    userId: user.id, userName: user.name, userEmail: email, orgId: org.id, orgName: org.name,
+    apiKey: issueMemberApiKey(user.id, org.id, 'admin'), completedAt: new Date().toISOString(),
+  };
 }
 
 async function signIn(page: Page, admin: SessionInfo): Promise<void> {
@@ -86,7 +106,7 @@ test.describe('tier 33: first steps', () => {
   });
 
   test('a new workspace needs only its name, and the control plane leads with describing an agent', async ({ page, baseURL }) => {
-    const seeded = await seedProject(baseURL, 'Tier 33 workspace');
+    const seeded = await seedProject(baseURL, 'Tier 33 workspace', true);
     await signIn(page, seeded.admin);
 
     await page.goto('/app');

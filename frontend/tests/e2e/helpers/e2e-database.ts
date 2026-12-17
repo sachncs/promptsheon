@@ -97,3 +97,18 @@ export function issueMemberApiKey(userId: string, organizationId: string, role: 
   }
   return key;
 }
+
+/**
+ * Makes an existing user a member of an organization, as an operator's
+ * provisioning tool would: the API adds members only to the caller's own
+ * organization, so a journey that needs an organization of its own (one no
+ * other spec has filled) has no other way to staff it.
+ */
+export function admitToOrganization(userId: string, organizationId: string, role: 'admin' | 'editor' | 'reader'): void {
+  const db = openE2eDatabase();
+  try {
+    db.prepare('INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(organizationId, userId, role, new Date().toISOString());
+  } finally {
+    db.close();
+  }
+}
