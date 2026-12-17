@@ -26,7 +26,7 @@ naming the setting.
 **Decision.** Settings fixed per build (a new version to change them), or
 editable per run?
 
-## 2. Suites run datasets through the agent (M8) — M
+## 2. Suites run datasets through the agent (M8) — M (done 2026-12-17)
 
 **Problem.** An eval suite takes thresholds and a regex and grades JSON the
 person pastes. The dataset just built cannot be run through a suite, so
@@ -37,6 +37,11 @@ capability's current version on each case (sealed cases stay admin-only) and
 grades with the suite's scorers, writing a normal eval run.
 
 **Decision.** Keep pasted-output grading as a second mode, or remove it?
+
+**Outcome.** Both modes. A suite names its datasets (`PUT /api/eval-suites/:id/datasets`), and
+`POST /api/eval-suites/:id/evaluate` runs the active release on every case and grades each answer
+with the suite's graders; each dataset's run is recorded with source `suite`. Pasting stays, as
+"Grade pasted outputs".
 
 ## 3. One version system for prompts (M4) — L (done 2026-12-17)
 
@@ -71,7 +76,7 @@ from an accepted example or the last run.
 
 **Decision.** None needed beyond go-ahead.
 
-## 5. Provider status in Settings (M12) — S
+## 5. Provider status in Settings (M12) — S (done 2026-12-17)
 
 **Problem.** After onboarding, Settings never says the model provider is
 connected; it shows free-text model fields and a raw `vault://` reference.
@@ -81,7 +86,11 @@ connected; it shows free-text model fields and a raw `vault://` reference.
 
 **Decision.** May *Test connection* spend (a fraction of a cent per press)?
 
-## 6. Quota: concurrency, run caps and evolution budgets — M
+**Outcome.** Settings has a Model provider card: whether a key is stored, the model, and the last
+call's outcome (`GET /api/provider/status`). *Test connection* spends one `max_tokens: 16` call
+through the spend gate (`POST /api/provider/test`).
+
+## 6. Quota: concurrency, run caps and evolution budgets — M (done 2026-12-17)
 
 **Problem.** Four gaps remain from the quota work:
 - a person with a quota can start any number of manifest runs at once; each
@@ -99,7 +108,12 @@ reserve evolution budgets the same way; map a late reservation failure to
 
 **Decision.** The default per-run cap.
 
-## 7. Canary judged on live traffic per segment — M
+**Outcome.** A run without its own ceiling holds at most `runCapPercent` (default 25%) of each daily
+limit, settled against actual spend when it ends. Goal evolutions reserve their `costBudget` the
+same way. A run refused when a worker starts it fails `USER_QUOTA_EXCEEDED` without a model call
+and answers **429**, like every other quota refusal, rather than the 409 first proposed.
+
+## 7. Canary judged on live traffic per segment — M (done 2026-12-17)
 
 **Problem.** A canary's rollback and rotation read evaluation runs only. Live
 requests routed to it are recorded against it, but their outcomes are not
@@ -112,7 +126,12 @@ monitor compare the two within the window.
 
 **Decision.** Sampling rate (each sample is a judged model call).
 
-## 8. Stronger precondition isolation — M
+**Outcome.** Each canary scores a sample of its live runs (default 5%, set per canary) and of its
+stable release's runs in the same segment with the release's scorers, through the cost caps. A
+failing or regressed evaluation still decides first; otherwise a canary that regresses against
+stable on live traffic is rolled back (`GET /api/releases/:id/canary-live`).
+
+## 8. Stronger precondition isolation — M (done 2026-12-17)
 
 **Problem.** Preconditions run without a shell, with an empty environment and
 an allow-list, but as the server's user with its filesystem and network.
@@ -125,6 +144,10 @@ one is available), gate the remaining entry points, and send an SSE error
 event naming the failed precondition.
 
 **Decision.** Container isolation required, or a dedicated user enough?
+
+**Outcome.** A dedicated user. `PROMPTSHEON_PRECONDITION_USER` names the account preconditions run
+as, and the server refuses to start if it cannot switch to it. Suite runs, release evaluations,
+red-team campaigns and self-evolve cycles check preconditions before anything executes.
 
 ## 9. Names everywhere, and editable dataset cases — S
 
