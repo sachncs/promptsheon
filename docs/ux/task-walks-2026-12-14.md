@@ -280,6 +280,26 @@ Task 2 still stops at Run task with "Anthropic responded 501: no recorded Claude
 
 **N6. The built agent stops for a setting the run form never asks for** (**major**, task 2, `/app/intents/:id` › Run a task). The Review tagger ran three attempts and ended *Incomplete* each time: "Configuration failure: run stopped (Step 0) … The go-live cutoff setting was not available to this run." The intent declares a go-live cutoff, but the task form offers only the input channels, so a first-time builder cannot get a result from their agent. Direction: ask for the settings an intent declares when the agent is built or a task is run, and pass them to the agent.
 
+### Follow-up: the remaining findings that needed no product decision (2026-12-17)
+
+- **Fixed:**
+  - **m1, p1:** onboarding names the organisation it creates and says a workspace and project come next.
+  - **m2:** the project page names its project and workspace, under a breadcrumb.
+  - **m3:** Workspaces and Projects are in the main navigation.
+  - **m4:** the welcome panel leads with "Describe the agent you want".
+  - **p2:** the workspace form drops the unused organisation label.
+  - **p3, p4:** Settings and the Traces cost tile speak plainly.
+  - **M11 (feature brief 4), m7:** Run preview asks for the input and opens the trace of the run it made.
+  - **m5 (in part):** intent versions label example reviews briefly. Reviews still make a version each, because the concurrency check and hash-addressed history rely on that.
+  - **m6:** a failed run is explained in one sentence, without server paths, and unchecked criteria read "Not checked".
+  - **m12:** voters and actions are named, and each vote is listed.
+  - **m13:** a repository file offers "Edit this file".
+  - **m14:** runs are named by capability and version, and sort by cost.
+  - **m15:** span costs are precise, with each span's share of the run, and the most expensive span is marked.
+  - **m16:** the Roll back dialog names the release that takes over and records a reason.
+  - **Feature brief 9:** dataset cases can be edited, and the eval run page names its dataset.
+- **Still open:** M4, M8, M12 and N6. They wait on the decisions in [the feature briefs](../roadmap/feature-briefs-2026-12-16.md) (3, 2, 5 and 1).
+
 ### Files changed for the re-walk
 
 - `frontend/tests/ux-walks/helpers/walk.ts`: `capabilitySection` (follow a capability section-bar link), `releaseCard` (a release card on `/app/releases`) and `Walk.consoleErrorsMatching`.

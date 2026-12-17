@@ -66,7 +66,7 @@ version, recording its commit and path. A change whose file fails validation
 or the security scan is refused before the branch moves (422
 `CAPABILITY_SYNC_FAILED`), and the merge request page says why beforehand.
 
-## 4. Run preview with input (M11) — S
+## 4. Run preview with input (M11) — S (done 2026-12-17)
 
 **Problem.** Run preview always sends a fixed support-triage sentence, whatever
 the agent does.
@@ -149,7 +149,7 @@ event naming the failed precondition.
 as, and the server refuses to start if it cannot switch to it. Suite runs, release evaluations,
 red-team campaigns and self-evolve cycles check preconditions before anything executes.
 
-## 9. Names everywhere, and editable dataset cases — S
+## 9. Names everywhere, and editable dataset cases — S (done 2026-12-17)
 
 **Problem.** A release's Approvals and Audit tabs still show user ids and do
 not list the votes (m12); the eval run page names its dataset by id; a dataset
