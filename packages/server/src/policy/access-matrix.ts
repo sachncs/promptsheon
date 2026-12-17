@@ -336,6 +336,9 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'POST /api/preconditions': ADMINS,
   'PUT /api/preconditions/:id': ADMINS,
   'DELETE /api/preconditions/:id': ADMINS,
+  // provider-status.ts: the install's model provider serves every organization; a test spends money.
+  'GET /api/provider/status': OPERATOR,
+  'POST /api/provider/test': OPERATOR,
   // project.ts
   'GET /api/projects': READERS,
   'GET /api/projects/:id': READERS,

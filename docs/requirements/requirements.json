@@ -82,10 +82,11 @@
     },
     {
       "id": "REQ-SETTINGS",
-      "statement": "Platform settings are read and changed by administrators only.",
+      "statement": "Platform settings are read and changed by administrators only, and they can see and test whether the model provider is connected.",
       "surfaces": [
         "api:settings",
-        "page:/app/settings"
+        "page:/app/settings",
+        "api:provider-status"
       ],
       "evals": []
     },

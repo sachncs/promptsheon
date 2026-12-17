@@ -52,8 +52,9 @@ export interface SettingsRouteOptions {
  * /api/settings`, `GET /api/settings/:key`, `PUT /api/settings/:key`.
  * Settings are install-wide, so every route is for platform operators
  * (403 `OPERATOR_ONLY` otherwise). Only saved values are served, never the
- * server's environment, which holds its secrets. Provider keys are refused
- * with 422 `SECRET_SETTING`: they are saved through `POST
+ * server's environment, which holds its secrets, and never a provider key's
+ * vault reference: those settings are left out of the list and read as
+ * missing. Writing a provider key is refused with 422 `SECRET_SETTING`: they are saved through `POST
  * /api/bootstrap/llm`, which keeps them in the vault. Saving an `llm.*`
  * setting takes effect on the next model call; `llm.customBaseUrl`, which
  * receives the custom provider's key, must pass the outbound URL policy. A
@@ -65,14 +66,15 @@ export function registerSettingsRoutes(app: FastifyInstance, resolver: SettingsR
   };
 
   app.get('/api/settings', { preHandler: operatorOnly }, async (_request, reply) => {
-    return reply.send(await resolver.list());
+    // A provider key's setting holds only where the vault keeps it; GET /api/provider/status says whether one is stored.
+    return reply.send((await resolver.list()).filter((setting) => !isLlmSecretSetting(setting.key)));
   });
 
   app.get('/api/settings/:key', { preHandler: operatorOnly }, async (request, reply) => {
     const parsedParams = parseParams(reply, SettingParamsSchema, request.params);
     if (!parsedParams.ok) return;
     const { key } = parsedParams.data;
-    const value = resolver.stored(key);
+    const value = isLlmSecretSetting(key) ? undefined : resolver.stored(key);
     if (value === undefined) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Setting not found' } });
     return reply.send({ key, value });
   });

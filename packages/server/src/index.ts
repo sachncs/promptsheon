@@ -124,6 +124,8 @@ import type Database from 'better-sqlite3';
 import { CostReconciliationService } from './application/cost-reconciliation-service.js';
 import { AnthropicCostReport } from './llm/anthropic-cost-report.js';
 import { SqliteCostLedger } from './repos/cost-ledger.js';
+import { ModelCallHistoryRepo } from './repos/model-call-history.js';
+import { ProviderStatusService } from './application/provider-status-service.js';
 import type { CostReconciliationRepo } from './repos/cost-reconciliation.js';
 
 /** Requests per minute per caller when `PROMPTSHEON_RATE_LIMIT_MAX` is unset. */
@@ -809,6 +811,7 @@ async function main() {
     releaseOverlayRepo: repos.releaseOverlay,
     userRepo: repos.user,
     llmRouter,
+    providerStatus: new ProviderStatusService({ settings: llmSettings, router: llmRouter, spend: spendGate, history: new ModelCallHistoryRepo(db), evidence: evidenceSink }),
     repoDeps: {
       repositoryService,
       branchRepo: repos.branch,

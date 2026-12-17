@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
+import { ProviderCard } from '@/components/provider/provider-card';
 
 const KNOWN_KEYS: Array<{ key: string; label: string; description: string; placeholder: string }> = [
   { key: 'llm.provider', label: 'LLM provider', description: 'anthropic, openai, bedrock or custom.', placeholder: 'anthropic' },
@@ -67,6 +68,8 @@ export default function SettingsPage() {
         title="Settings"
         subtitle="Platform-wide configuration. Defaults come from environment variables; override them here at runtime."
       />
+
+      <ProviderCard />
 
       <Surface padded={false}>
         <SurfaceHeader

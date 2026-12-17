@@ -118,6 +118,16 @@ export class LlmSettingsService {
   }
 
   /**
+   * The model calls go to when the caller names none: the one the running
+   * configuration holds (settings over environment), or undefined before any
+   * configuration was loaded.
+   */
+  effectiveModel(): string | undefined {
+    const configured = this.runtimeConfig?.llm.defaultModel;
+    return configured ? configured : undefined;
+  }
+
+  /**
    * Re-reads the stored provider settings into the running configuration, so
    * a provider, model or base URL changed through the settings API applies
    * to the next call without a restart. A no-op before {@link hydrateConfig}.

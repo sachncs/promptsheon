@@ -4,14 +4,14 @@
     "requirements": 66,
     "evidenced": 66,
     "partial": 0,
-    "surfaces": 179,
-    "endpoints": 364,
-    "endpointsEvidenced": 364,
+    "surfaces": 180,
+    "endpoints": 366,
+    "endpointsEvidenced": 366,
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 392,
-    "journeyFiles": 38,
+    "testFiles": 393,
+    "journeyFiles": 39,
     "evalReports": 8
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 4,
-        "journeys": 37,
+        "journeys": 38,
         "evals": 0,
         "gaps": 0
       },
@@ -94,6 +94,7 @@
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
+            "frontend/tests/e2e/tier-40-provider-status.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
             "frontend/tests/e2e/tier-6-audit.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -161,6 +162,7 @@
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
+        "frontend/tests/e2e/tier-40-provider-status.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -179,7 +181,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 2,
         "tests": 1,
-        "journeys": 35,
+        "journeys": 36,
         "evals": 0,
         "gaps": 0
       },
@@ -234,6 +236,7 @@
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
+            "frontend/tests/e2e/tier-40-provider-status.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
             "frontend/tests/e2e/tier-6-audit.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -276,6 +279,7 @@
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
+        "frontend/tests/e2e/tier-40-provider-status.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -873,14 +877,14 @@
     },
     {
       "id": "REQ-SETTINGS",
-      "statement": "Platform settings are read and changed by administrators only.",
+      "statement": "Platform settings are read and changed by administrators only, and they can see and test whether the model provider is connected.",
       "status": "evidenced",
       "counts": {
-        "surfaces": 2,
-        "endpoints": 3,
-        "endpointsEvidenced": 3,
-        "tests": 2,
-        "journeys": 4,
+        "surfaces": 3,
+        "endpoints": 5,
+        "endpointsEvidenced": 5,
+        "tests": 3,
+        "journeys": 5,
         "evals": 0,
         "gaps": 0
       },
@@ -907,10 +911,12 @@
           "gaps": [],
           "tests": [
             "packages/server/test/admin-gating.test.ts",
+            "packages/server/test/provider-status.test.ts",
             "packages/server/test/settings-route.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
+            "frontend/tests/e2e/tier-40-provider-status.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
           ]
         },
@@ -924,18 +930,43 @@
             "frontend/tests/e2e/tier-1-routes.spec.ts",
             "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
+            "frontend/tests/e2e/tier-40-provider-status.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
+          ]
+        },
+        {
+          "id": "api:provider-status",
+          "kind": "api",
+          "location": "packages/server/src/routes/provider-status.ts",
+          "endpoints": [
+            {
+              "endpoint": "GET /api/provider/status",
+              "evidenced": true
+            },
+            {
+              "endpoint": "POST /api/provider/test",
+              "evidenced": true
+            }
+          ],
+          "gaps": [],
+          "tests": [
+            "packages/server/test/provider-status.test.ts"
+          ],
+          "journeys": [
+            "frontend/tests/e2e/tier-40-provider-status.spec.ts"
           ]
         }
       ],
       "tests": [
         "packages/server/test/admin-gating.test.ts",
+        "packages/server/test/provider-status.test.ts",
         "packages/server/test/settings-route.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-22-openai-gateway.spec.ts",
+        "frontend/tests/e2e/tier-40-provider-status.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
       "evals": []
@@ -3311,7 +3342,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 104,
+        "tests": 105,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3442,6 +3473,7 @@
             "packages/server/test/platform-tools.test.ts",
             "packages/server/test/playground-route.test.ts",
             "packages/server/test/pricing.test.ts",
+            "packages/server/test/provider-status.test.ts",
             "packages/server/test/redteam-attacker-claude.test.ts",
             "packages/server/test/redteam-campaigns.test.ts",
             "packages/server/test/redteam-claude.test.ts",
@@ -3549,6 +3581,7 @@
         "packages/server/test/platform-tools.test.ts",
         "packages/server/test/playground-route.test.ts",
         "packages/server/test/pricing.test.ts",
+        "packages/server/test/provider-status.test.ts",
         "packages/server/test/redteam-attacker-claude.test.ts",
         "packages/server/test/redteam-campaigns.test.ts",
         "packages/server/test/redteam-claude.test.ts",
@@ -3580,7 +3613,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 77,
+        "tests": 78,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -3655,6 +3688,7 @@
             "packages/server/test/permissions-route.test.ts",
             "packages/server/test/planner.test.ts",
             "packages/server/test/platform-tools.test.ts",
+            "packages/server/test/provider-status.test.ts",
             "packages/server/test/redteam-attacker-claude.test.ts",
             "packages/server/test/redteam-campaigns.test.ts",
             "packages/server/test/redteam-claude.test.ts",
@@ -3737,6 +3771,7 @@
         "packages/server/test/permissions-route.test.ts",
         "packages/server/test/planner.test.ts",
         "packages/server/test/platform-tools.test.ts",
+        "packages/server/test/provider-status.test.ts",
         "packages/server/test/redteam-attacker-claude.test.ts",
         "packages/server/test/redteam-campaigns.test.ts",
         "packages/server/test/redteam-claude.test.ts",
@@ -6167,7 +6202,7 @@
         "endpoints": 1,
         "endpointsEvidenced": 1,
         "tests": 2,
-        "journeys": 33,
+        "journeys": 34,
         "evals": 0,
         "gaps": 0
       },
@@ -6226,6 +6261,7 @@
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
+            "frontend/tests/e2e/tier-40-provider-status.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
             "frontend/tests/visual/key-screens.spec.ts"
@@ -6391,6 +6427,7 @@
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
+        "frontend/tests/e2e/tier-40-provider-status.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
         "frontend/tests/visual/key-screens.spec.ts"

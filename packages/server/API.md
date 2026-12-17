@@ -192,9 +192,11 @@ with status `409`. An attempt already queued that fails one ends `failed` with a
 
 | Method | Path | Purpose | Body | Response |
 |--------|------|---------|------|----------|
-| `GET` | `/api/settings` | List all settings (CRDT-backed) | — | `200 Setting[]` |
-| `GET` | `/api/settings/:key` | Fetch one setting | — | `200 { key, value }` / `404` |
+| `GET` | `/api/settings` | List all settings (CRDT-backed); provider-key settings are left out | — | `200 Setting[]` |
+| `GET` | `/api/settings/:key` | Fetch one setting; a provider-key setting reads as missing | — | `200 { key, value }` / `404` |
 | `PUT` | `/api/settings/:key` | Set a setting value | `SetSettingSchema` (`value: unknown`) | `200 { key, value }` |
+| `GET` | `/api/provider/status` | Platform operators: the provider and model, whether a key is stored (never the key or its vault reference), and the caller's organization's newest model call | — | `200 { provider, model, keyStored, customBaseUrl, lastCall }` |
+| `POST` | `/api/provider/test` | Platform operators: one minimal model call (`ping`, 16 output tokens) through the router and spend gate, booked under `provider-connection-test`; a provider or cost-cap refusal is a failed result | — | `200 { outcome, provider, model, at, latencyMs, costUsd, reachedProvider, message, errorKind }` / `409 PROVIDER_NOT_CONFIGURED` |
 
 ---
 

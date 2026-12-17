@@ -1180,6 +1180,16 @@
       "path": "/api/projects/:id"
     },
     {
+      "file": "packages/server/src/routes/provider-status.ts",
+      "method": "GET",
+      "path": "/api/provider/status"
+    },
+    {
+      "file": "packages/server/src/routes/provider-status.ts",
+      "method": "POST",
+      "path": "/api/provider/test"
+    },
+    {
       "file": "packages/server/src/routes/red-team.ts",
       "method": "GET",
       "path": "/api/red-team/attacks"
@@ -1878,6 +1888,7 @@
     "packages/server/src/application/precondition-gate.ts",
     "packages/server/src/application/project-service.ts",
     "packages/server/src/application/provider-adapters.ts",
+    "packages/server/src/application/provider-status-service.ts",
     "packages/server/src/application/record-completeness.ts",
     "packages/server/src/application/red-team-service.ts",
     "packages/server/src/application/release-evaluation-runner.ts",
@@ -1935,6 +1946,7 @@
     "packages/server/src/repos/knowledge.ts",
     "packages/server/src/repos/llm-response-cache.ts",
     "packages/server/src/repos/manifest.ts",
+    "packages/server/src/repos/model-call-history.ts",
     "packages/server/src/repos/mr.ts",
     "packages/server/src/repos/mutation-proposal.ts",
     "packages/server/src/repos/observed-failures.ts",

@@ -16,6 +16,7 @@ import { registerPreconditionRoutes } from './precondition.js';
 import { registerAlertRoutes } from './alert.js';
 import { registerScheduleRoutes } from './schedule.js';
 import { registerSettingsRoutes } from './settings.js';
+import { registerProviderStatusRoutes } from './provider-status.js';
 import { registerSseRoutes } from './sse.js';
 import { registerSelfEvolveRoutes } from './self-evolve.js';
 import type { SelfEvolveService } from '../application/self-evolve-service.js';
@@ -210,6 +211,8 @@ export interface AppDeps {
   userRepo: UserRepo;
   orgRepo: import('../repos/org.js').OrgRepo;
   llmRouter: LlmRouter;
+  /** The provider card of the settings page: status, and one-call connection tests. */
+  providerStatus: import('../application/provider-status-service.js').ProviderStatusService;
   gateway: import('../llm/gateway.js').Gateway;
   repoDeps: Omit<RepoDeps, 'commitRepo' | 'signingKeyRepo' | 'auditChain'>;
   contentsDeps: Omit<ContentsDeps, 'repositoryService'>;
@@ -355,6 +358,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     outboundPolicy: providerUrlPolicy,
     onLlmSettingChanged: () => deps.llmSettings.refresh(),
   });
+  registerProviderStatusRoutes(app, { service: deps.providerStatus, platformOperator: deps.platformOperator });
   registerSseRoutes(app, deps.sseHub);
   registerSelfEvolveRoutes(app, deps.selfEvolve);
   // Approver counts follow the release gate, which reads each voter's current role.

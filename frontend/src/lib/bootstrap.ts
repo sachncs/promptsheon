@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { client } from './api';
 import type { Session } from './session';
 import type { LlmProvider } from '@promptsheon/shared/config';
+import { ConnectionTestResultSchema, ProviderStatusSchema, type ConnectionTestResult, type ProviderStatus } from './provider-status';
 
 const BootstrapStatusSchema = z.object({
   needsAdmin: z.boolean(),
@@ -78,6 +79,22 @@ export const bootstrapApi = {
   }): Promise<{ ok: true }> => {
     const { data } = await client.post('/bootstrap/llm', input);
     return SaveLlmResponseSchema.parse(data);
+  },
+};
+
+/**
+ * The install's model provider once onboarded, for platform operators: its
+ * status, and a connection test that makes one minimal, billed model call.
+ * A key is replaced with {@link bootstrapApi.validateLlm} and {@link bootstrapApi.saveLlm}.
+ */
+export const providerApi = {
+  status: async (): Promise<ProviderStatus> => {
+    const { data } = await client.get('/provider/status');
+    return ProviderStatusSchema.parse(data);
+  },
+  test: async (): Promise<ConnectionTestResult> => {
+    const { data } = await client.post('/provider/test');
+    return ConnectionTestResultSchema.parse(data);
   },
 };
 

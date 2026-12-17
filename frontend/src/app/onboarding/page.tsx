@@ -2,13 +2,13 @@
 
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Bot, CheckCircle2, KeyRound, Loader2, PlugZap, ShieldAlert, User } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, CheckCircle2, KeyRound, Loader2, ShieldAlert, User } from 'lucide-react';
 import * as React from 'react';
 import { LogoMark } from '@/brand/logo-mark';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { StepIndicator } from '@/components/brand/step-indicator';
+import { LabeledField, ProviderConnectForm } from '@/components/provider/provider-connect-form';
 import { bootstrapApi, toSession } from '@/lib/bootstrap';
 import { resolveCallerSession, type CallerIdentitySource } from '@/lib/caller-session';
 import { clearSession, getSessionStorageState, setSession } from '@/lib/session';
@@ -16,7 +16,6 @@ import { authApi, orgApi, userApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
-import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER, LLM_PROVIDERS, isLlmProvider, type LlmProvider } from '@promptsheon/shared/config';
 
 const steps = [
   { id: 'welcome', label: 'Welcome', icon: Bot },
@@ -24,20 +23,6 @@ const steps = [
   { id: 'llm', label: 'Provider', icon: KeyRound },
   { id: 'finish', label: 'Finish', icon: CheckCircle2 },
 ];
-
-const providerDefaults: Record<LlmProvider, { model: string; placeholder: string; baseUrl: string; apiStyle: 'anthropic' | 'openai' }> = {
-  openai:    { model: 'gpt-4o-mini',                       placeholder: 'sk-…',                                                                              baseUrl: 'https://api.openai.com',                    apiStyle: 'openai' },
-  anthropic: { model: DEFAULT_LLM_MODEL,                  placeholder: 'sk-ant-…',                                                                           baseUrl: 'https://api.anthropic.com',                 apiStyle: 'anthropic' },
-  bedrock:   { model: `anthropic.${DEFAULT_LLM_MODEL}`, placeholder: '',                                                                       baseUrl: '',                                          apiStyle: 'anthropic' },
-  custom:    { model: '',                                  placeholder: 'paste your model id',                                                                baseUrl: 'https://api.minimax.io/anthropic',          apiStyle: 'anthropic' },
-};
-
-const providerLabels: Record<LlmProvider, { title: string; hint: string }> = {
-  openai:    { title: 'OpenAI',          hint: 'gpt-4o, gpt-4o-mini, gpt-4.1' },
-  anthropic: { title: 'Anthropic',       hint: 'claude-haiku-5-5 (priced; recommended)' },
-  bedrock:   { title: 'AWS Bedrock',     hint: 'Claude on AWS' },
-  custom:    { title: 'Custom endpoint', hint: 'Any OpenAI- or Anthropic-compatible URL' },
-};
 
 /** Reads who the browser's credential belongs to from authenticated endpoints only. */
 const callerIdentity: CallerIdentitySource = {
@@ -291,22 +276,22 @@ function AdminStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
     <section>
       <Header title="Your workspace" subtitle="Create the first admin and an organisation. Both names are editable later." />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Admin name" htmlFor="admin-name">
+        <LabeledField label="Admin name" htmlFor="admin-name">
           <Input id="admin-name" autoFocus value={adminName} onChange={(e) => setAdminName(e.target.value)} placeholder="Ada Lovelace" />
-        </Field>
-        <Field label="Admin email" htmlFor="admin-email">
+        </LabeledField>
+        <LabeledField label="Admin email" htmlFor="admin-email">
           <Input id="admin-email" type="email" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="ada@example.com" />
-        </Field>
-        <Field label="Organisation name" htmlFor="org-name">
+        </LabeledField>
+        <LabeledField label="Organisation name" htmlFor="org-name">
           <Input id="org-name" value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="Acme AI" />
-        </Field>
-        <Field
+        </LabeledField>
+        <LabeledField
           label="Organisation slug"
           htmlFor="org-slug"
           hint="Used in URLs. Leave blank to auto-generate."
         >
           <Input id="org-slug" value={orgSlug} onChange={(e) => setOrgSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} placeholder="acme-ai" />
-        </Field>
+        </LabeledField>
       </div>
       {error && <Banner tone="error" message={error} />}
       <Footer
@@ -331,200 +316,15 @@ function LlmStep({
   onBack: () => void;
   onNext: () => void;
 }) {
-  const initialProvider: LlmProvider = isLlmProvider(presetProvider) ? presetProvider : DEFAULT_LLM_PROVIDER;
-  const [provider, setProvider] = React.useState<LlmProvider>(initialProvider);
-  const [model, setModel] = React.useState(providerDefaults[initialProvider].model);
-  const [apiKey, setApiKey] = React.useState('');
-  const [bedrockRegion, setBedrockRegion] = React.useState('us-east-1');
-  const [bedrockAccess, setBedrockAccess] = React.useState('');
-  const [bedrockSecret, setBedrockSecret] = React.useState('');
-  const [baseUrl, setBaseUrl] = React.useState(providerDefaults[initialProvider].baseUrl);
-  const [formError, setFormError] = React.useState<string | null>(null);
-
-  const [probeState, setProbeState] = React.useState<
-    | { kind: 'idle' }
-    | { kind: 'probing' }
-    | { kind: 'ok'; latencyMs: number; model: string }
-    | { kind: 'error'; message: string }
-  >({ kind: 'idle' });
-
-  function selectProvider(next: LlmProvider): void {
-    setProvider(next);
-    setModel(providerDefaults[next].model);
-    setBaseUrl(providerDefaults[next].baseUrl);
-    setProbeState({ kind: 'idle' });
-    setFormError(null);
-  }
-
-  async function probe(): Promise<void> {
-    setFormError(null);
-    if (!model.trim()) {
-      setFormError('Please add a model name before testing the connection.');
-      return;
-    }
-    if (provider === 'bedrock') {
-      if (!bedrockAccess.trim() || !bedrockSecret.trim()) {
-        setFormError('Enter the AWS access key id and secret before testing.');
-        return;
-      }
-    } else {
-      if (!apiKey.trim()) {
-        setFormError('Enter the API key before testing the connection.');
-        return;
-      }
-      if (provider === 'custom' && !baseUrl.trim()) {
-        setFormError('Enter the base URL for the custom provider.');
-        return;
-      }
-    }
-    setProbeState({ kind: 'probing' });
-    try {
-      const baseReq: Parameters<typeof bootstrapApi.validateLlm>[0] = { provider, model: model.trim() };
-      if (provider === 'bedrock') {
-        baseReq.bedrock = { region: bedrockRegion, accessKeyId: bedrockAccess.trim(), secretAccessKey: bedrockSecret.trim() };
-      } else {
-        baseReq.apiKey = apiKey.trim();
-        if (provider === 'custom' && baseUrl.trim()) baseReq.baseUrl = baseUrl.trim();
-      }
-      const res = await bootstrapApi.validateLlm(baseReq);
-      setProbeState({ kind: 'ok', latencyMs: res.latencyMs, model: res.model });
-    } catch (err) {
-      setProbeState({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
-    }
-  }
-
-  const save = useMutation({
-    mutationFn: async () => {
-      if (!model.trim()) throw new Error('Please add a model name before saving.');
-      const req: Parameters<typeof bootstrapApi.saveLlm>[0] = { provider, model: model.trim() };
-      if (provider === 'bedrock') {
-        req.bedrock = { region: bedrockRegion, accessKeyId: bedrockAccess.trim(), secretAccessKey: bedrockSecret.trim() };
-      } else {
-        req.apiKey = apiKey.trim();
-        if (provider === 'custom' && baseUrl.trim()) req.baseUrl = baseUrl.trim();
-      }
-      await bootstrapApi.saveLlm(req);
-      const existing = JSON.parse(window.localStorage.getItem('promptsheon:session:v1') ?? 'null');
-      if (existing) {
-        window.localStorage.setItem(
-          'promptsheon:session:v1',
-          JSON.stringify({ ...existing, provider }),
-        );
-      }
-    },
-    onSuccess: () => onNext(),
-    onError: (err: Error) => setProbeState({ kind: 'error', message: err.message }),
-  });
-
-  const disabled = probeState.kind !== 'ok' || save.isPending;
-
   return (
     <section>
       <Header title="Choose a model provider" subtitle="Promptsheon runs on Claude: paste an Anthropic API key to connect. OpenAI, AWS Bedrock and compatible endpoints are also supported." />
-
-      <div className="grid gap-2 sm:grid-cols-4">
-        {LLM_PROVIDERS.map((p) => (
-          <button
-            key={p}
-            type="button"
-            onClick={() => selectProvider(p)}
-            className={cn(
-              'rounded-xl border px-3 py-3 text-left transition-colors',
-              provider === p
-                ? 'border-brand bg-brand/10 text-text-strong'
-                : 'border-border-subtle bg-surface-2 text-text-muted hover:border-border-strong hover:text-text-default',
-            )}
-          >
-            <div className="text-sm font-semibold">{providerLabels[p].title}</div>
-            <div className="mt-0.5 text-xs text-text-muted">
-              {providerLabels[p].hint}
-            </div>
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-5 grid gap-4">
-        {provider === 'custom' && (
-          <Field label="Base URL" htmlFor="base-url" hint="Endpoint of any OpenAI- or Anthropic-compatible API (for example: https://api.minimax.io/anthropic).">
-            <Input
-              id="base-url"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="https://api.minimax.io/anthropic"
-              mono
-            />
-          </Field>
+      <ProviderConnectForm
+        initialProvider={presetProvider}
+        onSaved={onNext}
+        actions={({ canSave, saving, save }) => (
+          <Footer back={{ onClick: onBack, label: 'Back' }} next={{ disabled: !canSave, loading: saving, label: 'Continue', onClick: save }} />
         )}
-        <Field
-          label="Model name"
-          htmlFor="model-id"
-          hint={provider === 'custom' ? 'The exact model id your endpoint expects.' : 'Cost caps need a model with a known price, such as claude-haiku-5-5; other models are refused unless the server allows unpriced models.'}
-        >
-          <Input
-            id="model-id"
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder={providerDefaults[provider].model || 'e.g. MiniMax-M2.7-highspeed'}
-            mono
-          />
-        </Field>
-        {provider === 'bedrock' ? (
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Region" htmlFor="region">
-              <Input id="region" value={bedrockRegion} onChange={(e) => setBedrockRegion(e.target.value)} />
-            </Field>
-            <Field label="Access key id" htmlFor="aws-id">
-              <Input id="aws-id" value={bedrockAccess} onChange={(e) => setBedrockAccess(e.target.value)} />
-            </Field>
-            <Field label="Secret access key" htmlFor="aws-secret">
-              <Input id="aws-secret" type="password" autoComplete="off" value={bedrockSecret} onChange={(e) => setBedrockSecret(e.target.value)} />
-            </Field>
-          </div>
-        ) : (
-          <Field
-            label="API key"
-            htmlFor="api-key"
-            hint={provider === 'custom' ? 'Sent as x-api-key (Anthropic) or Authorization: Bearer (OpenAI) depending on the URL.' : 'Stored encrypted at rest; never returned through the API.'}
-          >
-            <Input
-              id="api-key"
-              type="password"
-              autoComplete="off"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={providerDefaults[provider].placeholder}
-              mono
-            />
-          </Field>
-        )}
-      </div>
-
-      {formError && (
-        <div className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground flex items-start gap-2">
-          <ShieldAlert className="mt-0.5 h-4 w-4" />
-          <span>{formError}</span>
-        </div>
-      )}
-
-      <div className="mt-5 flex items-center gap-3">
-        <Button variant="outline" onClick={probe} disabled={probeState.kind === 'probing'}>
-          {probeState.kind === 'probing' ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <PlugZap className="h-3.5 w-3.5 mr-1.5" />}
-          Test connection
-        </Button>
-        {probeState.kind === 'ok' && (
-          <span className="text-xs text-success flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            Connected · {probeState.latencyMs}ms · {probeState.model}
-          </span>
-        )}
-        {probeState.kind === 'error' && (
-          <span className="text-xs text-destructive">{probeState.message}</span>
-        )}
-      </div>
-
-      <Footer
-        back={{ onClick: onBack, label: 'Back' }}
-        next={{ disabled, loading: save.isPending, label: 'Continue', onClick: () => save.mutate() }}
       />
     </section>
   );
@@ -556,26 +356,6 @@ function Header({ title, subtitle }: { title: string; subtitle: string }) {
     <div className="mb-5">
       <h2 className="text-xl font-semibold tracking-tight text-text-strong">{title}</h2>
       <p className="mt-1 text-sm text-text-muted">{subtitle}</p>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  htmlFor,
-  hint,
-  children,
-}: {
-  label: string;
-  htmlFor: string;
-  hint?: string | undefined;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <Label htmlFor={htmlFor} className="text-xs uppercase tracking-wider text-text-subtle">{label}</Label>
-      <div className="mt-2">{children}</div>
-      {hint && <div className="mt-1.5 text-xs text-text-subtle">{hint}</div>}
     </div>
   );
 }

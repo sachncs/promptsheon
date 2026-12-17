@@ -174,6 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Settings shows whether the model provider is connected and can test it with one call (`GET /api/provider/status`, `POST /api/provider/test`); provider-key settings are left out of `GET /api/settings`.
 - A dataset case can be edited in place (`PUT /api/datasets/:datasetId/cases/:caseId`): sealed datasets stay admin-only and each change is audited. The eval run page names its dataset and links to its cases.
 - Every page of a capability is linked from a section bar above it (Overview,
   Runs, Datasets, Evaluations, Releases, Preconditions, Self-evolve) under a
