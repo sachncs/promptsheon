@@ -83,6 +83,8 @@ export const TABLE_CLASSES: Readonly<Record<string, TableClass>> = {
   projects: via('workspace_id', 'workspaces'),
   capabilities: via('project_id', 'projects'),
   capability_versions: via('capability_id', 'capabilities'),
+  // The settings a version was built with carry the version's organization, so every read is scoped directly.
+  capability_version_settings: tenant('organization_id'),
   capability_repo_bindings: via('capability_id', 'capabilities'),
   capability_contracts: via('capability_id', 'capabilities'),
   capability_cost_rollups: tenant('org_id'),

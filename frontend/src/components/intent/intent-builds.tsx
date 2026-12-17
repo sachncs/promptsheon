@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { GRANT_DATA_CLASSES, intentApi, projectApi, type GrantDataClass, type GrantTerms, type IntentBuildView } from '@/lib/api';
 import { getErrorMessage } from '@/lib/errors';
+import { blankSettings, builtSettingText, quotedList, settingValuesOf, type DeclaredSetting } from '@/lib/intent-settings';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { QueryError } from '@/components/brand/query-error';
@@ -36,14 +37,18 @@ function grantStatus(grant: IntentBuildView['grants'][number], now: number): str
 /**
  * What was built from an intent and building it again: each build names the
  * intent version it came from and is flagged once a later version is
- * confirmed, with the access it asked for and the releases made from it.
+ * confirmed, with the settings it was built with, the access it asked for
+ * and the releases made from it. Building asks for the settings the plan
+ * declares; they are fixed for the version built.
  */
-export function IntentBuilds({ intentId, workspaceId, confirmedSeq, canBuild }: {
+export function IntentBuilds({ intentId, workspaceId, confirmedSeq, canBuild, settings }: {
   intentId: string;
   workspaceId: string;
   confirmedSeq: number;
   /** Whether the confirmed version has a current plan to build. */
   canBuild: boolean;
+  /** The settings the current plan declares, asked for when building. */
+  settings: readonly DeclaredSetting[];
 }) {
   const qc = useQueryClient();
   const key = ['intents', 'builds', intentId];
@@ -51,12 +56,20 @@ export function IntentBuilds({ intentId, workspaceId, confirmedSeq, canBuild }: 
   const projects = useQuery({ queryKey: ['projects', 'intent', workspaceId], queryFn: () => projectApi.list(workspaceId).then((r) => r.data) });
   const [projectId, setProjectId] = React.useState('');
   const [name, setName] = React.useState('');
+  const [typed, setTyped] = React.useState<Record<string, string>>({});
+  const blank = blankSettings(settings, typed);
   const chosenProject = projectId || projects.data?.[0]?.id || '';
 
   const build = useMutation({
-    mutationFn: () => intentApi.build(intentId, { seq: confirmedSeq, projectId: chosenProject, capabilityName: name.trim() }),
+    mutationFn: () => intentApi.build(intentId, {
+      seq: confirmedSeq,
+      projectId: chosenProject,
+      capabilityName: name.trim(),
+      ...(settings.length > 0 ? { settings: settingValuesOf(settings, typed) } : {}),
+    }),
     onSuccess: () => {
       setName('');
+      setTyped({});
       void qc.invalidateQueries({ queryKey: key });
     },
   });
@@ -83,6 +96,27 @@ export function IntentBuilds({ intentId, workspaceId, confirmedSeq, canBuild }: 
             build.mutate();
           }}
         >
+          {settings.length > 0 ? (
+            <fieldset className="basis-full space-y-2">
+              <legend className="font-medium text-text-strong">Settings for this version</legend>
+              <p className="text-text-muted">The agent reads these on every run. They are fixed for the version you build; to change one, build a new version.</p>
+              {settings.map((setting) => (
+                <label key={setting.key} className="block max-w-xl space-y-1">
+                  <span className="block text-xs text-text-muted">{setting.name}{setting.secret ? ' (kept secret in the vault)' : ''}</span>
+                  <Input
+                    type={setting.secret ? 'password' : 'text'}
+                    autoComplete="off"
+                    value={typed[setting.key] ?? ''}
+                    maxLength={2000}
+                    onChange={(event) => setTyped((current) => ({ ...current, [setting.key]: event.target.value }))}
+                  />
+                </label>
+              ))}
+              {blank.length > 0 ? (
+                <p role="status" className="text-warning">Without {quotedList(blank)}, every run of this version will be refused until a new version sets {blank.length === 1 ? 'it' : 'them'}.</p>
+              ) : null}
+            </fieldset>
+          ) : null}
           <div className="space-y-1">
             <span className="block text-xs text-text-muted">Project</span>
             <ThemedSelect
@@ -119,6 +153,16 @@ function BuildItem({ build, pending, onDecide }: { build: IntentBuildView; pendi
         <span className="text-text-muted">from intent version {build.seq}</span>
         {build.current ? null : <span className="rounded bg-warning/10 px-2 py-0.5 text-xs text-warning">Out of date: rebuild from the confirmed version</span>}
       </div>
+      {build.settings.length > 0 ? (
+        <dl aria-label={`Settings of capability version ${build.version}`} className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          {build.settings.map((setting) => (
+            <React.Fragment key={setting.key}>
+              <dt className="text-text-muted">{setting.name}</dt>
+              <dd className={setting.set ? 'break-all font-mono text-xs' : 'text-warning'}>{builtSettingText(setting)}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      ) : null}
       {build.releases.length > 0 ? (
         <p className="flex flex-wrap gap-x-3 text-text-muted">
           Released to

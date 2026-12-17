@@ -9,7 +9,7 @@ documented. Sizes: **S** about a day, **M** a few days, **L** a week or more.
 
 Nothing here is started. Each brief ends with the decision it needs.
 
-## 1. Intent settings at build and run time (N6) — M
+## 1. Intent settings at build and run time (N6) — M (done 2026-12-17)
 
 **Problem.** An intent can declare settings its agent needs (the Review
 tagger's go-live cutoff). Nothing asks for them: the Run task form offers only

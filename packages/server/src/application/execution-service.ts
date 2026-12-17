@@ -11,6 +11,8 @@ import type { ManifestToolAccess } from '../repos/intent.js';
 import { PreconditionFailedError, type PreconditionCheck } from './precondition-gate.js';
 import type { CanaryRelease } from './canary-routing.js';
 import { liveSampleOf } from './canary-live-traffic.js';
+import { SettingsMissingError } from './capability-settings.js';
+import type { RunSetting } from '../agents/executor/prompt.js';
 import { quotaRefusalOf } from './durable-execution-service.js';
 
 /**
@@ -136,6 +138,7 @@ export interface ExecutionRunner {
       permissions?: AgentPermissions;
       awaitingAccess?: readonly string[];
       toolAuthorizer?: ToolAuthorizer;
+      settings?: readonly RunSetting[];
     },
   ): Promise<unknown>;
 }
@@ -257,6 +260,12 @@ export class ExecutionService {
     private readonly replays?: ReplayLineage,
     /** Runs the preconditions of the run's capability before it starts; without it none are checked. */
     private readonly preconditions?: PreconditionCheck,
+    /**
+     * The settings a capability version was built with, for every run of it;
+     * throws `SettingsMissingError` for a version missing a value. Without
+     * it, runs carry no settings.
+     */
+    private readonly settingsOf?: (organizationId: string, capabilityVersionId: string) => RunSetting[],
     /** Scores the runs drawn into a canary's live-traffic sample; without it none is scored. */
     private readonly liveScoring?: LiveRunScorer,
   ) {}
@@ -300,6 +309,7 @@ export class ExecutionService {
    *
    * @throws UserQuotaExceededError when the person starting it is at their daily quota.
    * @throws PreconditionFailedError when a precondition of the run's capability did not pass; nothing was queued.
+   * @throws SettingsMissingError when the run's capability version was built without a value for a setting it declares; nothing was queued.
    */
   async start(manifestHash: string, organizationId: string, options: Omit<ExecutionRunOptions, 'signal'>): Promise<ExecutionStartResult> {
     if (!this.queue) throw new Error('execution service has no run queue');
@@ -324,6 +334,7 @@ export class ExecutionService {
     const runManifestHash = picked?.manifestHash ?? manifestHash;
     const admittedVersionId = capabilityVersionId ?? this.manifests.findCapabilityVersionIdInOrg?.(runManifestHash, organizationId) ?? null;
     await this.assertPreconditions(organizationId, admittedVersionId, options.actorId ?? null);
+    this.runSettings(organizationId, admittedVersionId);
     // A preview is not live traffic: it never enters a canary's comparison.
     const liveSample = this.liveScoring && !options.preview ? liveSampleOf(candidates, pickedReleaseId, routing, options.executionId) : null;
 
@@ -370,6 +381,14 @@ export class ExecutionService {
       await this.assertPreconditions(organizationId, runVersionId, job.actorId);
     } catch (error) {
       if (error instanceof PreconditionFailedError) throw new ExecutionWorkError(`PRECONDITION_FAILED: ${error.message}`);
+      throw error;
+    }
+    // Read on every attempt, before any trace or model call, so a secret removed from the vault stops the run.
+    let settings: RunSetting[];
+    try {
+      settings = this.runSettings(organizationId, runVersionId);
+    } catch (error) {
+      if (error instanceof SettingsMissingError) throw new ExecutionWorkError(`SETTINGS_MISSING: ${error.message}`);
       throw error;
     }
     const recordOf = (trace: ExecutionTrace | null, error: string): ExecutionRecord => ({
@@ -422,6 +441,7 @@ export class ExecutionService {
         ...(traceId === null ? {} : { traceId }),
         preview,
         ...(memory ? { memory } : {}),
+        ...(settings.length > 0 ? { settings } : {}),
         ...(maxCostUsd !== undefined ? { maxCostUsd } : {}),
         signal: context.signal,
         checkpoints: context.checkpoint,
@@ -461,6 +481,15 @@ export class ExecutionService {
     );
   }
 
+  /**
+   * The settings a run of the version carries; a run of no known version has none.
+   *
+   * @throws SettingsMissingError when the version was built without a value for one.
+   */
+  private runSettings(organizationId: string, capabilityVersionId: string | null): RunSetting[] {
+    if (!this.settingsOf || capabilityVersionId === null) return [];
+    return this.settingsOf(organizationId, capabilityVersionId);
+  }
 
   /** Runs the preconditions of the version's capability; a run of no known version has none. */
   private async assertPreconditions(organizationId: string, capabilityVersionId: string | null, actorId: string | null): Promise<void> {

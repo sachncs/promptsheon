@@ -7,7 +7,8 @@ const ACCESS_LABEL = { read: 'Read', write: 'Write', execute: 'Run' } as const;
 /**
  * The agents planned for a confirmed intent: what each one does and why any
  * beyond the first is separate, the cases it will be built and tested
- * against, and the access it will ask for.
+ * against, the settings it needs on every run, and the access it will ask
+ * for.
  */
 export function IntentPlan({ view }: { view: IntentPlanView }) {
   const { plan } = view;
@@ -39,6 +40,17 @@ export function IntentPlan({ view }: { view: IntentPlanView }) {
         <ul className="list-disc space-y-1 pl-5">
           {plan.edges.map((edge) => <li key={`${edge.from}->${edge.to}`}>{edge.from} feeds {edge.to}</li>)}
         </ul>
+      ) : null}
+      {plan.settings && plan.settings.length > 0 ? (
+        <div>
+          <h3 className="font-medium text-text-strong">Settings it needs on every run</h3>
+          <p className="text-text-muted">Asked for once, when it is built; changing one means building a new version.</p>
+          <ul className="mt-1 space-y-1">
+            {plan.settings.map((setting) => (
+              <li key={setting.key}>{setting.name}{setting.secret ? ' (kept secret)' : ''}: <span className="text-text-muted">{setting.description}</span></li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {plan.grantRequests.length > 0 ? (
         <div>

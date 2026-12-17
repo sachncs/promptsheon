@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MEMORY_HEADING, buildNodeUserMessage, describeNodeContext, resolveEdgeInputs } from '../src/agents/executor/prompt.js';
+import { MEMORY_HEADING, SETTINGS_HEADING, buildNodeUserMessage, describeNodeContext, resolveEdgeInputs } from '../src/agents/executor/prompt.js';
 import { claudeNode } from './helpers/executor-harness.js';
 
 const length = (text: string): string => `len:${text.length}`;
@@ -25,8 +25,18 @@ describe('describeNodeContext', () => {
   });
 
   it('places memory of earlier runs after the user input as model output, oldest first', () => {
-    expect(describeNodeContext(node, '{}', [], new Set(), length, ['earlier', 'later']).map((segment) => [segment.source, segment.trust]))
+    expect(describeNodeContext(node, '{}', [], new Set(), length, { memory: ['earlier', 'later'] }).map((segment) => [segment.source, segment.trust]))
       .toEqual([['system-prompt', 'authored'], ['user-input', 'caller'], ['memory:1', 'model-output'], ['memory:2', 'model-output']]);
+  });
+
+  it('places the settings after the user input as authored text, describing a secret without its value', () => {
+    const settings = [{ name: 'Go-live cutoff', value: '2026-12-01T00:00:00Z', secret: false }, { name: 'Feed token', value: 'tok-123', secret: true }];
+    expect(describeNodeContext(node, '{}', [], new Set(), length, { settings, memory: ['earlier'] }).slice(1)).toEqual([
+      { source: 'user-input', trust: 'caller', chars: 2, hash: 'len:2' },
+      { source: 'setting:Go-live cutoff', trust: 'authored', chars: 20, hash: 'len:20' },
+      { source: 'setting:Feed token', trust: 'authored', chars: 0, hash: 'len:0' },
+      { source: 'memory:1', trust: 'model-output', chars: 7, hash: 'len:7' },
+    ]);
   });
 });
 
@@ -34,8 +44,15 @@ describe('buildNodeUserMessage', () => {
   const node = claudeNode('c', 'You are a reviewer.');
 
   it('labels memory of earlier runs as data and leaves a message without memory unchanged', () => {
-    expect(buildNodeUserMessage(node, '{}', [], ['earlier', 'later']))
+    expect(buildNodeUserMessage(node, '{}', [], { memory: ['earlier', 'later'] }))
       .toBe(`# User input\n{}\n\n${MEMORY_HEADING}\n## Run 1\nearlier\n\n## Run 2\nlater`);
-    expect(buildNodeUserMessage(node, '{}', [], [])).toBe('# User input\n{}');
+    expect(buildNodeUserMessage(node, '{}', [], {})).toBe('# User input\n{}');
+  });
+
+  it('gives each setting by name after the user input, and leaves a message without settings unchanged', () => {
+    const settings = [{ name: 'Go-live cutoff', value: '2026-12-01T00:00:00Z', secret: false }];
+    expect(buildNodeUserMessage(node, '{}', [], { settings, memory: ['earlier'] }))
+      .toBe(`# User input\n{}\n\n${SETTINGS_HEADING}\n## Go-live cutoff\n2026-12-01T00:00:00Z\n\n${MEMORY_HEADING}\n## Run 1\nearlier`);
+    expect(buildNodeUserMessage(node, '{}', [], { settings: [] })).toBe('# User input\n{}');
   });
 });

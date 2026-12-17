@@ -4591,12 +4591,25 @@ const IntentBuildSchema = z.object({
     dataCeiling: z.enum(GRANT_DATA_CLASSES).nullable(),
   })),
   releases: z.array(z.object({ id: z.string(), environment: z.string(), status: z.string() })),
+  /** The settings the version was built with; a secret one never carries its value. */
+  settings: z.array(z.object({
+    key: z.string(),
+    name: z.string(),
+    description: z.string(),
+    secret: z.boolean(),
+    set: z.boolean(),
+    value: z.string().nullable(),
+  })),
 });
 
 /** A capability version built from an intent; `current` is false once a later intent version was confirmed. */
 export type IntentBuildView = z.infer<typeof IntentBuildSchema>;
-/** Where to build: a project of the intent's workspace and an existing capability or a new one's name. */
-export type IntentBuildTarget = { seq: number; projectId: string } & ({ capabilityId: string } | { capabilityName: string });
+/**
+ * Where to build: a project of the intent's workspace and an existing
+ * capability or a new one's name, with the values of the settings the plan
+ * declares, by key, fixed for the version built.
+ */
+export type IntentBuildTarget = { seq: number; projectId: string; settings?: Record<string, string> } & ({ capabilityId: string } | { capabilityName: string });
 
 /** The newest plan of an intent; `current` is false once a later version was confirmed. */
 export type IntentPlanView = z.infer<typeof IntentPlanViewSchema>;

@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { casesFromIntent, hashIntentSpec, IntentSpecSchema, type IntentPlan, type IntentSpec } from '@promptsheon/shared';
+import { casesFromIntent, hashIntentSpec, IntentSpecSchema, settingsFromIntent, type IntentPlan, type IntentSpec } from '@promptsheon/shared';
+import { CapabilitySettingsService } from '../src/application/capability-settings.js';
+import { CapabilityVersionSettingsRepo } from '../src/repos/capability-version-settings.js';
+import { LocalKms, VaultRepo } from '../src/repos/vault.js';
 import { registerIntentRoutes } from '../src/routes/intent.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { IntentService } from '../src/application/intent-service.js';
@@ -58,6 +61,7 @@ const planOf = (intent: { id: string; seq: number; spec: IntentSpec }): IntentPl
   splitReasons: {},
   ...casesFromIntent(intent.spec),
   grantRequests: intent.spec.permissions,
+  ...(settingsFromIntent(intent.spec).length > 0 ? { settings: settingsFromIntent(intent.spec) } : {}),
 });
 
 /** Resolves once `released` resolves or `signal` aborts, as a run held mid-way that a cancel or shutdown stops. */
@@ -164,6 +168,7 @@ describe('architect', () => {
     builds = new IntentBuildService({
       intents: repo, projects, capabilities, versions: new VersionRepo(db), manifests: new ManifestRepo(db), datasets,
       promptScans: new PromptScanRepo(db), atomically: (work) => db.transaction(work)(),
+      settings: new CapabilitySettingsService({ settings: new CapabilityVersionSettingsRepo(db), vault: new VaultRepo(db, new LocalKms(db)) }),
     });
     const steward = new Steward({
       runner: {
@@ -263,6 +268,18 @@ describe('architect', () => {
     for (const record of recorded) expect(record).toMatchObject({ actorKind: 'person', actorId: a.userId, autonomyLevel: null });
     expect(recorded.find((record) => record.action === 'architect.evaluate')?.costUsd).toBeCloseTo(report.evaluation?.costUsd ?? -1, 10);
     expect(new Set(report.steps.map((step) => step.decisionId))).toEqual(new Set(recorded.map((record) => record.id)));
+  });
+
+  it('stops before evaluating a build that has no value for a setting the intent declares, naming it and running nothing', async () => {
+    const id = confirmedIntent([{ resource: 'Go-live cutoff configuration setting', access: 'read', reason: 'to skip older reviews' }]);
+    const response = await architectRun(id);
+    expect(response.statusCode, response.body).toBe(200);
+    const report = response.json<ArchitectReport>();
+    expect(report.status).toBe('failed');
+    expect(report.steps.map((step) => `${step.step}:${step.outcome}`)).toEqual(['plan:done', 'build:done', 'evaluate:failed']);
+    expect(report.steps.at(-1)?.detail).toContain('"Go-live cutoff"');
+    expect(builds.builds(a.orgId, id)[0]?.settings).toEqual([expect.objectContaining({ key: 'go-live-cutoff', set: false })]);
+    expect(runs).toEqual([]);
   });
 
   it('reports a failed case against the pass rate', async () => {

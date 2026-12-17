@@ -7,6 +7,7 @@ import type { AutonomyGovernor } from './autonomy-governor.js';
 import { intentOutcomeExclusiveKey } from './durable-execution-service.js';
 import type { ExecutionWorkContext } from './durable-execution-worker.js';
 import { ManifestRunFailedError, type ExecutionRunOptions, type ExecutionRunResult } from './execution-service.js';
+import { SettingsMissingError, type VersionSettingView } from './capability-settings.js';
 import { IntentNotFoundError } from './intent-service.js';
 import {
   STEWARD_MAX_ATTEMPTS,
@@ -80,7 +81,8 @@ export interface IntentOutcomeDeps {
     get(organizationId: string, id: string): { confirmedSeq: number | null };
     versions(organizationId: string, id: string): Array<{ seq: number; spec: IntentSpec }>;
   };
-  builds: { currentBuild(organizationId: string, intentId: string): (IntentBuild & { current: boolean }) | null };
+  /** The current build, with the settings it was built with when it declares any. */
+  builds: { currentBuild(organizationId: string, intentId: string): (IntentBuild & { current: boolean; settings?: readonly VersionSettingView[] }) | null };
   steward: Pick<Steward, 'deliver'>;
   decisions: Pick<AutonomyGovernor, 'recordPerson'>;
   jobs: IntentOutcomeJobQueue;
@@ -201,6 +203,7 @@ export class IntentOutcomeService {
    * @throws IntentNotFoundError when the organization has no such intent.
    * @throws IntentNotBuiltError when its confirmed version has no current build.
    * @throws IntentOutcomeBusyError when another outcome of the intent is queued or running.
+   * @throws SettingsMissingError when the build has no value for a setting it declares; nothing is queued and no model is called.
    */
   start(organizationId: string, intentId: string, userId: string, request: { inputs: Record<string, unknown> }): IntentOutcomeRunView {
     const intent = this.deps.intents.get(organizationId, intentId);
@@ -208,6 +211,9 @@ export class IntentOutcomeService {
     const spec = this.deps.intents.versions(organizationId, intentId).find((version) => version.seq === intent.confirmedSeq)?.spec;
     const build = this.deps.builds.currentBuild(organizationId, intentId);
     if (!spec || !build) throw new IntentNotBuiltError(`version ${intent.confirmedSeq} of the intent is not built yet; build it first`);
+    // Every attempt would stop for the same missing value, so the outcome is refused before it is queued.
+    const missing = (build.settings ?? []).filter((setting) => !setting.set);
+    if (missing.length > 0) throw new SettingsMissingError(missing);
     let job: IntentOutcomeJob;
     try {
       job = this.deps.jobs.submitIntentOutcome({

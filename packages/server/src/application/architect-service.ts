@@ -8,6 +8,7 @@ import type { AutonomyGovernor } from './autonomy-governor.js';
 import { architectExclusiveKey, ServerStoppingError } from './durable-execution-service.js';
 import type { ExecutionWorkContext } from './durable-execution-worker.js';
 import { DATA_CLASSES, type CheckpointPort } from './execution-ports.js';
+import { SettingsMissingError } from './capability-settings.js';
 import { BuildBlockedError, type BuildTarget, type IntentBuildService, type IntentBuildView } from './intent-build-service.js';
 import { IntentNotConfirmedError, IntentNotFoundError, type IntentService } from './intent-service.js';
 import type { Steward, StewardTask } from './steward.js';
@@ -565,6 +566,12 @@ class ArchitectRun {
     if (this.cancelled('build')) return report('cancelled', null);
     const build = await this.attempt('build', async () => this.build());
     if (!build) return report('failed', null);
+    // A build missing a setting refuses every run, so evaluating it would only fail; the settings are asked for when building by hand.
+    const unset = build.settings.filter((setting) => !setting.set);
+    if (unset.length > 0) {
+      this.record('evaluate', 'failed', new SettingsMissingError(unset).message, { buildId: build.id, settings: unset.map((setting) => setting.key) });
+      return report('failed', build);
+    }
 
     const pending = build.grants.filter((grant) => grant.status === 'pending');
     if (pending.length > 0) {

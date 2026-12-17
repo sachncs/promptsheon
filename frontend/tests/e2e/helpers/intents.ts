@@ -5,6 +5,10 @@ import { claudeTimeout, connectReplayedClaude } from './claude';
 // The request and answers of tier 14, so every model call replays the exchanges it recorded.
 const REQUEST = 'An agent that reads each new customer review of our app and tags it as praise, complaint or feature request, so the product team can see trends. It never replies to the reviewer.';
 const ANSWER = 'Yes, assume that.';
+/** The go-live cutoff the Review tagger's builds are made with unless a journey says otherwise. */
+export const GO_LIVE_CUTOFF = '2026-11-01T00:00:00Z';
+/** The settings the Review tagger is built with by default: its plan declares the go-live cutoff. */
+const DEFAULT_SETTINGS: Readonly<Record<string, string>> = { 'go-live-cutoff': GO_LIVE_CUTOFF };
 
 /** The parts of an intent the journeys read. */
 export interface IntentView {
@@ -16,9 +20,9 @@ export interface IntentView {
 /**
  * Takes the tier 14 request to a confirmed, planned and built intent through
  * the API, as that journey does through the page: answering every question,
- * accepting every example, then planning and building.
+ * accepting every example, then planning and building with `settings`.
  */
-async function buildIntent(api: APIRequestContext, headers: Record<string, string>, workspaceId: string, projectId: string): Promise<IntentView> {
+async function buildIntent(api: APIRequestContext, headers: Record<string, string>, workspaceId: string, projectId: string, settings: Readonly<Record<string, string>>): Promise<IntentView> {
   const send = async (path: string, data: object): Promise<IntentView> => {
     const response = await api.post(path, { headers, data, timeout: claudeTimeout(30_000) });
     expect(response.ok(), `${path}: ${await response.text()}`).toBeTruthy();
@@ -38,16 +42,17 @@ async function buildIntent(api: APIRequestContext, headers: Record<string, strin
   expect(intent.gaps).toEqual([]);
   await send(`/api/intents/${intent.id}/confirm`, { seq: intent.head.seq });
   await send(`/api/intents/${intent.id}/plan`, { seq: intent.head.seq });
-  await send(`/api/intents/${intent.id}/builds`, { seq: intent.head.seq, projectId, capabilityName: 'Review tagger' });
+  await send(`/api/intents/${intent.id}/builds`, { seq: intent.head.seq, projectId, capabilityName: 'Review tagger', settings });
   return intent;
 }
 
 /**
  * A new organization, with replayed Claude, a workspace and a project, and
- * the tier 14 intent confirmed, planned and built in it. `tier` names the
- * organization and its admin, so each journey's data stays its own.
+ * the tier 14 intent confirmed, planned and built in it, with its go-live
+ * cutoff set unless `settings` says otherwise. `tier` names the organization
+ * and its admin, so each journey's data stays its own.
  */
-export async function organizationWithBuiltIntent(baseURL: string, tier: number): Promise<{ admin: SessionInfo; intent: IntentView }> {
+export async function organizationWithBuiltIntent(baseURL: string, tier: number, settings: Readonly<Record<string, string>> = DEFAULT_SETTINGS): Promise<{ admin: SessionInfo; intent: IntentView; workspaceId: string; projectId: string }> {
   const stamp = Date.now();
   const admin = await bootstrapAdminViaApi(baseURL, { orgName: `Tier ${tier} Org ${stamp}`, adminEmail: `tier-${tier}-${stamp}@promptsheon.test` });
   const api = await request.newContext({ baseURL });
@@ -59,8 +64,9 @@ export async function organizationWithBuiltIntent(baseURL: string, tier: number)
     const workspaceId = ((await workspace.json()) as { id: string }).id;
     const project = await api.post('/api/projects', { headers, data: { workspaceId, name: 'Reviews', description: '' } });
     expect(project.ok(), await project.text()).toBeTruthy();
-    const intent = await buildIntent(api, headers, workspaceId, ((await project.json()) as { id: string }).id);
-    return { admin, intent };
+    const projectId = ((await project.json()) as { id: string }).id;
+    const intent = await buildIntent(api, headers, workspaceId, projectId, settings);
+    return { admin, intent, workspaceId, projectId };
   } finally {
     await api.dispose();
   }

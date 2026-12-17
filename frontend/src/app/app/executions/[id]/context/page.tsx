@@ -25,6 +25,7 @@ const TRUST: Record<Segment['trust'], { kind: StatusKind; label: string }> = {
 function describeSource(source: string): string {
   if (source === 'system-prompt') return 'System prompt';
   if (source === 'user-input') return 'Run inputs';
+  if (source.startsWith('setting:')) return `Setting: ${source.slice('setting:'.length)}`;
   if (source.startsWith('memory:')) return `Memory ${source.slice('memory:'.length)} of an earlier run`;
   if (source.startsWith('upstream:')) return `Output of node ${source.slice('upstream:'.length)}`;
   return source;

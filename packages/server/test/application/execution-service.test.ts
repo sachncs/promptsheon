@@ -80,7 +80,7 @@ function dependencies(overrides: {
     runner,
     overrides.selectRelease ?? vi.fn(() => 'release-1'),
     runQueue,
-    undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined, undefined, undefined,
     overrides.sampled ? { score: async (run) => { overrides.sampled!.push(run); } } : undefined,
   ));
   return { service: queue.service, jobs: queue.jobs, traces, records, runner };

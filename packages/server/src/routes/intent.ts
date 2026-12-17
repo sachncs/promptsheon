@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { IntentSettingValuesSchema } from '@promptsheon/shared';
 import { CostCapExceededError } from '../hardening/cost-caps.js';
 import { ElicitationFailedError, MAX_INTENT_ANSWER_CHARS, MAX_INTENT_REQUEST_CHARS } from '../agents/intent/elicitation.js';
 import { PlanFailedError, PlannerUnavailableError } from '../agents/planner/errors.js';
@@ -28,7 +29,8 @@ import { ArchitectBusyError, ArchitectCancelForbiddenError, ArchitectProjectRequ
 import { ServerStoppingError } from '../application/durable-execution-service.js';
 import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
 import { registerRouteDoc } from '../openapi.js';
-import { sendServerStopping } from './error-handler.js';
+import { sendRunRefused, sendServerStopping } from './error-handler.js';
+import { UnknownSettingError } from '../application/capability-settings.js';
 import { abortOnClientDisconnect } from './client-disconnect.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 
@@ -77,9 +79,11 @@ const ReviewSchema = z.discriminatedUnion('decision', [
 ]);
 const ConfirmSchema = z.strictObject({ seq: FromVersion });
 const PlanSchema = z.strictObject({ seq: FromVersion });
+/** Values of the settings the plan declares, by key; asked once, fixed for the version built. */
+const BuildSettings = IntentSettingValuesSchema.optional();
 const BuildSchema = z.union([
-  z.strictObject({ seq: FromVersion, projectId: z.string().uuid(), capabilityId: z.string().uuid() }),
-  z.strictObject({ seq: FromVersion, projectId: z.string().uuid(), capabilityName: z.string().trim().min(1).max(200) }),
+  z.strictObject({ seq: FromVersion, projectId: z.string().uuid(), capabilityId: z.string().uuid(), settings: BuildSettings }),
+  z.strictObject({ seq: FromVersion, projectId: z.string().uuid(), capabilityName: z.string().trim().min(1).max(200), settings: BuildSettings }),
 ]);
 const GrantParamsSchema = IdParamsSchema.extend({ grantId: z.string().uuid() });
 const GrantDecisionSchema = z.strictObject({
@@ -123,6 +127,11 @@ function sendIntentError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof IntentNotPlannedError) {
     return reply.code(409).send({ error: { code: 'INTENT_NOT_PLANNED', message: error.message } });
   }
+  if (error instanceof UnknownSettingError) {
+    return reply.code(422).send({ error: { code: 'UNKNOWN_SETTING', message: error.message, keys: error.keys } });
+  }
+  const refused = sendRunRefused(reply, error);
+  if (refused) return refused;
   if (error instanceof BuildBlockedError) {
     return reply.code(422).send({ error: { code: 'PROMPT_SECURITY_BLOCKED', message: error.message, findings: error.findings } });
   }

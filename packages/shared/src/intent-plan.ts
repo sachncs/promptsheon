@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { findGraphErrors } from './dag-graph.js';
 import { PLANNED_DAG_LIMITS, PlannedDagEdgeSchema, PlannedDagNodeSchema } from './planned-dag.js';
 import type { IntentSpec } from './intent-spec.js';
+import { IntentSettingsSchema } from './intent-settings.js';
 
 /** A test case taken from an example the user accepted or corrected. */
 export const IntentCaseSchema = z.strictObject({
@@ -31,6 +32,9 @@ export const GrantRequestSchema = z.strictObject({
  * - `sealedCases`: confirmed examples held back to test the result; the
  *   builder never sees them, so passing them is evidence, not memorisation.
  * - `grantRequests`: the intent's permissions, to be granted by a person.
+ * - `settings`: values the agent needs on every run (see `settingsFromIntent`),
+ *   asked for once when the plan is built. Absent when the intent declares
+ *   none, so a plan without settings reads as it did before they existed.
  */
 export const IntentPlanSchema = z.strictObject({
   intentId: z.string().min(1),
@@ -43,6 +47,7 @@ export const IntentPlanSchema = z.strictObject({
   devCases: z.array(IntentCaseSchema),
   sealedCases: z.array(IntentCaseSchema),
   grantRequests: z.array(GrantRequestSchema),
+  settings: IntentSettingsSchema.optional(),
 }).superRefine((plan, ctx) => {
   for (const message of findGraphErrors(plan.nodes.map((node) => node.id), plan.edges)) {
     ctx.addIssue({ code: 'custom', message, path: ['edges'] });

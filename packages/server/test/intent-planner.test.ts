@@ -73,6 +73,8 @@ describe('IntentPlanner', () => {
     // Cases come from the user's confirmed examples, never from the model.
     expect({ devCases: plan.devCases, sealedCases: plan.sealedCases }).toEqual(casesFromIntent(SINGLE_AGENT_INTENT));
     expect([...plan.devCases, ...plan.sealedCases].map((testCase) => testCase.exampleId)).not.toContain('spam');
+    // The intent names no setting, so the plan declares none and reads as plans did before settings existed.
+    expect(plan).not.toHaveProperty('settings');
     expect(ledger.todayUsed(ORG, INTENT_PLANNER_CAPABILITY)).toBeGreaterThan(0);
   });
 

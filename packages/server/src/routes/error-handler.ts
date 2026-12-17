@@ -3,6 +3,7 @@ import { DATABASE_BUSY_ERROR_CODE } from '@promptsheon/shared/http-retry';
 import { UserQuotaExceededError, type ServerStoppingError } from '../application/durable-execution-service.js';
 import { ExecutionQueueCapacityError } from '../repos/execution-job.js';
 import { PreconditionFailedError } from '../application/precondition-gate.js';
+import { SettingsMissingError } from '../application/capability-settings.js';
 import { isDatabaseBusy } from '../db/busy.js';
 import type { SpendAdmissionScopes } from '../hardening/spend-admissions.js';
 
@@ -94,7 +95,7 @@ export function registerErrorHandler(app: FastifyInstance, options: ErrorHandler
         .send({ error: { code: DATABASE_BUSY_ERROR_CODE, message: 'the database is busy; retry the request shortly', nothingKept } });
     }
     // Every entry point a precondition gates answers its refusal the same way, whichever route threw it.
-    if (error instanceof PreconditionFailedError) return sendRunRefused(reply, error);
+    if (error instanceof PreconditionFailedError || error instanceof SettingsMissingError) return sendRunRefused(reply, error);
     if (error.name === 'NotFoundError') {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
     }
@@ -135,12 +136,15 @@ export interface RunRefusal {
 /**
  * The refusal `error` stands for, or null when it is not one: a job refused
  * because a precondition of its capability did not pass
- * (`PRECONDITION_FAILED`, naming it) is a 409; one refused for its starter's
+ * (`PRECONDITION_FAILED`, naming it) or because its capability version was
+ * built without a value for a setting (`SETTINGS_MISSING`, naming each) is a
+ * 409; one refused for its starter's
  * daily quota (`USER_QUOTA_EXCEEDED`) or for the organization's full queue
  * (`QUEUE_CAPACITY_EXCEEDED`) a 429.
  */
 export function runRefusalOf(error: unknown): RunRefusal | null {
   if (error instanceof PreconditionFailedError) return { status: 409, body: { ...error.refusal() } };
+  if (error instanceof SettingsMissingError) return { status: 409, body: { code: 'SETTINGS_MISSING', message: error.message, settings: error.missing } };
   if (error instanceof UserQuotaExceededError) return { status: 429, body: { code: 'USER_QUOTA_EXCEEDED', message: error.message } };
   if (error instanceof ExecutionQueueCapacityError) return { status: 429, body: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } };
   return null;

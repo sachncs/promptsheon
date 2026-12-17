@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ManifestSchema, manifestFromIntentPlan, type IntentCase } from '@promptsheon/shared';
+import { ManifestSchema, manifestFromIntentPlan, type IntentCase, type IntentSettingValues } from '@promptsheon/shared';
 import type { CapabilityRepo } from '../repos/capability.js';
 import type { DatasetRepo } from '../repos/dataset.js';
 import type { GrantDecision, IntentBuild, IntentRepo } from '../repos/intent.js';
@@ -9,21 +9,29 @@ import type { PromptScanRepo } from '../repos/prompt-scan.js';
 import type { VersionRepo } from '../repos/version.js';
 import { authoredText } from '../security/authored-text.js';
 import { scan } from '../security/prompt-scanner.js';
+import type { CapabilitySettingsService, VersionSettingView } from './capability-settings.js';
 import { DATA_CLASSES, type DataClass } from './execution-ports.js';
 import { IntentNotConfirmedError, IntentNotFoundError } from './intent-service.js';
 
 /** What the prompt scanner found in a manifest. */
 type ScanFindings = ReturnType<typeof scan>['findings'];
 
-/** Where to build: a project in the intent's workspace, and an existing capability or a name for a new one. */
+/**
+ * Where to build: a project in the intent's workspace, and an existing
+ * capability or a name for a new one; with the values of the settings the
+ * plan declares, by key. A setting left out has no value, and runs of the
+ * built version are refused until a new version sets it.
+ */
 export type BuildTarget =
-  | { seq: number; projectId: string; capabilityId: string }
-  | { seq: number; projectId: string; capabilityName: string };
+  | { seq: number; projectId: string; capabilityId: string; settings?: IntentSettingValues }
+  | { seq: number; projectId: string; capabilityName: string; settings?: IntentSettingValues };
 
-/** A build with whether it is of the version confirmed now. */
+/** A build with whether it is of the version confirmed now, and the settings it was built with. */
 export interface IntentBuildView extends IntentBuild {
   /** False once a later version is confirmed: the build must be made again from that version's plan. */
   current: boolean;
+  /** The settings its capability version was built with, in declared order, secrets withheld. */
+  settings: VersionSettingView[];
 }
 
 /** The confirmed version has no plan yet, or the plan was made for another version. */
@@ -78,6 +86,8 @@ export interface IntentBuildServiceDeps {
   manifests: ManifestRepo;
   datasets: DatasetRepo;
   promptScans?: PromptScanRepo;
+  /** Where the settings each version is built with are kept; needed to build a plan that declares settings. */
+  settings?: Pick<CapabilitySettingsService, 'record' | 'view'>;
   /** Runs `work` in one database transaction, so a build lands whole or not at all. */
   atomically<T>(work: () => T): T;
   now?: () => Date;
@@ -88,7 +98,9 @@ export interface IntentBuildServiceDeps {
  * to the intent version: the manifest records it, the build row names it, and
  * the plan's dev cases and sealed cases become separate datasets, the sealed
  * one unreadable by the goal evolver and never listed by the manifest. The
- * intent's permissions become access requests a person decides.
+ * intent's permissions become access requests a person decides. The settings
+ * the plan declares are recorded with the version, with the values given for
+ * them, and fixed: changing one means building a new version.
  */
 export class IntentBuildService {
   private readonly now: () => Date;
@@ -104,6 +116,7 @@ export class IntentBuildService {
    * @throws IntentNotConfirmedError when `target.seq` is not the confirmed version.
    * @throws IntentNotPlannedError when that version has no plan.
    * @throws BuildBlockedError when the prompt scanner blocks the planned prompts.
+   * @throws UnknownSettingError when `target.settings` names a setting the plan does not declare.
    */
   build(organizationId: string, intentId: string, userId: string, target: BuildTarget): IntentBuildView {
     const { intents } = this.deps;
@@ -117,6 +130,9 @@ export class IntentBuildService {
     const project = this.deps.projects.findByIdInOrg(target.projectId, organizationId);
     if (!project || project.workspaceId !== intent.workspaceId) throw new IntentNotFoundError('project');
     const { plan } = stored;
+    const declared = plan.settings ?? [];
+    const settings = this.deps.settings;
+    if (declared.length > 0 && !settings) throw new Error('the plan declares settings, and this build service has nowhere to keep them');
     const createdAt = this.now().toISOString();
     const buildId = randomUUID();
 
@@ -144,6 +160,7 @@ export class IntentBuildService {
       }
       const capabilityVersion = this.deps.versions.createInOrg({ capabilityId: capability.id, version: nextVersion, manifest: manifestJson, manifestHash, createdBy: userId }, organizationId);
       if (!capabilityVersion) throw new IntentNotFoundError('capability');
+      settings?.record(organizationId, capabilityVersion.id, declared, target.settings ?? {}, userId);
       intents.recordBuild({
         id: buildId,
         intentId,
@@ -159,14 +176,18 @@ export class IntentBuildService {
       return intents.buildsInOrg(intentId, organizationId).find((build) => build.id === buildId);
     });
     if (!built) throw new Error(`build ${buildId} vanished inside its own write`);
-    return { ...built, current: true };
+    return { ...built, current: true, settings: this.settingsOf(organizationId, built.capabilityVersionId) };
   }
 
   /** Every build of the organization's intent, newest first, each marked current or out of date. */
   builds(organizationId: string, intentId: string): IntentBuildView[] {
     const intent = this.deps.intents.findByIdInOrg(intentId, organizationId);
     if (!intent) throw new IntentNotFoundError('intent');
-    return this.deps.intents.buildsInOrg(intentId, organizationId).map((build) => ({ ...build, current: build.seq === intent.confirmedSeq }));
+    return this.deps.intents.buildsInOrg(intentId, organizationId).map((build) => ({
+      ...build,
+      current: build.seq === intent.confirmedSeq,
+      settings: this.settingsOf(organizationId, build.capabilityVersionId),
+    }));
   }
 
   /**
@@ -200,6 +221,10 @@ export class IntentBuildService {
       throw new IntentNotFoundError('pending access request');
     }
     return this.builds(organizationId, intentId);
+  }
+
+  private settingsOf(organizationId: string, capabilityVersionId: string): VersionSettingView[] {
+    return this.deps.settings?.view(organizationId, capabilityVersionId) ?? [];
   }
 
   /** A dataset of `cases`, or null when there are none. */

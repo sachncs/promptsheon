@@ -12,7 +12,7 @@ import { watchForCutOffCall } from './cut-off-call.js';
 import { buildGraph, buildHarnessNodeAgent, buildInvocationLimits } from './node-builder.js';
 import { ProviderError, countsAgainstCircuit } from '../../llm/provider-error.js';
 import { isTransientProviderError } from './error-classification.js';
-import { buildNodePrompt, buildNodeUserMessage, describeNodeContext, resolveEdgeInputs, type UpstreamInput } from './prompt.js';
+import { buildNodePrompt, buildNodeUserMessage, describeNodeContext, resolveEdgeInputs, type RunSetting, type UpstreamInput } from './prompt.js';
 import { orderingEdges, validateDag } from './dag-validator.js';
 import { executionRegexMatcher, runAllGuardrails, type GuardrailBroadcast } from './guardrails.js';
 import { NotFoundError } from '@promptsheon/shared';
@@ -344,6 +344,8 @@ export interface ExecuteOptions {
   inputs: Record<string, unknown>;
   /** The agent's memory of earlier runs, oldest first; each node reads it as labelled data. */
   memory?: readonly string[];
+  /** The settings the run's capability version was built with, in declared order; each node reads them. */
+  settings?: readonly RunSetting[];
   userId?: string;
   environment?: string;
   traceId?: string;
@@ -843,10 +845,11 @@ export class ManifestGraphExecutor {
         const redactedInputs = preCheck.redactedValues[0];
         const inputsJson = typeof redactedInputs === 'string' ? redactedInputs : JSON.stringify(options.inputs);
         const memory = options.memory ?? [];
-        const prompt = buildNodePrompt(node, inputsJson, upstream, memory);
+        const nodeContext = { memory, settings: options.settings ?? [] };
+        const prompt = buildNodePrompt(node, inputsJson, upstream, nodeContext);
         const taintedSources = new Set(upstream.map((entry) => entry.source).filter((source) => trace.nodeResults[source]?.tainted === true));
         this.recordEvidence(options, manifestHash, node.id, 'context.assembled', {
-          segments: describeNodeContext(node, inputsJson, upstream, taintedSources, hashTelemetry, memory),
+          segments: describeNodeContext(node, inputsJson, upstream, taintedSources, hashTelemetry, nodeContext),
         });
 
         // Red-team scan: any configured pattern matching the inputs, the agent's memory or an
@@ -1078,7 +1081,7 @@ export class ManifestGraphExecutor {
           let invocation: AgentResult | undefined;
           try {
             invocation = await providerLimiter.run(
-              () => breaker.execute(() => invokeAgent(agent, buildNodeUserMessage(node, inputsJson, upstream, memory), { role: `node ${node.id}`, ...(limits ? { limits } : {}), cancelSignal: nodeSignal })),
+              () => breaker.execute(() => invokeAgent(agent, buildNodeUserMessage(node, inputsJson, upstream, nodeContext), { role: `node ${node.id}`, ...(limits ? { limits } : {}), cancelSignal: nodeSignal })),
               nodeSignal,
             );
           } finally {

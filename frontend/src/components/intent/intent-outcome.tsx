@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, CircleDashed, XCircle } from 'lucide-react';
 import { intentApi, outcomeApi, type CheckVerdict, type IntentOutcome, type OutcomeAttempt, type OutcomeRun } from '@/lib/api';
 import { getErrorMessage } from '@/lib/errors';
+import { missingSettings, quotedList } from '@/lib/intent-settings';
 import { taskInputsFromFields } from '@/lib/task-inputs';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -70,7 +71,9 @@ export function IntentOutcomeRunner({ intentId, confirmedSeq }: { intentId: stri
   const versions = useQuery({ queryKey: ['intents', 'versions', intentId], queryFn: () => intentApi.versions(intentId) });
   const builds = useQuery({ queryKey: ['intents', 'builds', intentId], queryFn: () => intentApi.builds(intentId) });
   const spec = versions.data?.find((version) => version.seq === confirmedSeq)?.spec;
-  const built = builds.data?.some((build) => build.current && build.seq === confirmedSeq) ?? false;
+  // Builds come newest first, so the first current one is the build tasks run.
+  const current = builds.data?.find((build) => build.current && build.seq === confirmedSeq);
+  const built = current !== undefined;
 
   if (versions.isError) return <QueryError message={versions.error} onRetry={() => void versions.refetch()} />;
   if (!spec || builds.isLoading) return <p className="text-sm text-text-muted" role="status">Loading…</p>;
@@ -81,6 +84,7 @@ export function IntentOutcomeRunner({ intentId, confirmedSeq }: { intentId: stri
       channels={spec.inputs}
       checks={spec.criteria.length + spec.nonGoals.length}
       budgetUsd={spec.budget.maxCostUsdPerRun}
+      missing={missingSettings(current?.settings ?? [])}
     />
   );
 }
@@ -90,7 +94,14 @@ function isActive(run: OutcomeRun | null | undefined): boolean {
   return run?.state === 'queued' || run?.state === 'running' || run?.state === 'paused';
 }
 
-function Runner({ intentId, channels, checks, budgetUsd }: { intentId: string; channels: InputChannel[]; checks: number; budgetUsd: number }) {
+function Runner({ intentId, channels, checks, budgetUsd, missing }: {
+  intentId: string;
+  channels: InputChannel[];
+  checks: number;
+  budgetUsd: number;
+  /** Settings the build has no value for; the server refuses every task until a new version sets them. */
+  missing: readonly string[];
+}) {
   const qc = useQueryClient();
   const runKey = React.useMemo(() => ['intents', 'outcome', intentId] as const, [intentId]);
   const [json, setJson] = React.useState('{\n  \n}');
@@ -176,6 +187,11 @@ function Runner({ intentId, channels, checks, budgetUsd }: { intentId: string; c
           </div>
         )}
         {channels.length > 0 && !parsed.ok ? <p role="alert" className="text-xs text-destructive">{parsed.error}</p> : null}
+        {missing.length > 0 ? (
+          <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-warning">
+            This build has no value for {quotedList(missing)}, so its tasks are refused before the agent runs. Build a new version above with {missing.length === 1 ? 'that setting' : 'those settings'}.
+          </p>
+        ) : null}
         <Button type="submit" disabled={busy || !parsed.ok}>
           {start.isPending ? 'Starting…' : 'Run task'}
         </Button>

@@ -174,6 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- An agent's settings (such as a go-live cutoff) are asked for when it is built, fixed for that version, shown on the intent page and passed to every run; a run missing one is refused with 409 `SETTINGS_MISSING` before any model call.
 - Canaries are judged on a sample of their live traffic (default 5%, set per canary) against their stable release, and one that regresses is rolled back (`GET /api/releases/:id/canary-live`).
 - An eval suite runs the active release on its datasets (`PUT /api/eval-suites/:id/datasets`, `POST /api/eval-suites/:id/evaluate`); its runs are listed under `GET /api/eval-runs?suiteId=`.
 - A capability can be bound to a repository file; a merge that changes the file makes its next version, and one the capability cannot accept is refused with 422 `CAPABILITY_SYNC_FAILED` (`/api/capabilities/:id/repo-binding`, `GET /api/merge-requests/:id/capability-sync`).

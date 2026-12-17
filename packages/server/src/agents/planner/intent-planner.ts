@@ -7,6 +7,7 @@ import {
   IntentPlanSchema,
   PLANNED_DAG_LIMITS,
   PlannedDagEdgeSchema,
+  settingsFromIntent,
   type AppConfig,
   type IntentCase,
   type IntentPlan,
@@ -71,9 +72,9 @@ export interface PlannableIntent {
 }
 
 /**
- * Plans the agents for a confirmed intent. Goal, criteria and test cases come
- * from the intent itself; the model only designs the agents, one unless a
- * split is justified. The sealed test cases are never shown to the model.
+ * Plans the agents for a confirmed intent. Goal, criteria, test cases and the
+ * settings the agents need on every run come from the intent itself; the
+ * model only designs the agents, one unless a split is justified. The sealed test cases are never shown to the model.
  * Unusable output fails with {@link PlanFailedError} rather than degrading
  * to a made-up plan.
  */
@@ -111,6 +112,8 @@ export class IntentPlanner {
       throw new PlannerUnavailableError(`intent planner model call failed: ${messageOf(error)}`, { cause: error });
     }
     const design = IntentDesignSchema.safeParse(result.structuredOutput);
+    // Settings come from the intent itself, never from the model, so planning one asks nothing new of it.
+    const settings = settingsFromIntent(intent.spec);
     if (!design.success) throw new PlanFailedError(`the design is invalid: ${design.error.issues.map((issue) => issue.message).join('; ')}`);
     const plan = IntentPlanSchema.safeParse({
       intentId: intent.id,
@@ -122,6 +125,7 @@ export class IntentPlanner {
       devCases,
       sealedCases,
       grantRequests: intent.spec.permissions,
+      ...(settings.length > 0 ? { settings } : {}),
     });
     if (!plan.success) throw new PlanFailedError(`the plan is invalid: ${plan.error.issues.map((issue) => issue.message).join('; ')}`);
     return plan.data;

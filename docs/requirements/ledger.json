@@ -10,8 +10,8 @@
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 403,
-    "journeyFiles": 43,
+    "testFiles": 406,
+    "journeyFiles": 44,
     "evalReports": 8
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 4,
-        "journeys": 42,
+        "journeys": 43,
         "evals": 0,
         "gaps": 0
       },
@@ -94,6 +94,7 @@
             "frontend/tests/e2e/tier-33-first-steps.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -167,6 +168,7 @@
         "frontend/tests/e2e/tier-33-first-steps.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -190,7 +192,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 2,
         "tests": 1,
-        "journeys": 40,
+        "journeys": 41,
         "evals": 0,
         "gaps": 0
       },
@@ -245,6 +247,7 @@
             "frontend/tests/e2e/tier-33-first-steps.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -292,6 +295,7 @@
         "frontend/tests/e2e/tier-33-first-steps.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -602,7 +606,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 3,
-        "journeys": 26,
+        "journeys": 27,
         "evals": 0,
         "gaps": 0
       },
@@ -658,6 +662,7 @@
             "frontend/tests/e2e/tier-33-first-steps.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -719,6 +724,7 @@
         "frontend/tests/e2e/tier-33-first-steps.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -738,7 +744,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 1,
-        "journeys": 22,
+        "journeys": 23,
         "evals": 0,
         "gaps": 0
       },
@@ -790,6 +796,7 @@
             "frontend/tests/e2e/tier-33-first-steps.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
@@ -844,6 +851,7 @@
         "frontend/tests/e2e/tier-33-first-steps.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
@@ -2157,8 +2165,8 @@
         "surfaces": 4,
         "endpoints": 20,
         "endpointsEvidenced": 20,
-        "tests": 8,
-        "journeys": 8,
+        "tests": 9,
+        "journeys": 9,
         "evals": 2,
         "gaps": 0
       },
@@ -2254,11 +2262,13 @@
           "tests": [
             "packages/server/test/architect.test.ts",
             "packages/server/test/intent-builds.test.ts",
-            "packages/server/test/intent-routes.test.ts"
+            "packages/server/test/intent-routes.test.ts",
+            "packages/server/test/intent-settings.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
+            "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
             "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
@@ -2288,6 +2298,7 @@
             "frontend/tests/e2e/tier-18-journey-inspectors.spec.ts",
             "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
             "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
+            "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
             "frontend/tests/visual/key-screens.spec.ts"
           ]
         },
@@ -2316,6 +2327,7 @@
         "packages/server/test/intent-drift-review.test.ts",
         "packages/server/test/intent-elicitation.test.ts",
         "packages/server/test/intent-routes.test.ts",
+        "packages/server/test/intent-settings.test.ts",
         "packages/server/test/outcome-benchmark-claude.test.ts",
         "packages/server/test/steward.test.ts"
       ],
@@ -2327,6 +2339,7 @@
         "frontend/tests/e2e/tier-19-architect-runs.spec.ts",
         "frontend/tests/e2e/tier-20-outcome-runs.spec.ts",
         "frontend/tests/e2e/tier-33-first-steps.spec.ts",
+        "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
         "frontend/tests/visual/key-screens.spec.ts"
       ],
       "evals": [
@@ -2971,7 +2984,7 @@
         "surfaces": 6,
         "endpoints": 11,
         "endpointsEvidenced": 11,
-        "tests": 58,
+        "tests": 59,
         "journeys": 8,
         "evals": 1,
         "gaps": 0
@@ -3131,6 +3144,7 @@
             "packages/server/test/guardrails.test.ts",
             "packages/server/test/intent-builds.test.ts",
             "packages/server/test/intent-drift-review.test.ts",
+            "packages/server/test/intent-settings.test.ts",
             "packages/server/test/knowledge-curator.test.ts",
             "packages/server/test/knowledge-routes.test.ts",
             "packages/server/test/loss-signals.test.ts",
@@ -3191,6 +3205,7 @@
         "packages/server/test/inspectors.test.ts",
         "packages/server/test/intent-builds.test.ts",
         "packages/server/test/intent-drift-review.test.ts",
+        "packages/server/test/intent-settings.test.ts",
         "packages/server/test/knowledge-curator.test.ts",
         "packages/server/test/knowledge-routes.test.ts",
         "packages/server/test/loss-signals.test.ts",
@@ -3411,7 +3426,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 107,
+        "tests": 108,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3510,6 +3525,7 @@
             "packages/server/test/intent-fidelity.test.ts",
             "packages/server/test/intent-planner.test.ts",
             "packages/server/test/intent-routes.test.ts",
+            "packages/server/test/intent-settings.test.ts",
             "packages/server/test/judge-meta-evaluation.test.ts",
             "packages/server/test/knowledge-citations-claude.test.ts",
             "packages/server/test/knowledge-curator.test.ts",
@@ -3620,6 +3636,7 @@
         "packages/server/test/intent-fidelity.test.ts",
         "packages/server/test/intent-planner.test.ts",
         "packages/server/test/intent-routes.test.ts",
+        "packages/server/test/intent-settings.test.ts",
         "packages/server/test/judge-meta-evaluation.test.ts",
         "packages/server/test/knowledge-citations-claude.test.ts",
         "packages/server/test/knowledge-curator.test.ts",
@@ -3686,7 +3703,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 80,
+        "tests": 81,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -3741,6 +3758,7 @@
             "packages/server/test/intent-fidelity.test.ts",
             "packages/server/test/intent-planner.test.ts",
             "packages/server/test/intent-routes.test.ts",
+            "packages/server/test/intent-settings.test.ts",
             "packages/server/test/judge-meta-evaluation.test.ts",
             "packages/server/test/knowledge-citations-claude.test.ts",
             "packages/server/test/knowledge-curator.test.ts",
@@ -3826,6 +3844,7 @@
         "packages/server/test/intent-fidelity.test.ts",
         "packages/server/test/intent-planner.test.ts",
         "packages/server/test/intent-routes.test.ts",
+        "packages/server/test/intent-settings.test.ts",
         "packages/server/test/judge-meta-evaluation.test.ts",
         "packages/server/test/knowledge-citations-claude.test.ts",
         "packages/server/test/knowledge-curator.test.ts",
@@ -6372,7 +6391,7 @@
         "endpoints": 1,
         "endpointsEvidenced": 1,
         "tests": 2,
-        "journeys": 38,
+        "journeys": 39,
         "evals": 0,
         "gaps": 0
       },
@@ -6431,6 +6450,7 @@
             "frontend/tests/e2e/tier-33-first-steps.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
@@ -6601,6 +6621,7 @@
         "frontend/tests/e2e/tier-33-first-steps.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-37-intent-settings.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",

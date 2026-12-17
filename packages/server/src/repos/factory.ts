@@ -37,6 +37,7 @@ import { DatasetRepo } from './dataset.js';
 import { EvalRepo } from './eval.js';
 import { ObservedFailureRepo } from './observed-failures.js';
 import { PreconditionRepo } from './precondition.js';
+import { CapabilityVersionSettingsRepo } from './capability-version-settings.js';
 import { AlertRepo } from './alert.js';
 import { ScheduleRepo } from './schedule.js';
 import { ApiKeyRepo } from './api-key.js';
@@ -112,6 +113,7 @@ export interface Repos {
   /** Failures of an agent the observer mines: errored runs, failed evaluation cases and poorly judged live runs. */
   observedFailures: ObservedFailureRepo;
   precondition: PreconditionRepo;
+  capabilityVersionSettings: CapabilityVersionSettingsRepo;
   alert: AlertRepo;
   schedule: ScheduleRepo;
   apiKey: ApiKeyRepo;
@@ -195,6 +197,7 @@ export function buildRepos(db: Database.Database, vaultMasterKey?: VaultMasterKe
     eval: new EvalRepo(db),
     observedFailures: new ObservedFailureRepo(db),
     precondition: new PreconditionRepo(db),
+    capabilityVersionSettings: new CapabilityVersionSettingsRepo(db),
     alert: new AlertRepo(db),
     schedule: new ScheduleRepo(db),
     apiKey: new ApiKeyRepo(db),

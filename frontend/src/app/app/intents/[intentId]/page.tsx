@@ -187,7 +187,7 @@ export default function IntentPage() {
         <div id={INTENT_BUILDS_SECTION_ID} className="scroll-mt-6">
           <Surface>
             <SurfaceHeader title="Builds" description="Capability versions built from this intent, with the access each asks for. A build of an older version is out of date and must be rebuilt." />
-            <IntentBuilds intentId={intentId} workspaceId={view.workspaceId} confirmedSeq={confirmedSeq} canBuild={planIsCurrent} />
+            <IntentBuilds intentId={intentId} workspaceId={view.workspaceId} confirmedSeq={confirmedSeq} canBuild={planIsCurrent} settings={planIsCurrent ? plan.data?.plan.settings ?? [] : []} />
           </Surface>
         </div>
       ) : null}

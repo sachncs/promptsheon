@@ -106,6 +106,7 @@ import { KnowledgeCuratorAgent } from './agents/knowledge/curator.js';
 import { IntentElicitationAgent } from './agents/intent/elicitation.js';
 import { IntentPlanner } from './agents/planner/intent-planner.js';
 import { IntentBuildService } from './application/intent-build-service.js';
+import { CapabilitySettingsService } from './application/capability-settings.js';
 import { IntentService } from './application/intent-service.js';
 import { durableStewardRunner, intentOutcomeProgressData, IntentOutcomeService } from './application/intent-outcome-service.js';
 import { Steward } from './application/steward.js';
@@ -458,6 +459,8 @@ async function main() {
   });
   // A replay is a durable run of the original's manifest; as it ends, its lineage and diff are recorded here.
   const replayService = new ExecutionReplayService(repos.execution, repos.manifest, durableExecution, manifestRuns, preconditionGate);
+  // The settings each capability version was built with; secrets live in the vault.
+  const capabilitySettings = new CapabilitySettingsService({ settings: repos.capabilityVersionSettings, vault: repos.vault });
   const executionService = new ExecutionService(
     repos.manifest,
     repos.release,
@@ -474,6 +477,8 @@ async function main() {
     (organizationId, grantId) => repos.intent.spendGrantCallInOrg(grantId, organizationId, new Date().toISOString()),
     replayService,
     preconditionGate,
+    // Every run carries the settings its version was built with, and one missing a value is refused before any model call.
+    (organizationId, capabilityVersionId) => capabilitySettings.resolve(organizationId, capabilityVersionId),
     // A sample of each canary's live runs, and of its stable release's runs in its segment, is scored with the
     // release's scorers; judge calls go through the spend gate and are booked on the cost ledger.
     new CanaryLiveScoring({
@@ -704,6 +709,7 @@ async function main() {
     manifests: repos.manifest,
     datasets: repos.dataset,
     promptScans: repos.promptScan,
+    settings: capabilitySettings,
     atomically: (work) => db.transaction(work)(),
   });
   // Outcomes run as ordinary durable runs of the built agent; each criterion is verified on the deployment's Claude model.
