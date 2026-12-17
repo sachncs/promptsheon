@@ -10,6 +10,7 @@ import { ExecutableAllowList } from '../src/preconditions/executables.js';
 import { ExecutionRepo } from '../src/repos/execution.js';
 import { PreconditionRepo } from '../src/repos/precondition.js';
 import { registerExecutionRoutes } from '../src/routes/execution.js';
+import { SseHub } from '../src/sse/hub.js';
 import { buildLeafManifest } from './helpers/manifest.js';
 import { startManifestRunQueue, type ManifestRunQueueHarness } from './helpers/manifest-run-queue.js';
 import { asMember, buildEnforcedTestDb, memberApp, seedOrg, type SeededOrg } from './helpers/member-app.js';
@@ -127,6 +128,39 @@ describe('precondition enforcement', () => {
         },
       });
     }
+    expect(jobCount()).toBe(0);
+    expect(model.execute).not.toHaveBeenCalled();
+  });
+
+  it('tells a streaming caller which precondition refused the run in an error event before the stream ends', async () => {
+    const down = add('db reachable', [FALSE]);
+    app = await memberApp((instance) => registerExecutionRoutes(instance, {
+      executionRepo: new ExecutionRepo(db),
+      executionService: harness.service,
+      replayService: harness.replays,
+      manifestRuns: harness.manifestRuns,
+      sseHub: new SseHub(),
+    }));
+
+    const response = await app.inject({
+      method: 'POST', url: '/api/executions',
+      headers: { ...asMember(org.orgId, 'editor'), accept: 'text/event-stream' },
+      payload: { manifestHash: MANIFEST_HASH, inputs: {} },
+    });
+
+    expect(response.headers['content-type']).toBe('text/event-stream');
+    const frames = response.body.split('\n\n').filter((block) => block.trim() !== '').map((block) => ({
+      event: /^event: (.*)$/m.exec(block)?.[1],
+      data: JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? 'null') as { data: Record<string, unknown> },
+    }));
+    expect(frames.map((frame) => frame.event)).toEqual(['error', 'complete']);
+    expect(frames[0]!.data.data).toEqual({
+      event: 'run_refused',
+      code: 'PRECONDITION_FAILED',
+      message: 'precondition "db reachable" did not pass: exited with code 1',
+      precondition: { id: down.id, name: 'db reachable', outcome: 'failed', checkedAt: expect.any(String) },
+    });
+    expect(frames[1]!.data.data).toEqual({ event: 'done' });
     expect(jobCount()).toBe(0);
     expect(model.execute).not.toHaveBeenCalled();
   });

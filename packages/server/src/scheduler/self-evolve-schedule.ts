@@ -13,7 +13,7 @@ const TRANSIENT_REFUSALS: ReadonlySet<SelfEvolveRefusal['kind']> = new Set(['coo
 export interface SelfEvolveScheduleDeps {
   workspaces: { findOrganizationId(workspaceId: string): string | null };
   releases: { findByIdInOrg(releaseId: string, organizationId: string): Release | null };
-  cycles: { start(capabilityId: string, organizationId: string, trigger: 'schedule'): SelfEvolveStartResult };
+  cycles: { start(capabilityId: string, organizationId: string, trigger: 'schedule'): Promise<SelfEvolveStartResult> };
   logger: { info(data: Record<string, unknown>, message: string): void };
 }
 
@@ -30,7 +30,7 @@ export function buildSelfEvolveScheduleHandler(deps: SelfEvolveScheduleDeps): Sc
     const release = deps.releases.findByIdInOrg(schedule.releaseId, organizationId);
     if (!release) throw new Error(`schedule ${schedule.id} names release ${schedule.releaseId}, which no longer exists`);
 
-    const result = deps.cycles.start(release.capabilityId, organizationId, 'schedule');
+    const result = await deps.cycles.start(release.capabilityId, organizationId, 'schedule');
     if (result.ok) {
       deps.logger.info({ scheduleId: schedule.id, cycleId: result.cycle.id, capabilityId: release.capabilityId }, 'scheduled self-evolve cycle started');
       return;
@@ -54,6 +54,8 @@ function describeRefusal(refusal: SelfEvolveRefusal): string {
       return `evaluation dataset ${refusal.datasetId} does not exist`;
     case 'not_found':
       return 'capability not found';
+    case 'precondition_failed':
+      return refusal.refusal.message;
     default:
       return refusal.kind;
   }

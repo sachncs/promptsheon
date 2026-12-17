@@ -11,6 +11,7 @@ import {
   EvalRunAlreadyActiveError,
   stoppedByShutdown,
 } from './background-eval-runs.js';
+import type { PreconditionCheck } from './precondition-gate.js';
 
 /** Scorer used when the manifest declares none; needs no judge model. */
 const DEFAULT_SCORER = 'deterministic';
@@ -227,6 +228,8 @@ export class ReleaseEvaluationRunner {
     private readonly executor: ReleaseManifestExecutor,
     private readonly background: BackgroundEvalRuns = new BackgroundEvalRuns(),
     private readonly resumes?: ReleaseEvaluationResumeStore,
+    /** Runs the preconditions of the release's capability before any case executes; without it none are checked. */
+    private readonly preconditions?: PreconditionCheck,
   ) {}
 
   /**
@@ -236,7 +239,7 @@ export class ReleaseEvaluationRunner {
    *   scorer cannot be evaluated, or when a dataset could not be scored at all.
    */
   async run(releaseId: string, organizationId: string): Promise<ReleaseEvaluationOutcome> {
-    const started = this.start(releaseId, organizationId);
+    const started = await this.start(releaseId, organizationId);
     return started.kind === 'started' ? started.done : started;
   }
 
@@ -255,9 +258,13 @@ export class ReleaseEvaluationRunner {
    * rejects with {@link ReleaseEvaluationMisconfiguredError} when a dataset
    * could not be scored at all.
    *
+   * The capability's preconditions are checked once the setup is known to be
+   * sound and before any run is recorded.
+   *
+   * @throws PreconditionFailedError when a precondition of the release's capability did not pass; nothing was recorded.
    * @throws EvalRunCapacityError or EvalRunsStoppingError when the server cannot take the run now.
    */
-  start(releaseId: string, organizationId: string, startedBy?: string): ReleaseEvaluationStart {
+  async start(releaseId: string, organizationId: string, startedBy?: string): Promise<ReleaseEvaluationStart> {
     const release = this.store.findReleaseInOrg(releaseId, organizationId);
     if (!release) throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} no longer exists`);
     const manifest = parseManifest(release);
@@ -269,6 +276,11 @@ export class ReleaseEvaluationRunner {
       throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} names unknown evaluation scorer '${scorer}'`);
     }
     const plan = this.planDatasets(release, organizationId);
+    await this.preconditions?.assertSatisfied({
+      organizationId,
+      actorId: startedBy ?? null,
+      ...(release.capabilityVersionId ? { capabilityVersionId: release.capabilityVersionId } : { capabilityId: release.capabilityId }),
+    });
 
     const key = releaseEvaluationKey(releaseId);
     const staleBefore = new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString();

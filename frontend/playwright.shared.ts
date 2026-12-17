@@ -101,8 +101,8 @@ export function e2eWebServers(): NonNullable<PlaywrightTestConfig['webServer']> 
     'PROMPTSHEON_JWT_SECRET=e2e-only-secret-with-at-least-32-characters',
     'PROMPTSHEON_E2E=true',
     'PROMPTSHEON_RATE_LIMIT_MAX=10000',
-    // The one program e2e preconditions may run; any other is refused, as on a server that lists none.
-    'PROMPTSHEON_PRECONDITION_EXECUTABLES=/usr/bin/true',
+    // The only programs e2e preconditions may run, one that passes and one that fails; any other is refused, as on a server that lists none.
+    'PROMPTSHEON_PRECONDITION_EXECUTABLES=/usr/bin/true,/usr/bin/false',
     `ANTHROPIC_BASE_URL=${CLAUDE_URL}`,
   ].join(' ');
 

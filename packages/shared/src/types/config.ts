@@ -164,6 +164,13 @@ export interface AppConfig {
      * (`PROMPTSHEON_PRECONDITION_EXECUTABLES`, comma-separated), matched exactly.
      */
     executables: string[];
+    /**
+     * The OS account (name or numeric uid) every precondition runs as
+     * (`PROMPTSHEON_PRECONDITION_USER`); absent, they run as the server's
+     * user. When set, the server refuses to start unless it can start
+     * processes as that account, and the account is neither root nor its own.
+     */
+    user?: string;
   };
   llm: {
     defaultProvider: string;

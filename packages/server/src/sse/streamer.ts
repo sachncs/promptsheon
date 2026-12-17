@@ -36,6 +36,7 @@ type StreamEventName =
   | 'redteam_blocked'
   | 'cost_cap_blocked'
   | 'execution_complete'
+  | 'run_refused'
   | 'done';
 
 /**
@@ -135,6 +136,18 @@ export class ExecutionSseStreamer implements SseClient {
       }
     }
     this.inner.send(event);
+  }
+
+  /**
+   * Send an `error` frame saying why the run was refused before it was
+   * queued (a precondition that did not pass, a quota, a full queue), with
+   * the same `code` and fields as the 409 or 429 a non-streaming request
+   * gets. The caller then sends `done` and closes the stream.
+   */
+  sendRefusal(refusal: { code: string; message: string } & Record<string, unknown>): void {
+    if (this.closed || this.completionFired) return;
+    const event: StreamEventName = 'run_refused';
+    this.inner.send({ type: 'error', data: { event, ...refusal }, timestamp: new Date().toISOString() });
   }
 
   /** Send the final `done` frame, after any of the run's stored events not yet sent. */

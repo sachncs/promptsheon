@@ -22,7 +22,7 @@ export interface SelfEvolveMonitorDeps {
   capabilities: { listSelfEvolveEnabled(): Array<{ capability: Capability; organizationId: string }> };
   releases: { findActiveByCapabilityAndEnv(capabilityId: string, environment: string): Release[] };
   scores: { meanForManifest(organizationId: string, manifestHash: string, scoreName: string, sinceIso: string): { mean: number | null; count: number } };
-  cycles: { start(capabilityId: string, organizationId: string, trigger: 'regression'): SelfEvolveStartResult };
+  cycles: { start(capabilityId: string, organizationId: string, trigger: 'regression'): Promise<SelfEvolveStartResult> };
   logger: SelfEvolveMonitorLogger;
   /** Clock in epoch milliseconds; injectable for deterministic tests. */
   now?: () => number;
@@ -50,9 +50,10 @@ export class SelfEvolveMonitor {
   /** Polls every `periodMs` until {@link stop}. Calling it twice is harmless. */
   start(periodMs = 60_000): void {
     if (this.interval) return;
-    this.interval = setInterval(() => { this.poll(); }, periodMs);
+    // poll() catches its own failures, so nothing it returns is left to reject.
+    this.interval = setInterval(() => { void this.poll(); }, periodMs);
     this.interval.unref?.();
-    this.poll();
+    void this.poll();
   }
 
   stop(): void {
@@ -60,15 +61,15 @@ export class SelfEvolveMonitor {
     this.interval = null;
   }
 
-  /** Checks every enabled capability once. One failing capability never blocks the rest. */
-  poll(): void {
+  /** Checks every enabled capability once, one at a time. One failing capability never blocks the rest. */
+  async poll(): Promise<void> {
     if (this.running || !this.deps.config.selfEvolve.enabled) return;
     this.running = true;
     try {
       const since = new Date(this.now() - WINDOW_MS).toISOString();
       for (const { capability, organizationId } of this.deps.capabilities.listSelfEvolveEnabled()) {
         try {
-          this.check(capability, organizationId, since);
+          await this.check(capability, organizationId, since);
         } catch (error) {
           this.deps.logger.error({ err: error, capabilityId: capability.id }, 'self-evolve regression check failed');
         }
@@ -80,7 +81,7 @@ export class SelfEvolveMonitor {
     }
   }
 
-  private check(capability: Capability, organizationId: string, since: string): void {
+  private async check(capability: Capability, organizationId: string, since: string): Promise<void> {
     const environment = capability.selfEvolveTargetEnv.trim() || DEFAULT_TARGET_ENVIRONMENT;
     const releases = this.deps.releases.findActiveByCapabilityAndEnv(capability.id, environment);
     if (releases.length === 0) return;
@@ -94,13 +95,13 @@ export class SelfEvolveMonitor {
     }
     if (!worst || worst.mean >= capability.selfEvolveMinScore) return;
 
-    const result = this.deps.cycles.start(capability.id, organizationId, 'regression');
+    const result = await this.deps.cycles.start(capability.id, organizationId, 'regression');
     if (result.ok) {
       this.deps.logger.info(
         { capabilityId: capability.id, organizationId, liveScore: worst.mean, samples: worst.count, minScore: capability.selfEvolveMinScore, cycleId: result.cycle.id },
         'self-evolve cycle started on a score regression',
       );
     }
-    // A refusal (cooldown, running cycle, revision limit) is the guard working as intended.
+    // A refusal (cooldown, running cycle, revision limit, a precondition) is the guard working as intended.
   }
 }

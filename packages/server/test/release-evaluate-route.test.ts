@@ -73,7 +73,7 @@ describe('POST /api/releases/:id/evaluate', () => {
 
   it('starts the evaluation in the background and answers 202', async () => {
     const started: string[] = [];
-    await build('editor', { start: (id): ReleaseEvaluationStart => { started.push(id); return { kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [], costUsd: 0 }) }; } });
+    await build('editor', { start: async (id): Promise<ReleaseEvaluationStart> => { started.push(id); return { kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [], costUsd: 0 }) }; } });
     const response = await evaluate();
     expect(response.statusCode).toBe(202);
     expect(response.json()).toEqual({ releaseId, status: 'started', runs: [] });
@@ -83,7 +83,7 @@ describe('POST /api/releases/:id/evaluate', () => {
   it('answers, and logs, why it started afresh when the interrupted evaluation could not be continued', async () => {
     const logs: Array<Record<string, unknown>> = [];
     const freshStartReason = 'the capability\'s datasets changed since it started';
-    await build('editor', { start: (): ReleaseEvaluationStart => ({ kind: 'started', runs: [], freshStartReason, done: Promise.resolve({ kind: 'completed', runs: [], costUsd: 0 }) }) }, logs);
+    await build('editor', { start: async (): Promise<ReleaseEvaluationStart> => ({ kind: 'started', runs: [], freshStartReason, done: Promise.resolve({ kind: 'completed', runs: [], costUsd: 0 }) }) }, logs);
     const response = await evaluate();
     expect(response.statusCode).toBe(202);
     expect(response.json()).toEqual({ releaseId, status: 'started', runs: [], freshStartReason });
@@ -91,7 +91,7 @@ describe('POST /api/releases/:id/evaluate', () => {
   });
 
   it('answers 409 while the release is already being evaluated', async () => {
-    await build('admin', { start: () => ({ kind: 'already_running' }) });
+    await build('admin', { start: async () => ({ kind: 'already_running' }) });
     expect((await evaluate()).statusCode).toBe(409);
   });
 
@@ -100,7 +100,7 @@ describe('POST /api/releases/:id/evaluate', () => {
       id: 'run-1', releaseId, datasetId: 'dataset-1', source: 'release', scorer: 'deterministic', score: 1, passed: 1, failed: 0, total: 1,
       status: 'passed', startedAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:01:00.000Z', startedBy: 'u-winner', error: null,
     };
-    await build('admin', { start: (): ReleaseEvaluationStart => ({ kind: 'already_ended', runs: [ended] }) });
+    await build('admin', { start: async (): Promise<ReleaseEvaluationStart> => ({ kind: 'already_ended', runs: [ended] }) });
     const response = await evaluate();
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({ error: { code: 'EVALUATION_ENDED', message: expect.stringMatching(/already ended \(run run-1 on dataset dataset-1 passed\)/) } });

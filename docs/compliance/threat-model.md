@@ -147,12 +147,16 @@ be given.
   working directory, no stdin, and its process group killed on
   timeout or past 64 KiB of output; and only programs the operator
   lists by absolute path in `PROMPTSHEON_PRECONDITION_EXECUTABLES`
-  may run, none by default. **Residual**: an allowed program runs
-  with the server's filesystem and network access and an
-  admin-chosen argv, so the operator must list only read-only checks
-  (never a shell, interpreter, `env` or downloader); stronger
-  isolation (a dedicated user, container or seccomp) is the
-  deployment's job.
+  may run, none by default. With `PROMPTSHEON_PRECONDITION_USER`
+  set, every precondition runs as that dedicated account, which the
+  server proves usable at startup and refuses to start without
+  (never root, never its own user). **Residual**: an allowed program
+  runs with an admin-chosen argv and network access, and, without a
+  dedicated account, with the server's filesystem access; so the
+  operator must list only read-only checks (never a shell,
+  interpreter, `env` or downloader). Network and syscall isolation
+  (a container, network namespace or seccomp) is the deployment's
+  job.
 
 ## Out of scope for promptsheon
 

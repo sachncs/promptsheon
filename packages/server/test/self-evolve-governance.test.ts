@@ -125,7 +125,7 @@ describe('self-evolve governance, end to end', () => {
       capabilities, releases, datasets, cycles, evolver, logger: { info: () => undefined, error: () => undefined },
     });
 
-    expect(service.start(CAP, ORG, 'regression')).toMatchObject({ ok: true });
+    expect(await service.start(CAP, ORG, 'regression')).toMatchObject({ ok: true });
     await service.idle();
 
     const state = service.state(CAP, ORG)!;

@@ -131,7 +131,7 @@ function rollbackTargetOf(repo: ReleaseRepo, current: Release, organizationId: s
 
 /** Starts an evaluation of a release by executing its own manifest; satisfied by `ReleaseEvaluationRunner`. */
 export interface ReleaseEvaluationStarter {
-  start(releaseId: string, organizationId: string, startedBy?: string): ReleaseEvaluationStart;
+  start(releaseId: string, organizationId: string, startedBy?: string): Promise<ReleaseEvaluationStart>;
 }
 
 /** Roles that may spend on evaluating a release. */
@@ -506,7 +506,7 @@ export function registerReleaseRoutes(
     if (!repo.findByIdInOrg(id, organizationId)) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
     let started: ReleaseEvaluationStart;
     try {
-      started = deps.releaseEvaluations.start(id, organizationId, actingMemberId(request));
+      started = await deps.releaseEvaluations.start(id, organizationId, actingMemberId(request));
     } catch (error) {
       if (error instanceof ReleaseEvaluationMisconfiguredError) {
         return reply.code(422).send({ error: { code: 'EVALUATION_MISCONFIGURED', message: error.message } });

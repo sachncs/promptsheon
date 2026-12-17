@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type Database from 'better-sqlite3';
 import type { EvalRunSource, Manifest, Schedule } from '@promptsheon/shared';
 import { buildTestDb } from './helpers/db.js';
+import { PRECONDITION_FAILED_BODY, refusingPreconditions } from './helpers/preconditions.js';
+import { PreconditionFailedError } from '../src/application/precondition-gate.js';
 import { buildTestConfig } from './helpers/config.js';
 import { buildManifest, buildSubCapability } from './helpers/manifest.js';
 import { buildExecutorHarness } from './helpers/executor-harness.js';
@@ -311,12 +313,29 @@ describe('scheduled release evaluation and rotation', () => {
       expect(recorder.recordScheduled).not.toHaveBeenCalled();
     });
 
+    it('fails a fire refused by a precondition, recording which precondition refused it on the decision', async () => {
+      const recorder = fakeDecisions();
+      const preconditions = refusingPreconditions();
+      const handler = buildEvalScheduleHandler({
+        workspaces: { findOrganizationId: () => 'org-a' },
+        evaluations: { start: async (releaseId, organizationId) => preconditions.assertSatisfied({ organizationId, capabilityId: releaseId, actorId: null }).then(() => ({ kind: 'already_running' as const })) },
+        history: { findRunsByReleaseIdInOrg: () => [] },
+        alerts: { broadcast: vi.fn() },
+        decisions: recorder,
+        logger: { info: vi.fn(), warn: vi.fn() },
+      });
+      await expect(handler(schedule('ws-a', 'rel', 'eval'))).rejects.toBeInstanceOf(PreconditionFailedError);
+      expect(recorder.settle).toHaveBeenCalledWith('org-a', 'decision-1', {
+        succeeded: false, costUsd: 0, outcome: { status: 'failed', error: PRECONDITION_FAILED_BODY.error.message },
+      });
+    });
+
     it('skips and logs when an evaluation is already running, settling its decision as skipped at no cost', async () => {
       const info = vi.fn();
       const recorder = fakeDecisions();
       const handler = buildEvalScheduleHandler({
         workspaces: { findOrganizationId: () => 'org-a' },
-        evaluations: { start: () => ({ kind: 'already_running' }) },
+        evaluations: { start: async () => ({ kind: 'already_running' }) },
         history: { findRunsByReleaseIdInOrg: () => [] },
         alerts: { broadcast: vi.fn() },
         decisions: recorder,
@@ -332,7 +351,7 @@ describe('scheduled release evaluation and rotation', () => {
       const recorder = fakeDecisions();
       const handler = buildEvalScheduleHandler({
         workspaces: { findOrganizationId: () => 'org-a' },
-        evaluations: { start: () => ({ kind: 'already_ended', runs: [] }) },
+        evaluations: { start: async () => ({ kind: 'already_ended', runs: [] }) },
         history: { findRunsByReleaseIdInOrg: () => [] },
         alerts: { broadcast: vi.fn() },
         decisions: recorder,
@@ -347,7 +366,7 @@ describe('scheduled release evaluation and rotation', () => {
       const recorder = fakeDecisions();
       const handler = buildEvalScheduleHandler({
         workspaces: { findOrganizationId: () => 'org-a' },
-        evaluations: { start: () => ({ kind: 'started', runs: [], done: Promise.resolve({ kind: 'stopped', runs: [], costUsd: 0.125 }) }) },
+        evaluations: { start: async () => ({ kind: 'started', runs: [], done: Promise.resolve({ kind: 'stopped', runs: [], costUsd: 0.125 }) }) },
         history: { findRunsByReleaseIdInOrg: () => [] },
         alerts: { broadcast: vi.fn() },
         decisions: recorder,
@@ -361,7 +380,7 @@ describe('scheduled release evaluation and rotation', () => {
       const order: string[] = [];
       const handler = buildEvalScheduleHandler({
         workspaces: { findOrganizationId: () => 'org-a' },
-        evaluations: { start: () => { order.push('start'); return { kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [], costUsd: 0.25 }) }; } },
+        evaluations: { start: async () => { order.push('start'); return { kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [], costUsd: 0.25 }) }; } },
         history: { findRunsByReleaseIdInOrg: () => [] },
         alerts: { broadcast: vi.fn() },
         decisions: {

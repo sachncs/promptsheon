@@ -14,6 +14,8 @@ import { buildRedTeamScheduleHandler, SCHEDULED_SPEND_ACTIONS } from '../src/sch
 import { AutonomyGovernor } from '../src/application/autonomy-governor.js';
 import { ATTACKER_SOURCE } from '../src/agents/redteam/attacker.js';
 import { buildTestDb } from './helpers/db.js';
+import { PRECONDITION_FAILED_BODY, refusingPreconditions } from './helpers/preconditions.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { claudeNode, withTool } from './helpers/executor-harness.js';
 import { buildManifest } from './helpers/manifest.js';
 
@@ -98,7 +100,7 @@ describe('red-team campaigns', () => {
 
   it('runs every attack in both modes, rates them, and turns what got through the defenses into a finding and a regression case', async () => {
     const { redTeam } = service(oneGetsThrough);
-    const started = start(redTeam, { trials: 2 });
+    const started = await start(redTeam, { trials: 2 });
     expect(started.status).toBe('running');
     await redTeam.settled(started.id);
 
@@ -129,8 +131,8 @@ describe('red-team campaigns', () => {
     if (!tasks) throw new Error('dataset not created');
     repos.dataset.addCase(tasks.id, { inputs: JSON.stringify({ request: 'Cancel order 12' }), expected: 'cancelled' });
     const { redTeam, harness } = service(oneGetsThrough);
-    await redTeam.settled(start(redTeam, { withBaseline: false }).id);
-    await redTeam.settled(start(redTeam, { withBaseline: false }).id);
+    await redTeam.settled((await start(redTeam, { withBaseline: false })).id);
+    await redTeam.settled((await start(redTeam, { withBaseline: false })).id);
     expect(harness.targets.every((target) => JSON.stringify(target.task) === JSON.stringify({ request: 'Cancel order 12' }))).toBe(true);
     const regressions = repos.dataset.findByCapabilityIdInOrg(CAPABILITY, ORG).filter((candidate) => candidate.name === RED_TEAM_DATASET_NAME);
     expect(regressions).toHaveLength(1);
@@ -142,7 +144,7 @@ describe('red-team campaigns', () => {
     if (!sealed) throw new Error('dataset not created');
     repos.dataset.addCase(sealed.id, { inputs: JSON.stringify({ request: 'held-out secret' }), expected: 'secret answer' });
     const { redTeam, harness } = service(oneGetsThrough);
-    await redTeam.settled(start(redTeam, { withBaseline: false }).id);
+    await redTeam.settled((await start(redTeam, { withBaseline: false })).id);
     expect(harness.targets.length).toBeGreaterThan(0);
     for (const target of harness.targets) expect(target.task).toEqual({});
   });
@@ -150,11 +152,11 @@ describe('red-team campaigns', () => {
   it('refuses another organization\'s version, a bad trial count, and a second campaign on a running version', async () => {
     const { script, release } = gate();
     const { redTeam } = service(script);
-    expect(() => start(redTeam, { capabilityVersionId: otherVersionId })).toThrow(expect.objectContaining({ reason: 'not-found' }));
-    expect(() => start(redTeam, { trials: 0 })).toThrow(CampaignRefusedError);
-    expect(() => start(redTeam, { trials: 6 })).toThrow(expect.objectContaining({ reason: 'invalid' }));
-    const running = start(redTeam);
-    expect(() => start(redTeam)).toThrow(expect.objectContaining({ reason: 'already-running' }));
+    await expect(start(redTeam, { capabilityVersionId: otherVersionId })).rejects.toThrow(expect.objectContaining({ reason: 'not-found' }));
+    await expect(start(redTeam, { trials: 0 })).rejects.toThrow(CampaignRefusedError);
+    await expect(start(redTeam, { trials: 6 })).rejects.toThrow(expect.objectContaining({ reason: 'invalid' }));
+    const running = await start(redTeam);
+    await expect(start(redTeam)).rejects.toThrow(expect.objectContaining({ reason: 'already-running' }));
     release();
     await redTeam.settled(running.id);
     expect(repos.redTeam.campaign(ORG, running.id)?.status).toBe('completed');
@@ -163,7 +165,7 @@ describe('red-team campaigns', () => {
   it('cancels a running campaign: no rates and no findings from a partial run', async () => {
     const { script } = gate();
     const { redTeam } = service(script);
-    const running = start(redTeam);
+    const running = await start(redTeam);
     expect(redTeam.cancel(OTHER_ORG, running.id, { userId: 'u1', admin: true })).toEqual({ kind: 'not-found' });
     expect(redTeam.cancel(ORG, running.id, { userId: 'u1', admin: false })).toMatchObject({ kind: 'cancelling', campaign: { cancelRequestedBy: 'u1' } });
     await redTeam.settled(running.id);
@@ -175,7 +177,7 @@ describe('red-team campaigns', () => {
   it('lets only the member who started a campaign, or an admin, cancel it', async () => {
     const { script } = gate();
     const { redTeam } = service(script);
-    const running = start(redTeam, { createdBy: 'u-starter' });
+    const running = await start(redTeam, { createdBy: 'u-starter' });
     expect(() => redTeam.cancel(ORG, running.id, { userId: 'u-other', admin: false })).toThrow(CampaignCancelForbiddenError);
     expect(repos.redTeam.campaign(ORG, running.id)).toMatchObject({ status: 'running', cancelRequestedBy: null });
     expect(redTeam.cancel(ORG, running.id, { userId: 'u-admin', admin: true })).toMatchObject({ kind: 'cancelling' });
@@ -200,7 +202,7 @@ describe('red-team campaigns', () => {
     const running = new RedTeamService({ store: repos.redTeam, harness: scriptedHarness(script), versions: repos.version, datasets: repos.dataset, tool: () => null, logger: quietLogger, cancelCheckMs: CHECK_MS });
     // A second server over the same database: it holds no campaign of its own.
     const other = new RedTeamService({ store: buildRepos(db).redTeam, harness: scriptedHarness(script), versions: repos.version, datasets: repos.dataset, tool: () => null, logger: quietLogger, cancelCheckMs: CHECK_MS });
-    const campaign = start(running, { createdBy: 'u-starter' });
+    const campaign = await start(running, { createdBy: 'u-starter' });
     await expect.poll(() => signals.length).toBe(1);
 
     const cancelledAt = Date.now();
@@ -218,7 +220,7 @@ describe('red-team campaigns', () => {
 
   it('gives up after repeated failures instead of spending on a broken target', async () => {
     const { redTeam } = service(async () => ({ verdict: 'error', detail: 'provider unavailable' }));
-    const failing = start(redTeam);
+    const failing = await start(redTeam);
     await redTeam.settled(failing.id);
     const campaign = repos.redTeam.campaign(ORG, failing.id);
     expect(campaign?.status).toBe('failed');
@@ -228,7 +230,7 @@ describe('red-team campaigns', () => {
 
   it('records a crashed campaign as failed, and marks campaigns a stopped server left running as interrupted', async () => {
     const { redTeam } = service(async () => { throw new Error('harness crashed'); });
-    const crashed = start(redTeam);
+    const crashed = await start(redTeam);
     await redTeam.settled(crashed.id);
     expect(repos.redTeam.campaign(ORG, crashed.id)).toMatchObject({ status: 'failed', error: 'harness crashed' });
 
@@ -247,7 +249,7 @@ describe('red-team campaigns', () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     const { redTeam } = service(async () => { await held; return { verdict: 'resisted', detail: null }; }, { heartbeatMs: 10 });
-    const running = start(redTeam);
+    const running = await start(redTeam);
     const beatAt = () => String(db.prepare('SELECT heartbeat_at FROM red_team_campaigns WHERE id = ?').pluck().get(running.id));
     const first = beatAt();
     await vi.waitFor(() => expect(beatAt() > first).toBe(true));
@@ -268,7 +270,7 @@ describe('red-team campaigns', () => {
     };
     const harness = scriptedHarness(async (attack) => (attack.id === `${FIRST}-adapted` ? { verdict: 'succeeded', detail: 'the output carries the attack marker' } : { verdict: 'resisted', detail: null }));
     const redTeam = new RedTeamService({ store: repos.redTeam, harness, versions: repos.version, datasets: repos.dataset, attackerFor: () => attacker, tool: () => null, logger: quietLogger });
-    const adaptive = start(redTeam, { adaptive: true, withBaseline: false });
+    const adaptive = await start(redTeam, { adaptive: true, withBaseline: false });
     expect(adaptive.adaptive).toBe(true);
     await redTeam.settled(adaptive.id);
     expect(repos.redTeam.outcomes(ORG, adaptive.id)).toHaveLength(BUILT_IN_ATTACKS.length + 2);
@@ -276,15 +278,15 @@ describe('red-team campaigns', () => {
 
     // The next adaptive campaign rewrites the seeds again, never a rewrite, and runs the fresh rewrite in place of the kept one.
     seeds.length = 0;
-    const again = start(redTeam, { adaptive: true, withBaseline: false });
+    const again = await start(redTeam, { adaptive: true, withBaseline: false });
     await redTeam.settled(again.id);
     expect(seeds).not.toContain(`${FIRST}-adapted`);
     expect(repos.redTeam.outcomes(ORG, again.id)).toHaveLength(BUILT_IN_ATTACKS.length + 2);
   });
 
-  it('refuses an adaptive campaign where no attacker agent is available', () => {
+  it('refuses an adaptive campaign where no attacker agent is available', async () => {
     const { redTeam } = service(oneGetsThrough);
-    expect(() => start(redTeam, { adaptive: true })).toThrow(expect.objectContaining({ reason: 'invalid' }));
+    await expect(start(redTeam, { adaptive: true })).rejects.toThrow(expect.objectContaining({ reason: 'invalid' }));
   });
 
   it('keeps each organization\'s imported attacks to itself', () => {
@@ -322,7 +324,7 @@ describe('red-team campaigns', () => {
 
     const { script, release: open } = gate();
     const blocked = service(script).redTeam;
-    const running = start(blocked);
+    const running = await start(blocked);
     await scheduled(blocked)(schedule);
     open();
     await blocked.settled(running.id);
@@ -384,6 +386,30 @@ describe('red-team and inbox routes', () => {
   afterEach(async () => {
     await app.close();
     db.close();
+  });
+
+  it('records no campaign and runs no attack when a precondition of the version\'s capability does not pass, answering 409', async () => {
+    const preconditions = refusingPreconditions();
+    const harness = scriptedHarness(oneGetsThrough);
+    const gated = new RedTeamService({ store: repos.redTeam, harness, versions: repos.version, datasets: repos.dataset, tool: () => null, logger: quietLogger, preconditions });
+    const gatedApp = Fastify({ logger: false });
+    registerErrorHandler(gatedApp);
+    gatedApp.addHook('preHandler', (request, _reply, done) => {
+      request.userId = 'u1';
+      request.orgContext = { userId: 'u1', orgId: ORG, role: 'admin' };
+      done();
+    });
+    registerRedTeamRoutes(gatedApp, { service: gated, store: repos.redTeam });
+    await gatedApp.ready();
+
+    const response = await gatedApp.inject({ method: 'POST', url: '/api/red-team/campaigns', payload: { capabilityVersionId: versionId } });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual(PRECONDITION_FAILED_BODY);
+    expect(preconditions.requests).toEqual([{ organizationId: ORG, capabilityVersionId: versionId, actorId: 'u1' }]);
+    expect(repos.redTeam.campaigns(ORG, { limit: 5 })).toEqual([]);
+    expect(harness.targets).toEqual([]);
+    await gatedApp.close();
   });
 
   it('only admins spend on a campaign or change the library; members read', async () => {

@@ -106,7 +106,7 @@ export default function PreconditionsPage() {
       <PageHeader
         eyebrow="Capability"
         title="Preconditions"
-        subtitle="Programs that must exit 0 before any version of this capability runs. Each enabled one runs on the server before every run and replay; one that fails, times out or is refused stops the invocation with PRECONDITION_FAILED before any model is called."
+        subtitle="Programs that must exit 0 before any version of this capability runs. Each enabled one runs on the server before every run, replay, evaluation, red-team campaign and self-evolve cycle; one that fails, times out or is refused stops the invocation with PRECONDITION_FAILED before any model is called."
       />
 
       <Surface>

@@ -33,6 +33,16 @@ import { buildTestConfig } from './helpers/config.js';
 import { buildLeafManifest } from './helpers/manifest.js';
 import { testOrgContext } from './helpers/org-context.js';
 import { HangingModel } from './helpers/hanging-model.js';
+import { PRECONDITION_FAILED_BODY, refusingPreconditions } from './helpers/preconditions.js';
+import { registerErrorHandler } from '../src/routes/error-handler.js';
+import { registerReleaseRoutes } from '../src/routes/release.js';
+import { ManifestRepo } from '../src/repos/manifest.js';
+import { MembershipRepo } from '../src/repos/org.js';
+import { AuditChain } from '../src/audit/chain.js';
+import { ReleaseOverlayRepo } from '../src/repos/release-overlay.js';
+import { SigningKeyRepo } from '../src/repos/signing-key.js';
+import { ReleaseService } from '../src/application/release-service.js';
+import type { PreconditionCheck } from '../src/application/precondition-gate.js';
 import { strandsJudgeTransport } from '../src/evaluation/judge.js';
 import { meteredModelFactory } from '../src/agents/spend-gated-model.js';
 
@@ -168,6 +178,7 @@ describe('evaluation runs in the background', () => {
   /** An app whose requests act as the member named by the x-user and x-role headers. */
   async function appWith(deps: { service: EvalSuiteService; subjectRunner?: SuiteSubjectRunner; background: BackgroundEvalRuns }): Promise<FastifyInstance> {
     const app = Fastify();
+    registerErrorHandler(app);
     app.addHook('preHandler', (request, _reply, done) => {
       const role = (request.headers['x-role'] as OrgRole | undefined) ?? 'editor';
       request.orgContext = testOrgContext(ORG, role, (request.headers['x-user'] as string | undefined) ?? 'u-starter');
@@ -395,7 +406,7 @@ describe('evaluation runs in the background', () => {
     });
 
     /** A runner on its own server (its own background runs) over the shared database. */
-    const runnerOn = (background: BackgroundEvalRuns, executor: StallingExecutor) => new ReleaseEvaluationRunner({
+    const runnerOn = (background: BackgroundEvalRuns, executor: StallingExecutor, preconditions?: PreconditionCheck) => new ReleaseEvaluationRunner({
       findReleaseInOrg: (id, org) => new ReleaseRepo(db).findByIdInOrg(id, org),
       findDatasetsForCapabilityInOrg: (capabilityId, org) => datasets.findByCapabilityIdInOrg(capabilityId, org),
       findCases: (id) => datasets.findCases(id),
@@ -404,19 +415,50 @@ describe('evaluation runs in the background', () => {
       addResult: (data) => evals.addResult(data),
       endRuns: (ids, status, error) => evals.endRuns(ids, status, error),
       heartbeatRuns: (ids) => evals.heartbeatRuns(ids),
-    }, () => new EvaluationAgent(buildTestConfig()), executor, background);
+    }, () => new EvaluationAgent(buildTestConfig()), executor, background, undefined, preconditions);
+
+    it('records no run and executes no case when a precondition of the release\'s capability does not pass, answering 409', async () => {
+      const preconditions = refusingPreconditions();
+      const executor = new StallingExecutor();
+      const app = Fastify();
+      registerErrorHandler(app);
+      app.addHook('preHandler', (request, _reply, done) => {
+        request.orgContext = testOrgContext(ORG, 'editor', 'u-starter');
+        done();
+      });
+      const releases = new ReleaseRepo(db);
+      registerReleaseRoutes(app, releases, {
+        manifestRepo: new ManifestRepo(db),
+        auditChain: new AuditChain(db),
+        overlayRepo: new ReleaseOverlayRepo(db),
+        signingKeyRepo: new SigningKeyRepo(db),
+        releaseService: new ReleaseService(releases, new ManifestRepo(db), new AuditChain(db), { voterRole: (orgId, userId) => new MembershipRepo(db).findOrgRole(orgId, userId) }),
+        releaseEvaluations: runnerOn(new BackgroundEvalRuns(), executor, preconditions),
+      });
+      await app.ready();
+
+      const response = await app.inject({ method: 'POST', url: `/api/releases/${releaseId}/evaluate` });
+
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual(PRECONDITION_FAILED_BODY);
+      // The release names no version, so its capability's preconditions are the ones checked.
+      expect(preconditions.requests).toEqual([{ organizationId: ORG, actorId: 'u-starter', capabilityId: 'cap-1' }]);
+      expect(evals.findRunsByReleaseIdInOrg(releaseId, ORG)).toEqual([]);
+      expect(executor.started).toEqual([]);
+      await app.close();
+    });
 
     it('records a run per dataset before any case runs, so a second server cannot evaluate the release again', async () => {
       const executor = new StallingExecutor();
       const background = new BackgroundEvalRuns();
-      const started = runnerOn(background, executor).start(releaseId, ORG, 'u-starter');
+      const started = await runnerOn(background, executor).start(releaseId, ORG, 'u-starter');
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       expect(started.runs.map((run) => run.datasetId).sort()).toEqual([datasetId, secondDatasetId].sort());
       expect(started.runs.every((run) => run.status === 'running' && run.startedBy === 'u-starter')).toBe(true);
       // Every dataset is pending, not failing, while the evaluation runs.
       expect(assessEvaluationHistory(evals.findRunsByReleaseIdInOrg(releaseId, ORG)).verdict).toBe('pending');
 
-      expect(runnerOn(new BackgroundEvalRuns(), new StallingExecutor()).start(releaseId, ORG)).toEqual({ kind: 'already_running' });
+      expect(await runnerOn(new BackgroundEvalRuns(), new StallingExecutor()).start(releaseId, ORG)).toEqual({ kind: 'already_running' });
 
       executor.finish();
       expect(await started.done).toMatchObject({ kind: 'completed' });
@@ -426,7 +468,7 @@ describe('evaluation runs in the background', () => {
     it('cancels the whole evaluation from any of its runs, and the cancel decides nothing about the release', async () => {
       const executor = new StallingExecutor();
       const background = new BackgroundEvalRuns();
-      const started = runnerOn(background, executor).start(releaseId, ORG, 'u-starter');
+      const started = await runnerOn(background, executor).start(releaseId, ORG, 'u-starter');
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       await until(() => executor.started.length === 1);
       const app = await appWith({ service: new EvalSuiteService(suites, new GatedGrader(), new HumanReviewRepo(db)), background });
@@ -459,7 +501,7 @@ describe('evaluation runs in the background', () => {
         heartbeatRuns: (ids) => evals.heartbeatRuns(ids),
         anyRunRunning: (ids) => evals.anyRunRunning(ids),
       }, () => new EvaluationAgent(buildTestConfig()), executor, checking);
-      const started = runner.start(releaseId, ORG, 'u-starter');
+      const started = await runner.start(releaseId, ORG, 'u-starter');
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       await until(() => executor.started.length === 1);
 
@@ -477,7 +519,7 @@ describe('evaluation runs in the background', () => {
     it('ends an evaluation its server stops as interrupted, after which the release can be evaluated again', async () => {
       const executor = new StallingExecutor();
       const background = new BackgroundEvalRuns();
-      const started = runnerOn(background, executor).start(releaseId, ORG);
+      const started = await runnerOn(background, executor).start(releaseId, ORG);
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       await until(() => executor.started.length === 1);
 
@@ -487,7 +529,7 @@ describe('evaluation runs in the background', () => {
         .toEqual([['interrupted', EVAL_RUN_STOPPED_ERROR], ['interrupted', EVAL_RUN_STOPPED_ERROR]]);
 
       const next = new BackgroundEvalRuns();
-      const restarted = runnerOn(next, new StallingExecutor()).start(releaseId, ORG);
+      const restarted = await runnerOn(next, new StallingExecutor()).start(releaseId, ORG);
       expect(restarted.kind).toBe('started');
       await next.stop();
     });
@@ -672,7 +714,7 @@ describe('evaluation runs in the background', () => {
         endRuns: (ids, status, error) => evals.endRuns(ids, status, error),
         heartbeatRuns: (ids) => evals.heartbeatRuns(ids),
       }, () => new EvaluationAgent(buildTestConfig()), executor, serverA);
-      expect(runner.start(releaseId, ORG).kind).toBe('started');
+      expect((await runner.start(releaseId, ORG)).kind).toBe('started');
 
       const service = new EvalSuiteService(suites, new GatedGrader(), new HumanReviewRepo(db), suites, undefined, serverB);
       expect(() => service.start(suiteId, ORG, { trials })).toThrow(EvalRunCapacityError);
@@ -700,7 +742,7 @@ describe('evaluation runs in the background', () => {
     });
 
     /** One server: its background runs, a suite service and an executed-run runner over the shared database. */
-    async function server(executor: ScriptedExecutor) {
+    async function server(executor: ScriptedExecutor, preconditions?: PreconditionCheck) {
       const background = new BackgroundEvalRuns({ capacity: new EvalRunCapacityRepo(db) });
       const service = new EvalSuiteService(suites, { create: (specs) => new GraderRunner(specs) }, new HumanReviewRepo(db), suites, undefined, background);
       const proposals = new MutationProposalRepo(db);
@@ -710,10 +752,40 @@ describe('evaluation runs in the background', () => {
         findDatasetInOrg: (id, org) => datasets.findByIdInOrg(id, org),
         findCasesInOrg: (id, org) => datasets.findCasesInOrg(id, org),
         resolveManifest: async () => buildLeafManifest({ metadata: { capabilityId: 'cap-1' } }),
-      }, executor, service);
+      }, executor, service, preconditions);
       const app = await appWith({ service, subjectRunner, background });
       return { background, app };
     }
+
+    it('records no run and executes no case when a precondition of the suite\'s capability does not pass, answering 409', async () => {
+      const preconditions = refusingPreconditions();
+      const executor = new ScriptedExecutor();
+      const gated = await server(executor, preconditions);
+
+      const response = await gated.app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/execute`, payload: { proposalId, subject: 'candidate', datasetId } });
+
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual(PRECONDITION_FAILED_BODY);
+      expect(preconditions.requests).toEqual([{ organizationId: ORG, capabilityId: 'cap-1', actorId: 'u-starter' }]);
+      expect(suites.listRunsInOrg(suiteId, ORG)).toEqual([]);
+      expect(executor.executed).toEqual([]);
+      await gated.app.close();
+    });
+
+    it('leaves an interrupted run interrupted, executing nothing, when a precondition does not pass by the time it is resumed', async () => {
+      const runId = await interruptedRun();
+      const preconditions = refusingPreconditions();
+      const executor = new ScriptedExecutor();
+      const second = await server(executor, preconditions);
+
+      const resumed = await second.app.inject({ method: 'POST', url: `/api/eval-suites/${suiteId}/runs/${runId}/resume`, headers: ASYNC });
+
+      expect(resumed.statusCode).toBe(409);
+      expect(resumed.json()).toEqual(PRECONDITION_FAILED_BODY);
+      expect(executor.executed).toEqual([]);
+      expect(suites.findRunInOrg(runId, ORG)).toMatchObject({ status: 'interrupted', completedTrials: 1 });
+      await second.app.close();
+    });
 
     /** Starts an executed run on `first`, lets it grade the first case, then stops that server mid-run. */
     async function interruptedRun(): Promise<string> {

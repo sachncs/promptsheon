@@ -11,6 +11,17 @@ import type { ExecutableAllowList } from '../preconditions/executables.js';
  */
 export const PRECONDITION_RESULT_TTL_MS = 15_000;
 
+/**
+ * What a refusal by a precondition says, as plain data: in a 409's error
+ * envelope, an SSE error event or a refused start's result alike, it names
+ * the precondition and how its check ended.
+ */
+export interface PreconditionRefusal {
+  code: 'PRECONDITION_FAILED';
+  message: string;
+  precondition: { id: string; name: string; outcome: PreconditionCheckResult['outcome']; checkedAt: string };
+}
+
 /** An invocation refused because a precondition of its capability did not pass. */
 export class PreconditionFailedError extends Error {
   constructor(
@@ -20,15 +31,27 @@ export class PreconditionFailedError extends Error {
     super(`precondition "${precondition.name}" ${check.outcome === 'refused' ? 'was refused' : 'did not pass'}: ${check.detail}`);
     this.name = 'PreconditionFailedError';
   }
+
+  /** The refusal this error stands for, as callers are answered with it. */
+  refusal(): PreconditionRefusal {
+    return {
+      code: 'PRECONDITION_FAILED',
+      message: this.message,
+      precondition: { ...this.precondition, outcome: this.check.outcome, checkedAt: this.check.checkedAt },
+    };
+  }
 }
 
-/** What an invocation's preconditions are checked for: the capability version it runs, and who asked. */
-export interface PreconditionCheckRequest {
+/**
+ * What an invocation's preconditions are checked for: the capability version
+ * it runs, or the capability itself when the work (a red-team campaign, a
+ * self-evolve cycle, an executed suite run) names no one version, and who asked.
+ */
+export type PreconditionCheckRequest = {
   organizationId: string;
-  capabilityVersionId: string;
   /** The person who started the invocation, for the audit entry; null for the platform. */
   actorId: string | null;
-}
+} & ({ capabilityVersionId: string } | { capabilityId: string });
 
 /** Port the execution use cases call before an invocation starts. */
 export interface PreconditionCheck {
@@ -44,6 +67,7 @@ export interface PreconditionCheck {
 /** The preconditions the gate reads and the results it writes. */
 export interface PreconditionGateStore {
   findEnabledForCapabilityVersionInOrg(capabilityVersionId: string, organizationId: string): Precondition[];
+  findEnabledForCapabilityInOrg(capabilityId: string, organizationId: string): Precondition[];
   recordCheckInOrg(id: string, organizationId: string, check: PreconditionCheckResult): void;
 }
 
@@ -80,7 +104,9 @@ export class PreconditionGate implements PreconditionCheck {
   }
 
   async assertSatisfied(request: PreconditionCheckRequest): Promise<void> {
-    const preconditions = this.deps.store.findEnabledForCapabilityVersionInOrg(request.capabilityVersionId, request.organizationId);
+    const preconditions = 'capabilityVersionId' in request
+      ? this.deps.store.findEnabledForCapabilityVersionInOrg(request.capabilityVersionId, request.organizationId)
+      : this.deps.store.findEnabledForCapabilityInOrg(request.capabilityId, request.organizationId);
     for (const precondition of preconditions) {
       const check = await this.checkOf(precondition, request);
       if (check.outcome !== 'passed') throw new PreconditionFailedError({ id: precondition.id, name: precondition.name }, check);
@@ -117,7 +143,7 @@ export class PreconditionGate implements PreconditionCheck {
         details: JSON.stringify({
           id: precondition.id,
           capabilityId: precondition.capabilityId,
-          capabilityVersionId: request.capabilityVersionId,
+          capabilityVersionId: 'capabilityVersionId' in request ? request.capabilityVersionId : null,
           argv: precondition.argv,
           outcome: check.outcome,
           exitCode: check.exitCode,

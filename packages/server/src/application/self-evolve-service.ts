@@ -11,6 +11,7 @@ import {
   type SelfEvolveCycleRepo,
   type SelfEvolveTrigger,
 } from '../repos/self-evolve-cycle.js';
+import { PreconditionFailedError, type PreconditionCheck, type PreconditionRefusal } from './precondition-gate.js';
 
 /** Iterations per cycle: the baseline assessment plus up to two candidate revisions. */
 const CYCLE_MAX_ITERATIONS = 3;
@@ -36,7 +37,9 @@ export type SelfEvolveRefusal =
   | { kind: 'dataset_missing'; datasetId: string }
   | { kind: 'invalid_manifest'; reason: string }
   /** The organization's autonomy settings do not let the platform start this cycle on its own now. */
-  | { kind: 'autonomy'; reason: string };
+  | { kind: 'autonomy'; reason: string }
+  /** A precondition of the capability did not pass: which one, and how its check ended. */
+  | { kind: 'precondition_failed'; refusal: PreconditionRefusal };
 
 /** What a trigger may add to a cycle beyond the capability's own settings. */
 export interface SelfEvolveStartOptions {
@@ -143,6 +146,8 @@ export interface SelfEvolveServiceDeps {
   now?: () => number;
   /** How often a running cycle reads whether it was cancelled; {@link SELF_EVOLVE_CANCEL_CHECK_MS} by default. */
   cancelCheckMs?: number;
+  /** Runs the preconditions of the capability before a cycle starts; without it none are checked. */
+  preconditions?: PreconditionCheck;
 }
 
 /**
@@ -157,7 +162,8 @@ export interface SelfEvolveServiceDeps {
  *
  * Guards, checked before any spend: the server and capability switches,
  * one running cycle per capability (enforced by the database), the
- * capability cooldown, and the capability's revision limit per release.
+ * capability cooldown, the capability's revision limit per release, and the
+ * capability's preconditions.
  * Each cycle is capped by `selfEvolve.cycleBudgetUsd`.
  */
 export class SelfEvolveService {
@@ -174,9 +180,10 @@ export class SelfEvolveService {
 
   /**
    * Starts a cycle in the background and returns it in `running` state, or
-   * says why it cannot start. Never throws for an expected refusal.
+   * says why it cannot start. Never throws for an expected refusal, a
+   * precondition that did not pass among them.
    */
-  start(capabilityId: string, organizationId: string, trigger: SelfEvolveTrigger, startOptions: SelfEvolveStartOptions = {}): SelfEvolveStartResult {
+  async start(capabilityId: string, organizationId: string, trigger: SelfEvolveTrigger, startOptions: SelfEvolveStartOptions = {}): Promise<SelfEvolveStartResult> {
     const capability = this.deps.capabilities.findByIdInOrg(capabilityId, organizationId);
     if (!capability) return refuse({ kind: 'not_found' });
     if (!this.deps.config.selfEvolve.enabled || this.stopping.signal.aborted) {
@@ -216,6 +223,13 @@ export class SelfEvolveService {
       ? evaluationDatasets(datasetId ? [datasetId] : prepared.manifest.evaluation.datasets, extraDatasetIds, caseCount)
       : undefined;
     const datasetIds = chosen?.datasetIds;
+
+    try {
+      await this.deps.preconditions?.assertSatisfied({ organizationId, capabilityId, actorId: startOptions.startedBy ?? null });
+    } catch (error) {
+      if (error instanceof PreconditionFailedError) return refuse({ kind: 'precondition_failed', refusal: error.refusal() });
+      throw error;
+    }
 
     const budgetUsd = this.deps.config.selfEvolve.cycleBudgetUsd ?? DEFAULT_CYCLE_BUDGET_USD;
     const governor = trigger === 'manual' ? undefined : this.deps.governor;

@@ -55,3 +55,75 @@ Operational invariants:
 - Provider/tool adapters are wrapped by the executor's shared
   `CircuitBreaker` and concurrency gates; adapter failures should still be
   classified before handing them to the worker retry policy.
+
+## Preconditions
+
+A capability's enabled preconditions run on the server before anything
+invokes it: a run (`POST /api/executions`, answered, streamed or followed) and
+every attempt of it on a worker, a replay, an executed suite run
+(`POST /api/eval-suites/:id/execute`) and its resume, a release evaluation
+(`POST /api/releases/:id/evaluate` and `eval` schedules), a red-team campaign
+(on demand, on `red-team` schedules and on each release candidate) and a
+self-evolve cycle (on demand, on `self-evolve` schedules, on a live-score
+regression and from the observer). The first that does not pass refuses the
+work with `409 PRECONDITION_FAILED`, naming it, before anything is recorded or
+sent to a model. A streaming run (`Accept: text/event-stream`) gets an `error`
+event (`event: run_refused`, with the same `code`, `message` and
+`precondition`) before its `done` event. Work the platform starts on its own
+is refused the same way: the schedule's decision is settled `failed` with the
+precondition's message, and a release candidate's missing campaign is audited
+as `release.red_team_not_started`.
+
+Each precondition runs without a shell, with an environment built from
+nothing, in a throwaway working directory, and only if its program is listed
+in `PROMPTSHEON_PRECONDITION_EXECUTABLES` (none by default). See
+`packages/server/API.md` for the details.
+
+### Running preconditions as a dedicated account
+
+By default a precondition runs as the server's own user, with that user's
+filesystem and network access. To run every precondition as a dedicated
+account instead, set:
+
+```bash
+PROMPTSHEON_PRECONDITION_USER=promptsheon-checks   # an account name or numeric uid
+```
+
+Each precondition's process then gets that account's uid and primary gid (and
+no supplementary groups), and its working directory is handed to it. The
+account should own nothing and be able to read only what its checks need:
+
+```bash
+useradd --system --no-create-home --shell /sbin/nologin promptsheon-checks
+```
+
+The server must be able to switch to the account: run it as root, or grant it
+`CAP_SETUID`, `CAP_SETGID` (to start the process as the account), `CAP_CHOWN`
+(to hand it its working directory) and `CAP_KILL` (to kill one that overruns
+its timeout or output cap). Under systemd, a drop-in does this without root:
+
+```ini
+# /etc/systemd/system/promptsheon.service.d/preconditions.conf
+[Service]
+AmbientCapabilities=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL
+```
+
+The working directories are made under the server's temporary directory
+(`TMPDIR`, `/tmp` by default), which the account must be able to traverse.
+
+**It fails closed.** At startup the server resolves the account with
+`/usr/bin/id`, then proves it can use it: it hands a working directory to it,
+runs `/usr/bin/id -u` as it there, and starts and kills `/bin/sleep` as it.
+The server refuses to start, with an error naming
+`PROMPTSHEON_PRECONDITION_USER` and the reason, when the account does not
+exist, is root, is the server's own user, cannot be switched to, or on a
+platform without uids (Windows); it never falls back to running preconditions
+as itself. Unset the variable to run them as the server's user again. The
+startup log records the account in use (`preconditions run as a dedicated
+account`).
+
+A dedicated account limits what an allowed program can read and write; it
+does not cut its network access. Where that matters, keep the allow-list to
+local checks, or run the server in a container or network namespace that
+limits egress.

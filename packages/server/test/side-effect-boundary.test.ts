@@ -41,6 +41,7 @@ const SIDE_EFFECT_KINDS = {
       'snapshots/store.ts': 'agent snapshot files',
       'repos/vault-extras.ts': 'writes organization export files, mode 0600, to the configured export directory',
       'preconditions/command-runner.ts': 'a fresh empty working directory per precondition check, removed when the check ends',
+      'preconditions/run-as.ts': 'at startup only: a throwaway working directory, owned by the configured precondition account, for the probe that proves processes can run as it',
     },
   },
   /** Child processes, threads and code evaluation: allowed only where nothing caller-supplied is evaluated. */
@@ -49,6 +50,7 @@ const SIDE_EFFECT_KINDS = {
     allowed: {
       'security/bounded-regex.ts': 'node:vm only for its watchdog timeout around one fixed script, regex.test(input); caller-supplied patterns are data, never evaluated as code',
       'preconditions/command-runner.ts': 'runs an admin-written precondition argv: no shell, an environment built from nothing, a temp working directory, no stdin, timeout and output cap; only operator-allowed programs reach it (PreconditionGate)',
+      'preconditions/run-as.ts': 'at startup only: runs the fixed /usr/bin/id to read the configured precondition account and to prove a process can start as it; nothing admin-written',
     },
   },
   /** Provider model construction: models are built in one place and billed through the spend gate or the executor. */

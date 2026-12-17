@@ -6,6 +6,7 @@ import { ReleaseEvaluationMisconfiguredError, type ReleaseEvaluationOutcome, typ
 import type { RedTeamCampaign } from '../repos/red-team.js';
 import type { ScheduleHandler } from './scheduler.js';
 import { CampaignRefusedError, type RedTeamService } from '../application/red-team-service.js';
+import { PreconditionFailedError } from '../application/precondition-gate.js';
 
 type Logger = { info(data: Record<string, unknown>, message: string): void };
 
@@ -55,7 +56,7 @@ function recordScheduledSpend(decisions: ScheduledSpendDecisions, organizationId
 
 /** Collaborators of {@link buildEvalScheduleHandler}. */
 export interface EvalScheduleDeps extends ReleaseScheduleDeps {
-  evaluations: { start(releaseId: string, organizationId: string): ReleaseEvaluationStart };
+  evaluations: { start(releaseId: string, organizationId: string): Promise<ReleaseEvaluationStart> };
   decisions: ScheduledSpendDecisions;
   /** Earlier runs of the release, the baseline drift is measured against. */
   history: { findRunsByReleaseIdInOrg(releaseId: string, organizationId: string): EvalRun[] };
@@ -81,11 +82,13 @@ export function buildEvalScheduleHandler(deps: EvalScheduleDeps): ScheduleHandle
       deps.decisions.settle(organizationId, decisionId, { succeeded, costUsd, outcome });
     let outcome: ReleaseEvaluationOutcome;
     try {
-      const started = deps.evaluations.start(schedule.releaseId, organizationId);
+      const started = await deps.evaluations.start(schedule.releaseId, organizationId);
       outcome = started.kind === 'started' ? await started.done : started;
     } catch (error) {
       const misconfigured = error instanceof ReleaseEvaluationMisconfiguredError;
-      settle(false, misconfigured ? error.costUsd : 0, { status: 'failed', error: misconfigured ? error.message : INTERNAL_ERROR });
+      // A precondition's refusal names it and how its check ended, which the organization may read.
+      const said = misconfigured || error instanceof PreconditionFailedError;
+      settle(false, misconfigured ? error.costUsd : 0, { status: 'failed', error: said ? error.message : INTERNAL_ERROR });
       throw error;
     }
     if (outcome.kind === 'already_running') {
@@ -162,17 +165,18 @@ export function buildRedTeamScheduleHandler(deps: RedTeamScheduleDeps): Schedule
       deps.decisions.settle(organizationId, decisionId, { succeeded, costUsd, outcome });
     let campaignId: string;
     try {
-      campaignId = deps.redTeam.start({
+      campaignId = (await deps.redTeam.start({
         organizationId, capabilityVersionId: release.capabilityVersionId, releaseId: schedule.releaseId,
         trigger: 'schedule', trials: 1, withBaseline: false, createdBy: `schedule:${schedule.id}`,
-      }).id;
+      })).id;
     } catch (error) {
       if (error instanceof CampaignRefusedError && error.reason === 'already-running') {
         settle(true, 0, { status: 'skipped', reason: 'a campaign is already running for the release\'s version' });
         deps.logger.info({ scheduleId: schedule.id, releaseId: schedule.releaseId }, 'scheduled red-team campaign skipped: one is already running');
         return;
       }
-      settle(false, 0, { status: 'failed', error: error instanceof CampaignRefusedError ? error.message : INTERNAL_ERROR });
+      const said = error instanceof CampaignRefusedError || error instanceof PreconditionFailedError;
+      settle(false, 0, { status: 'failed', error: said ? error.message : INTERNAL_ERROR });
       throw error;
     }
     await deps.redTeam.settled(campaignId);

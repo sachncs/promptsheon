@@ -244,6 +244,30 @@ sudo -u promptsheon env \
 sudo systemctl start promptsheon
 ```
 
+### Preconditions as a dedicated account
+
+The unit runs as `promptsheon`, so preconditions run as `promptsheon` too
+unless you give them an account of their own. On RHEL:
+
+```bash
+sudo useradd --system --no-create-home --shell /sbin/nologin promptsheon-checks
+sudo mkdir -p /etc/systemd/system/promptsheon.service.d
+sudo tee /etc/systemd/system/promptsheon.service.d/preconditions.conf <<'CONF'
+[Service]
+AmbientCapabilities=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL
+CONF
+echo 'PROMPTSHEON_PRECONDITION_USER=promptsheon-checks' | sudo tee -a /opt/promptsheon/.env
+sudo systemctl daemon-reload && sudo systemctl restart promptsheon.service
+journalctl -u promptsheon.service | grep 'preconditions run as a dedicated account'
+```
+
+If the account cannot be used the service does not start, and the journal
+names `PROMPTSHEON_PRECONDITION_USER` and why. With SELinux enforcing, the
+`/usr/bin/id` and `/bin/sleep` startup probe and the listed precondition
+programs must be executable in the service's domain. See
+[execution.md](execution.md#running-preconditions-as-a-dedicated-account).
+
 ## 9. Air-gap-specific gotchas
 
 1. **Don't rely on external package mirrors.** Your node_modules is

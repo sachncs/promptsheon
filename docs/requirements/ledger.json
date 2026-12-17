@@ -10,7 +10,7 @@
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 393,
+    "testFiles": 394,
     "journeyFiles": 39,
     "evalReports": 8
   },
@@ -4405,7 +4405,7 @@
         "surfaces": 6,
         "endpoints": 16,
         "endpointsEvidenced": 16,
-        "tests": 12,
+        "tests": 13,
         "journeys": 10,
         "evals": 0,
         "gaps": 0
@@ -4485,6 +4485,7 @@
           "gaps": [],
           "tests": [
             "packages/server/test/audit-gaps-atomic.test.ts",
+            "packages/server/test/eval-run-lifecycle.test.ts",
             "packages/server/test/release-approval-gate.test.ts",
             "packages/server/test/release-evaluate-route.test.ts",
             "packages/server/test/release-promotion-checks.test.ts",
@@ -4565,6 +4566,7 @@
       "tests": [
         "packages/server/test/audit-gaps-atomic.test.ts",
         "packages/server/test/canary-rollback-monitor.test.ts",
+        "packages/server/test/eval-run-lifecycle.test.ts",
         "packages/server/test/redteam-campaigns.test.ts",
         "packages/server/test/release-approval-gate.test.ts",
         "packages/server/test/release-evaluate-route.test.ts",

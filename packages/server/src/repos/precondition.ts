@@ -129,6 +129,14 @@ export class PreconditionRepo {
     ).all(capabilityVersionId, organizationId) as PreconditionRow[]).map(preconditionOf);
   }
 
+  /** The enabled preconditions of the organization's capability, in the order they were added, which is the order they run in. */
+  findEnabledForCapabilityInOrg(capabilityId: string, organizationId: string): Precondition[] {
+    return (this.db.prepare(
+      `SELECT pc.* FROM preconditions pc ${ORGANIZATION_JOIN}
+       WHERE pc.capability_id = ? AND w.org_id = ? AND pc.enabled = 1 ORDER BY pc.created_at ASC, pc.rowid ASC`,
+    ).all(capabilityId, organizationId) as PreconditionRow[]).map(preconditionOf);
+  }
+
   findByIdInOrg(id: string, organizationId: string): Precondition | null {
     const row = this.db.prepare(
       `SELECT pc.* FROM preconditions pc ${ORGANIZATION_JOIN} WHERE pc.id = ? AND w.org_id = ?`,

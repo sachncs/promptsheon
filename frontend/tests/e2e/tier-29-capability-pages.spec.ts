@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { clearClientState, seedSession } from './helpers/seed-session';
 import { claudeTimeout, REPLAYED_CLAUDE_MODEL } from './helpers/claude';
 import { seedProject } from './helpers/seed-project';
-import { seedCityCapability, type SeededCityCapability } from './helpers/city-agent';
+import { CITY_QUESTION, seedCityCapability, type SeededCityCapability } from './helpers/city-agent';
 import { expectNoWcagViolations } from './helpers/axe';
 
 // Tier 29: the pages of one capability, on data created through the API: its
@@ -132,5 +132,31 @@ test.describe('tier 29: a capability, its runs, its releases and a run\'s trace'
     await expectNoWcagViolations(page, 'the preconditions page');
     await page.getByRole('switch', { name: 'Enable Database reachable' }).click();
     await expect(page.getByRole('switch', { name: 'Enable Database reachable' })).toHaveAttribute('aria-checked', 'false');
+
+    // A precondition that fails refuses the next run; a streaming caller is told which one before the stream ends.
+    await page.getByLabel('Name', { exact: true }).fill('Service up');
+    await page.getByLabel('Command', { exact: true }).fill('/usr/bin/false');
+    await page.getByRole('button', { name: 'Create precondition' }).click();
+    await expect(page.getByRole('cell', { name: 'Service up', exact: true })).toBeVisible();
+    const streamed = await page.request.post('/api/executions', {
+      headers: { ...headers, accept: 'text/event-stream' },
+      data: { manifestHash: seeded.manifestHash, inputs: { input: CITY_QUESTION }, preview: true },
+    });
+    expect(streamed.headers()['content-type']).toContain('text/event-stream');
+    const frames = (await streamed.text()).split('\n\n').filter((block) => block.trim() !== '');
+    expect(frames).toHaveLength(2);
+    expect(frames[0]).toContain('event: error');
+    const refusal = JSON.parse(/^data: (.*)$/m.exec(frames[0] ?? '')?.[1] ?? '{}') as { data?: Record<string, unknown> };
+    expect(refusal.data).toMatchObject({
+      event: 'run_refused',
+      code: 'PRECONDITION_FAILED',
+      message: 'precondition "Service up" did not pass: exited with code 1',
+      precondition: { name: 'Service up', outcome: 'failed' },
+    });
+    expect(frames[1]).toContain('"event":"done"');
+    await page.reload();
+    await expect(page.getByRole('row').filter({ hasText: 'Service up' })).toContainText('Failed');
+    await page.getByRole('switch', { name: 'Enable Service up' }).click();
+    await expect(page.getByRole('switch', { name: 'Enable Service up' })).toHaveAttribute('aria-checked', 'false');
   });
 });

@@ -125,6 +125,7 @@ import type { DatasetRepo } from '../repos/dataset.js';
 import type { EvalRepo } from '../repos/eval.js';
 import type { PreconditionRepo } from '../repos/precondition.js';
 import type { ExecutableAllowList } from '../preconditions/executables.js';
+import type { PreconditionCheck } from '../application/precondition-gate.js';
 import type { AlertRepo } from '../repos/alert.js';
 import type { ScheduleRepo } from '../repos/schedule.js';
 import { ScheduleService } from '../application/schedule-service.js';
@@ -233,7 +234,7 @@ export interface AppDeps {
    * What executed suite runs read and run on; without it a suite can only
    * grade trials a caller supplies.
    */
-  suiteSubjectDeps?: { store: SuiteSubjectStore; executor: SubjectExecutor };
+  suiteSubjectDeps?: { store: SuiteSubjectStore; executor: SubjectExecutor; preconditions?: PreconditionCheck };
   vaultDeps: VaultRouteDeps;
   retentionDeps: RetentionRouteDeps;
   redteamDeps: RedteamDeps;
@@ -462,7 +463,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     deps.backgroundEvalRuns,
   );
   const subjectRunner = deps.evalSuiteDeps.subjectRunner
-    ?? (deps.suiteSubjectDeps ? new SuiteSubjectRunner(deps.suiteSubjectDeps.store, deps.suiteSubjectDeps.executor, suiteExecution) : undefined);
+    ?? (deps.suiteSubjectDeps ? new SuiteSubjectRunner(deps.suiteSubjectDeps.store, deps.suiteSubjectDeps.executor, suiteExecution, deps.suiteSubjectDeps.preconditions) : undefined);
   registerEvalSuiteRoutes(app, { ...deps.evalSuiteDeps, suiteExecution, ...(subjectRunner ? { subjectRunner } : {}) });
   registerVaultRoutes(app, deps.vaultDeps);
   registerOpenApiRoutes(app);

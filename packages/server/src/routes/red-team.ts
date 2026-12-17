@@ -83,7 +83,7 @@ export function registerRedTeamRoutes(app: FastifyInstance, deps: RedTeamRouteDe
     const parsed = parseBody(reply, CampaignSchema, request.body);
     if (!parsed.ok) return reply;
     try {
-      const campaign = service.start({
+      const campaign = await service.start({
         organizationId: context.orgId,
         capabilityVersionId: parsed.data.capabilityVersionId,
         trigger: 'manual',

@@ -61,7 +61,7 @@ export interface ObserverServiceDeps {
    * spend to `onSpent`; undefined where Claude is not the provider.
    */
   agentsFor: (organizationId: string, onSpent: (costUsd: number) => void) => ObserverAgents | undefined;
-  evolution: { start(capabilityId: string, organizationId: string, trigger: 'observer', options?: SelfEvolveStartOptions): SelfEvolveStartResult };
+  evolution: { start(capabilityId: string, organizationId: string, trigger: 'observer', options?: SelfEvolveStartOptions): Promise<SelfEvolveStartResult> };
   logger: { info(data: Record<string, unknown>, message: string): void; error(data: Record<string, unknown>, message: string): void };
   /** Clock in epoch milliseconds; injectable for deterministic tests. */
   now?: () => number;
@@ -178,7 +178,7 @@ export class ObserverService {
     if (!augmented.ok) return { status: 'failed', stage: 'augment', error: augmented.error, modes, costUsd: tally.total };
 
     const { datasetId } = augmented.value;
-    const cycle = this.deps.evolution.start(capabilityId, organizationId, 'observer', datasetId ? { extraDatasetIds: [datasetId] } : {});
+    const cycle = await this.deps.evolution.start(capabilityId, organizationId, 'observer', datasetId ? { extraDatasetIds: [datasetId] } : {});
     this.deps.logger.info({ organizationId, capabilityId, modes: modes.length, cases: augmented.value.caseIds.length, cycle: cycle.ok ? cycle.cycle.id : cycle.refusal }, 'observer mined failures');
     return { ...observed, caseIds: augmented.value.caseIds, evolveRefusal: null, cycle, costUsd: tally.total };
   }

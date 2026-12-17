@@ -20,6 +20,7 @@ import { buildSelfEvolveScheduleHandler } from '../src/scheduler/self-evolve-sch
 import { WorkspaceRepo } from '../src/repos/workspace.js';
 import type { Schedule } from '@promptsheon/shared';
 import { buildTestDb } from './helpers/db.js';
+import { PRECONDITION_FAILED_BODY, refusingPreconditions } from './helpers/preconditions.js';
 import { buildLeafManifest } from './helpers/manifest.js';
 import { testOrgContext } from './helpers/org-context.js';
 
@@ -119,7 +120,7 @@ describe('self-evolve', () => {
   afterEach(() => db.close());
 
   async function runToEnd(): Promise<void> {
-    const started = service.start(CAP, ORG, 'manual');
+    const started = await service.start(CAP, ORG, 'manual');
     expect(started.ok).toBe(true);
     await service.idle();
   }
@@ -165,7 +166,7 @@ describe('self-evolve', () => {
       const small = withCases('mined small', 20);
       const large = withCases('mined large', 21);
       capabilities.updateInOrg(CAP, ORG, { selfEvolveDatasetId: golden });
-      expect(service.start(CAP, ORG, 'manual', { extraDatasetIds: [large, small] }).ok).toBe(true);
+      expect((await service.start(CAP, ORG, 'manual', { extraDatasetIds: [large, small] })).ok).toBe(true);
       await service.idle();
       expect(evolver.calls[0]!.options.datasetIds).toEqual([golden, small]);
     });
@@ -196,37 +197,37 @@ describe('self-evolve', () => {
   });
 
   describe('guards', () => {
-    it('refuses while the server switch is off, naming the setting', () => {
+    it('refuses while the server switch is off, naming the setting', async () => {
       config.selfEvolve.enabled = false;
-      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'disabled', reason: expect.stringContaining('PROMPTSHEON_SELF_EVOLVE_ENABLED') } });
+      expect(await service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'disabled', reason: expect.stringContaining('PROMPTSHEON_SELF_EVOLVE_ENABLED') } });
       expect(evolver.calls).toHaveLength(0);
     });
 
-    it('refuses for a capability that has not opted in', () => {
+    it('refuses for a capability that has not opted in', async () => {
       capabilities.updateInOrg(CAP, ORG, { selfEvolveEnabled: false });
-      expect(service.start(CAP, ORG, 'manual')).toMatchObject({ ok: false, refusal: { kind: 'disabled' } });
+      expect(await service.start(CAP, ORG, 'manual')).toMatchObject({ ok: false, refusal: { kind: 'disabled' } });
     });
 
-    it('hides capabilities of other organizations', () => {
-      expect(service.start(CAP, 'org-b', 'manual')).toEqual({ ok: false, refusal: { kind: 'not_found' } });
+    it('hides capabilities of other organizations', async () => {
+      expect(await service.start(CAP, 'org-b', 'manual')).toEqual({ ok: false, refusal: { kind: 'not_found' } });
       expect(service.state(CAP, 'org-b')).toBeNull();
     });
 
     it('stops: aborts a running cycle, records it as interrupted with its spend, and refuses new cycles', async () => {
       evolver.hold();
-      expect(service.start(CAP, ORG, 'manual').ok).toBe(true);
+      expect((await service.start(CAP, ORG, 'manual')).ok).toBe(true);
 
       await service.stop();
 
       expect(evolver.calls[0]?.options.signal?.aborted).toBe(true);
       expect(service.state(CAP, ORG)?.lastCycle).toMatchObject({ status: 'failed', error: SELF_EVOLVE_STOPPED_ERROR, costUsd: 0.03 });
-      expect(service.start(CAP, ORG, 'manual')).toMatchObject({ ok: false, refusal: { kind: 'disabled' } });
+      expect(await service.start(CAP, ORG, 'manual')).toMatchObject({ ok: false, refusal: { kind: 'disabled' } });
     });
 
     it('runs one cycle per capability at a time', async () => {
       evolver.hold();
-      expect(service.start(CAP, ORG, 'manual').ok).toBe(true);
-      expect(service.start(CAP, ORG, 'regression')).toEqual({ ok: false, refusal: { kind: 'in_progress' } });
+      expect((await service.start(CAP, ORG, 'manual')).ok).toBe(true);
+      expect(await service.start(CAP, ORG, 'regression')).toEqual({ ok: false, refusal: { kind: 'in_progress' } });
       expect(service.state(CAP, ORG)).toMatchObject({ status: 'running', cycleCount: 0 });
       evolver.release();
       await service.idle();
@@ -236,10 +237,10 @@ describe('self-evolve', () => {
     it('enforces the capability cooldown after a cycle finishes', async () => {
       await runToEnd();
       now += 60_000;
-      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'cooldown', retryAfterSec: 540 } });
+      expect(await service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'cooldown', retryAfterSec: 540 } });
       expect(service.state(CAP, ORG)?.nextEligibleAt).toBe(T0 + 600_000);
       now = T0 + 600_000;
-      expect(service.start(CAP, ORG, 'manual').ok).toBe(true);
+      expect((await service.start(CAP, ORG, 'manual')).ok).toBe(true);
       await service.idle();
     });
 
@@ -247,22 +248,22 @@ describe('self-evolve', () => {
       capabilities.updateInOrg(CAP, ORG, { selfEvolveMaxRevisions: 1, selfEvolveCooldownSec: 0 });
       evolver.result = evolution({ passed: false, scores: [0.5, 0.7], proposal: { id: 'prop-1', candidateHash: 'cand-1' } });
       await runToEnd();
-      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'revision_limit', limit: 1 } });
+      expect(await service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'revision_limit', limit: 1 } });
     });
 
-    it('refuses without an active release in the target environment', () => {
+    it('refuses without an active release in the target environment', async () => {
       capabilities.updateInOrg(CAP, ORG, { selfEvolveTargetEnv: 'staging' });
-      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'no_active_release', environment: 'staging' } });
+      expect(await service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'no_active_release', environment: 'staging' } });
     });
 
-    it('refuses when the configured dataset does not exist', () => {
+    it('refuses when the configured dataset does not exist', async () => {
       capabilities.updateInOrg(CAP, ORG, { selfEvolveDatasetId: 'missing-ds' });
-      expect(service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'dataset_missing', datasetId: 'missing-ds' } });
+      expect(await service.start(CAP, ORG, 'manual')).toEqual({ ok: false, refusal: { kind: 'dataset_missing', datasetId: 'missing-ds' } });
     });
 
-    it('fails a running cycle only once its heartbeat is stale, so a live replica keeps its cycle', () => {
+    it('fails a running cycle only once its heartbeat is stale, so a live replica keeps its cycle', async () => {
       evolver.hold();
-      service.start(CAP, ORG, 'manual');
+      await service.start(CAP, ORG, 'manual');
       const repo = cycles;
 
       // Another replica starting now must not fail a cycle whose heartbeat is fresh.
@@ -284,9 +285,9 @@ describe('self-evolve', () => {
       evolver.release();
     });
 
-    it('ends a stale cycle whose cancel was asked for as cancelled, not failed', () => {
+    it('ends a stale cycle whose cancel was asked for as cancelled, not failed', async () => {
       evolver.hold();
-      service.start(CAP, ORG, 'manual');
+      await service.start(CAP, ORG, 'manual');
       const cycleId = service.state(CAP, ORG)?.lastCycle?.id ?? '';
       expect(cycles.requestCancel(cycleId, ORG, 'u-admin')).not.toBeNull();
 
@@ -316,15 +317,15 @@ describe('self-evolve', () => {
       await governed.stop();
     });
 
-    const startHeld = (startedBy = 'u-starter') => {
+    const startHeld = async (startedBy = 'u-starter') => {
       evolver.hold();
-      const started = governed.start(CAP, ORG, 'manual', { startedBy });
+      const started = await governed.start(CAP, ORG, 'manual', { startedBy });
       if (!started.ok) throw new Error('the cycle did not start');
       return started.cycle;
     };
 
     it('lets the member who started a cycle cancel it: it stops spending, ends cancelled with its spend, and is recorded as their decision', async () => {
-      const cycle = startHeld();
+      const cycle = await startHeld();
       expect(cycle).toMatchObject({ startedBy: 'u-starter', cancelRequestedBy: null });
 
       const cancelling = governed.cancel(ORG, CAP, cycle.id, { userId: 'u-starter', admin: false });
@@ -343,7 +344,7 @@ describe('self-evolve', () => {
     });
 
     it('refuses a cancel from another member, but not from an admin', async () => {
-      const cycle = startHeld();
+      const cycle = await startHeld();
       expect(() => governed.cancel(ORG, CAP, cycle.id, { userId: 'u-other', admin: false })).toThrow(SelfEvolveCancelForbiddenError);
       expect(cycles.findInOrg(cycle.id, ORG)).toMatchObject({ status: 'running', cancelRequestedBy: null });
       expect(evolver.calls[0]?.options.signal?.aborted).toBe(false);
@@ -355,7 +356,7 @@ describe('self-evolve', () => {
     });
 
     it('returns a cycle that already ended as it is, and nothing for another capability or organization', async () => {
-      expect(governed.start(CAP, ORG, 'manual', { startedBy: 'u-starter' }).ok).toBe(true);
+      expect((await governed.start(CAP, ORG, 'manual', { startedBy: 'u-starter' })).ok).toBe(true);
       await governed.idle();
       const [ended] = cycles.list(CAP, ORG, 1);
       if (!ended) throw new Error('no cycle');
@@ -368,7 +369,7 @@ describe('self-evolve', () => {
     it('lets only an admin cancel a cycle the platform started, closing its decision with what it spent and no backoff', async () => {
       governor.configure(ORG, 'u-admin', { level: 'propose', maxActionsPerDay: 20, maxSpendUsdPerDay: 5 });
       evolver.hold();
-      const started = governed.start(CAP, ORG, 'regression');
+      const started = await governed.start(CAP, ORG, 'regression');
       if (!started.ok) throw new Error('the cycle did not start');
       expect(started.cycle.startedBy).toBeNull();
       expect(() => governed.cancel(ORG, CAP, started.cycle.id, { userId: 'u-starter', admin: false })).toThrow(SelfEvolveCancelForbiddenError);
@@ -385,7 +386,7 @@ describe('self-evolve', () => {
     });
 
     it('stops a cycle cancelled on another server sharing the database within about one cancel check', async () => {
-      const cycle = startHeld();
+      const cycle = await startHeld();
       // A second server: it does not run the cycle, so it can only write the cancel to the cycle's row.
       const other = new SelfEvolveService({ config, capabilities, releases, datasets, cycles: new SelfEvolveCycleRepo(db, () => now), evolver: new StubEvolver(), logger: silentLogger, governor, decisions: store, now: () => now });
 
@@ -403,7 +404,7 @@ describe('self-evolve', () => {
     });
 
     it('answers the cancel route: the cycle for the starter or an admin, 403 for anyone else, 404 for an unknown cycle', async () => {
-      const cycle = startHeld('u-test');
+      const cycle = await startHeld('u-test');
       let role: OrgRole = 'editor';
       let userId = 'u-other';
       const app = Fastify({ logger: false });
@@ -459,27 +460,27 @@ describe('self-evolve', () => {
 
     it('starts a regression cycle when the live judge mean drops below the minimum score', async () => {
       recordLiveScores([0.4, 0.5, 0.6, 0.5, 0.45]);
-      monitor.poll();
+      await monitor.poll();
       await service.idle();
       expect(service.state(CAP, ORG)?.lastCycle?.trigger).toBe('regression');
     });
 
-    it('waits for enough samples and ignores judge failures', () => {
+    it('waits for enough samples and ignores judge failures', async () => {
       recordLiveScores([0.1, 0.1, 0.1, 0.1, null, null]);
-      monitor.poll();
+      await monitor.poll();
       expect(evolver.calls).toHaveLength(0);
     });
 
-    it('leaves a release that meets the minimum score alone', () => {
+    it('leaves a release that meets the minimum score alone', async () => {
       recordLiveScores([0.9, 0.85, 0.95, 0.9, 0.88]);
-      monitor.poll();
+      await monitor.poll();
       expect(evolver.calls).toHaveLength(0);
     });
 
-    it('does nothing while the server switch is off', () => {
+    it('does nothing while the server switch is off', async () => {
       config.selfEvolve.enabled = false;
       recordLiveScores([0.1, 0.1, 0.1, 0.1, 0.1]);
-      monitor.poll();
+      await monitor.poll();
       expect(evolver.calls).toHaveLength(0);
     });
   });
@@ -540,6 +541,29 @@ describe('self-evolve', () => {
       }
       await restricted.close();
       expect(evolver.calls).toHaveLength(0);
+    });
+
+    it('starts no cycle and spends nothing when a precondition of the capability does not pass, answering 409 on both run paths', async () => {
+      const preconditions = refusingPreconditions();
+      const gated = new SelfEvolveService({ config, capabilities, releases, datasets, cycles, evolver, logger: silentLogger, now: () => now, preconditions });
+      expect(await gated.start(CAP, ORG, 'regression')).toEqual({ ok: false, refusal: { kind: 'precondition_failed', refusal: PRECONDITION_FAILED_BODY.error } });
+      const gatedApp = Fastify({ logger: false });
+      gatedApp.addHook('onRequest', async (request) => { request.orgContext = testOrgContext(ORG, 'editor', 'u-runner'); });
+      registerSelfEvolveRoutes(gatedApp, gated);
+      await gatedApp.ready();
+      for (const [url, payload] of [[`/api/capabilities/${CAP}/self-evolve/run`, {}], ['/api/self-evolve/run', { capabilityId: CAP }]] as const) {
+        const response = await gatedApp.inject({ method: 'POST', url, payload });
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toEqual(PRECONDITION_FAILED_BODY);
+      }
+      await gatedApp.close();
+      expect(preconditions.requests).toEqual([
+        { organizationId: ORG, capabilityId: CAP, actorId: null },
+        { organizationId: ORG, capabilityId: CAP, actorId: 'u-runner' },
+        { organizationId: ORG, capabilityId: CAP, actorId: 'u-runner' },
+      ]);
+      expect(evolver.calls).toHaveLength(0);
+      expect(cycles.latest(CAP, ORG)).toBeNull();
     });
 
     it('accepts a run with 202 and reports its outcome on both state paths and in history', async () => {

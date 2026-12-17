@@ -2,7 +2,7 @@ import { isTerminalExecutionState } from '@promptsheon/shared';
 import type { ExecutionJob } from '../repos/execution-job.js';
 import type { RunEventReader } from '../sse/streamer.js';
 import { ServerStoppingError } from '../application/durable-execution-service.js';
-import { sendRunRefused, sendServerStopping } from './error-handler.js';
+import { runRefusalOf, sendRunRefused, sendServerStopping } from './error-handler.js';
 import { abortOnClientDisconnect } from './client-disconnect.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -239,8 +239,11 @@ export function registerExecutionRoutes(
     } catch (err) {
       await deps.evidence?.flush();
       // SSE: don't let the global error handler try to write a 500
-      // — the response stream is already open.
+      // — the response stream is already open. A refused run says why
+      // before the stream ends, as the 409 or 429 would have.
       if (streamer) {
+        const refusal = runRefusalOf(err);
+        if (refusal) streamer.sendRefusal(refusal.body);
         streamer.sendDone();
         streamer.close();
         return reply;
@@ -263,7 +266,7 @@ export function registerExecutionRoutes(
 
   registerRouteDoc({
     method: 'post', path: '/api/executions', tags: ['executions'], body: ExecuteManifestSchema,
-    summary: 'Run a manifest as a durable job. Answers with the trace when it ends (leaving cancels it), streams its events under Accept: text/event-stream, or answers at once with the run (202) under Prefer: respond-async',
+    summary: 'Run a manifest as a durable job. Answers with the trace when it ends (leaving cancels it), streams its events under Accept: text/event-stream (a refused run sends an error event, run_refused, naming why, before done), or answers at once with the run (202) under Prefer: respond-async',
   });
 
   /** The newest run of a manifest the caller started, replays aside, so a reopened editor picks it up. */

@@ -55,7 +55,7 @@ describe('eval schedule drift alerts', () => {
     const warn = vi.fn();
     const handler = buildEvalScheduleHandler({
       workspaces: { findOrganizationId: () => 'org-a' },
-      evaluations: { start: () => ({ kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [current], costUsd: 0 }) }) },
+      evaluations: { start: async () => ({ kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [current], costUsd: 0 }) }) },
       decisions: { recordScheduled: () => DECISION, settle: vi.fn() },
       history: { findRunsByReleaseIdInOrg: (releaseId, organizationId) => (releaseId === 'rel-1' && organizationId === 'org-a' ? [current, ...steady] : []) },
       alerts: { broadcast },
@@ -76,7 +76,7 @@ describe('eval schedule drift alerts', () => {
     const current = run('e', 5, 0.89);
     const handler = buildEvalScheduleHandler({
       workspaces: { findOrganizationId: () => 'org-a' },
-      evaluations: { start: () => ({ kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [current], costUsd: 0 }) }) },
+      evaluations: { start: async () => ({ kind: 'started', runs: [], done: Promise.resolve({ kind: 'completed', runs: [current], costUsd: 0 }) }) },
       decisions: { recordScheduled: () => DECISION, settle: vi.fn() },
       history: { findRunsByReleaseIdInOrg: () => [current, ...steady] },
       alerts: { broadcast },

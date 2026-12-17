@@ -46,6 +46,12 @@ function envString(key: string, fallback: string): string {
   return process.env[key] || fallback;
 }
 
+/** The account preconditions run as (`PROMPTSHEON_PRECONDITION_USER`), when one is set; checked at startup by `resolvePreconditionUser`. */
+function preconditionUserFromEnv(): { user?: string } {
+  const user = envString('PROMPTSHEON_PRECONDITION_USER', '').trim();
+  return user === '' ? {} : { user };
+}
+
 /**
  * Reads the integer `key` from the environment, or `fallback` when it is unset
  * or empty.
@@ -165,6 +171,7 @@ export function loadConfig(): AppConfig {
         .split(',')
         .map((path) => path.trim())
         .filter((path) => path.length > 0),
+      ...preconditionUserFromEnv(),
     },
     llm: {
       defaultProvider: llmSelection.provider,

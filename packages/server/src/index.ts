@@ -111,7 +111,8 @@ import { ArchitectService, architectProgressData } from './application/architect
 import { ExecutionReplayService } from './application/execution-replay-service.js';
 import { PreconditionGate } from './application/precondition-gate.js';
 import { ExecutableAllowList } from './preconditions/executables.js';
-import { runCommand } from './preconditions/command-runner.js';
+import { createCommandRunner } from './preconditions/command-runner.js';
+import { resolvePreconditionUser } from './preconditions/run-as.js';
 import { ManifestRunService } from './application/manifest-run-service.js';
 import { ModelTaskService, modelTaskProgressData } from './application/model-task-service.js';
 import { compileTask, curationTask, decompileTask } from './application/model-tasks.js';
@@ -367,6 +368,14 @@ async function main() {
   const campaignReconcileTimer = setInterval(interruptStaleCampaigns, RED_TEAM_HEARTBEAT_MS);
   campaignReconcileTimer.unref();
   app.addHook('onClose', async () => { clearInterval(campaignReconcileTimer); });
+  // Every enabled precondition of a capability runs, without a shell, before any invocation of it, eval,
+  // red-team campaign or self-evolve cycle of it: as a dedicated account when one is configured, or not at all.
+  const preconditionExecutables = ExecutableAllowList.of(config.preconditions?.executables ?? []);
+  const preconditionUser = resolvePreconditionUser(config.preconditions?.user);
+  if (preconditionUser) app.log.info({ user: preconditionUser.user, uid: preconditionUser.uid, gid: preconditionUser.gid }, 'preconditions run as a dedicated account');
+  const preconditionGate = new PreconditionGate({
+    store: repos.precondition, audit: auditChain, run: createCommandRunner({ runAs: preconditionUser }), executables: preconditionExecutables,
+  });
   const redTeam = new RedTeamService({
     store: repos.redTeam,
     // Each attack runs on its own executor: sandboxed tools, in-memory evidence, and in baseline runs the input defenses off.
@@ -387,6 +396,7 @@ async function main() {
       : undefined),
     tool: (name) => toolRegistry.get(name),
     logger: app.log,
+    preconditions: preconditionGate,
   });
   redTeamCandidate = releaseCandidateRedTeam({ redTeam, audit: auditChain, logger: app.log });
   const autoEval = new AutoEval({ traceRepo: repos.trace, scoreRepo: repos.traceScore, router: llmRouter, judgeDefaults: { provider: config.llm.defaultProvider }, spend: spendGate });
@@ -429,9 +439,6 @@ async function main() {
     events: { read: (organizationId, jobId) => repos.runEvent.listAfter(organizationId, jobId, 0).map((event) => event.data) },
   });
   // A replay is a durable run of the original's manifest; as it ends, its lineage and diff are recorded here.
-  // Every enabled precondition of a capability runs, without a shell, before any invocation of it.
-  const preconditionExecutables = ExecutableAllowList.of(config.preconditions?.executables ?? []);
-  const preconditionGate = new PreconditionGate({ store: repos.precondition, audit: auditChain, run: runCommand, executables: preconditionExecutables });
   const replayService = new ExecutionReplayService(repos.execution, repos.manifest, durableExecution, manifestRuns, preconditionGate);
   const executionService = new ExecutionService(
     repos.manifest,
@@ -501,6 +508,7 @@ async function main() {
     decisions: repos.decisions,
     // Cycles also try removing tools a node never calls and moving it to another priced model of its provider.
     search: { mutationKinds: ['prompt', 'tool', 'model'], modelTiers: pricedModelIds().map((modelId) => ({ provider: 'anthropic', modelId })) },
+    preconditions: preconditionGate,
   });
   // Cycles whose server stopped beating are failed now and then every
   // heartbeat period, so a crashed replica's cycle does not block its
@@ -654,7 +662,7 @@ async function main() {
     endRuns: (ids, status, error) => repos.eval.endRuns(ids, status, error),
     heartbeatRuns: (ids) => repos.eval.heartbeatRuns(ids),
     anyRunRunning: (ids) => repos.eval.anyRunRunning(ids),
-  }, (organizationId, onSpent, signal) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, onSpent, signal), executor, backgroundEvalRuns, repos.eval);
+  }, (organizationId, onSpent, signal) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, onSpent, signal), executor, backgroundEvalRuns, repos.eval, preconditionGate);
   const intentService = new IntentService({
     repo: repos.intent,
     elicitor: new IntentElicitationAgent(config, { spend: spendGate }),
@@ -871,6 +879,7 @@ async function main() {
         },
       },
       executor,
+      preconditions: preconditionGate,
     },
     evalSuiteDeps: {
       suiteRepo: repos.evalSuite,

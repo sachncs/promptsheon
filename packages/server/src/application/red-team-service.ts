@@ -5,6 +5,7 @@ import type { AttackOutcome, RedTeamHarness, RedTeamMode, RedTeamTarget } from '
 import { attackRates } from '../redteam/report.js';
 import type { CampaignTrigger, RedTeamCampaign, RedTeamFinding, RedTeamStore, StoredOutcome } from '../repos/red-team.js';
 import { mayCancel } from './background-eval-runs.js';
+import type { PreconditionCheck } from './precondition-gate.js';
 
 /** Most runs of each attack per mode in one campaign. */
 export const MAX_CAMPAIGN_TRIALS = 5;
@@ -62,6 +63,8 @@ export interface RedTeamServiceDeps {
   attackerFor?: (organizationId: string, signal?: AbortSignal) => Pick<AttackerAgent, 'adapt'> | undefined;
   /** The registered tool of a name, for what a target's tools look like. */
   tool: (name: string) => ToolAdapter | null;
+  /** Runs the preconditions of the version's capability before a campaign starts; without it none are checked. */
+  preconditions?: PreconditionCheck;
   logger: { info(data: object, message: string): void; warn(data: object, message: string): void };
   /** How often a running campaign reads whether it was cancelled; {@link RED_TEAM_CANCEL_CHECK_MS} by default. */
   cancelCheckMs?: number;
@@ -125,10 +128,14 @@ export class RedTeamService {
    * Starts a campaign and runs it in the background; the returned campaign
    * is `running` until every attack has run, it is cancelled or it fails.
    *
+   * The capability's preconditions are checked once the request is known to
+   * be sound, before the campaign is recorded.
+   *
    * @throws CampaignRefusedError when the version is not the organization's,
    *   has an invalid manifest, or a campaign is already running for it
+   * @throws PreconditionFailedError when a precondition of the version's capability did not pass; nothing was recorded
    */
-  start(request: CampaignRequest): RedTeamCampaign {
+  async start(request: CampaignRequest): Promise<RedTeamCampaign> {
     if (!Number.isInteger(request.trials) || request.trials < 1 || request.trials > MAX_CAMPAIGN_TRIALS) {
       throw new CampaignRefusedError(`trials must be between 1 and ${MAX_CAMPAIGN_TRIALS}`, 'invalid');
     }
@@ -138,6 +145,8 @@ export class RedTeamService {
     const controller = new AbortController();
     const attacker = request.adaptive ? this.deps.attackerFor?.(request.organizationId, controller.signal) : undefined;
     if (request.adaptive && !attacker) throw new CampaignRefusedError('adaptive attacks are written by Claude, which this deployment does not use', 'invalid');
+    await this.deps.preconditions?.assertSatisfied({ organizationId: request.organizationId, capabilityVersionId: version.id, actorId: request.createdBy });
+    // Checked after the preconditions, and with nothing awaited before the campaign is recorded, so two requests cannot both start one.
     if (this.deps.store.runningFor(request.organizationId, version.id)) {
       throw new CampaignRefusedError('a campaign is already running for this capability version', 'already-running');
     }

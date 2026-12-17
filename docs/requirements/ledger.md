@@ -15,7 +15,7 @@ and must exist.
 - Endpoints exercised: 366 of 366
 - Pages with a journey: 83 of 83
 - Known gaps: 0
-- Test files: 393; journey files: 39; eval reports cited: 8
+- Test files: 394; journey files: 39; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
@@ -62,7 +62,7 @@ and must exist.
 | [REQ-EVAL-RUNS](#req-eval-runs) | evidenced | 9/9 | 5 | 7 | 1 | 0 |
 | [REQ-TRACES](#req-traces) | evidenced | 8/8 | 2 | 7 | 0 | 0 |
 | [REQ-EXPERIMENTS](#req-experiments) | evidenced | 4/4 | 1 | 0 | 0 | 0 |
-| [REQ-RELEASES](#req-releases) | evidenced | 16/16 | 12 | 10 | 0 | 0 |
+| [REQ-RELEASES](#req-releases) | evidenced | 16/16 | 13 | 10 | 0 | 0 |
 | [REQ-AUTONOMY](#req-autonomy) | evidenced | 5/5 | 3 | 4 | 0 | 0 |
 | [REQ-GOAL-EVOLUTION](#req-goal-evolution) | evidenced | 6/6 | 13 | 4 | 0 | 0 |
 | [REQ-SELF-EVOLVE](#req-self-evolve) | evidenced | 6/6 | 2 | 3 | 0 | 0 |
@@ -670,14 +670,14 @@ Releases move through a signed, evaluated lifecycle with overlays, canaries, aut
 
 Status: **evidenced**
 
-- `api:release` in `packages/server/src/routes/release.ts`: 7 tests, 6 journeys
+- `api:release` in `packages/server/src/routes/release.ts`: 8 tests, 6 journeys
 - `page:/app/releases` in `frontend/src/app/app/releases/page.tsx`: 0 tests, 3 journeys
 - `page:/app/releases/:id` in `frontend/src/app/app/releases/[id]/page.tsx`: 0 tests, 6 journeys
 - `page:/app/capabilities/:capabilityId/releases` in `frontend/src/app/app/capabilities/[capabilityId]/releases/page.tsx`: 0 tests, 1 journeys
 - `module:server/scheduler/canary-rollback-monitor` in `packages/server/src/scheduler/canary-rollback-monitor.ts`: 2 tests, 0 journeys
 - `module:server/scheduler/release-schedules` in `packages/server/src/scheduler/release-schedules.ts`: 3 tests, 0 journeys
 
-Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/canary-rollback-monitor.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/release-approval-gate.test.ts`, `packages/server/test/release-evaluate-route.test.ts`, `packages/server/test/release-promotion-checks.test.ts`, `packages/server/test/release-read-routes.test.ts`, `packages/server/test/release-route.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/scheduler/canary-rollback-monitor.test.ts`, `packages/server/test/score-drift.test.ts`, `packages/server/test/tenancy-composition.test.ts`
+Tests: `packages/server/test/audit-gaps-atomic.test.ts`, `packages/server/test/canary-rollback-monitor.test.ts`, `packages/server/test/eval-run-lifecycle.test.ts`, `packages/server/test/redteam-campaigns.test.ts`, `packages/server/test/release-approval-gate.test.ts`, `packages/server/test/release-evaluate-route.test.ts`, `packages/server/test/release-promotion-checks.test.ts`, `packages/server/test/release-read-routes.test.ts`, `packages/server/test/release-route.test.ts`, `packages/server/test/release-schedules.test.ts`, `packages/server/test/scheduler/canary-rollback-monitor.test.ts`, `packages/server/test/score-drift.test.ts`, `packages/server/test/tenancy-composition.test.ts`
 
 Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 

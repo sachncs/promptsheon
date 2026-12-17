@@ -3,6 +3,7 @@ import type { Dataset, DatasetCase, EvalSuite, Manifest, MutationProposal } from
 import { actualFromTrace } from '../agents/evaluation/evaluation.js';
 import type { ExecuteOptions, ExecutionTrace } from '../agents/executor/executor.js';
 import type { EvalRunCanceller } from './background-eval-runs.js';
+import type { PreconditionCheck } from './precondition-gate.js';
 import { decodeExpected } from '../evaluation/expected.js';
 import type {
   EvalSuiteRunInput,
@@ -95,6 +96,8 @@ export class SuiteSubjectRunner {
     private readonly store: SuiteSubjectStore,
     private readonly executor: SubjectExecutor,
     private readonly suites: SubjectSuiteGrader,
+    /** Runs the preconditions of the suite's capability before any case executes; without it none are checked. */
+    private readonly preconditions?: PreconditionCheck,
   ) {}
 
   /** Executes and grades the run, waiting for its end; see {@link start}. */
@@ -104,10 +107,12 @@ export class SuiteSubjectRunner {
   }
 
   /**
-   * Checks the proposal, suite and dataset belong together, then starts a
-   * suite run that executes each case when it reaches it and grades the
-   * trace. Nothing executes before every check passed.
+   * Checks the proposal, suite and dataset belong together and the
+   * capability's preconditions pass, then starts a suite run that executes
+   * each case when it reaches it and grades the trace. Nothing executes
+   * before every check passed.
    *
+   * @throws PreconditionFailedError when a precondition of the suite's capability did not pass; nothing was recorded.
    * @throws as `EvalSuiteService.start`.
    */
   async start(request: SubjectRunRequest, organizationId: string): Promise<SubjectRunStart> {
@@ -129,6 +134,7 @@ export class SuiteSubjectRunner {
     const cases = this.store.findCasesInOrg(dataset.id, organizationId) ?? [];
     if (cases.length === 0) return { kind: 'no-cases' };
     if (cases.length > MAX_EXECUTED_CASES) return { kind: 'too-many-cases' };
+    await this.preconditions?.assertSatisfied({ organizationId, capabilityId: suite.capabilityId, actorId: request.startedBy ?? null });
 
     return this.suites.start(suite.id, organizationId, {
       trials: cases.map((testCase) => (signal: AbortSignal) => this.trialFor(testCase, hash, manifest, organizationId, signal)),
@@ -142,17 +148,25 @@ export class SuiteSubjectRunner {
 
   /**
    * Resumes an interrupted executed run of the suite from the cases it
-   * graded, executing only the cases left, on the manifest it executed; see
-   * `EvalSuiteService.resume`.
+   * graded, executing only the cases left, on the manifest it executed,
+   * once the capability's preconditions pass; see `EvalSuiteService.resume`.
    *
+   * @throws PreconditionFailedError when a precondition of the suite's capability did not pass; nothing executed.
    * @throws as `EvalSuiteService.resume`.
    */
   resume(suiteId: string, runId: string, resumer: EvalRunCanceller, organizationId: string): Promise<EvalSuiteRunResume> {
-    return this.suites.resume(organizationId, suiteId, runId, resumer, (remainder) => this.remainingTrials(remainder, organizationId));
+    return this.suites.resume(organizationId, suiteId, runId, resumer, (remainder) => this.remainingTrials(remainder, suiteId, organizationId, resumer.userId));
   }
 
-  /** The trials of the cases a run has left, executed on its manifest, or why they cannot be. */
-  private async remainingTrials(remainder: SuiteRunRemainder, organizationId: string): Promise<RemainingTrials> {
+  /**
+   * The trials of the cases a run has left, executed on its manifest, or why
+   * they cannot be. Read only once the run is known to be resumable, so the
+   * preconditions run only for a run that would execute again.
+   */
+  private async remainingTrials(remainder: SuiteRunRemainder, suiteId: string, organizationId: string, actorId: string): Promise<RemainingTrials> {
+    const suite = this.store.findSuiteInOrg(suiteId, organizationId);
+    if (!suite) return { kind: 'unavailable', reason: 'the suite the run graded with no longer exists' };
+    await this.preconditions?.assertSatisfied({ organizationId, capabilityId: suite.capabilityId, actorId });
     const { hash, datasetId } = remainder.subject;
     const manifest = await this.store.resolveManifest(hash, organizationId);
     if (!manifest) return { kind: 'unavailable', reason: 'the manifest the run executed can no longer be read' };

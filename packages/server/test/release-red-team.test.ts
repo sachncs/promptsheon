@@ -18,12 +18,15 @@ function harness(start: (request: CampaignRequest) => unknown, append: (entry: A
   const audited: AuditEntryInput[] = [];
   const errors: object[] = [];
   const hook = releaseCandidateRedTeam({
-    redTeam: { start: (request) => { started.push(request); return start(request); } },
+    redTeam: { start: async (request) => { started.push(request); return start(request); } },
     audit: { append: (entry) => { audited.push(entry); return append(entry); } },
     logger: { warn: () => undefined, error: (data) => { errors.push(data); } },
   });
   return { hook, started, audited, errors };
 }
+
+/** Lets the campaign the hook started without waiting settle, and its refusal be recorded. */
+const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 describe('the red-team campaign of a release candidate', () => {
   it('starts one trial against the version the release names, recording nothing more', () => {
@@ -43,15 +46,17 @@ describe('the red-team campaign of a release candidate', () => {
     expect(JSON.parse(audited[0]!.details)).toEqual({ releaseId: 'rel-1', reason: NO_CAPABILITY_VERSION_REASON });
   });
 
-  it('records a refused campaign with its reason instead of swallowing it, without throwing', () => {
+  it('records a refused campaign with its reason instead of swallowing it, without throwing', async () => {
     const { hook, audited } = harness(() => { throw new CampaignRefusedError('no such capability version', 'not-found'); });
     expect(() => hook(candidate('cv-gone'), ORG)).not.toThrow();
+    await settled();
     expect(JSON.parse(audited[0]!.details)).toEqual({ releaseId: 'rel-1', reason: 'no such capability version' });
   });
 
-  it('never throws, even when the audit log refuses the record', () => {
+  it('never throws, even when the audit log refuses the record', async () => {
     const { hook, errors } = harness(() => { throw new Error('busy'); }, () => { throw new Error('database is locked'); });
     expect(() => hook(candidate('cv-1'), ORG)).not.toThrow();
+    await settled();
     expect(errors).toHaveLength(1);
   });
 });

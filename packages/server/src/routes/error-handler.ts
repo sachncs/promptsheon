@@ -93,6 +93,8 @@ export function registerErrorHandler(app: FastifyInstance, options: ErrorHandler
         .header('retry-after', String(DATABASE_BUSY_RETRY_AFTER_SECONDS))
         .send({ error: { code: DATABASE_BUSY_ERROR_CODE, message: 'the database is busy; retry the request shortly', nothingKept } });
     }
+    // Every entry point a precondition gates answers its refusal the same way, whichever route threw it.
+    if (error instanceof PreconditionFailedError) return sendRunRefused(reply, error);
     if (error.name === 'NotFoundError') {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: error.message } });
     }
@@ -124,30 +126,30 @@ export function sendFrameworkError(error: FastifyError, _request: FastifyRequest
   void reply.code(SERVER_ERROR_STATUS).send({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
 }
 
+/** Why a run was refused before it was queued: the status it is answered with and its error envelope's body. */
+export interface RunRefusal {
+  status: 409 | 429;
+  body: { code: string; message: string } & Record<string, unknown>;
+}
+
 /**
- * Answers a job refused for its starter's daily quota (`USER_QUOTA_EXCEEDED`)
- * or for the organization's full queue (`QUEUE_CAPACITY_EXCEEDED`) with 429,
- * and one refused because a precondition of its capability did not pass
- * (`PRECONDITION_FAILED`, naming it) with 409; any other error is not
- * answered and null is returned.
+ * The refusal `error` stands for, or null when it is not one: a job refused
+ * because a precondition of its capability did not pass
+ * (`PRECONDITION_FAILED`, naming it) is a 409; one refused for its starter's
+ * daily quota (`USER_QUOTA_EXCEEDED`) or for the organization's full queue
+ * (`QUEUE_CAPACITY_EXCEEDED`) a 429.
  */
-export function sendRunRefused(reply: FastifyReply, error: unknown): FastifyReply | null {
-  if (error instanceof PreconditionFailedError) {
-    return reply.code(409).send({
-      error: {
-        code: 'PRECONDITION_FAILED',
-        message: error.message,
-        precondition: { ...error.precondition, outcome: error.check.outcome, checkedAt: error.check.checkedAt },
-      },
-    });
-  }
-  if (error instanceof UserQuotaExceededError) {
-    return reply.code(429).send({ error: { code: 'USER_QUOTA_EXCEEDED', message: error.message } });
-  }
-  if (error instanceof ExecutionQueueCapacityError) {
-    return reply.code(429).send({ error: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } });
-  }
+export function runRefusalOf(error: unknown): RunRefusal | null {
+  if (error instanceof PreconditionFailedError) return { status: 409, body: { ...error.refusal() } };
+  if (error instanceof UserQuotaExceededError) return { status: 429, body: { code: 'USER_QUOTA_EXCEEDED', message: error.message } };
+  if (error instanceof ExecutionQueueCapacityError) return { status: 429, body: { code: 'QUEUE_CAPACITY_EXCEEDED', message: error.message } };
   return null;
+}
+
+/** Answers a refused run (see {@link runRefusalOf}) with its status and error envelope; any other error is not answered and null is returned. */
+export function sendRunRefused(reply: FastifyReply, error: unknown): FastifyReply | null {
+  const refusal = runRefusalOf(error);
+  return refusal ? reply.code(refusal.status).send({ error: refusal.body }) : null;
 }
 
 /**

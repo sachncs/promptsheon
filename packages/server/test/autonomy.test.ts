@@ -246,8 +246,8 @@ describe('autonomy', () => {
       });
     });
 
-    it('does not let the platform start a cycle on its own below the propose level, and spends nothing', () => {
-      expect(service.start(CAP, ORG, 'regression')).toEqual({ ok: false, refusal: { kind: 'autonomy', reason: "the organization's autonomy level is observe; this needs propose" } });
+    it('does not let the platform start a cycle on its own below the propose level, and spends nothing', async () => {
+      expect(await service.start(CAP, ORG, 'regression')).toEqual({ ok: false, refusal: { kind: 'autonomy', reason: "the organization's autonomy level is observe; this needs propose" } });
       expect(evolver.calls).toBe(0);
       expect(service.state(CAP, ORG)?.status).toBe('idle');
     });
@@ -255,11 +255,13 @@ describe('autonomy', () => {
     it('records a cycle the platform started, reserving its budget, then what it spent and how it ended', async () => {
       allowEvolving();
       evolver.result = evolution(0.12);
-      expect(service.start(CAP, ORG, 'regression').ok).toBe(true);
+      evolver.hold();
+      expect((await service.start(CAP, ORG, 'regression')).ok).toBe(true);
       const [started] = store.list(ORG, { subjectKind: 'capability', limit: 5 });
       expect(started).toMatchObject({ actorKind: 'platform', actorId: 'self-evolve', action: 'self-evolve.started', autonomyLevel: 'propose', costUsd: 0.5 });
       expect(started?.reason).toMatch(/fell below 0.8/);
 
+      evolver.release();
       await service.idle();
       const [completed] = store.list(ORG, { subjectKind: 'capability', limit: 5 });
       expect(completed).toMatchObject({ id: started?.id, costUsd: 0.12, evidence: { trigger: 'regression', outcome: { status: 'no_improvement' } } });
@@ -269,21 +271,21 @@ describe('autonomy', () => {
     it('backs off after a cycle fails, but never governs a cycle a person started', async () => {
       allowEvolving();
       evolver.fail = true;
-      expect(service.start(CAP, ORG, 'schedule').ok).toBe(true);
+      expect((await service.start(CAP, ORG, 'schedule')).ok).toBe(true);
       await service.idle();
-      expect(service.start(CAP, ORG, 'regression')).toMatchObject({ ok: false, refusal: { kind: 'autonomy', reason: expect.stringMatching(/backing off/) } });
+      expect(await service.start(CAP, ORG, 'regression')).toMatchObject({ ok: false, refusal: { kind: 'autonomy', reason: expect.stringMatching(/backing off/) } });
 
       governor.setHalted(ORG, 'u-admin', true, 'stop');
       evolver.fail = false;
-      expect(service.start(CAP, ORG, 'manual').ok).toBe(true);
+      expect((await service.start(CAP, ORG, 'manual')).ok).toBe(true);
       await service.idle();
       expect(store.list(ORG, { subjectKind: 'capability', limit: 5 })).toHaveLength(1);
     });
 
-    it('completes the decision of a cycle whose server stopped as failed, keeping the budget it reserved', () => {
+    it('completes the decision of a cycle whose server stopped as failed, keeping the budget it reserved', async () => {
       allowEvolving();
       evolver.hang = true;
-      expect(service.start(CAP, ORG, 'regression').ok).toBe(true);
+      expect((await service.start(CAP, ORG, 'regression')).ok).toBe(true);
 
       // The server running the cycle stopped beating; a live one reconciles it.
       now += SELF_EVOLVE_STALE_AFTER_MS + 1;
@@ -295,10 +297,10 @@ describe('autonomy', () => {
       expect(auditActions()).toContain('decision.completed');
     });
 
-    it('settles the decision of a cancelled cycle whose server stopped as cancelled, starting no backoff', () => {
+    it('settles the decision of a cancelled cycle whose server stopped as cancelled, starting no backoff', async () => {
       allowEvolving();
       evolver.hang = true;
-      expect(service.start(CAP, ORG, 'regression').ok).toBe(true);
+      expect((await service.start(CAP, ORG, 'regression')).ok).toBe(true);
       const cycleId = service.state(CAP, ORG)?.lastCycle?.id ?? '';
       // The cancel was asked for on another server, and the server running the cycle stopped before it saw it.
       db.prepare('UPDATE self_evolve_cycles SET cancel_requested_by = ?, cancel_requested_at = ? WHERE id = ?').run('u-admin', now, cycleId);
@@ -330,9 +332,22 @@ class ScriptedEvolver implements CycleEvolver {
   /** Never returns, as a cycle whose server stopped mid-run. */
   hang = false;
   result: EvolutionResult = evolution(0.01);
+  /** While set, each run waits for {@link release}, so a test reads the cycle while it runs. */
+  private held: Promise<void> | null = null;
+  private releaseHeld: () => void = () => undefined;
+
+  hold(): void {
+    this.held = new Promise((resolve) => { this.releaseHeld = resolve; });
+  }
+
+  release(): void {
+    this.releaseHeld();
+    this.held = null;
+  }
 
   async evolve(_hash: string, _manifest: Manifest, _options: EvolutionOptions): Promise<EvolutionResult> {
     this.calls += 1;
+    if (this.held) await this.held;
     if (this.hang) return new Promise<EvolutionResult>(() => undefined);
     if (this.fail) throw new Error('judge unavailable');
     return this.result;

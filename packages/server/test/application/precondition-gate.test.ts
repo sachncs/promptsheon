@@ -56,6 +56,27 @@ describe('PreconditionGate', () => {
     expect(run).toHaveBeenCalledWith([TRUE, 'a'], { timeoutMs: 7_000 });
   });
 
+  it('checks the capability\'s preconditions for work that names the capability rather than a version, auditing no version', async () => {
+    const broken = add('db reachable', [FALSE]);
+    add('off', [TRUE], false);
+    const other = seedOrg(db, 2);
+    const run = runnerOf({ [FALSE]: failed });
+    const gate = gateOf(run);
+
+    const refusal = await gate.assertSatisfied({ organizationId: org.orgId, capabilityId: org.capabilityId, actorId: null }).catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(PreconditionFailedError);
+    expect((refusal as PreconditionFailedError).refusal()).toEqual({
+      code: 'PRECONDITION_FAILED',
+      message: 'precondition "db reachable" did not pass: exited with code 2; output ends: db down',
+      precondition: { id: broken.id, name: 'db reachable', outcome: 'failed', checkedAt: '2026-12-01T00:00:00.000Z' },
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(audited()[0]!.details)).toMatchObject({ id: broken.id, capabilityVersionId: null });
+    // Another organization naming the capability finds none of its preconditions.
+    await expect(gate.assertSatisfied({ organizationId: other.orgId, capabilityId: org.capabilityId, actorId: null })).resolves.toBeUndefined();
+  });
+
   it('runs them in the order they were added and stops at the first that fails, naming it', async () => {
     add('ok', [TRUE]);
     const broken = add('db reachable', [FALSE]);

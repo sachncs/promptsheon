@@ -513,7 +513,7 @@ describe('resuming interrupted evaluation runs', () => {
     it('continues from the cases it scored when its server stopped, executing and charging only the cases left', async () => {
       const first = new BackgroundEvalRuns();
       const stalling = new CostedExecutor(new Set(['r1']));
-      const started = runnerOn(first, stalling).start(releaseId, ORG, 'u-starter');
+      const started = await runnerOn(first, stalling).start(releaseId, ORG, 'u-starter');
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       await until(() => stalling.executed.includes('r1'));
       await first.stop();
@@ -529,7 +529,7 @@ describe('resuming interrupted evaluation runs', () => {
 
       const second = new BackgroundEvalRuns();
       const executor = new CostedExecutor();
-      const resumed = runnerOn(second, executor).start(releaseId, ORG, 'u-other');
+      const resumed = await runnerOn(second, executor).start(releaseId, ORG, 'u-other');
       if (resumed.kind !== 'started') throw new Error('evaluation did not resume');
       expect(resumed.runs.map((run) => run.resumedFrom).sort()).toEqual([...interruptedIds].sort());
       const outcome = await resumed.done;
@@ -554,7 +554,7 @@ describe('resuming interrupted evaluation runs', () => {
 
       const background = new BackgroundEvalRuns();
       const executor = new CostedExecutor();
-      const resumed = runnerOn(background, executor).start(releaseId, ORG);
+      const resumed = await runnerOn(background, executor).start(releaseId, ORG);
       if (resumed.kind !== 'started') throw new Error('evaluation did not resume');
       expect(resumed.runs.map((run) => run.resumedFrom)).toEqual([cut!.id]);
       expect(await resumed.done).toMatchObject({ kind: 'completed', costUsd: CASE_COST_USD });
@@ -576,7 +576,7 @@ describe('resuming interrupted evaluation runs', () => {
       evals.endRuns([continuation!.id], 'interrupted', EVAL_RUN_STOPPED_ERROR);
 
       const executor = new CostedExecutor();
-      const resumed = runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
+      const resumed = await runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
       if (resumed.kind !== 'started') throw new Error('evaluation did not resume');
       expect(resumed.runs.map((run) => run.resumedFrom)).toEqual([continuation!.id]);
       expect(await resumed.done).toMatchObject({ kind: 'completed', costUsd: 2 * CASE_COST_USD });
@@ -604,7 +604,7 @@ describe('resuming interrupted evaluation runs', () => {
       change(recordEvaluation().map((run) => run.id));
 
       const background = new BackgroundEvalRuns();
-      const started = runnerOn(background, new CostedExecutor()).start(releaseId, ORG);
+      const started = await runnerOn(background, new CostedExecutor()).start(releaseId, ORG);
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       expect(started.runs.every((run) => run.resumedFrom === undefined)).toBe(true);
       expect(started.runs).toHaveLength(datasets.findByCapabilityIdInOrg('cap-1', ORG).length);
@@ -633,7 +633,7 @@ describe('resuming interrupted evaluation runs', () => {
       sweepResultsOf('eval_runs', cut!.id);
 
       const executor = new CostedExecutor();
-      const started = runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
+      const started = await runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       expect(started.freshStartReason).toMatch(new RegExp(`run ${cut!.id}: .*retention`));
       expect(started.runs.every((run) => run.resumedFrom === undefined)).toBe(true);
@@ -674,7 +674,7 @@ describe('resuming interrupted evaluation runs', () => {
       // Its server stops while r4 runs, so the continuation is cut short in turn.
       const first = new BackgroundEvalRuns();
       const stalling = new CostedExecutor(new Set(['r4']));
-      const resumed = runnerOn(first, stalling).start(releaseId, ORG);
+      const resumed = await runnerOn(first, stalling).start(releaseId, ORG);
       if (resumed.kind !== 'started') throw new Error('evaluation did not resume');
       expect(resumed).not.toHaveProperty('freshStartReason');
       expect(resumed.runs).toEqual([expect.objectContaining({ resumedFrom: cut!.id, total: 4 })]);
@@ -687,7 +687,7 @@ describe('resuming interrupted evaluation runs', () => {
       expect(stalling.executed).toEqual(['r2', 'r3', 'r4']);
 
       const executor = new CostedExecutor();
-      const again = runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
+      const again = await runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
       if (again.kind !== 'started') throw new Error('evaluation did not resume');
       expect(again.runs.map((run) => run.resumedFrom)).toEqual([continuation.id]);
       expect(await again.done).toMatchObject({ kind: 'completed', costUsd: CASE_COST_USD });
@@ -707,7 +707,7 @@ describe('resuming interrupted evaluation runs', () => {
       const s1 = datasets.addCaseInOrg(secondDatasetId, ORG, { inputs: JSON.stringify({ review: 's1' }), expected: '"complaint"' })!;
 
       const executor = new CostedExecutor();
-      const started = runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
+      const started = await runnerOn(new BackgroundEvalRuns(), executor).start(releaseId, ORG);
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       expect(started.freshStartReason).toMatch(new RegExp(`dataset ${secondDatasetId} .*finished run ${done!.id}.*${s1.id}`));
       expect(started.runs.every((run) => run.resumedFrom === undefined)).toBe(true);
@@ -727,7 +727,7 @@ describe('resuming interrupted evaluation runs', () => {
       db.prepare('UPDATE eval_runs SET planned_case_ids = NULL WHERE id = ?').run(done!.id);
       sweepResultsOf('eval_runs', done!.id);
 
-      const started = runnerOn(new BackgroundEvalRuns(), new CostedExecutor()).start(releaseId, ORG);
+      const started = await runnerOn(new BackgroundEvalRuns(), new CostedExecutor()).start(releaseId, ORG);
       if (started.kind !== 'started') throw new Error('evaluation did not start');
       expect(started.freshStartReason).toMatch(new RegExp(`finished run ${done!.id} .*recorded no plan.*retention`));
       expect(started.freshStartReason).not.toMatch(/did not score/);
@@ -766,7 +766,7 @@ describe('resuming interrupted evaluation runs', () => {
         const { cut, done } = cutShort();
         let winner = '';
         const executor = new CostedExecutor();
-        const started = runnerOn(new BackgroundEvalRuns(), executor, racing(() => {
+        const started = await runnerOn(new BackgroundEvalRuns(), executor, racing(() => {
           const [continuation] = evals.resumeReleaseRuns({ releaseId, runIds: [cut.id], startedBy: 'u-winner', staleBefore: staleBefore() }, ORG)!;
           winner = continuation!.id;
           evals.updateRun(winner, { status: 'passed', score: 1, passed: 3, failed: 0, total: 3 });
@@ -781,9 +781,9 @@ describe('resuming interrupted evaluation runs', () => {
         expect(evals.findRunsByReleaseIdInOrg(releaseId, ORG)).toHaveLength(3);
       });
 
-      it('answers that it is already running while the other server still works on it', () => {
+      it('answers that it is already running while the other server still works on it', async () => {
         const { cut } = cutShort();
-        const started = runnerOn(new BackgroundEvalRuns(), new CostedExecutor(), racing(() => {
+        const started = await runnerOn(new BackgroundEvalRuns(), new CostedExecutor(), racing(() => {
           evals.resumeReleaseRuns({ releaseId, runIds: [cut.id], startedBy: 'u-winner', staleBefore: staleBefore() }, ORG);
         })).start(releaseId, ORG);
         expect(started).toEqual({ kind: 'already_running' });
@@ -794,7 +794,7 @@ describe('resuming interrupted evaluation runs', () => {
         const [, r1] = datasets.findCases(datasetId);
         let winner = '';
         const executor = new CostedExecutor();
-        const started = runnerOn(new BackgroundEvalRuns(), executor, racing(() => {
+        const started = await runnerOn(new BackgroundEvalRuns(), executor, racing(() => {
           const [continuation] = evals.resumeReleaseRuns({ releaseId, runIds: [cut.id], startedBy: 'u-winner', staleBefore: staleBefore() }, ORG)!;
           winner = continuation!.id;
           evals.addResult({ runId: winner, caseId: r1!.id, seq: r1!.seq, passed: true, actual: '"complaint"', error: '', latencyMs: 1 });
@@ -810,7 +810,7 @@ describe('resuming interrupted evaluation runs', () => {
       it('starts again, saying why, when the retention sweep purges what it scored', async () => {
         const { cut } = cutShort();
         const executor = new CostedExecutor();
-        const started = runnerOn(new BackgroundEvalRuns(), executor, racing(() => sweepResultsOf('eval_runs', cut.id))).start(releaseId, ORG);
+        const started = await runnerOn(new BackgroundEvalRuns(), executor, racing(() => sweepResultsOf('eval_runs', cut.id))).start(releaseId, ORG);
         if (started.kind !== 'started') throw new Error(`evaluation did not start: ${started.kind}`);
         expect(started.freshStartReason).toMatch(new RegExp(`run ${cut.id}: .*retention`));
         expect(started.runs.every((run) => run.resumedFrom === undefined)).toBe(true);

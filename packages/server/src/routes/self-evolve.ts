@@ -43,6 +43,8 @@ function sendRefusal(reply: FastifyReply, refusal: SelfEvolveRefusal): FastifyRe
       return reply.code(422).send({ error: { code: 'SELF_EVOLVE_INVALID_MANIFEST', message: refusal.reason } });
     case 'autonomy':
       return reply.code(409).send({ error: { code: 'SELF_EVOLVE_NOT_PERMITTED', message: refusal.reason } });
+    case 'precondition_failed':
+      return reply.code(409).send({ error: refusal.refusal });
   }
 }
 
@@ -53,8 +55,8 @@ function sendRefusal(reply: FastifyReply, refusal: SelfEvolveRefusal): FastifyRe
  * admin, may cancel it from any server.
  */
 export function registerSelfEvolveRoutes(app: FastifyInstance, service: SelfEvolveService) {
-  const run = (capabilityId: string, organizationId: string, startedBy: string, reply: FastifyReply) => {
-    const result = service.start(capabilityId, organizationId, 'manual', { startedBy });
+  const run = async (capabilityId: string, organizationId: string, startedBy: string, reply: FastifyReply) => {
+    const result = await service.start(capabilityId, organizationId, 'manual', { startedBy });
     if (!result.ok) return sendRefusal(reply, result.refusal);
     return reply.code(202).send({ cycle: result.cycle, state: service.state(capabilityId, organizationId) });
   };
