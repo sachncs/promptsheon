@@ -5,13 +5,13 @@
     "evidenced": 66,
     "partial": 0,
     "surfaces": 181,
-    "endpoints": 373,
-    "endpointsEvidenced": 373,
+    "endpoints": 374,
+    "endpointsEvidenced": 374,
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 398,
-    "journeyFiles": 41,
+    "testFiles": 403,
+    "journeyFiles": 42,
     "evalReports": 8
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 4,
-        "journeys": 40,
+        "journeys": 41,
         "evals": 0,
         "gaps": 0
       },
@@ -97,6 +97,7 @@
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-40-provider-status.spec.ts",
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
             "frontend/tests/e2e/tier-6-audit.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -167,6 +168,7 @@
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-40-provider-status.spec.ts",
+        "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -185,7 +187,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 2,
         "tests": 1,
-        "journeys": 38,
+        "journeys": 39,
         "evals": 0,
         "gaps": 0
       },
@@ -243,6 +245,7 @@
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-40-provider-status.spec.ts",
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
             "frontend/tests/e2e/tier-6-audit.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -288,6 +291,7 @@
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-40-provider-status.spec.ts",
+        "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -593,7 +597,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 3,
-        "journeys": 24,
+        "journeys": 25,
         "evals": 0,
         "gaps": 0
       },
@@ -651,6 +655,7 @@
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts",
             "frontend/tests/visual/key-screens.spec.ts"
@@ -708,6 +713,7 @@
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
+        "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts",
         "frontend/tests/visual/key-screens.spec.ts"
@@ -723,7 +729,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 1,
-        "journeys": 20,
+        "journeys": 21,
         "evals": 0,
         "gaps": 0
       },
@@ -776,6 +782,7 @@
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts"
           ]
@@ -826,6 +833,7 @@
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
+        "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
@@ -1125,7 +1133,7 @@
         "endpoints": 4,
         "endpointsEvidenced": 4,
         "tests": 1,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 0
       },
@@ -1157,7 +1165,9 @@
           "tests": [
             "packages/server/test/user-quota-routes.test.ts"
           ],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts"
+          ]
         },
         {
           "id": "page:/app/admin/quotas",
@@ -1166,7 +1176,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-3-shell.spec.ts"
+            "frontend/tests/e2e/tier-3-shell.spec.ts",
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts"
           ]
         }
       ],
@@ -1174,7 +1185,8 @@
         "packages/server/test/user-quota-routes.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-3-shell.spec.ts"
+        "frontend/tests/e2e/tier-3-shell.spec.ts",
+        "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts"
       ],
       "evals": []
     },
@@ -2695,7 +2707,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 1,
-        "journeys": 14,
+        "journeys": 15,
         "evals": 0,
         "gaps": 0
       },
@@ -2743,6 +2755,7 @@
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts"
           ]
         },
@@ -2787,6 +2800,7 @@
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
+        "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
       "evals": []
@@ -3373,7 +3387,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 106,
+        "tests": 107,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3427,6 +3441,7 @@
             "packages/server/test/bootstrap-routes.test.ts",
             "packages/server/test/builtin-tools.test.ts",
             "packages/server/test/busy-atomic-writes.test.ts",
+            "packages/server/test/canary-live-scoring.test.ts",
             "packages/server/test/chaos.test.ts",
             "packages/server/test/claude-replay.test.ts",
             "packages/server/test/compiler-llm.test.ts",
@@ -3535,6 +3550,7 @@
         "packages/server/test/bootstrap-routes.test.ts",
         "packages/server/test/builtin-tools.test.ts",
         "packages/server/test/busy-atomic-writes.test.ts",
+        "packages/server/test/canary-live-scoring.test.ts",
         "packages/server/test/chaos.test.ts",
         "packages/server/test/claude-replay.test.ts",
         "packages/server/test/compiler-llm.test.ts",
@@ -3646,7 +3662,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 79,
+        "tests": 80,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -3665,6 +3681,7 @@
             "packages/server/test/agent-model-retry.test.ts",
             "packages/server/test/agent-security.test.ts",
             "packages/server/test/builtin-tools.test.ts",
+            "packages/server/test/canary-live-scoring.test.ts",
             "packages/server/test/chaos.test.ts",
             "packages/server/test/claude-replay.test.ts",
             "packages/server/test/compiler-llm.test.ts",
@@ -3749,6 +3766,7 @@
         "packages/server/test/agent-model-retry.test.ts",
         "packages/server/test/agent-security.test.ts",
         "packages/server/test/builtin-tools.test.ts",
+        "packages/server/test/canary-live-scoring.test.ts",
         "packages/server/test/chaos.test.ts",
         "packages/server/test/claude-replay.test.ts",
         "packages/server/test/compiler-llm.test.ts",
@@ -3955,7 +3973,7 @@
         "surfaces": 4,
         "endpoints": 17,
         "endpointsEvidenced": 17,
-        "tests": 26,
+        "tests": 27,
         "journeys": 4,
         "evals": 1,
         "gaps": 0
@@ -4081,6 +4099,7 @@
           "gaps": [],
           "tests": [
             "packages/server/test/bounded-regex.test.ts",
+            "packages/server/test/canary-live-scoring.test.ts",
             "packages/server/test/cost-agents.test.ts",
             "packages/server/test/cost-judge-billing.test.ts",
             "packages/server/test/eval-evaluators-route.test.ts",
@@ -4110,6 +4129,7 @@
       ],
       "tests": [
         "packages/server/test/bounded-regex.test.ts",
+        "packages/server/test/canary-live-scoring.test.ts",
         "packages/server/test/cost-agents.test.ts",
         "packages/server/test/cost-judge-billing.test.ts",
         "packages/server/test/eval-evaluators-route.test.ts",
@@ -4460,10 +4480,10 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 6,
-        "endpoints": 16,
-        "endpointsEvidenced": 16,
-        "tests": 13,
-        "journeys": 11,
+        "endpoints": 17,
+        "endpointsEvidenced": 17,
+        "tests": 14,
+        "journeys": 12,
         "evals": 0,
         "gaps": 0
       },
@@ -4537,6 +4557,10 @@
             {
               "endpoint": "POST /api/releases/:id/auto-rollback",
               "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/releases/:id/canary-live",
+              "evidenced": true
             }
           ],
           "gaps": [],
@@ -4557,6 +4581,7 @@
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts"
           ]
         },
@@ -4585,7 +4610,8 @@
             "frontend/tests/e2e/tier-29-capability-pages.spec.ts",
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
-            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts"
           ]
         },
         {
@@ -4604,6 +4630,7 @@
           "location": "packages/server/src/scheduler/canary-rollback-monitor.ts",
           "gaps": [],
           "tests": [
+            "packages/server/test/canary-live-judgement.test.ts",
             "packages/server/test/canary-rollback-monitor.test.ts",
             "packages/server/test/scheduler/canary-rollback-monitor.test.ts"
           ],
@@ -4624,6 +4651,7 @@
       ],
       "tests": [
         "packages/server/test/audit-gaps-atomic.test.ts",
+        "packages/server/test/canary-live-judgement.test.ts",
         "packages/server/test/canary-rollback-monitor.test.ts",
         "packages/server/test/eval-run-lifecycle.test.ts",
         "packages/server/test/redteam-campaigns.test.ts",
@@ -4647,6 +4675,7 @@
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
+        "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
@@ -6311,7 +6340,7 @@
         "endpoints": 1,
         "endpointsEvidenced": 1,
         "tests": 2,
-        "journeys": 36,
+        "journeys": 37,
         "evals": 0,
         "gaps": 0
       },
@@ -6373,6 +6402,7 @@
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-40-provider-status.spec.ts",
+            "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
             "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
             "frontend/tests/visual/key-screens.spec.ts"
@@ -6541,6 +6571,7 @@
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-40-provider-status.spec.ts",
+        "frontend/tests/e2e/tier-41-quota-and-canary.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts",
         "frontend/tests/visual/key-screens.spec.ts"

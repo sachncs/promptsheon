@@ -3,13 +3,15 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { safeErrorMessage } from '../observability/error-message.js';
 import { ExecutionTimeoutError } from '../agents/executor/executor.js';
-import type { ExecutionJob, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
+import type { ExecutionJob, LiveSample, ManifestRun, ManifestRunJob } from '../repos/execution-job.js';
 import type { NodeReview } from '../agents/executor/executor.js';
 import { ExecutionPausedError, ExecutionWorkError, type ExecutionWorkContext } from './durable-execution-worker.js';
 import { NO_REACH, type AgentPermissions, type CheckpointPort, type DataClass, type ToolAuthorizer } from './execution-ports.js';
 import type { ManifestToolAccess } from '../repos/intent.js';
 import { PreconditionFailedError, type PreconditionCheck } from './precondition-gate.js';
 import type { CanaryRelease } from './canary-routing.js';
+import { liveSampleOf } from './canary-live-traffic.js';
+import { quotaRefusalOf } from './durable-execution-service.js';
 
 /**
  * The trace of a run as stored on its job and returned to the caller. The
@@ -81,7 +83,28 @@ export interface ExecutionReleaseStore {
   findCanariesOfReleaseInOrg?(
     stableId: string,
     organizationId: string,
-  ): Array<{ id: string; canaryPercent: number; capabilityVersionId: string | null; segmentExpr: string | null; manifestHash: string }>;
+  ): Array<{ id: string; canaryPercent: number; capabilityVersionId: string | null; segmentExpr: string | null; liveSampleRate?: number; manifestHash: string }>;
+}
+
+/** A run drawn into a canary's live-traffic sample, as it ended. */
+export interface SampledLiveRun {
+  organizationId: string;
+  executionJobId: string;
+  /** The release that served it: the canary, or its stable release. */
+  servedReleaseId: string;
+  sample: LiveSample;
+  manifest: Manifest;
+  inputs: Record<string, unknown>;
+  trace: ExecutionTrace;
+}
+
+/**
+ * Scores a run drawn into a canary's live-traffic sample once it ended. It
+ * works in the background: the returned promise never rejects, so the run's
+ * outcome never waits on, or fails with, its scoring.
+ */
+export interface LiveRunScorer {
+  score(run: SampledLiveRun): Promise<void>;
 }
 
 /** Port for recording trace lifecycle events. */
@@ -234,6 +257,8 @@ export class ExecutionService {
     private readonly replays?: ReplayLineage,
     /** Runs the preconditions of the run's capability before it starts; without it none are checked. */
     private readonly preconditions?: PreconditionCheck,
+    /** Scores the runs drawn into a canary's live-traffic sample; without it none is scored. */
+    private readonly liveScoring?: LiveRunScorer,
   ) {}
 
   /**
@@ -242,6 +267,8 @@ export class ExecutionService {
    *
    * @throws ManifestRunFailedError when the run ended without a trace.
    * @throws PreconditionFailedError when a precondition of the run's capability did not pass; nothing was queued.
+   * @throws UserQuotaExceededError when the person starting it is at their daily quota, whether it
+   *   was refused at once or once a worker started it and its hold no longer fitted.
    */
   async run(
     manifestHash: string,
@@ -258,6 +285,8 @@ export class ExecutionService {
     }
     if (ended.state === 'cancelled') return { kind: 'cancelled' };
     if (ended.state === 'paused') return { kind: 'paused', executionJobId: ended.id, reason: ended.error ?? 'paused for review' };
+    const refusal = quotaRefusalOf(ended);
+    if (refusal) throw refusal;
     throw new ManifestRunFailedError(ended.error ?? `execution ${ended.state}`);
   }
 
@@ -286,13 +315,17 @@ export class ExecutionService {
         .filter((canary) => this.manifests.findByHashInOrg(canary.manifestHash, organizationId) !== null)
         .map((canary) => ({ ...canary, canaryOf: stable.id }))),
     ];
-    const pickedReleaseId = this.selectRelease(candidates, options.routing ?? { organizationId, environment: options.environment });
+    const routing = options.routing ?? { organizationId, environment: options.environment };
+    const pickedReleaseId = this.selectRelease(candidates, routing);
     if (!pickedReleaseId && !options.preview) return { kind: 'no-active-release' };
     const picked = candidates.find((release) => release.id === pickedReleaseId);
     // The run belongs to the version its release released, not to whichever version shares its manifest's hash.
     const capabilityVersionId = picked?.capabilityVersionId ?? null;
     const runManifestHash = picked?.manifestHash ?? manifestHash;
-    await this.assertPreconditions(organizationId, capabilityVersionId ?? this.manifests.findCapabilityVersionIdInOrg?.(runManifestHash, organizationId) ?? null, options.actorId ?? null);
+    const admittedVersionId = capabilityVersionId ?? this.manifests.findCapabilityVersionIdInOrg?.(runManifestHash, organizationId) ?? null;
+    await this.assertPreconditions(organizationId, admittedVersionId, options.actorId ?? null);
+    // A preview is not live traffic: it never enters a canary's comparison.
+    const liveSample = this.liveScoring && !options.preview ? liveSampleOf(candidates, pickedReleaseId, routing, options.executionId) : null;
 
     const job = this.queue.submitManifestRun({
       organizationId,
@@ -308,6 +341,7 @@ export class ExecutionService {
         ...(options.memory && options.memory.length > 0 ? { memory: options.memory } : {}),
         ...(options.maxCostUsd !== undefined ? { maxCostUsd: options.maxCostUsd } : {}),
         ...(capabilityVersionId === null ? {} : { capabilityVersionId }),
+        ...(liveSample === null ? {} : { liveSample }),
       },
       inputs: options.inputs,
     });
@@ -324,7 +358,7 @@ export class ExecutionService {
    *   carries the trace, and says whether a later attempt may succeed.
    */
   async runAttempt(job: ManifestRunJob, context: ExecutionWorkContext): Promise<ExecutionTrace> {
-    const { manifestHash, environment, preview, traceId, memory, maxCostUsd, replayOf, capabilityVersionId } = job.manifestRun;
+    const { manifestHash, environment, preview, traceId, memory, maxCostUsd, replayOf, capabilityVersionId, liveSample, releaseId } = job.manifestRun;
     const organizationId = job.organizationId;
     const manifest = this.manifests.findByHashInOrg(manifestHash, organizationId);
     if (!manifest) throw new ExecutionWorkError('manifest not found');
@@ -410,7 +444,13 @@ export class ExecutionService {
     // A paused run has not ended: it leaves no execution record until it resumes and finishes.
     if (trace.pausedFor !== undefined) throw new ExecutionPausedError(trace.pausedFor);
     const retryable = trace.status === 'failed' && trace.retryable === true;
-    if (!retryable || job.attempts >= job.maxAttempts) save(trace, trace.error ?? '');
+    if (!retryable || job.attempts >= job.maxAttempts) {
+      save(trace, trace.error ?? '');
+      // The run has ended: a sampled one is now evidence for its canary, scored in the background.
+      if (liveSample && releaseId && this.liveScoring && trace.status !== 'cancelled') {
+        void this.liveScoring.score({ organizationId, executionJobId: job.id, servedReleaseId: releaseId, sample: liveSample, manifest, inputs, trace });
+      }
+    }
     if (trace.status === 'completed') return trace;
     throw new ExecutionWorkError(
       trace.error ?? `execution ${trace.status}`,
@@ -420,6 +460,7 @@ export class ExecutionService {
       trace,
     );
   }
+
 
   /** Runs the preconditions of the version's capability; a run of no known version has none. */
   private async assertPreconditions(organizationId: string, capabilityVersionId: string | null, actorId: string | null): Promise<void> {

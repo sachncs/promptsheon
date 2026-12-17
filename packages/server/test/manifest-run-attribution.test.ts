@@ -206,30 +206,110 @@ describe('manifest runs: who started them and which capability version they ran'
     };
     const stateOf = (jobId: string): string => runQueue.jobs.get(ORG, jobId).state;
 
-    it('holds what the person has left for a run that declares no ceiling, so a concurrent start is refused at the door and the run is capped at it', async () => {
+    it('holds the default per-run cap of a quarter of the allowance for a run that declares no ceiling, and caps the run at it', async () => {
       quotas.create({ organizationId: ORG, userId: 'u-runner', label: 'small budget', dailyTokens: 100, dailyCostMicros: 50_000 });
       let open = (): void => undefined;
       gate = new Promise((resolve) => { open = resolve; });
 
       const first = await startAsync();
-      expect(holdOf(first)).toEqual({ tokens: 100, costMicros: 50_000 });
-      const concurrent = await app.inject({ method: 'POST', url: '/api/executions', headers: { prefer: 'respond-async' }, payload: { manifestHash, inputs: { input: 'again' } } });
-      expect(concurrent.statusCode).toBe(429);
-      expect(concurrent.json()).toEqual({ error: { code: 'USER_QUOTA_EXCEEDED', message: 'daily tokens quota used up (100/100)' } });
-      expect(db.prepare('SELECT COUNT(*) AS count FROM execution_jobs WHERE organization_id = ?').get(ORG)).toEqual({ count: 1 });
-
+      expect(holdOf(first)).toEqual({ tokens: 25, costMicros: 12_500 });
       await waitFor(() => caps.length === 1);
-      expect(caps).toEqual([0.05]);
+      expect(caps).toEqual([0.0125]);
+      expect(quotas.holds(ORG, 'u-runner')).toEqual({ jobs: 1, tokens: 25, costMicros: 12_500 });
+
       open();
       await waitFor(() => stateOf(first) === 'completed');
+      // Its spend is settled on its trace and the rest of its hold is released.
       expect(holdOf(first)).toBeUndefined();
+      expect(quotas.holds(ORG, 'u-runner')).toEqual({ jobs: 0, tokens: 0, costMicros: 0 });
+      expect(quotas.usage(ORG, 'u-runner')).toEqual({ runs: 1, tokens: RUN_TOKENS, costMicros: RUN_COST_USD * 1_000_000 });
+    });
 
-      // Its spend is settled on its trace; the next run holds, and may spend, only what is left after it.
-      gate = null;
-      const settled = quotas.usage(ORG, 'u-runner');
-      expect(settled).toMatchObject({ tokens: RUN_TOKENS });
+    it('runs several of a person\'s runs at once until their holds take the whole allowance, then refuses at the door', async () => {
+      quotas.create({ organizationId: ORG, userId: 'u-runner', label: 'small budget', dailyTokens: 100, dailyCostMicros: 50_000 });
+      let open = (): void => undefined;
+      gate = new Promise((resolve) => { open = resolve; });
+
+      const started = [await startAsync(), await startAsync(), await startAsync(), await startAsync()];
+      // A queued run holds its cap as a running one does: the organization runs two at a time, the others wait.
+      expect(started.map(holdOf)).toEqual(Array(4).fill({ tokens: 25, costMicros: 12_500 }));
+
+      const fifth = await app.inject({ method: 'POST', url: '/api/executions', headers: { prefer: 'respond-async' }, payload: { manifestHash, inputs: { input: 'again' } } });
+      expect(fifth.statusCode).toBe(429);
+      expect(fifth.json()).toEqual({ error: { code: 'USER_QUOTA_EXCEEDED', message: 'daily tokens quota used up (100/100)' } });
+      expect(db.prepare('SELECT COUNT(*) AS count FROM execution_jobs WHERE organization_id = ?').get(ORG)).toEqual({ count: 4 });
+
+      open();
+      await waitFor(() => started.every((jobId) => stateOf(jobId) === 'completed'));
+      // Each run's spend is settled and the rest of its hold released: the next run holds its cap of what is left.
+      expect(quotas.usage(ORG, 'u-runner')).toMatchObject({ tokens: 4 * RUN_TOKENS, costMicros: 40_000 });
+      gate = new Promise((resolve) => { open = resolve; });
+      const next = await startAsync();
+      expect(holdOf(next)).toEqual({ tokens: 25, costMicros: 10_000 });
+      open();
+      await waitFor(() => stateOf(next) === 'completed');
+      expect(caps.at(-1)).toBe(0.01);
+    });
+
+    it('holds no more than is left when that is less than the per-run cap', async () => {
+      quotas.create({ organizationId: ORG, userId: 'u-runner', label: 'small budget', dailyCostMicros: 50_000 });
       expect((await runManifest()).statusCode).toBe(200);
-      expect(caps[1]).toBeCloseTo((50_000 - settled.costMicros) / 1_000_000, 9);
+      const settled = quotas.usage(ORG, 'u-runner').costMicros;
+      // Tighten the allowance so less than a quarter of it is left.
+      const [policy] = quotas.listForOrg(ORG);
+      quotas.update(policy!.id, { dailyCostMicros: settled + 1_000 });
+      let open = (): void => undefined;
+      gate = new Promise((resolve) => { open = resolve; });
+
+      const jobId = await startAsync();
+      expect(holdOf(jobId)).toEqual({ tokens: 0, costMicros: 1_000 });
+      await waitFor(() => caps.length === 2);
+      expect(caps[1]).toBe(0.001);
+      open();
+      await waitFor(() => stateOf(jobId) === 'completed');
+    });
+
+    it('holds the per-run cap the person\'s policy sets', async () => {
+      const policy = quotas.create({ organizationId: ORG, userId: 'u-runner', label: 'half', dailyTokens: 100, runCapPercent: 50 });
+      expect(policy.runCapPercent).toBe(50);
+      let open = (): void => undefined;
+      gate = new Promise((resolve) => { open = resolve; });
+
+      const runs = [await startAsync(), await startAsync()];
+      expect(runs.map(holdOf)).toEqual([{ tokens: 50, costMicros: 0 }, { tokens: 50, costMicros: 0 }]);
+      expect((await runManifest()).statusCode).toBe(429);
+      open();
+      await waitFor(() => runs.every((jobId) => stateOf(jobId) === 'completed'));
+    });
+
+    it('ends a run whose hold no longer fits when the worker starts it with the quota refusal, not a server error', async () => {
+      const policy = quotas.create({ organizationId: ORG, userId: 'u-runner', label: 'budget', dailyCostMicros: 50_000 });
+      // Between the run being queued and a worker starting it, other spend of the person's uses up the day.
+      const reserve = quotas.reserveForJob.bind(quotas);
+      let holds = 0;
+      let elsewhereUsd = 0.05;
+      vi.spyOn(quotas, 'reserveForJob').mockImplementation((input) => {
+        if (++holds % 2 === 0) {
+          const traces = new TraceRepo(db);
+          const elsewhere = traces.startRun({ organizationId: ORG, actorId: 'u-runner', name: 'spent elsewhere' });
+          traces.finalize(elsewhere.id, 'success', { tokens: 1, costUsd: elsewhereUsd });
+        }
+        return reserve(input);
+      });
+
+      const waited = await runManifest();
+      expect(waited.statusCode).toBe(429);
+      expect(waited.json()).toEqual({ error: { code: 'USER_QUOTA_EXCEEDED', message: 'daily cost quota used up (50000/50000)' } });
+
+      quotas.update(policy.id, { dailyCostMicros: 200_000 });
+      elsewhereUsd = 0.15;
+      const queued = await startAsync();
+      await waitFor(() => stateOf(queued) === 'failed');
+      const job = runQueue.jobs.get(ORG, queued);
+      expect(job).toMatchObject({ state: 'failed', error: 'USER_QUOTA_EXCEEDED: daily cost quota used up (200000/200000)', attempts: 1 });
+      expect(holdOf(queued)).toBeUndefined();
+      // Neither run reached the model.
+      expect(caps).toEqual([]);
     });
 
     it('releases the hold exactly once, after the trace settled the spend, however the run ends', async () => {
@@ -288,11 +368,7 @@ describe('manifest runs: who started them and which capability version they ran'
       const replay = await app.inject({ method: 'POST', url: `/api/executions/${original!.id}/replay`, headers: { prefer: 'respond-async' } });
       expect(replay.statusCode).toBe(202);
       const jobId = replay.json<{ run: { executionId: string } }>().run.executionId;
-      const left = 50_000 - quotas.usage(ORG, 'u-runner').costMicros;
-      expect(holdOf(jobId)).toEqual({ tokens: 0, costMicros: left });
-      const concurrent = await runManifest();
-      expect(concurrent.statusCode).toBe(429);
-      expect(concurrent.json()).toMatchObject({ error: { code: 'USER_QUOTA_EXCEEDED' } });
+      expect(holdOf(jobId)).toEqual({ tokens: 0, costMicros: 12_500 });
 
       open();
       await waitFor(() => stateOf(jobId) === 'completed');

@@ -14,7 +14,9 @@ export interface CanaryRollbackMonitorLogger {
 }
 
 /**
- * Periodically assesses every canary and stops cleanly during shutdown.
+ * Periodically assesses every canary and stops cleanly during shutdown: on
+ * its evaluations and, where live runs are scored, on live traffic against
+ * its stable release in its segment (see `CanaryRollbackService`).
  *
  * A rollback the monitor makes is the platform acting on its own, so each is
  * recorded as a platform decision with its evidence and outcome. Rollback is
@@ -82,6 +84,7 @@ export class CanaryRollbackMonitor {
         evidence: {
           ...(result.evaluationId ? { evaluationId: result.evaluationId } : {}),
           ...(result.comparison ? { comparison: result.comparison } : {}),
+          ...(result.live ? { live: result.live } : {}),
           outcome: result.action === 'rolled_back'
             ? { status: 'rolled-back', ...(result.targetReleaseId ? { restoredReleaseId: result.targetReleaseId } : {}) }
             : { status: 'failed', error: result.reason },

@@ -48,6 +48,12 @@ export interface Release {
    * canary only matching requests may be served by it. Null (or absent) means every request.
    */
   canarySegmentExpr?: string | null;
+  /**
+   * The share (0-1) of the canary's live runs, and of its stable release's runs in its segment,
+   * scored with the release's scorers for the live-traffic comparison; null (or absent) means
+   * `DEFAULT_CANARY_LIVE_SAMPLE_RATE`, and 0 turns live scoring off.
+   */
+  canaryLiveSampleRate?: number | null;
   signature?: string | null;
   signedKeyId?: string | null;
   signedAt?: string | null;

@@ -729,8 +729,8 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     reason: 'releaseForJob is only called by the worker with its own job.id (durable-execution-service.ts:629,762,783)',
   },
   {
-    at: 'src/repos/user-quota.ts:232',
-    sql: 'UPDATE user_quotas SET label = ?, daily_runs = ?, daily_tokens = ?, daily_cost_micros = ?, enabled = ?, updated_at = ? WHERE id = ?',
+    at: 'src/repos/user-quota.ts:271',
+    sql: 'UPDATE user_quotas SET label = ?, daily_runs = ?, daily_tokens = ?, daily_cost_micros = ?, run_cap_percent = ?, enabled = ?, updated_at = ? WHERE id = ?',
     basis: 'caller-scoped',
     reason: 'update() is only reached after assertOrgScope on the stored row\'s org (routes/user-quotas.ts:62-63)',
   },

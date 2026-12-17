@@ -38,12 +38,12 @@ rolled_back    -> atomic rollback to a previous release`}
       <DocCurl cmd="GET /api/releases/:id/overlay?environment=staging" />
 
       <h2>Canary rules</h2>
-      <p>A canary or active release carries one rule: a traffic percent, an optional evaluation window and an
-        optional segment. Admins and approvers set it; each write replaces the whole rule, so a window or segment
+      <p>A canary or active release carries one rule: a traffic percent, an optional evaluation window, an
+        optional segment and an optional live sample rate. Admins and approvers set it; each write replaces the whole rule, so a window or segment
         left out (or sent as <code>null</code>) is cleared. The write is audited as <code>release.canary_rule</code>.</p>
       <DocCurl
         cmd={`PUT /api/releases/:id/canary-rule
-{ "percent": 10, "windowSeconds": 3600, "segmentExpr": "header.x-segment-cohort == \"beta\"" }`}
+{ "percent": 10, "windowSeconds": 3600, "segmentExpr": "header.x-segment-cohort == \"beta\"", "liveSampleRate": 0.05 }`}
       />
       <p>A release that is not canary or active answers <code>409 INVALID_CANARY_STATE</code>. A bad body answers
         <code>422 VALIDATION_ERROR</code>; for a segment that does not parse, the issue on <code>segmentExpr</code> says
@@ -82,7 +82,31 @@ header.x-segment-NAME   a request header named x-segment-NAME`}
         <code>no evaluation finished within the canary window</code>. Without a window the newest finished run decides,
         however old. The active release a canary is compared with is judged on its newest runs, whatever their age.</p>
       <p>Evaluation runs replay a dataset rather than sample live requests, so the segment chooses who is served by
-        the canary but not which cases it is judged on.</p>
+        the canary but not which cases it is judged on. Live traffic covers that.</p>
+
+      <h3>Live traffic</h3>
+      <p>While a release is a canary, a share of its live runs (<code>liveSampleRate</code>, 0 to 1; default 0.05, 0
+        turns it off) is scored with the release&apos;s scorers, and so is the same share of the active release&apos;s runs
+        for requests inside the canary&apos;s segment. A run is sampled by a hash of its execution id, so the choice is
+        repeatable. A sampled run is compared with a dataset case of the capability whose inputs equal the run&apos;s; a
+        deterministic scorer with no such case leaves the run unscored, and a judged scorer judges it without a
+        reference. A run that failed scores a fail. Judged scores are model calls on the cost ledger and respect the
+        cost caps.</p>
+      <p>The rollback monitor compares the two within the window, after the canary&apos;s evaluation runs:</p>
+      <ul>
+        <li>A failing evaluation, or one regressed from the active release, decides first, as before.</li>
+        <li>Otherwise, with at least 10 scored stable runs and one scored canary run, the stable pass rate (smoothed as
+          <code>(passed + 1) / (scored + 2)</code>) is the baseline, and the canary&apos;s pass/fail outcomes run through the
+          same sequential test as evaluations (alpha 0.05, beta 0.1, a 0.1 drop). <code>regressed</code> rolls the canary
+          back; <code>healthy</code> and <code>continue</code> leave it serving. Unscored and errored samples are counted
+          but not tested.</li>
+        <li>Rollback is never gated by autonomy and still counts toward the daily autonomy cap; scheduled rotation
+          skips a canary that regressed on live traffic and leaves the rollback to the monitor.</li>
+      </ul>
+      <DocCurl cmd="GET /api/releases/:id/canary-live" />
+      <p>answers the comparison the monitor reads: each side&apos;s scored, passed, errored and unscored samples and
+        their cost, the baseline, the decision and its evidence. The Canary tab of a release shows it with the sample
+        rate.</p>
 
       <h2>Signed releases</h2>
       <p>An admin uploads the operator&apos;s Ed25519 public key under Settings › Signing keys; the private key stays

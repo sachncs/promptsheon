@@ -177,6 +177,67 @@ describe('POST /api/manifests/:hash/evolve', () => {
     expect(platform).toMatchObject({ actorId: null, state: 'queued' });
   });
 
+  describe('what an evolution holds against its starter\'s daily cost', () => {
+    const holdOf = (jobId: string) => db.prepare('SELECT reserved_tokens AS tokens, reserved_cost_micros AS costMicros FROM user_quota_reservations WHERE execution_job_id = ?').get(jobId) as
+      { tokens: number; costMicros: number } | undefined;
+    const evolveAsync = (hash: string, costBudget: number) => app.inject({
+      method: 'POST', url: `/api/manifests/${hash}/evolve`, headers: { prefer: 'respond-async' }, payload: { costBudget },
+    });
+    const stateOf = (jobId: string): string | undefined => evolutions.findJob('org-a', jobId)?.state;
+    async function until(done: () => boolean): Promise<void> {
+      for (let attempt = 0; attempt < 400 && !done(); attempt++) await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(done()).toBe(true);
+    }
+
+    it('holds its whole cost budget while it runs, so evolutions started at once cannot together overspend the allowance', async () => {
+      const otherHash = storeManifest(new ManifestRepo(db), buildLeafManifest({ id: 'second', metadata: { capabilityId: 'cap-a' } }), 'org-a', { goal: 'g2' });
+      quotas.create({ organizationId: 'org-a', userId: 'u-starter', label: 'a dollar and a half', dailyCostMicros: 1_500_000 });
+      let open = (): void => undefined;
+      evolver.gate = new Promise((resolve) => { open = resolve; });
+
+      const first = await evolveAsync(orgAHash, 1);
+      expect(first.statusCode).toBe(202);
+      const firstId = (first.json() as { jobId: string }).jobId;
+      expect(holdOf(firstId)).toEqual({ tokens: 0, costMicros: 1_000_000 });
+
+      const overspending = await evolveAsync(otherHash, 1);
+      expect(overspending.statusCode).toBe(429);
+      expect(overspending.json()).toEqual({ error: { code: 'USER_QUOTA_EXCEEDED', message: 'daily cost quota exceeded (2000000/1500000)' } });
+
+      const fitting = await evolveAsync(otherHash, 0.5);
+      expect(fitting.statusCode).toBe(202);
+      const fittingId = (fitting.json() as { jobId: string }).jobId;
+      expect(holdOf(fittingId)).toEqual({ tokens: 0, costMicros: 500_000 });
+
+      open();
+      await until(() => stateOf(firstId) === 'completed' && stateOf(fittingId) === 'completed');
+      expect(holdOf(firstId)).toBeUndefined();
+      expect(holdOf(fittingId)).toBeUndefined();
+      expect(quotas.holds('org-a', 'u-starter')).toEqual({ jobs: 0, tokens: 0, costMicros: 0 });
+    });
+
+    it('ends an evolution whose budget no longer fits when the worker starts it with the quota refusal, and evolves nothing', async () => {
+      quotas.create({ organizationId: 'org-a', userId: 'u-starter', label: 'two dollars', dailyCostMicros: 2_000_000 });
+      const reserve = quotas.reserveForJob.bind(quotas);
+      let holds = 0;
+      vi.spyOn(quotas, 'reserveForJob').mockImplementation((input) => {
+        // The second hold is the worker's: by then the starter's allowance went to other work.
+        if (++holds === 2) {
+          db.prepare("UPDATE user_quotas SET daily_cost_micros = 500000 WHERE user_id = 'u-starter'").run();
+        }
+        return reserve(input);
+      });
+
+      const response = await app.inject({ method: 'POST', url: `/api/manifests/${orgAHash}/evolve`, payload: { costBudget: 1 } });
+      expect(response.statusCode).toBe(429);
+      expect(response.json()).toEqual({ error: { code: 'USER_QUOTA_EXCEEDED', message: 'daily cost quota exceeded (1000000/500000)' } });
+      expect(evolver.calls).toHaveLength(0);
+      const [job] = db.prepare('SELECT id, state, error FROM execution_jobs').all() as Array<{ id: string; state: string; error: string }>;
+      expect(job).toMatchObject({ state: 'failed', error: 'USER_QUOTA_EXCEEDED: daily cost quota exceeded (1000000/500000)' });
+      expect(holdOf(job!.id)).toBeUndefined();
+    });
+  });
+
   it('answers 202 at once with Prefer: respond-async, and the evolution\'s result is read later', async () => {
     let open = (): void => undefined;
     evolver.gate = new Promise((resolve) => { open = resolve; });

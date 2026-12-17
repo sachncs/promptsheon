@@ -1365,6 +1365,11 @@
       "path": "/api/releases/:id/auto-rollback"
     },
     {
+      "file": "packages/server/src/routes/release.ts",
+      "method": "GET",
+      "path": "/api/releases/:id/canary-live"
+    },
+    {
       "file": "packages/server/src/routes/repo.ts",
       "method": "GET",
       "path": "/api/repos"
@@ -1885,6 +1890,8 @@
     "packages/server/src/application/auto-release-service.ts",
     "packages/server/src/application/autonomy-governor.ts",
     "packages/server/src/application/background-eval-runs.ts",
+    "packages/server/src/application/canary-live-scoring.ts",
+    "packages/server/src/application/canary-live-traffic.ts",
     "packages/server/src/application/canary-rollback-service.ts",
     "packages/server/src/application/canary-rotation-service.ts",
     "packages/server/src/application/canary-routing.ts",
@@ -1956,6 +1963,7 @@
     "packages/server/src/repos/base.ts",
     "packages/server/src/repos/branch.ts",
     "packages/server/src/repos/budget.ts",
+    "packages/server/src/repos/canary-live-score.ts",
     "packages/server/src/repos/capability-binding.ts",
     "packages/server/src/repos/capability.ts",
     "packages/server/src/repos/commit.ts",
@@ -2152,7 +2160,9 @@
     "packages/shared/db/migrations/134_merge_request_base_tree.up.sql",
     "packages/shared/db/migrations/135_cost_rollups_from_ledger.up.sql",
     "packages/shared/db/migrations/137_suite_dataset_runs.up.sql",
-    "packages/shared/db/migrations/138_capability_repo_bindings.up.sql"
+    "packages/shared/db/migrations/138_capability_repo_bindings.up.sql",
+    "packages/shared/db/migrations/139_user_quota_run_cap.up.sql",
+    "packages/shared/db/migrations/140_canary_live_scores.up.sql"
   ],
   "frontendRoutes": [
     {

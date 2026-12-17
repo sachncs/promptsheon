@@ -1,4 +1,5 @@
 import {
+  DEFAULT_CANARY_LIVE_SAMPLE_RATE,
   DEFAULT_REGRESSION_TEST,
   pairedRegressionTest,
   sequentialRegressionTest,
@@ -11,6 +12,8 @@ import {
 import type { EvalRepo } from '../repos/eval.js';
 import type { ReleaseRepo } from '../repos/release.js';
 import type { AuditChain } from '../audit/chain.js';
+import type { CanaryLiveScore } from '../repos/canary-live-score.js';
+import { compareLiveTraffic, describeLiveComparison, type LiveTrafficComparison } from './canary-live-traffic.js';
 import { assessEvaluationHistory, measuredRun, MINIMUM_RELEASE_EVALUATION_SCORE, noEvidenceWithinWindow, runsWithinWindow } from './release-evaluation.js';
 
 /**
@@ -26,6 +29,27 @@ export interface CanaryAssessment {
   evaluationId?: string;
   /** How the canary's cases compare with the release it would replace, when both were evaluated. */
   comparison?: CanaryComparison;
+  /** How the canary's sampled live runs compare with its stable release's in the same segment, when live scores are read. */
+  live?: CanaryLiveComparison;
+}
+
+/**
+ * A canary's sampled live runs compared with its stable release's runs for
+ * requests in the canary's segment, within the canary's window (all of them
+ * without one); see {@link compareLiveTraffic} for the decision rule.
+ */
+export interface CanaryLiveComparison extends LiveTrafficComparison {
+  canaryReleaseId: string;
+  /** The share of runs sampled: the canary rule's rate, or the default. */
+  sampleRate: number;
+  windowSeconds: number | null;
+  /** The comparison in one line, as a rollback it causes states it. */
+  evidence: string;
+}
+
+/** Reads the scores of a canary's sampled live runs; satisfied by `CanaryLiveScoreRepo`. */
+export interface CanaryLiveScores {
+  listForCanaryInOrg(canaryReleaseId: string, organizationId: string, since: string | null): Array<Pick<CanaryLiveScore, 'arm' | 'outcome' | 'costUsd'>>;
 }
 
 /** A canary's graded cases tested against those of the active release it would replace. */
@@ -46,14 +70,16 @@ export interface CanaryComparison {
  * - `unknown`: not a live release of the organization, or no finished evaluation to judge yet
  *   (with a canary window, none that finished within it).
  * - `failing`: its newest evaluation failed or scored below the floor.
- * - `regressed`: it cleared the floor, but its cases regressed from the active release's.
+ * - `regressed`: it cleared the floor, but its cases regressed from the active release's
+ *   (`comparison`), or its live runs regressed from its stable release's in its segment
+ *   (`live`; then `run` is its newest finished evaluation, or null when it has none yet).
  * - `healthy`: it cleared the floor and, when compared, did not regress.
  */
 export type CanaryHealth =
   | { status: 'unknown'; reason: string }
   | { status: 'failing'; release: Release; run: EvalRun }
-  | { status: 'regressed'; release: Release; run: EvalRun; comparison: CanaryComparison; evidence: string }
-  | { status: 'healthy'; release: Release; run: EvalRun; reason: string; comparison?: CanaryComparison };
+  | { status: 'regressed'; release: Release; run: EvalRun | null; comparison?: CanaryComparison; live?: CanaryLiveComparison; evidence: string }
+  | { status: 'healthy'; release: Release; run: EvalRun; reason: string; comparison?: CanaryComparison; live?: CanaryLiveComparison };
 
 /**
  * `release_transitions.actor_id` references `users.id`, and automation has no
@@ -73,6 +99,13 @@ const SYSTEM_ACTOR_ID = 'api';
  * finished within that window (see {@link runsWithinWindow}); with none, it is
  * left alone and the assessment says so. The active release it is compared
  * with is judged on its newest finished runs, whatever their age.
+ *
+ * Given its live scores, a canary is also judged on live traffic: its
+ * sampled live runs against its stable release's runs for requests in the
+ * canary's segment, within the window (see {@link compareLiveTraffic}). A
+ * live regression rolls it back as an evaluation regression does, even
+ * before any evaluation of it finished; a failing evaluation is still
+ * reported first.
  */
 export class CanaryRollbackService {
   constructor(
@@ -83,6 +116,8 @@ export class CanaryRollbackService {
     private readonly regressionTest: RegressionTestOptions = DEFAULT_REGRESSION_TEST,
     /** The current time in epoch milliseconds, against which canary windows are measured. */
     private readonly now: () => number = Date.now,
+    /** The scores of canaries' sampled live runs; without them canaries are judged on evaluations alone. */
+    private readonly liveScores?: CanaryLiveScores,
   ) {}
 
   /**
@@ -100,6 +135,7 @@ export class CanaryRollbackService {
         return {
           action: 'no_action', reason: health.reason, releaseId, evaluationId: health.run.id,
           ...(health.comparison ? { comparison: health.comparison } : {}),
+          ...(health.live ? { live: health.live } : {}),
         };
       case 'failing':
         return this.rollBack(health.release, health.run, organizationId, actorId, {
@@ -109,8 +145,11 @@ export class CanaryRollbackService {
       case 'regressed':
         return this.rollBack(health.release, health.run, organizationId, actorId, {
           transitionReason: `automatic rollback by ${actorId}: ${health.evidence}`,
-          reason: `canary regressed from the active release: ${health.evidence}`,
-          comparison: health.comparison,
+          reason: health.comparison
+            ? `canary regressed from the active release: ${health.evidence}`
+            : `canary regressed from its stable release on live traffic: ${health.evidence}`,
+          ...(health.comparison ? { comparison: health.comparison } : {}),
+          ...(health.live ? { live: health.live } : {}),
         });
     }
   }
@@ -127,6 +166,43 @@ export class CanaryRollbackService {
     if (release.status !== 'canary' && release.status !== 'active') {
       return { status: 'unknown', reason: `release is ${release.status}` };
     }
+    const health = this.evaluationHealth(release, organizationId);
+    if (health.status === 'failing' || health.status === 'regressed') return health;
+    const live = release.status === 'canary' ? this.liveOf(release, organizationId) : null;
+    if (live?.decision === 'regressed') {
+      return { status: 'regressed', release, run: health.status === 'healthy' ? health.run : null, live, evidence: live.evidence };
+    }
+    return live && health.status === 'healthy' ? { ...health, live } : health;
+  }
+
+  /**
+   * The organization's release's live-traffic comparison as the monitor
+   * reads it, or null when the release is not the organization's or live
+   * scores are not read.
+   */
+  liveComparison(releaseId: string, organizationId: string): CanaryLiveComparison | null {
+    const release = this.releases.findByIdInOrg(releaseId, organizationId);
+    return release ? this.liveOf(release, organizationId) : null;
+  }
+
+  /** The release's sampled live runs within its window, compared; null when live scores are not read. */
+  private liveOf(release: Release, organizationId: string): CanaryLiveComparison | null {
+    if (!this.liveScores) return null;
+    const windowSeconds = release.canaryWindowSeconds ?? null;
+    const since = windowSeconds === null ? null : new Date(this.now() - windowSeconds * 1000).toISOString();
+    const comparison = compareLiveTraffic(this.liveScores.listForCanaryInOrg(release.id, organizationId, since), this.regressionTest);
+    return {
+      canaryReleaseId: release.id,
+      sampleRate: release.canaryLiveSampleRate ?? DEFAULT_CANARY_LIVE_SAMPLE_RATE,
+      windowSeconds,
+      ...comparison,
+      evidence: describeLiveComparison(comparison),
+    };
+  }
+
+  /** Judges a canary or active release on its evaluations alone, by the rule described on {@link inspect}. */
+  private evaluationHealth(release: Release, organizationId: string): CanaryHealth {
+    const releaseId = release.id;
     const windowSeconds = release.canaryWindowSeconds ?? null;
     const runs = runsWithinWindow(this.evaluations.findRunsByReleaseIdInOrg(releaseId, organizationId), windowSeconds, this.now());
     const { verdict, run } = assessEvaluationHistory(runs, this.minimumScore);
@@ -199,15 +275,15 @@ export class CanaryRollbackService {
 
   private rollBack(
     release: Release,
-    run: EvalRun,
+    run: EvalRun | null,
     organizationId: string,
     actorId: string,
-    why: { transitionReason: string; reason: string; comparison?: CanaryComparison },
+    why: { transitionReason: string; reason: string; comparison?: CanaryComparison; live?: CanaryLiveComparison },
   ): CanaryAssessment {
     const releaseId = release.id;
     const transition = { actorId: SYSTEM_ACTOR_ID, reason: why.transitionReason };
-    const evaluationId = run.id;
-    const comparison = why.comparison ? { comparison: why.comparison } : {};
+    const evaluated = run ? { evaluationId: run.id } : {};
+    const comparison = { ...(why.comparison ? { comparison: why.comparison } : {}), ...(why.live ? { live: why.live } : {}) };
     let targetReleaseId: string | undefined;
     let reason: string;
     try {
@@ -215,20 +291,20 @@ export class CanaryRollbackService {
       if (target) {
         targetReleaseId = target.id;
         if (!this.releases.rollbackAtomicallyInOrg(release.id, target.id, organizationId, transition)) {
-          return { action: 'rollback_failed', reason: 'rollback transaction failed', releaseId, targetReleaseId, evaluationId, ...comparison };
+          return { action: 'rollback_failed', reason: 'rollback transaction failed', releaseId, targetReleaseId, ...evaluated, ...comparison };
         }
         reason = why.reason;
       } else if (release.status === 'canary') {
         // With nothing to fall back to, leaving the canary live keeps serving the regression.
         if (!this.releases.cutCanaryInOrg(release.id, organizationId, transition)) {
-          return { action: 'rollback_failed', reason: 'rollback transaction failed', releaseId, evaluationId };
+          return { action: 'rollback_failed', reason: 'rollback transaction failed', releaseId, ...evaluated };
         }
         reason = 'evaluation quality regression; canary cut with no active release to restore';
       } else {
-        return { action: 'no_action', reason: 'regression detected but the only active release cannot be rolled back', releaseId, evaluationId };
+        return { action: 'no_action', reason: 'regression detected but the only active release cannot be rolled back', releaseId, ...evaluated };
       }
     } catch (error) {
-      return { action: 'rollback_failed', reason: `rollback failed: ${error instanceof Error ? error.message : String(error)}`, releaseId, evaluationId };
+      return { action: 'rollback_failed', reason: `rollback failed: ${error instanceof Error ? error.message : String(error)}`, releaseId, ...evaluated };
     }
 
     // The rollback is already committed; an audit failure must not hide it.
@@ -237,7 +313,7 @@ export class CanaryRollbackService {
         userId: actorId,
         action: 'release.auto_rollback',
         resource: 'release',
-        details: JSON.stringify({ releaseId, targetReleaseId, evaluationId, score: run.score, ...comparison }),
+        details: JSON.stringify({ releaseId, targetReleaseId, ...evaluated, ...(run ? { score: run.score } : {}), ...comparison }),
         resourceKind: 'release',
         resourceId: releaseId,
         organizationId,
@@ -245,7 +321,7 @@ export class CanaryRollbackService {
     } catch (error) {
       reason += ` (audit append failed: ${error instanceof Error ? error.message : String(error)})`;
     }
-    return { action: 'rolled_back', reason, releaseId, evaluationId, ...(targetReleaseId ? { targetReleaseId } : {}), ...comparison };
+    return { action: 'rolled_back', reason, releaseId, ...evaluated, ...(targetReleaseId ? { targetReleaseId } : {}), ...comparison };
   }
 }
 

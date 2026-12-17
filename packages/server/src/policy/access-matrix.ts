@@ -385,6 +385,7 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'POST /api/releases/:id/rollback': APPROVERS,
   'POST /api/releases/:id/evaluate': AUTHORS,
   'POST /api/releases/:id/auto-rollback': APPROVERS,
+  'GET /api/releases/:id/canary-live': READERS,
   // repo.ts
   'GET /api/repos': READERS,
   'GET /api/repos/:id': READERS,

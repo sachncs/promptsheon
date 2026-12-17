@@ -108,6 +108,7 @@ export {
 export type { CapabilityContract } from './capability-contract.js';
 export type { EnforcerState } from './enforcer.js';
 export type { UserQuota } from './user-quota.js';
+export { DEFAULT_RUN_CAP_PERCENT } from './user-quota.js';
 export type { NotificationGroup } from './notification.js';
 export type {
   MutationKind,

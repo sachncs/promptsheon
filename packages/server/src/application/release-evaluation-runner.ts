@@ -16,6 +16,15 @@ import type { PreconditionCheck } from './precondition-gate.js';
 /** Scorer used when the manifest declares none; needs no judge model. */
 const DEFAULT_SCORER = 'deterministic';
 
+/**
+ * The scorer a release is judged by: its manifest's primary scorer, else its
+ * first scorer, else the deterministic exact match. A manifest that lists
+ * several scorers is scored by all of them (see `EvaluationAgent.runEval`).
+ */
+export function releaseScorerOf(manifest: Manifest): string {
+  return manifest.evaluation.primaryScorer ?? manifest.evaluation.scorers[0] ?? DEFAULT_SCORER;
+}
+
 /** Why a finished run with no recorded plan no longer says which cases it covered. */
 const FINISHED_RESULTS_PURGED_REASON = 'the retention sweep deleted the results it recorded, so which cases it scored is no longer known';
 
@@ -318,7 +327,7 @@ export class ReleaseEvaluationRunner {
     const release = this.store.findReleaseInOrg(releaseId, organizationId);
     if (!release) throw new ReleaseEvaluationMisconfiguredError(`release ${releaseId} no longer exists`);
     const manifest = parseManifest(release);
-    const scorer = manifest.evaluation.primaryScorer ?? manifest.evaluation.scorers[0] ?? DEFAULT_SCORER;
+    const scorer = releaseScorerOf(manifest);
     // One total per evaluation: its executions add to it as they finish, its judges as each call is booked.
     const spend = { usd: 0 };
     const onSpent = (costUsd: number): void => { spend.usd += costUsd; };

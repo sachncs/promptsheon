@@ -32,6 +32,7 @@ import { clearSession } from './session';
 import { arrayBufferDownload, retryWhenDatabaseBusy } from './busy-retry';
 import { EvalSuiteSchema, parseCreatedEvalSuite } from './eval-suite-schema';
 import type { CanaryRule } from './canary-rule';
+import { CanaryLiveComparisonSchema, type CanaryLiveComparison } from './canary-live';
 
 export class ApiError extends Error {
   readonly status: number | undefined;
@@ -710,6 +711,8 @@ export interface Release {
   canaryWindowSeconds?: number | null | undefined;
   /** The canary rule's segment expression; null: every request. */
   canarySegmentExpr?: string | null | undefined;
+  /** Share (0-1) of live runs scored for the live-traffic comparison; null: the default. */
+  canaryLiveSampleRate?: number | null | undefined;
   signature?: string | null | undefined;
   signedKeyId?: string | null | undefined;
   signedAt?: string | null | undefined;
@@ -1258,6 +1261,7 @@ const ReleaseSchema = z.object({
   canaryPercent: z.number().int().min(0).max(100),
   canaryWindowSeconds: z.number().int().positive().nullable().optional(),
   canarySegmentExpr: z.string().nullable().optional(),
+  canaryLiveSampleRate: z.number().min(0).max(1).nullable().optional(),
   signature: z.string().nullable().optional(),
   signedKeyId: z.string().nullable().optional(),
   signedAt: z.string().nullable().optional(),
@@ -2023,6 +2027,13 @@ export const releaseApi = {
     const parsed = RollbackTargetResponseSchema.safeParse(r.data);
     if (!parsed.success) throw new ApiError('The server returned invalid rollback target data.', { code: 'INVALID_RESPONSE' });
     return parsed.data.target;
+  },
+  /** The canary's live runs compared with its stable release's in its segment, as the rollback monitor reads them. */
+  canaryLive: async (id: string): Promise<CanaryLiveComparison> => {
+    const r = await client.get<unknown>(`/releases/${id}/canary-live`);
+    const parsed = CanaryLiveComparisonSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid live-traffic data.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
   },
   autoRollback: async (id: string): Promise<{ action: 'no_action' | 'rolled_back' | 'rollback_failed'; reason: string; releaseId: string; targetReleaseId?: string | undefined; evaluationId?: string | undefined }> => {
     const r = await client.post<unknown>(`/releases/${id}/auto-rollback`, {});
@@ -3585,10 +3596,14 @@ export interface UserQuota {
   dailyRuns: number | null;
   dailyTokens: number | null;
   dailyCostMicros: number | null;
+  /** Most of each daily limit, in percent, one run without its own ceiling holds while queued or running. */
+  runCapPercent: number;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
   usage: { runs: number; tokens: number; costMicros: number };
+  /** What the person's queued and running jobs hold against today's limits. */
+  reserved: { jobs: number; tokens: number; costMicros: number };
 }
 
 export interface CostForecast {
@@ -3635,10 +3650,12 @@ const UserQuotaSchema = z.object({
   dailyRuns: z.number().int().nullable(),
   dailyTokens: z.number().int().nullable(),
   dailyCostMicros: z.number().int().nullable(),
+  runCapPercent: z.number().int().min(1).max(100),
   enabled: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
   usage: z.object({ runs: z.number().int(), tokens: z.number().int(), costMicros: z.number().int() }),
+  reserved: z.object({ jobs: z.number().int().nonnegative(), tokens: z.number().int().nonnegative(), costMicros: z.number().int().nonnegative() }),
 });
 
 const CostForecastSchema = z.object({
@@ -3725,9 +3742,10 @@ export const userQuotaApi = {
     dailyRuns: number | null;
     dailyTokens: number | null;
     dailyCostMicros: number | null;
+    runCapPercent?: number;
     enabled: boolean;
   }): Promise<UserQuota> => parseUserQuota((await client.post('/admin/user-quotas', input)).data),
-  update: async (id: string, fields: Partial<Pick<UserQuota, 'label' | 'dailyRuns' | 'dailyTokens' | 'dailyCostMicros' | 'enabled'>>): Promise<UserQuota> => parseUserQuota((await client.patch(`/admin/user-quotas/${encodeURIComponent(id)}`, fields)).data),
+  update: async (id: string, fields: Partial<Pick<UserQuota, 'label' | 'dailyRuns' | 'dailyTokens' | 'dailyCostMicros' | 'runCapPercent' | 'enabled'>>): Promise<UserQuota> => parseUserQuota((await client.patch(`/admin/user-quotas/${encodeURIComponent(id)}`, fields)).data),
   remove: (id: string): Promise<void> => client.delete(`/admin/user-quotas/${encodeURIComponent(id)}`).then(() => undefined),
 };
 

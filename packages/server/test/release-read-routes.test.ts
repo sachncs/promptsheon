@@ -12,6 +12,7 @@ import { MembershipRepo } from '../src/repos/org.js';
 import { AuditChain } from '../src/audit/chain.js';
 import { ReleaseService } from '../src/application/release-service.js';
 import { CanaryRollbackService } from '../src/application/canary-rollback-service.js';
+import { CanaryLiveScoreRepo } from '../src/repos/canary-live-score.js';
 import { seedCapability, seedEvalRun, seedRelease } from './application/release-fixtures.js';
 import { buildTestDb } from './helpers/db.js';
 import { gatedRouteApp, type TestCaller } from './helpers/gated-route-app.js';
@@ -59,7 +60,9 @@ describe('release read, canary-rule and auto-rollback routes', () => {
       releaseService: new ReleaseService(releases, manifestRepo, auditChain, {
         voterRole: (organizationId, userId) => new MembershipRepo(db).findOrgRole(organizationId, userId),
       }),
-      ...(withRollbackService ? { canaryRollbackService: new CanaryRollbackService(releases, new EvalRepo(db), auditChain) } : {}),
+      ...(withRollbackService
+        ? { canaryRollbackService: new CanaryRollbackService(releases, new EvalRepo(db), auditChain, undefined, undefined, undefined, new CanaryLiveScoreRepo(db)) }
+        : {}),
     }));
   }
 
@@ -192,32 +195,32 @@ describe('release read, canary-rule and auto-rollback routes', () => {
     const put = (id: string, payload: Record<string, unknown>, who: Partial<TestCaller> = {}) =>
       inject({ method: 'PUT', url: `/api/releases/${id}/canary-rule`, payload }, who);
 
-    it('stores the whole rule (share, window and segment) and audits it under the caller', async () => {
+    it('stores the whole rule (share, window, segment and live sample rate) and audits it under the caller', async () => {
       const canary = seedRelease(db, CAP, 2, 'canary');
-      const rule = { percent: 25, segmentExpr: 'header.x-segment-cohort == "beta"', windowSeconds: 300 };
+      const rule = { percent: 25, segmentExpr: 'header.x-segment-cohort == "beta"', windowSeconds: 300, liveSampleRate: 0.25 };
 
       const res = await put(canary.id, rule);
 
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ id: canary.id, status: 'canary', canaryPercent: 25, canaryWindowSeconds: 300, canarySegmentExpr: rule.segmentExpr });
-      expect(stored(canary.id)).toMatchObject({ canaryPercent: 25, canaryWindowSeconds: 300, canarySegmentExpr: rule.segmentExpr });
+      expect(res.json()).toMatchObject({ id: canary.id, status: 'canary', canaryPercent: 25, canaryWindowSeconds: 300, canarySegmentExpr: rule.segmentExpr, canaryLiveSampleRate: 0.25 });
+      expect(stored(canary.id)).toMatchObject({ canaryPercent: 25, canaryWindowSeconds: 300, canarySegmentExpr: rule.segmentExpr, canaryLiveSampleRate: 0.25 });
       const entries = auditEntries('release.canary_rule');
       expect(entries).toHaveLength(1);
       expect(entries[0]).toMatchObject({ userId: APPROVER, resourceId: canary.id, organizationId: ORG });
       expect(JSON.parse(entries[0]!.details)).toEqual({ releaseId: canary.id, rule });
     });
 
-    it('replaces the rule whole: a window or segment left out is cleared, and so is one sent as null', async () => {
+    it('replaces the rule whole: a window, segment or sample rate left out is cleared, and so is one sent as null', async () => {
       const canary = seedRelease(db, CAP, 2, 'canary');
-      await put(canary.id, { percent: 25, segmentExpr: 'user == "a"', windowSeconds: 300 });
+      await put(canary.id, { percent: 25, segmentExpr: 'user == "a"', windowSeconds: 300, liveSampleRate: 0.5 });
 
       expect((await put(canary.id, { percent: 30 })).statusCode).toBe(200);
-      expect(stored(canary.id)).toMatchObject({ canaryPercent: 30, canaryWindowSeconds: null, canarySegmentExpr: null });
+      expect(stored(canary.id)).toMatchObject({ canaryPercent: 30, canaryWindowSeconds: null, canarySegmentExpr: null, canaryLiveSampleRate: null });
       await put(canary.id, { percent: 25, segmentExpr: 'user == "a"', windowSeconds: 300 });
       expect((await put(canary.id, { percent: 30, segmentExpr: null, windowSeconds: null })).statusCode).toBe(200);
       expect(stored(canary.id)).toMatchObject({ canaryWindowSeconds: null, canarySegmentExpr: null });
       expect(JSON.parse(auditEntries('release.canary_rule').at(-1)!.details)).toEqual({
-        releaseId: canary.id, rule: { percent: 30, windowSeconds: null, segmentExpr: null },
+        releaseId: canary.id, rule: { percent: 30, windowSeconds: null, segmentExpr: null, liveSampleRate: null },
       });
     });
 
@@ -454,6 +457,41 @@ describe('release read, canary-rule and auto-rollback routes', () => {
 
       expect(res.statusCode).toBe(503);
       expect(res.json()).toEqual({ error: { code: 'UNAVAILABLE', message: 'automatic rollback is not configured' } });
+    });
+  });
+
+  describe('GET /api/releases/:id/canary-live', () => {
+    const read = (id: string, who: Partial<TestCaller> = {}) => inject({ method: 'GET', url: `/api/releases/${id}/canary-live` }, who);
+
+    it('answers every member with the canary\'s live-traffic comparison and its sample rate', async () => {
+      const stable = seedRelease(db, CAP, 1, 'active');
+      const canary = seedRelease(db, CAP, 2, 'canary');
+      const scores = new CanaryLiveScoreRepo(db);
+      for (const [arm, outcome, count] of [['stable', 'pass', 12], ['canary', 'pass', 3], ['canary', 'unscored', 2]] as const) {
+        for (let index = 0; index < count; index++) {
+          scores.record({ organizationId: ORG, canaryReleaseId: canary.id, releaseId: arm === 'canary' ? canary.id : stable.id, arm, executionJobId: crypto.randomUUID(),
+            scorer: 'deterministic', outcome, reason: '', costUsd: 0, scoredAt: new Date().toISOString() });
+        }
+      }
+
+      const res = await read(canary.id, { role: 'viewer', userId: 'viewer-1' });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({
+        canaryReleaseId: canary.id, sampleRate: 0.05, windowSeconds: null, decision: 'continue',
+        canary: { scored: 3, passed: 3, unscored: 2 }, stable: { scored: 12, passed: 12 },
+      });
+    });
+
+    it('answers another organization\'s release as an unknown one, and 503 when live scoring is not configured', async () => {
+      const foreign = seedRelease(db, OTHER_CAP, 2, 'canary');
+      expect((await read(foreign.id)).statusCode).toBe(404);
+      expect((await read(UNKNOWN_RELEASE)).json()).toEqual({ error: { code: 'NOT_FOUND', message: 'release not found' } });
+
+      await app.close();
+      app = await buildApp(false);
+      const canary = seedRelease(db, CAP, 2, 'canary');
+      expect((await read(canary.id)).json()).toEqual({ error: { code: 'UNAVAILABLE', message: 'live-traffic scoring is not configured' } });
     });
   });
 });

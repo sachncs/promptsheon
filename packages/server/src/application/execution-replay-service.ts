@@ -6,6 +6,7 @@ import { ExclusiveJobConflictError } from '../repos/execution-job.js';
 import type { ReplayLineage } from './execution-service.js';
 import type { ManifestRunView } from './manifest-run-service.js';
 import type { PreconditionCheck } from './precondition-gate.js';
+import { quotaRefusalOf } from './durable-execution-service.js';
 
 /** The execution records and replay lineage a replay reads and writes. */
 export interface ReplayExecutionStore {
@@ -178,9 +179,14 @@ export class ExecutionReplayService implements ReplayLineage {
    * stands. Aborting `signal` first cancels the run.
    *
    * @throws ServerStoppingError when this server starts shutting down first.
+   * @throws UserQuotaExceededError when the replay's hold no longer fitted its starter's daily
+   *   quota once a worker started it; the run failed without running.
    */
   async waitForEnd(organizationId: string, originalId: string, jobId: string, signal?: AbortSignal): Promise<ReplayRunView> {
-    return this.viewOf(organizationId, originalId, await this.queue.waitForEnd(organizationId, jobId, signal));
+    const ended = await this.queue.waitForEnd(organizationId, jobId, signal);
+    const refusal = quotaRefusalOf(ended);
+    if (refusal) throw refusal;
+    return this.viewOf(organizationId, originalId, ended);
   }
 
   /**

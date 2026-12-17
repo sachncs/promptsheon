@@ -60,6 +60,7 @@ import { EvolutionLeaseRepo } from './evolution-lease.js';
 import { EvidenceRepo } from './evidence.js';
 import { MutationProposalRepo } from './mutation-proposal.js';
 import { UserQuotaRepo } from './user-quota.js';
+import { CanaryLiveScoreRepo } from './canary-live-score.js';
 import { GoalEvolutionRepo } from './goal-evolution.js';
 
 /**
@@ -136,6 +137,7 @@ export interface Repos {
   evidence: EvidenceRepo;
   mutationProposal: MutationProposalRepo;
   userQuota: UserQuotaRepo;
+  canaryLiveScore: CanaryLiveScoreRepo;
   goalEvolution: GoalEvolutionRepo;
 }
 
@@ -216,6 +218,7 @@ export function buildRepos(db: Database.Database, vaultMasterKey?: VaultMasterKe
     evidence: new EvidenceRepo(db),
     mutationProposal: new MutationProposalRepo(db),
     userQuota: new UserQuotaRepo(db),
+    canaryLiveScore: new CanaryLiveScoreRepo(db),
     goalEvolution: new GoalEvolutionRepo(db),
   };
 }

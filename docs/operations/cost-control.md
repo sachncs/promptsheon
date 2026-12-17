@@ -42,6 +42,50 @@ budget by that difference, and no further call starts. The run budget is
 checked together with the caps above, so it applies when a cost cap is
 configured, which it always is in production.
 
+### Per-person daily quotas and per-run holds
+
+An admin can give a member a daily quota (Admin › Quotas,
+`/api/admin/user-quotas`): runs, tokens and cost per UTC day. A durable job
+(a manifest run, an agent specification run or a goal evolution) reserves its
+share of the quota when it is submitted, and the reservation counts against
+the quota only while the job is queued or running. What a job reserves:
+
+- A dimension it declares a ceiling for is reserved whole: a run's
+  `maxCostUsd`, an agent specification's budget, a goal evolution's
+  `costBudget`. A ceiling larger than what remains is refused.
+- Any other limited dimension is reserved at the policy's per-run cap,
+  `runCapPercent` of the daily limit (default 25%, set per policy, 1 to 100;
+  migration 139), rounded down and never below one unit, and never more than
+  what remains of the day. A run without a cost ceiling is then held to that
+  cap: the executor enforces it as the run's cost budget.
+
+So with the default four runs can be in flight on a fresh day's allowance, and
+more once runs settle. When a job ends its actual spend is settled into the
+day's usage and the rest of its hold is released, so later runs can use it.
+The quota page shows each policy's per-run cap and what the member's queued
+and running jobs hold now (`reserved` on each quota).
+
+The token hold is a reservation only: token use is not stopped mid-run, it is
+settled when the run ends. Cost is enforced through the run budget above.
+
+A request that does not fit answers `429 USER_QUOTA_EXCEEDED` at submission.
+When it fits at submission but no longer fits when the worker starts the job
+(other runs settled spend in between), the job fails with an error starting
+`USER_QUOTA_EXCEEDED:` and no model call is made; a synchronous run, a replay
+or a goal evolution waiting for that job answers `429 USER_QUOTA_EXCEEDED`,
+never a 500. A 429 is used rather than a 409 so a late refusal reads the same
+as one at submission.
+
+### Live canary scoring
+
+A canary judged on live traffic (see Releases › Canary rules) scores a sample
+of its runs and of the stable release's runs for the same segment with the
+release's scorers. A judged scorer is a model call billed to the
+organization's `eval-judge` capability through the same caps and ledger, so a
+spent cap leaves the sample recorded as `error` with no call; deterministic
+scorers (`exact`, `regex` and the like) cost nothing. The default sample rate
+is 5% and can be set per canary, 0 to turn it off.
+
 ## Ledger
 
 Spend is written to the `cost_ledger` table (migration 073) after each call and

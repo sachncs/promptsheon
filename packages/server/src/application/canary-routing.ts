@@ -66,7 +66,11 @@ function selectStable(pool: readonly CanaryRelease[], rng: () => number): string
   return pool[pool.length - 1]!.id;
 }
 
-function inSegment(canary: CanaryRelease, request: CanaryRequestContext): boolean {
+/**
+ * Whether `request` is in the canary's segment: every request when it has
+ * none, none when its stored expression no longer parses.
+ */
+export function inSegment(canary: Pick<CanaryRelease, 'segmentExpr'>, request: CanaryRequestContext): boolean {
   if (canary.segmentExpr === null || canary.segmentExpr === undefined) return true;
   const parsed = parseCanarySegment(canary.segmentExpr);
   return parsed.ok && matchesCanarySegment(parsed.segment, request);

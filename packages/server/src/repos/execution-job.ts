@@ -30,6 +30,19 @@ export interface ManifestRun {
    * a lookup by the manifest's hash.
    */
   capabilityVersionId?: string;
+  /**
+   * Set when the run was drawn into a canary's live-traffic sample at
+   * submission: the canary it is evidence for, and whether the canary
+   * (`canary`) or its stable release, for a request in the canary's segment
+   * (`stable`), served it. Its outcome is scored once the run ends.
+   */
+  liveSample?: LiveSample;
+}
+
+/** A run sampled for a canary's live-traffic comparison; see {@link ManifestRun.liveSample}. */
+export interface LiveSample {
+  canaryReleaseId: string;
+  arm: 'canary' | 'stable';
 }
 
 const ManifestRunSchema = z.strictObject({
@@ -42,6 +55,7 @@ const ManifestRunSchema = z.strictObject({
   maxCostUsd: z.number().positive().finite().optional(),
   replayOf: z.string().min(1).optional(),
   capabilityVersionId: z.string().min(1).optional(),
+  liveSample: z.strictObject({ canaryReleaseId: z.string().min(1), arm: z.enum(['canary', 'stable']) }).optional(),
 });
 
 /** How a goal-evolution job evolves its manifest: the content hash and the run's limits. */

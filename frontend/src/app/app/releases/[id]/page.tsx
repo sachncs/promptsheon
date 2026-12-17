@@ -9,7 +9,8 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRequireSession } from '@/hooks/use-session';
 import { releaseApi, approvalApi, auditApi, capabilityApi, evalApi, type ApprovalEntry, type AuditEntry, type EvalRun, type Release } from '@/lib/api';
-import { canaryRuleFormOf, readCanaryRuleForm, type CanaryRuleErrors, type CanaryRuleForm } from '@/lib/canary-rule';
+import { canaryRuleFormOf, percentOf, readCanaryRuleForm, type CanaryRuleErrors, type CanaryRuleForm } from '@/lib/canary-rule';
+import { armLeftOut, armPassRate, liveDecisionLabel, liveSamplingLine } from '@/lib/canary-live';
 import { AUDIT_QUERY_ROOT, releaseAuditFilter, releaseAuditQueryKey } from '@/lib/release-audit';
 import { auditActionLabel, auditActorLabel, auditEntryNote } from '@/lib/audit-entry';
 import { PageHeader } from '@/components/brand/page-header';
@@ -59,7 +60,7 @@ export default function ReleaseDetailPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [canaryOpen, setCanaryOpen] = useState(false);
-  const [ruleForm, setRuleForm] = useState<CanaryRuleForm>({ percent: '10', windowSeconds: '', segmentExpr: '' });
+  const [ruleForm, setRuleForm] = useState<CanaryRuleForm>({ percent: '10', windowSeconds: '', segmentExpr: '', liveSamplePercent: '' });
   const [ruleErrors, setRuleErrors] = useState<CanaryRuleErrors>({});
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const [rollbackReason, setRollbackReason] = useState('');
@@ -97,6 +98,14 @@ export default function ReleaseDetailPage() {
     queryKey: ['capability', capabilityId],
     queryFn: () => capabilityApi.get(capabilityId!).then((r) => r.data),
     enabled: Boolean(capabilityId),
+  });
+
+  // A canary's sampled live runs against its stable release's in its segment, as the rollback monitor reads them.
+  const canaryLive = useQuery({
+    queryKey: ['release-canary-live', id],
+    queryFn: () => releaseApi.canaryLive(id),
+    enabled: Boolean(id) && release.data?.status === 'canary',
+    refetchInterval: 30_000,
   });
 
   // The release's own evaluation runs (one per dataset), read again while one runs; the same key as the approval page's.
@@ -443,12 +452,46 @@ export default function ReleaseDetailPage() {
                     <dd className="font-mono text-text-strong break-all">{r.canarySegmentExpr ?? 'every request'}</dd>
                     <dt className="text-text-subtle">Evaluation window</dt>
                     <dd className="font-mono text-text-strong">{r.canaryWindowSeconds ? `last ${r.canaryWindowSeconds}s` : 'newest evaluation, however old'}</dd>
+                    <dt className="text-text-subtle">Live sample rate</dt>
+                    <dd className="font-mono text-text-strong" data-testid="canary-live-sample-rate">
+                      {percentOf(r.canaryLiveSampleRate)}%{r.canaryLiveSampleRate == null ? ' (default)' : ''}
+                    </dd>
                   </dl>
+                  {releaseStatus === 'canary' && (
+                    <section aria-labelledby="canary-live-heading" className="space-y-2 rounded-md border border-border-subtle p-3" data-testid="canary-live">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 id="canary-live-heading" className="text-sm font-medium text-text-strong">Live traffic against the stable release</h3>
+                        {canaryLive.data && (() => {
+                          const { label, tone } = liveDecisionLabel(canaryLive.data.decision);
+                          return <StatusPill kind={tone} label={label} />;
+                        })()}
+                      </div>
+                      {canaryLive.isError ? (
+                        <QueryError message={canaryLive.error} onRetry={() => void canaryLive.refetch()} />
+                      ) : canaryLive.data ? (
+                        <>
+                          <p className="text-xs text-text-muted">{liveSamplingLine(canaryLive.data)}</p>
+                          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                            <dt className="text-text-subtle">Canary</dt>
+                            <dd className="text-text-strong">{armPassRate(canaryLive.data.canary)}{armLeftOut(canaryLive.data.canary) ? ` · ${armLeftOut(canaryLive.data.canary)}` : ''}</dd>
+                            <dt className="text-text-subtle">Stable, same segment</dt>
+                            <dd className="text-text-strong">{armPassRate(canaryLive.data.stable)}{armLeftOut(canaryLive.data.stable) ? ` · ${armLeftOut(canaryLive.data.stable)}` : ''}</dd>
+                            <dt className="text-text-subtle">Scoring cost</dt>
+                            <dd className="font-mono text-text-strong">${(canaryLive.data.canary.costUsd + canaryLive.data.stable.costUsd).toFixed(4)}</dd>
+                          </dl>
+                          <p className="text-xs text-text-muted">{canaryLive.data.evidence}</p>
+                        </>
+                      ) : (
+                        <p className="text-xs text-text-muted">Reading live traffic…</p>
+                      )}
+                    </section>
+                  )}
                   <p className="text-sm text-text-muted leading-relaxed">
                     While this release is a canary, requests to its active release that match the segment are
                     sent to it at this percentage; other requests stay on the active release. Rollback and
-                    rotation judge it on its own evaluation runs that finished within the window, and do nothing
-                    while the window holds none.
+                    rotation judge it on its own evaluation runs that finished within the window, and on a sample
+                    of its live runs scored against the active release&apos;s runs for the same segment: a canary
+                    whose live runs score worse is rolled back, even before an evaluation finishes.
                   </p>
                   <Button size="sm" variant="outline" onClick={handleAutoRollback} disabled={isTerminal || (releaseStatus !== 'canary' && releaseStatus !== 'active')}>
                     <AlertCircle className="mr-1.5 h-3.5 w-3.5" />Assess health &amp; auto-rollback
@@ -515,6 +558,12 @@ export default function ReleaseDetailPage() {
               <Input id="release-canary-segment" placeholder="every request"
                 value={ruleForm.segmentExpr} onChange={(e) => editRule('segmentExpr', e.target.value)}
                 aria-invalid={Boolean(ruleErrors.segmentExpr)} aria-describedby="release-canary-segment-note" className="font-mono" />
+            </CanaryRuleField>
+            <CanaryRuleField id="release-canary-live-sample" label="Live sample (percent)" error={ruleErrors.liveSamplePercent}
+              hint={`Share of live runs, and of the active release's runs in the segment, scored with the release's scorers; each judged score is a model call. Blank: the default ${percentOf(null)}%. 0: off.`}>
+              <Input id="release-canary-live-sample" type="number" min={0} max={100} step="0.01" inputMode="decimal" placeholder={`${percentOf(null)}`}
+                value={ruleForm.liveSamplePercent} onChange={(e) => editRule('liveSamplePercent', e.target.value)}
+                aria-invalid={Boolean(ruleErrors.liveSamplePercent)} aria-describedby="release-canary-live-sample-note" className="font-mono" />
             </CanaryRuleField>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setCanaryOpen(false)}>Cancel</Button>

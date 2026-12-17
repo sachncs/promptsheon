@@ -56,6 +56,11 @@ export interface CanaryRotationEvaluations {
   findRunsByReleaseIdInOrg(releaseId: string, organizationId: string): EvalRun[];
 }
 
+/** A canary's live-traffic verdict; satisfied by `CanaryRollbackService`. */
+export interface CanaryLiveVerdicts {
+  liveComparison(releaseId: string, organizationId: string): { decision: string; evidence: string } | null;
+}
+
 /** Promotion entry point; `ReleaseService.transition` keeps the approval and signature gates. */
 export interface CanaryPromoter {
   transition(input: TransitionReleaseInput): Release;
@@ -78,7 +83,8 @@ export type CanaryRotationAtomically = <T>(work: () => T) => T;
  * {@link CANARY_STEP_PERCENT} and promotes it once it reaches full traffic.
  *
  * Only a passing newest evaluation advances a canary. A failing one is left to the rollback
- * monitor, which owns rollback; an unevaluated or still-evaluating one waits. A canary whose rule
+ * monitor, which owns rollback; an unevaluated or still-evaluating one waits. So does a canary
+ * whose sampled live runs regressed from its stable release's (given `live`): the monitor rolls it back. A canary whose rule
  * sets a window is judged only on runs that finished within it (see {@link runsWithinWindow}),
  * and waits, saying so, when none did.
  *
@@ -104,6 +110,8 @@ export class CanaryRotationService {
     private readonly atomically: CanaryRotationAtomically,
     /** The current time in epoch milliseconds, against which canary windows are measured. */
     private readonly now: () => number = Date.now,
+    /** The canary's live-traffic verdict; without it a canary advances on its evaluations alone. */
+    private readonly live?: CanaryLiveVerdicts,
   ) {}
 
   /**
@@ -125,6 +133,8 @@ export class CanaryRotationService {
     }
     if (verdict === 'pending') return { action: 'skipped', reason: 'evaluation is still running' };
     if (verdict === 'fail') return { action: 'skipped', reason: 'latest evaluation failed; rollback is left to the canary monitor' };
+    const live = this.live?.liveComparison(releaseId, organizationId);
+    if (live?.decision === 'regressed') return { action: 'skipped', reason: `${live.evidence}; rollback is left to the canary monitor` };
     const permit = this.decisions.permitCanaryRotation(organizationId);
     if (!permit.ok) return { action: 'skipped', reason: describeRefusal(permit.refusal) };
 

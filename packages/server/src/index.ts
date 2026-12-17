@@ -27,6 +27,7 @@ import { GoalBasedEvolutionAgent } from './agents/evolution/goal-evolver.js';
 import { MutationPromotionService, readCasManifest } from './application/mutation-promotion-service.js';
 import { MutationEvaluationService } from './application/mutation-evaluation-service.js';
 import { CanaryRollbackService } from './application/canary-rollback-service.js';
+import { CanaryLiveScoring } from './application/canary-live-scoring.js';
 import { CanaryRollbackMonitor } from './scheduler/canary-rollback-monitor.js';
 import { AlertRuleMonitor } from './scheduler/alert-rule-monitor.js';
 import { AlertEvaluator } from './application/alert-evaluator.js';
@@ -218,7 +219,8 @@ async function main() {
   // Red teaming starts on every release candidate; the service is built below, once the executor's parts exist.
   let redTeamCandidate: ((release: Release, organizationId: string) => void) | undefined;
   const releaseService = buildReleaseService(repos, auditChain, { onCandidate: (release, organizationId) => redTeamCandidate?.(release, organizationId) });
-  const canaryRollbackService = new CanaryRollbackService(repos.release, repos.eval, auditChain);
+  // Canaries are judged on their sampled live traffic as well as their evaluations.
+  const canaryRollbackService = new CanaryRollbackService(repos.release, repos.eval, auditChain, undefined, undefined, undefined, repos.canaryLiveScore);
   const mutationEvaluationService = new MutationEvaluationService(repos.mutationProposal, repos.evalSuite, repos.humanReview);
   // Widened to Fastify's logger type so the app keeps the default instance type the route modules accept.
   const observability = setupObservability(config);
@@ -471,6 +473,15 @@ async function main() {
     (organizationId, grantId) => repos.intent.spendGrantCallInOrg(grantId, organizationId, new Date().toISOString()),
     replayService,
     preconditionGate,
+    // A sample of each canary's live runs, and of its stable release's runs in its segment, is scored with the
+    // release's scorers; judge calls go through the spend gate and are booked on the cost ledger.
+    new CanaryLiveScoring({
+      releases: repos.release,
+      datasets: repos.dataset,
+      scores: repos.canaryLiveScore,
+      scorerFor: (organizationId, onSpent, signal) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, onSpent, signal),
+      logger: app.log,
+    }),
   );
   // Manifest runs are durable jobs too: a crash or deploy resumes them on another worker.
   const durableWorker = durableExecution.createWorker({
@@ -966,7 +977,7 @@ async function main() {
   scheduler.registerHandler('red-team', buildRedTeamScheduleHandler({ workspaces: repos.workspace, releases: repos.release, redTeam, campaigns: repos.redTeam, decisions: autonomy, logger: app.log }));
   scheduler.registerHandler('release-rotation', buildReleaseRotationScheduleHandler({
     workspaces: repos.workspace,
-    rotations: new CanaryRotationService(repos.release, repos.eval, releaseService, auditChain, autonomy, (work) => db.transaction(work)()),
+    rotations: new CanaryRotationService(repos.release, repos.eval, releaseService, auditChain, autonomy, (work) => db.transaction(work)(), undefined, canaryRollbackService),
     logger: app.log,
   }));
   scheduler.start();

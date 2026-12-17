@@ -404,8 +404,13 @@ export function registerReleaseRoutes(
     if (!repo.findByIdInOrg(id, organizationId)) {
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
     }
-    // The rule replaces the stored one whole: a window or segment left out is cleared.
-    const rule = { percent: parsed.data.percent, windowSeconds: parsed.data.windowSeconds ?? null, segmentExpr: parsed.data.segmentExpr ?? null };
+    // The rule replaces the stored one whole: a window, segment or live sample rate left out is cleared.
+    const rule = {
+      percent: parsed.data.percent,
+      windowSeconds: parsed.data.windowSeconds ?? null,
+      segmentExpr: parsed.data.segmentExpr ?? null,
+      liveSampleRate: parsed.data.liveSampleRate ?? null,
+    };
     // The write re-checks the state inside its transaction, so a release that stopped serving is refused here too.
     const updated = deps.auditChain.recordChange(
       () => repo.updateCanaryRuleInOrg(id, organizationId, rule),
@@ -556,5 +561,26 @@ export function registerReleaseRoutes(
     }
     if (!deps.canaryRollbackService) return reply.code(503).send({ error: { code: 'UNAVAILABLE', message: 'automatic rollback is not configured' } });
     return reply.send(deps.canaryRollbackService.assess(id, organizationId, actorOf(request)));
+  });
+
+  app.get('/api/releases/:id/canary-live', async (request, reply) => {
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const parsedParams = parseParams(reply, ReleaseParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const { id } = parsedParams.data;
+    if (!repo.findByIdInOrg(id, organizationId)) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'release not found' } });
+    }
+    const live = deps.canaryRollbackService?.liveComparison(id, organizationId) ?? null;
+    if (!live) return reply.code(503).send({ error: { code: 'UNAVAILABLE', message: 'live-traffic scoring is not configured' } });
+    return reply.send(live);
+  });
+  registerRouteDoc({
+    method: 'get',
+    path: '/api/releases/:id/canary-live',
+    summary: 'The canary\'s live-traffic comparison as the rollback monitor reads it: its sampled live runs and its stable release\'s runs for requests in its segment, scored with the release\'s scorers, within its window; the sample rate; and the decision (regressed, healthy, continue or insufficient-baseline)',
+    tags: ['releases'],
+    params: ReleaseParamsSchema,
   });
 }

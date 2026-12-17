@@ -162,6 +162,7 @@ export const TABLE_CLASSES: Readonly<Record<string, TableClass>> = {
   cost_forecast_snapshots: tenant('organization_id'),
   user_quotas: tenant('organization_id'),
   user_quota_reservations: tenant('organization_id'),
+  canary_live_scores: tenant('organization_id'),
   alert_rules: tenant('organization_id'),
   alerts: tenant('organization_id'),
   alert_rule_notification_groups: via('alert_rule_id', 'alert_rules'),

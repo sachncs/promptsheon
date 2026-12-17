@@ -8,7 +8,7 @@ import type { ManifestRepo } from '../repos/manifest.js';
 import { parseBody, parseParams } from './validate.js';
 import { actingMemberId, requireOrganizationId, requireOrgMember, requireRole } from '../middleware/org-context.js';
 import { registerRouteDoc } from '../openapi.js';
-import { ServerStoppingError } from '../application/durable-execution-service.js';
+import { quotaRefusalOf, ServerStoppingError } from '../application/durable-execution-service.js';
 import { sendRunRefused, sendServerStopping } from './error-handler.js';
 
 /** Starting an evolution spends the organization's money, so it is for admins and editors. */
@@ -116,6 +116,9 @@ export function registerGoalEvolveRoutes(
       return reply.send(EvolutionResultSchema.parse(JSON.parse(ended.resultJson)));
     }
     if (ended.error === EVOLUTION_IN_PROGRESS_JOB_ERROR) return sendInProgress(reply);
+    // Its budget no longer fitted its starter's quota once a worker started it: the same refusal as at submission.
+    const refusal = quotaRefusalOf(ended);
+    if (refusal) return sendRunRefused(reply, refusal);
     if (ended.error === EVOLUTION_CAPACITY_JOB_ERROR) {
       return reply.code(429).send({ error: { code: 'EVOLUTION_CAPACITY', message: 'Too many evolutions are running; retry later' } });
     }

@@ -149,4 +149,13 @@ describe('CanaryRuleSchema', () => {
     expect(CanaryRuleSchema.safeParse({ percent: 10, windowSeconds: 2_592_001 }).success).toBe(false);
     expect(CanaryRuleSchema.safeParse({ percent: 10, windowSeconds: 2_592_000 }).success).toBe(true);
   });
+
+  it('takes a live sample rate from 0 (off) to 1 (every run), or none for the default', () => {
+    for (const liveSampleRate of [0, 0.05, 1, null, undefined]) {
+      expect(CanaryRuleSchema.safeParse({ percent: 10, liveSampleRate }).success, String(liveSampleRate)).toBe(true);
+    }
+    for (const liveSampleRate of [-0.01, 1.01, '0.5']) {
+      expect(CanaryRuleSchema.safeParse({ percent: 10, liveSampleRate }).success, String(liveSampleRate)).toBe(false);
+    }
+  });
 });

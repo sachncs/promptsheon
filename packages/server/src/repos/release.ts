@@ -1,4 +1,4 @@
-import type { Release } from '@promptsheon/shared';
+import { DEFAULT_CANARY_LIVE_SAMPLE_RATE, type Release } from '@promptsheon/shared';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import type { Paginated } from './base.js';
@@ -24,6 +24,7 @@ const ReleaseRowSchema = z.object({
   promotion_proposal_id: z.string().nullable().optional(),
   canary_window_seconds: z.number().int().positive().nullable().optional(),
   canary_segment_expr: z.string().nullable().optional(),
+  canary_live_sample_rate: z.number().min(0).max(1).nullable().optional(),
 });
 
 function toRelease(row: unknown): Release {
@@ -48,6 +49,7 @@ function toRelease(row: unknown): Release {
     promotionProposalId: value.promotion_proposal_id ?? null,
     canaryWindowSeconds: value.canary_window_seconds ?? null,
     canarySegmentExpr: value.canary_segment_expr ?? null,
+    canaryLiveSampleRate: value.canary_live_sample_rate ?? null,
   };
 }
 
@@ -58,6 +60,8 @@ export interface RoutableCanary {
   capabilityVersionId: string | null;
   /** The canary rule's segment expression; null targets every request. */
   segmentExpr: string | null;
+  /** The share of its live runs, and of its stable release's runs in its segment, scored for the live-traffic comparison. */
+  liveSampleRate: number;
   manifestHash: string;
 }
 
@@ -212,7 +216,7 @@ export class ReleaseRepo {
       capabilityVersionId: data.capabilityVersionId, manifest: data.manifest,
       environment: data.environment as Release['environment'], status: 'draft', createdBy: data.createdBy ?? '',
       approvedBy: '', canaryPercent: data.canaryPercent ?? 0, createdAt: now,
-      canaryWindowSeconds: null, canarySegmentExpr: null,
+      canaryWindowSeconds: null, canarySegmentExpr: null, canaryLiveSampleRate: null,
       replacesReleaseId: null, activatedAt: null,
       signature: null, signedKeyId: null, signedAt: null,
     };
@@ -441,6 +445,7 @@ export class ReleaseRepo {
         canaryPercent: canary.canaryPercent,
         capabilityVersionId: canary.capabilityVersionId,
         segmentExpr: canary.canarySegmentExpr ?? null,
+        liveSampleRate: canary.canaryLiveSampleRate ?? DEFAULT_CANARY_LIVE_SAMPLE_RATE,
         manifestHash,
       }];
     });
@@ -513,24 +518,24 @@ export class ReleaseRepo {
   }
 
   /**
-   * Replaces the canary rule of the organization's release: its traffic share, evaluation window
-   * and segment expression (null clears either). Returns null and changes nothing when the release
+   * Replaces the canary rule of the organization's release: its traffic share, evaluation window,
+   * segment expression and live sample rate (null clears any of the last three). Returns null and changes nothing when the release
    * is not the organization's or is not canary or active at the time of the write. The segment's
    * source must already have been validated with `parseCanarySegment`.
    */
   updateCanaryRuleInOrg(
     id: string,
     organizationId: string,
-    rule: { percent: number; windowSeconds: number | null; segmentExpr: string | null },
+    rule: { percent: number; windowSeconds: number | null; segmentExpr: string | null; liveSampleRate: number | null },
   ): Release | null {
     const update = this.db.prepare(`
-      UPDATE releases SET canary_percent = ?, canary_window_seconds = ?, canary_segment_expr = ?, updated_at = ?
+      UPDATE releases SET canary_percent = ?, canary_window_seconds = ?, canary_segment_expr = ?, canary_live_sample_rate = ?, updated_at = ?
       WHERE id = ? AND status IN ('canary', 'active') AND EXISTS (
         SELECT 1 FROM capabilities c JOIN projects p ON p.id = c.project_id
         JOIN workspaces w ON w.id = p.workspace_id
         WHERE c.id = releases.capability_id AND w.org_id = ?
       )
-    `).run(rule.percent, rule.windowSeconds, rule.segmentExpr, new Date().toISOString(), id, organizationId);
+    `).run(rule.percent, rule.windowSeconds, rule.segmentExpr, rule.liveSampleRate, new Date().toISOString(), id, organizationId);
     return update.changes === 1 ? this.findByIdInOrg(id, organizationId) : null;
   }
 

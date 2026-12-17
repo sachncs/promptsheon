@@ -18,19 +18,44 @@ import type { TraceRepo } from '../repos/trace.js';
 import { UserQuotaReservationError, type UserQuotaRepo, type UserQuotaReservation, type UserQuotaViolation } from '../repos/user-quota.js';
 
 /**
- * Raised when submitting a job would exceed the user's daily quota. Carries HTTP status 429 plus
- * the exceeded limit and current use.
+ * Raised when a job would exceed the user's daily quota: when it is submitted, or when its
+ * hold no longer fits by the time a worker starts it. Carries HTTP status 429 (code
+ * `USER_QUOTA_EXCEEDED`) plus the exceeded limit and current use when they are known.
  */
 export class UserQuotaExceededError extends Error {
   readonly statusCode = 429;
+  /**
+   * The exceeded limit and current use; null for a refusal read back from a job that ended
+   * with it (see {@link quotaRefusalOf}), which keeps only its message.
+   */
+  readonly violation: UserQuotaViolation | null;
 
-  constructor(public readonly violation: UserQuotaViolation) {
-    super(violation.message);
+  constructor(violation: UserQuotaViolation | string) {
+    super(typeof violation === 'string' ? violation : violation.message);
     this.name = 'UserQuotaExceededError';
+    this.violation = typeof violation === 'string' ? null : violation;
   }
 
-  get limit(): number { return this.violation.limit; }
-  get used(): number { return this.violation.used; }
+  get limit(): number | null { return this.violation?.limit ?? null; }
+  get used(): number | null { return this.violation?.used ?? null; }
+}
+
+/**
+ * How the error of a job that its starter's quota refused once a worker
+ * started it begins: the job fails with `USER_QUOTA_EXCEEDED: <why>`, so a
+ * background job says which refusal ended it and a waiting caller is
+ * answered with the quota refusal (see {@link quotaRefusalOf}).
+ */
+export const USER_QUOTA_EXCEEDED_JOB_ERROR_PREFIX = 'USER_QUOTA_EXCEEDED: ';
+
+/**
+ * The quota refusal a job ended with, or null when it ended otherwise. A
+ * caller waiting on the job throws it, so the refusal reaches HTTP as 429
+ * `USER_QUOTA_EXCEEDED` rather than as a failed run.
+ */
+export function quotaRefusalOf(job: Pick<ExecutionJob, 'state' | 'error'>): UserQuotaExceededError | null {
+  if (job.state !== 'failed' || !job.error?.startsWith(USER_QUOTA_EXCEEDED_JOB_ERROR_PREFIX)) return null;
+  return new UserQuotaExceededError(job.error.slice(USER_QUOTA_EXCEEDED_JOB_ERROR_PREFIX.length));
 }
 
 /**
@@ -269,6 +294,9 @@ export class DurableExecutionService {
    * a manifest may be unfinished at a time, across every server process. It
    * runs once: an evolution interrupted by a crash fails, keeping the
    * progress it saved, rather than spending its budget again from the start.
+   * Its `costBudget` is held against its starter's daily cost quota from
+   * submission until it ends, as a run's cost ceiling is, so evolutions
+   * started at once cannot together overspend the allowance.
    *
    * @throws ExclusiveJobConflictError when an evolution of the manifest is queued or running.
    * @throws ExecutionQueueCapacityError when the organization has too many pending jobs.
@@ -287,7 +315,7 @@ export class DurableExecutionService {
       inputJson: '{}',
       idempotencyKey,
       maxAttempts: 1,
-      ...this.quotaGate(input.organizationId, input.actorId, idempotencyKey),
+      ...this.quotaGate(input.organizationId, input.actorId, idempotencyKey, goalEvolutionEnvelope(input.goalEvolution)),
     });
     if (job.kind !== 'goal-evolution') throw new Error(`execution job ${job.id} is not a goal evolution`);
     return job;
@@ -561,10 +589,10 @@ export class DurableExecutionService {
             return this.runSpecification(job, context);
           case 'manifest-run':
             if (!manifestRuns) throw new ExecutionWorkError('this worker does not run manifests');
-            return this.runManifestAttempt(manifestRuns, job, context);
+            return this.runHoldingQuota(job, manifestRunEnvelope(job.manifestRun), (held) => manifestRuns.run(withHeldCost(job, held), context));
           case 'goal-evolution':
             if (!goalEvolutions) throw new ExecutionWorkError('this worker does not run goal evolutions');
-            return goalEvolutions.run(job, context);
+            return this.runHoldingQuota(job, goalEvolutionEnvelope(job.goalEvolution), () => goalEvolutions.run(job, context));
           case 'architect':
             if (!this.architectRuns) throw new ExecutionWorkError('this worker does not run the architect');
             return this.architectRuns.run(job, context);
@@ -605,32 +633,47 @@ export class DurableExecutionService {
   }
 
   /**
-   * Runs one attempt of a manifest run holding its envelope against its
-   * starter's daily quota, as an agent-specification job holds its own: the
-   * hold is taken afresh at the start of every attempt (its usage now counts
-   * what earlier attempts settled on their traces), the attempt's model spend
-   * is capped at the cost it holds, and the hold is released once the
-   * attempt ends however it ends (completed, failed, cancelled, out of time,
-   * paused or its lease lost), after its trace settled what it spent. A hold
-   * left by a process that died is not counted once the job is no longer
-   * queued or running, and the job's next attempt replaces it.
+   * Runs one attempt of a manifest run or goal evolution holding its envelope
+   * against its starter's daily quota, as an agent-specification job holds
+   * its own: the hold is taken afresh at the start of every attempt (its
+   * usage now counts what earlier attempts settled on their traces), `run`
+   * is told what it holds so a manifest run caps its model spend at that
+   * cost, and the hold is released once the attempt ends however it ends
+   * (completed, failed, cancelled, out of time, paused or its lease lost),
+   * after its trace settled what it spent: what it spent stays counted and
+   * the rest of the hold is free again. A hold left by a process that died
+   * is not counted once the job is no longer queued or running, and the
+   * job's next attempt replaces it.
    *
-   * @throws UserQuotaExceededError when the envelope no longer fits; the job fails without running.
+   * @throws ExecutionWorkError starting with {@link USER_QUOTA_EXCEEDED_JOB_ERROR_PREFIX}
+   *   when the envelope no longer fits: the job fails, without running and without a retry.
    */
-  private async runManifestAttempt(handler: ManifestRunHandler, job: ManifestRunJob, context: ExecutionWorkContext): Promise<unknown> {
+  private async runHoldingQuota(job: ExecutionJob, envelope: QuotaEnvelope, run: (held: UserQuotaReservation | null) => Promise<unknown>): Promise<unknown> {
     const quotas = this.quotas;
     const actorId = job.actorId;
-    if (!actorId || !quotas) return handler.run(job, context);
-    const held = holdQuota(quotas, job, actorId, manifestRunEnvelope(job.manifestRun));
+    if (!actorId || !quotas) return run(null);
+    let held: UserQuotaReservation | null;
     try {
-      return await handler.run(withHeldCost(job, held), context);
+      held = holdQuota(quotas, job, actorId, envelope);
+    } catch (error) {
+      // The hold taken when it was queued is left from the refused attempt; the job ends here, so it is released too.
+      this.releaseHold(quotas, job);
+      if (error instanceof UserQuotaExceededError) throw new ExecutionWorkError(`${USER_QUOTA_EXCEEDED_JOB_ERROR_PREFIX}${error.message}`);
+      throw error;
+    }
+    try {
+      return await run(held);
     } finally {
-      try {
-        quotas.releaseForJob(job.id);
-      } catch (error) {
-        // A hold that outlives its job is not counted once the job leaves the queue; the run's outcome stands.
-        this.logger?.warn({ err: error, jobId: job.id }, 'a manifest run\'s quota hold could not be released');
-      }
+      this.releaseHold(quotas, job);
+    }
+  }
+
+  /** Releases `job`'s hold; one that cannot be is logged, since it stops counting once the job leaves the queue. */
+  private releaseHold(quotas: UserQuotaRepo, job: ExecutionJob): void {
+    try {
+      quotas.releaseForJob(job.id);
+    } catch (error) {
+      this.logger?.warn({ err: error, jobId: job.id }, 'a job\'s quota hold could not be released');
     }
   }
 
@@ -659,13 +702,18 @@ export class DurableExecutionService {
         throw new ExecutionWorkError('input token budget exhausted');
       }
       if (job.actorId && this.quotas) {
-        this.quotas.reserveForJob({
-          organizationId: job.organizationId,
-          userId: job.actorId,
-          executionJobId: job.id,
-          tokens: estimatedInputTokens + record.specification.resourceBudget.maxOutputTokens,
-          costMicros: Math.ceil(record.specification.resourceBudget.maxCostUsd * 1_000_000),
-        });
+        try {
+          this.quotas.reserveForJob({
+            organizationId: job.organizationId,
+            userId: job.actorId,
+            executionJobId: job.id,
+            tokens: estimatedInputTokens + record.specification.resourceBudget.maxOutputTokens,
+            costMicros: Math.ceil(record.specification.resourceBudget.maxCostUsd * 1_000_000),
+          });
+        } catch (error) {
+          if (error instanceof UserQuotaReservationError) throw new ExecutionWorkError(`${USER_QUOTA_EXCEEDED_JOB_ERROR_PREFIX}${error.message}`);
+          throw error;
+        }
         quotaReserved = true;
       }
       const manifest = toManifest(record);
@@ -890,10 +938,19 @@ interface QuotaEnvelope {
  * What a manifest run holds against its starter's quota: its own cost
  * ceiling when it was given one. A manifest declares no ceiling on a run's
  * tokens, and most runs none on their cost, so on those dimensions a run
- * holds all its starter has left (see `UserQuotaRepo.reserveForJob`).
+ * holds its starter's per-run cap (see `UserQuotaRepo.reserveForJob`).
  */
 function manifestRunEnvelope(run: ManifestRun): QuotaEnvelope {
   return { tokens: null, costMicros: run.maxCostUsd === undefined ? null : Math.ceil(run.maxCostUsd * 1_000_000) };
+}
+
+/**
+ * What a goal evolution holds against its starter's quota: its whole cost
+ * budget, which its cost meter never lets it exceed. It declares no ceiling
+ * on tokens, so on that dimension it holds the per-run cap.
+ */
+function goalEvolutionEnvelope(run: GoalEvolutionRun): QuotaEnvelope {
+  return { tokens: null, costMicros: Math.ceil(run.costBudget * 1_000_000) };
 }
 
 /**

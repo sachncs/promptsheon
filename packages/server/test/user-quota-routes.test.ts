@@ -5,7 +5,7 @@ import { applyMigrations } from '@promptsheon/shared';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { UserQuotaRepo } from '../src/repos/user-quota.js';
+import { perRunCap, UserQuotaRepo } from '../src/repos/user-quota.js';
 import { registerUserQuotaRoutes } from '../src/routes/user-quotas.js';
 
 const directory = dirname(fileURLToPath(import.meta.url));
@@ -54,6 +54,41 @@ describe('user quota routes', () => {
 
     const removed = await app.inject({ headers: { 'x-test-org': 'org-a' }, method: 'DELETE', url: `/api/admin/user-quotas/${id}` });
     expect(removed.statusCode).toBe(204);
+  });
+
+  it('gives a policy the default per-run cap of 25 percent, lets an admin set it from 1 to 100, and reports what in-flight jobs hold', async () => {
+    const headers = { 'x-test-org': 'org-a' };
+    const created = await app.inject({ headers, method: 'POST', url: '/api/admin/user-quotas', payload: { organizationId: 'org-a', userId: 'user-a', label: 'Cap', dailyTokens: 1000 } });
+    expect(created.json()).toMatchObject({ runCapPercent: 25, reserved: { jobs: 0, tokens: 0, costMicros: 0 } });
+    const id = (created.json() as { id: string }).id;
+
+    for (const runCapPercent of [0, 101, 12.5]) {
+      const refused = await app.inject({ headers, method: 'PATCH', url: `/api/admin/user-quotas/${id}`, payload: { runCapPercent } });
+      expect(refused.statusCode, String(runCapPercent)).toBe(422);
+    }
+    const updated = await app.inject({ headers, method: 'PATCH', url: `/api/admin/user-quotas/${id}`, payload: { runCapPercent: 100 } });
+    expect(updated.json()).toMatchObject({ runCapPercent: 100, dailyTokens: 1000 });
+
+    // A queued job of the person holds part of the day; one that has ended no longer counts.
+    const now = new Date().toISOString();
+    db.pragma('foreign_keys = OFF');
+    const job = db.prepare(`INSERT INTO execution_jobs (id, organization_id, actor_id, workspace_id, agent_hash, input_hash, input_json, idempotency_key, state, created_at, available_at)
+      VALUES (?, 'org-a', 'user-a', 'ws', 'h', 'ih', '{}', ?, ?, ?, ?)`);
+    job.run('job-queued', 'k1', 'queued', now, now);
+    job.run('job-ended', 'k2', 'completed', now, now);
+    const quotas = new UserQuotaRepo(db);
+    quotas.reserveForJob({ organizationId: 'org-a', userId: 'user-a', executionJobId: 'job-queued', tokens: null, costMicros: null });
+    db.prepare(`INSERT INTO user_quota_reservations (id, organization_id, user_id, execution_job_id, usage_day, reserved_tokens, reserved_cost_micros, created_at)
+      SELECT 'stale', organization_id, user_id, 'job-ended', usage_day, 500, 0, created_at FROM user_quota_reservations WHERE execution_job_id = 'job-queued'`).run();
+    const listed = await app.inject({ headers, method: 'GET', url: '/api/admin/user-quotas?organizationId=org-a' });
+    expect(listed.json().items[0]).toMatchObject({ runCapPercent: 100, reserved: { jobs: 1, tokens: 1000, costMicros: 0 } });
+  });
+
+  it('caps each hold at its percent of the limit, rounded down but at least one unit, and never above what is left', () => {
+    expect(perRunCap(1000, 25)).toBe(250);
+    expect(perRunCap(999, 25)).toBe(249);
+    expect(perRunCap(3, 25)).toBe(1);
+    expect(perRunCap(1000, 100)).toBe(1000);
   });
 
   it('rejects duplicate policies for the same user', async () => {

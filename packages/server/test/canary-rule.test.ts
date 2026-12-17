@@ -33,23 +33,23 @@ describe('canary rule', () => {
   }
 
   function withWindow(releaseId: string, windowSeconds: number | null): void {
-    expect(releases.updateCanaryRuleInOrg(releaseId, ORG, { percent: 10, windowSeconds, segmentExpr: null })).not.toBeNull();
+    expect(releases.updateCanaryRuleInOrg(releaseId, ORG, { percent: 10, windowSeconds, segmentExpr: null, liveSampleRate: null })).not.toBeNull();
   }
 
   describe('ReleaseRepo', () => {
     it('stores and reads back the whole rule, and clears what a later rule leaves out', () => {
       const canary = seedRelease(db, 'cap-1', 2, 'canary');
-      expect(releases.updateCanaryRuleInOrg(canary.id, ORG, { percent: 40, windowSeconds: 600, segmentExpr: 'user == "a"' }))
-        .toMatchObject({ canaryPercent: 40, canaryWindowSeconds: 600, canarySegmentExpr: 'user == "a"' });
-      expect(releases.findByIdInOrg(canary.id, ORG)).toMatchObject({ canaryPercent: 40, canaryWindowSeconds: 600, canarySegmentExpr: 'user == "a"' });
-      releases.updateCanaryRuleInOrg(canary.id, ORG, { percent: 5, windowSeconds: null, segmentExpr: null });
-      expect(releases.findByIdInOrg(canary.id, ORG)).toMatchObject({ canaryPercent: 5, canaryWindowSeconds: null, canarySegmentExpr: null });
+      expect(releases.updateCanaryRuleInOrg(canary.id, ORG, { percent: 40, windowSeconds: 600, segmentExpr: 'user == "a"', liveSampleRate: 0.2 }))
+        .toMatchObject({ canaryPercent: 40, canaryWindowSeconds: 600, canarySegmentExpr: 'user == "a"', canaryLiveSampleRate: 0.2 });
+      expect(releases.findByIdInOrg(canary.id, ORG)).toMatchObject({ canaryPercent: 40, canaryWindowSeconds: 600, canarySegmentExpr: 'user == "a"', canaryLiveSampleRate: 0.2 });
+      releases.updateCanaryRuleInOrg(canary.id, ORG, { percent: 5, windowSeconds: null, segmentExpr: null, liveSampleRate: null });
+      expect(releases.findByIdInOrg(canary.id, ORG)).toMatchObject({ canaryPercent: 5, canaryWindowSeconds: null, canarySegmentExpr: null, canaryLiveSampleRate: null });
     });
 
     it('writes nothing for a release that does not serve traffic or is another organization\'s', () => {
       const draft = seedRelease(db, 'cap-1', 3, 'draft');
       const foreign = seedRelease(db, 'cap-2', 1, 'canary');
-      const rule = { percent: 50, windowSeconds: 60, segmentExpr: 'user == "a"' };
+      const rule = { percent: 50, windowSeconds: 60, segmentExpr: 'user == "a"', liveSampleRate: null };
       expect(releases.updateCanaryRuleInOrg(draft.id, ORG, rule)).toBeNull();
       expect(releases.updateCanaryRuleInOrg(foreign.id, ORG, rule)).toBeNull();
       expect(releases.findByIdInOrg(foreign.id, 'org-2')).toMatchObject({ canaryPercent: 10, canaryWindowSeconds: null, canarySegmentExpr: null });
@@ -60,13 +60,15 @@ describe('canary rule', () => {
       const canary = seedRelease(db, 'cap-1', 2, 'canary');
       seedRelease(db, 'cap-1', 3, 'canary', 'staging');
       seedRelease(db, 'cap-2', 1, 'canary');
-      releases.updateCanaryRuleInOrg(canary.id, ORG, { percent: 20, windowSeconds: null, segmentExpr: 'user == "a"' });
+      releases.updateCanaryRuleInOrg(canary.id, ORG, { percent: 20, windowSeconds: null, segmentExpr: 'user == "a"', liveSampleRate: null });
 
       expect(releases.findCanariesOfReleaseInOrg(stable.id, ORG)).toEqual([{
         id: canary.id,
         canaryPercent: 20,
         capabilityVersionId: null,
         segmentExpr: 'user == "a"',
+        // A rule that sets no rate samples at the default.
+        liveSampleRate: 0.05,
         manifestHash: computeManifestHashFromJson(JSON.stringify({ version: 2 })),
       }]);
       expect(releases.findCanariesOfReleaseInOrg(stable.id, 'org-2')).toEqual([]);

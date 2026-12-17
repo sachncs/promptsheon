@@ -365,13 +365,25 @@ export const CreateReleaseSchema = z.object({
 export const CANARY_WINDOW_MAX_SECONDS = 30 * 24 * 60 * 60;
 
 /**
+ * The share of a canary's live runs, and of its stable release's runs in the canary's segment,
+ * scored with the release's scorers when its rule sets none: one in twenty. Each sample a judged
+ * scorer scores is a model call billed to the organization.
+ */
+export const DEFAULT_CANARY_LIVE_SAMPLE_RATE = 0.05;
+
+/** Re-exported so the console's quota form shows the server's default per-run cap without importing the types barrel. */
+export { DEFAULT_RUN_CAP_PERCENT } from './types/user-quota.js';
+
+/**
  * Zod schema validating a canary rule (`PUT /api/releases/:id/canary-rule`). The rule replaces the
- * stored one whole: a window or segment left out, or null, is cleared. A segment expression must
- * parse (see `parseCanarySegment`); the issue names what is wrong and where.
+ * stored one whole: a window, segment or live sample rate left out, or null, is cleared (the rate
+ * then reads as {@link DEFAULT_CANARY_LIVE_SAMPLE_RATE}; 0 turns live scoring off). A segment
+ * expression must parse (see `parseCanarySegment`); the issue names what is wrong and where.
  */
 export const CanaryRuleSchema = z.object({
   percent: z.number().int().min(0).max(100),
   windowSeconds: z.number().int().min(1).max(CANARY_WINDOW_MAX_SECONDS).nullable().optional(),
+  liveSampleRate: z.number().min(0).max(1).nullable().optional(),
   segmentExpr: z.string().max(CANARY_SEGMENT_MAX_LENGTH).nullable().optional().superRefine((source, ctx) => {
     if (source === null || source === undefined) return;
     const parsed = parseCanarySegment(source);

@@ -174,6 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first 100.
 
 ### Added
+- Canaries are judged on a sample of their live traffic (default 5%, set per canary) against their stable release, and one that regresses is rolled back (`GET /api/releases/:id/canary-live`).
 - An eval suite runs the active release on its datasets (`PUT /api/eval-suites/:id/datasets`, `POST /api/eval-suites/:id/evaluate`); its runs are listed under `GET /api/eval-runs?suiteId=`.
 - A capability can be bound to a repository file; a merge that changes the file makes its next version, and one the capability cannot accept is refused with 422 `CAPABILITY_SYNC_FAILED` (`/api/capabilities/:id/repo-binding`, `GET /api/merge-requests/:id/capability-sync`).
 - Preconditions can run as a dedicated OS user (`PROMPTSHEON_PRECONDITION_USER`); the server refuses to start if it cannot switch to it.
@@ -374,6 +375,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- A run without its own ceiling holds at most a share of each daily quota (`runCapPercent`, default 25%) and its hold is settled when it ends, so one run no longer blocks the rest of the day.
 - A run of a manifest with no nodes fails saying nothing ran, instead of completing with an empty answer.
 - A release's Approvals and Audit tabs name voters and actions and list each vote; the Roll back dialog names the release that takes over and records a reason. Repository files offer Edit this file. Traces name runs by capability and version, sort by cost, and show each span's share of the run's cost.
 - An intent outcome that ended on a failed run explains the failure in one sentence (details, without server paths, behind a disclosure) and shows criteria that were never checked as "Not checked", not "Not met". Intent versions label example reviews briefly.

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type Database from 'better-sqlite3';
 import type { CanaryRequestContext, Manifest } from '@promptsheon/shared';
 import { selectByCanary, type CanaryRelease } from '../../src/application/canary-routing.js';
-import { ExecutionService, type ExecutionManifestStore, type ExecutionReleaseStore } from '../../src/application/execution-service.js';
+import { ExecutionService, type ExecutionManifestStore, type ExecutionReleaseStore, type SampledLiveRun } from '../../src/application/execution-service.js';
 import { buildTestDb } from '../helpers/db.js';
 import { startManifestRunQueue, type ManifestRunQueueHarness } from '../helpers/manifest-run-queue.js';
 
@@ -55,7 +55,13 @@ afterEach(async () => {
 });
 
 /** The service over a real durable queue in a fresh database, with mocked stores and runner. */
-function dependencies(overrides: { manifests?: ExecutionManifestStore; releases?: ExecutionReleaseStore; selectRelease?: (pool: readonly CanaryRelease[], request: CanaryRequestContext) => string | null } = {}) {
+function dependencies(overrides: {
+  manifests?: ExecutionManifestStore;
+  releases?: ExecutionReleaseStore;
+  selectRelease?: (pool: readonly CanaryRelease[], request: CanaryRequestContext) => string | null;
+  /** Receives the runs drawn into a canary's live-traffic sample. */
+  sampled?: SampledLiveRun[];
+} = {}) {
   db = buildTestDb();
   for (const org of ['org-a', 'org-b']) {
     db.prepare("INSERT INTO orgs (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, '2026-01-01', '2026-01-01')").run(org, org, org);
@@ -74,13 +80,17 @@ function dependencies(overrides: { manifests?: ExecutionManifestStore; releases?
     runner,
     overrides.selectRelease ?? vi.fn(() => 'release-1'),
     runQueue,
+    undefined, undefined, undefined, undefined, undefined,
+    overrides.sampled ? { score: async (run) => { overrides.sampled!.push(run); } } : undefined,
   ));
   return { service: queue.service, jobs: queue.jobs, traces, records, runner };
 }
 
 describe('ExecutionService canary routing', () => {
   const STABLE = { id: 'stable', canaryPercent: 0, capabilityVersionId: 'version-1' };
-  const CANARY = { id: 'canary', canaryPercent: 30, capabilityVersionId: 'version-2', segmentExpr: 'user == "beta-tester"', manifestHash: 'hash-2' };
+  const CANARY: { id: string; canaryPercent: number; capabilityVersionId: string; segmentExpr: string; liveSampleRate?: number; manifestHash: string } = {
+    id: 'canary', canaryPercent: 30, capabilityVersionId: 'version-2', segmentExpr: 'user == "beta-tester"', manifestHash: 'hash-2',
+  };
   const releases = (canaries = [CANARY]): ExecutionReleaseStore => ({
     findActiveByManifestHashInOrg: vi.fn(() => [STABLE]),
     findCanariesOfReleaseInOrg: vi.fn(() => canaries),
@@ -108,6 +118,45 @@ describe('ExecutionService canary routing', () => {
   it('keeps a request above the canary percent on the stable release', async () => {
     const { service } = dependencies({ releases: releases(), selectRelease: drawing(0.3) });
     expect(await start(service, { organizationId: 'org-a', userId: 'beta-tester' })).toMatchObject({ kind: 'queued', pickedReleaseId: 'stable' });
+  });
+
+  describe('live-traffic sample', () => {
+    const sampledCanary = (liveSampleRate: number) => releases([{ ...CANARY, liveSampleRate }]);
+    const run = (service: ExecutionService, routing: CanaryRequestContext, preview = false) =>
+      service.run('hash-1', 'org-a', { executionId: crypto.randomUUID(), inputs: { input: 'hi' }, environment: 'prod', routing, preview });
+
+    it('draws a run the canary served onto its canary arm, and hands it to scoring with its trace once it ends', async () => {
+      const sampled: SampledLiveRun[] = [];
+      const { service, jobs } = dependencies({ releases: sampledCanary(1), selectRelease: drawing(0.1), sampled });
+      const ran = await run(service, { organizationId: 'org-a', userId: 'beta-tester' });
+      expect(ran).toMatchObject({ kind: 'success', pickedReleaseId: 'canary' });
+      expect(sampled).toEqual([expect.objectContaining({
+        organizationId: 'org-a', servedReleaseId: 'canary', sample: { canaryReleaseId: 'canary', arm: 'canary' }, inputs: { input: 'hi' },
+        trace: expect.objectContaining({ status: 'completed' }),
+      })]);
+      expect(jobs.get('org-a', sampled[0]!.executionJobId)).toMatchObject({ manifestRun: { liveSample: { canaryReleaseId: 'canary', arm: 'canary' } } });
+    });
+
+    it('draws a stable run for a request in the canary\'s segment onto its stable arm, and never one outside the segment', async () => {
+      const sampled: SampledLiveRun[] = [];
+      const { service } = dependencies({ releases: sampledCanary(1), selectRelease: drawing(0.9), sampled });
+      await run(service, { organizationId: 'org-a', userId: 'beta-tester' });
+      await run(service, { organizationId: 'org-a', userId: 'someone-else' });
+      expect(sampled.map((entry) => ({ served: entry.servedReleaseId, sample: entry.sample }))).toEqual([
+        { served: 'stable', sample: { canaryReleaseId: 'canary', arm: 'stable' } },
+      ]);
+    });
+
+    it('draws nothing at a rate of 0, and never a preview', async () => {
+      const sampled: SampledLiveRun[] = [];
+      const off = dependencies({ releases: sampledCanary(0), selectRelease: drawing(0.1), sampled });
+      await run(off.service, { organizationId: 'org-a', userId: 'beta-tester' });
+      await queue?.stop();
+      db?.close();
+      const previewing = dependencies({ releases: sampledCanary(1), selectRelease: drawing(0.1), sampled });
+      await run(previewing.service, { organizationId: 'org-a', userId: 'beta-tester' }, true);
+      expect(sampled).toEqual([]);
+    });
   });
 
   it('leaves a canary whose manifest is not stored out of routing', async () => {
