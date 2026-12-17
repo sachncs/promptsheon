@@ -222,14 +222,14 @@ function Welcome({ onNext }: { onNext: () => void }) {
         Set up Promptsheon.
       </h1>
       <p className="mt-3 text-text-muted max-w-md mx-auto">
-        Configure your organisation, connect a model provider, and arrive at the
-        control plane with a governed workspace. About sixty seconds.
+        Create your organisation, connect a model provider, then make your first
+        workspace in the control plane. About sixty seconds.
       </p>
       <ul className="mt-7 mx-auto max-w-md space-y-2 text-left text-sm text-text-muted">
         {[
           'Create the first admin and organisation.',
           'Connect any OpenAI- or Anthropic-compatible provider, or AWS Bedrock.',
-          'Land in a workspace ready to author capabilities.',
+          'Open the control plane, where you create your first workspace and project.',
         ].map((line) => (
           <li key={line} className="flex items-start gap-2">
             <CheckCircle2 className="mt-0.5 h-4 w-4 text-success" />
@@ -274,7 +274,7 @@ function AdminStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
 
   return (
     <section>
-      <Header title="Your workspace" subtitle="Create the first admin and an organisation. Both names are editable later." />
+      <Header title="Your organisation" subtitle="Create the first administrator and the organisation they belong to. Both names are editable later." />
       <div className="grid gap-4 sm:grid-cols-2">
         <LabeledField label="Admin name" htmlFor="admin-name">
           <Input id="admin-name" autoFocus value={adminName} onChange={(e) => setAdminName(e.target.value)} placeholder="Ada Lovelace" />
@@ -337,11 +337,11 @@ function Finish({ onDone }: { onDone: () => void }) {
         <CheckCircle2 className="h-6 w-6" />
       </div>
       <h2 className="mt-5 text-2xl font-semibold tracking-tight text-text-strong">
-        Workspace ready.
+        Organisation ready.
       </h2>
       <p className="mt-2 text-text-muted max-w-md mx-auto">
-        Your organisation and provider are configured. You can author capabilities
-        and route them through review before activating.
+        Your organisation and model provider are configured. Next, create a workspace
+        and a project in the control plane to hold your agents.
       </p>
       <Button size="lg" onClick={onDone} className="mt-7">
         Open the control plane

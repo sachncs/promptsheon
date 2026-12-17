@@ -10,20 +10,20 @@ import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { DataTable } from '@/components/brand/data-table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { QueryError } from '@/components/brand/query-error';
 import { getErrorMessage } from '@/lib/errors';
+import { settingLabel } from '@/lib/setting-label';
 import { ProviderCard } from '@/components/provider/provider-card';
 
 const KNOWN_KEYS: Array<{ key: string; label: string; description: string; placeholder: string }> = [
-  { key: 'llm.provider', label: 'LLM provider', description: 'anthropic, openai, bedrock or custom.', placeholder: 'anthropic' },
-  { key: 'llm.model', label: 'LLM model', description: 'Model identifier passed to the provider.', placeholder: 'claude-haiku-5-5' },
+  { key: 'llm.provider', label: 'LLM provider', description: 'Which service runs your agents: anthropic, openai, bedrock or custom.', placeholder: 'anthropic' },
+  { key: 'llm.model', label: 'LLM model', description: 'The model your agents call, as the provider names it.', placeholder: 'claude-haiku-5-5' },
   { key: 'llm.customBaseUrl', label: 'Custom provider base URL', description: 'Endpoint of the custom provider only: any OpenAI- or Anthropic-compatible API. The custom key is sent to it, so it must pass the outbound URL policy. The Anthropic and OpenAI providers never use it.', placeholder: 'https://llm.example.com/v1' },
-  { key: 'audit.retentionDays', label: 'Audit retention (days)', description: 'How long to keep audit rows. The chain itself is never swept.', placeholder: '365' },
-  { key: 'release.canaryDefaultPercent', label: 'Canary default (%)', description: 'Initial traffic split for new canary releases.', placeholder: '5' },
-  { key: 'release.canaryMaxPercent', label: 'Canary cap (%)', description: 'Maximum canary percent before activation is required.', placeholder: '50' },
-  { key: 'eval.defaultThreshold', label: 'Eval gate threshold', description: 'Score below which a release is blocked from promotion.', placeholder: '0.85' },
-  { key: 'observability.otelEndpoint', label: 'OTel endpoint', description: 'OTLP collector URL. Leave blank to disable.', placeholder: 'http://otel:4317' },
+  { key: 'audit.retentionDays', label: 'Audit retention (days)', description: 'How long audit entries are kept. The tamper-evident chain itself is never deleted.', placeholder: '365' },
+  { key: 'release.canaryDefaultPercent', label: 'Canary default (%)', description: 'Share of traffic a new canary release starts with.', placeholder: '5' },
+  { key: 'release.canaryMaxPercent', label: 'Canary cap (%)', description: 'Most traffic a canary may take before it must be activated.', placeholder: '50' },
+  { key: 'eval.defaultThreshold', label: 'Evaluation pass mark', description: 'A release scoring below this cannot be promoted.', placeholder: '0.85' },
+  { key: 'observability.otelEndpoint', label: 'Telemetry export endpoint', description: 'Where traces are sent (an OpenTelemetry collector). Leave blank to keep them in Promptsheon only.', placeholder: 'http://otel:4317' },
 ];
 
 export default function SettingsPage() {
@@ -66,7 +66,7 @@ export default function SettingsPage() {
       <PageHeader
         eyebrow="Admin"
         title="Settings"
-        subtitle="Platform-wide configuration. Defaults come from environment variables; override them here at runtime."
+        subtitle="Settings for your whole organisation. Each starts from the server's default; a value saved here replaces it."
       />
 
       <ProviderCard />
@@ -75,7 +75,7 @@ export default function SettingsPage() {
         <SurfaceHeader
           className="px-5 pt-5"
           title="Configuration"
-          description="Each setting flows through the same Zod-validated API; changes, the LLM provider, model and base URL included, take effect on the next request."
+          description="Changes take effect on the next request, including the model provider, model and base URL."
         />
         <div className="divide-y divide-border-subtle">
           {known.map((k) => {
@@ -146,13 +146,23 @@ export default function SettingsPage() {
 
       {extras.length > 0 && (
         <Surface padded={false}>
-          <SurfaceHeader className="px-5 pt-5" title="Other settings" description={`${extras.length} not surfaced in this UI.`} />
+          <SurfaceHeader className="px-5 pt-5" title="Other settings" description={`${extras.length} saved through the API or the CLI; they cannot be edited on this page.`} />
           <DataTable
             className="rounded-none border-0 border-t border-border-subtle"
             rows={extras}
             rowKey={(r) => r.key}
             columns={[
-              { key: 'key', header: 'Key', render: (r) => <code className="font-mono text-xs">{r.key}</code> },
+              {
+                key: 'key',
+                header: 'Setting',
+                // The plain name leads; the key stays visible for anyone setting it through the API.
+                render: (r) => (
+                  <div>
+                    <div className="text-sm text-text-strong">{settingLabel(r.key)}</div>
+                    <code className="font-mono text-xs text-text-subtle">{r.key}</code>
+                  </div>
+                ),
+              },
               { key: 'value', header: 'Value', render: (r) => <code className="font-mono text-xs">{JSON.stringify(r.value)}</code> },
               { key: 'when', header: 'Updated', render: () => '—' },
             ]}
@@ -164,9 +174,8 @@ export default function SettingsPage() {
         <div className="flex items-start gap-3 text-xs text-text-subtle">
           <Cog className="mt-0.5 size-3.5 shrink-0" />
           <div>
-            Settings are stored per-organisation and validated by Zod. Bad values are rejected by the API
-            with a typed error message; the UI never persists malformed config.
-            <Badge className="ml-2">Zod-validated</Badge>
+            Settings are kept for each organisation. A value that does not fit a setting is refused with
+            a message saying why, and nothing is saved.
           </div>
         </div>
       </Surface>

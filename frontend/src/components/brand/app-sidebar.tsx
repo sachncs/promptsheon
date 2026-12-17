@@ -9,7 +9,7 @@ import {
   GitBranch, Target, Activity, CalendarClock, FlaskConical, Beaker,
   ShieldCheck, ScrollText, Users, KeyRound, Webhook, Cog, Search, GitMerge, ListChecks, GitPullRequest, FileSearch,
   ChevronDown, ChevronRight, ChevronUp, Inbox, Lightbulb, LogOut, Monitor, Moon, Sun,
-  Power, ShieldAlert, Bell, BellRing,
+  Power, ShieldAlert, Bell, BellRing, Layers,
 } from 'lucide-react';
 import { Logo } from '@/brand/logo';
 import { ThemedSelect } from '@/components/brand/themed-select';
@@ -41,6 +41,9 @@ const groups: NavGroup[] = [
     label: 'Overview',
     items: [
       { href: '/app', label: 'Control plane', icon: LayoutDashboard },
+      // Projects hold the capabilities a person works on daily, so they sit at the top, not under Settings.
+      { href: '/app/workspaces', label: 'Workspaces', icon: FolderOpen },
+      { href: '/app/projects', label: 'Projects', icon: Layers },
       { href: ACTIVE_ALERTS_HREF, label: 'Alerts', icon: BellRing },
     ],
   },
@@ -109,7 +112,6 @@ const groups: NavGroup[] = [
       { href: '/app/vault', label: 'Vault', icon: KeyRound },
       { href: '/app/settings/signing-keys', label: 'Signing keys', icon: ShieldCheck },
       { href: '/app/settings/retention', label: 'Data retention', icon: Gauge },
-      { href: '/app/workspaces', label: 'Workspaces', icon: FolderOpen },
       { href: '/app/users', label: 'Users', icon: Users },
       { href: '/app/api-keys', label: 'API keys', icon: KeyRound },
       { href: '/app/webhooks', label: 'Webhooks', icon: Webhook },

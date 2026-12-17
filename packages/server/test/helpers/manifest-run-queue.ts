@@ -9,6 +9,7 @@ import { ExecutionJobRepo } from '../../src/repos/execution-job.js';
 import { ExecutionRepo } from '../../src/repos/execution.js';
 import { ManifestRepo } from '../../src/repos/manifest.js';
 import { RunEventRepo } from '../../src/repos/run-event.js';
+import { TraceRepo } from '../../src/repos/trace.js';
 import type { UserQuotaRepo } from '../../src/repos/user-quota.js';
 
 /** A running manifest-run queue over a test database, and the service built on it. */
@@ -51,9 +52,11 @@ export function startManifestRunQueue<S extends ExecutionService>(
     quotas,
   );
   const events = new RunEventRepo(db);
+  const traces = new TraceRepo(db);
   const manifestRuns = new ManifestRunService({
     jobs: durable,
     events: { read: (organizationId, jobId) => events.listAfter(organizationId, jobId, 0).map((event) => event.data) },
+    traces: { latestOfJob: (organizationId, jobId, since) => traces.findLatestOfJobInOrg(jobId, organizationId, since)?.id ?? null },
   });
   const replays = new ExecutionReplayService(new ExecutionRepo(db), new ManifestRepo(db), durable, manifestRuns);
   const service = build(durable, replays);

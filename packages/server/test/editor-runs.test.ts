@@ -118,6 +118,21 @@ describe('editor runs: durable manifest runs the editor follows after its reques
     expect(ended.result).toMatchObject({ executionId: started.executionId, status: 'completed', pickedReleaseId: null, preview: true });
   });
 
+  it('names the trace a run recorded once it ended, so the editor can open the run itself', async () => {
+    const started = await startPreview();
+    expect(started.traceRunId).toBeNull();
+    const running = await waitFor(started.executionId, (view) => view.state === 'running');
+    // A going run is followed by polling; its trace is named only once the run ended.
+    expect(running.traceRunId).toBeNull();
+
+    release();
+    const ended = await waitFor(started.executionId, (view) => view.state === 'completed');
+    const trace = new TraceRepo(db).findByIdInOrg(ended.traceRunId ?? '', ORG);
+    expect(trace?.attributes).toMatchObject({ executionJobId: started.executionId });
+    // Another organization's runs never name it.
+    expect(new TraceRepo(db).findLatestOfJobInOrg(started.executionId, OTHER_ORG, started.createdAt)).toBeNull();
+  });
+
   it('gives a reopened editor the newest run its person started of the manifest, and no one else\'s', async () => {
     expect((await app.inject({ method: 'GET', url: `/api/executions/latest-run?manifestHash=${manifestHash}` })).json()).toEqual({ run: null });
     const started = await startPreview();

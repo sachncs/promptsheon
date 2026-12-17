@@ -4,6 +4,8 @@ import { connectReplayedClaude, REPLAYED_CLAUDE_MODEL } from './helpers/claude';
 
 // Short and fixed, so the playground request matches its recorded exchange.
 const PLAYGROUND_PROMPT = 'Reply with the single word: ready';
+// Fixed, so the preview's model calls match their recorded exchanges.
+const PREVIEW_INPUT = 'My parcel arrived damaged and I need a replacement before Friday.';
 
 test.describe('tier 11: browser execution journey', () => {
   test('saves a capability, runs a Claude preview, and shows its trace', async ({ page, baseURL }) => {
@@ -42,12 +44,12 @@ test.describe('tier 11: browser execution journey', () => {
     await page.getByRole('button', { name: /^save/i }).click();
     await page.waitForURL(/\/app\/editor\/[0-9a-f]{64}$/, { timeout: 15_000 });
 
+    // The preview runs the agent on the person's own input, then opens the trace of that run.
+    await page.getByRole('textbox', { name: 'Preview input' }).fill(PREVIEW_INPUT);
     await page.getByRole('button', { name: /run preview/i }).click();
-    await page.waitForURL(/\/app\/traces$/, { timeout: 15_000 });
-    await expect(page.getByRole('heading', { name: 'Traces' })).toBeVisible();
-    await expect(page.getByText('Recent runs')).toBeVisible();
-    await expect(page.getByText(REPLAYED_CLAUDE_MODEL, { exact: true }).first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('success', { exact: true }).first()).toBeVisible();
+    await page.waitForURL(/\/app\/traces\/[^/]+$/, { timeout: 30_000 });
+    await expect(page.getByText('success', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { level: 1, name: /Tier 11 support triage/ })).toBeVisible();
   });
 
   test('runs Claude in the playground and reuses its cache', async ({ page, baseURL }) => {

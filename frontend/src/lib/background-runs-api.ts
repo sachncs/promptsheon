@@ -41,6 +41,8 @@ const ManifestRunSchema = z.object({
   }),
   result: ExecutionRunResponseSchema.nullable(),
   error: z.string().nullable(),
+  /** The trace the run recorded, once it ended; a server from before it was reported leaves it out. */
+  traceRunId: z.string().nullable().default(null),
 });
 
 /** A manifest run as its durable job stands: the nodes it reached, and once it ended its trace or why it has none. */

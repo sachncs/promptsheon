@@ -161,6 +161,9 @@ test('task 2: build a first agent from an intent and run it once', async ({ page
       if (request.method() === 'POST' && /\/api\/(manifest-runs|executions)/.test(request.url())) previewBody = request.postData() ?? '';
     });
     const inputBoxes = await page.getByRole('main').getByRole('textbox', { name: /input/i }).count();
+    if (inputBoxes > 0) {
+      await fill(walk, page.getByRole('textbox', { name: 'Preview input' }), 'My order #1234 arrived damaged and I need a replacement before Friday.', 'Preview input');
+    }
     await click(walk, page.getByRole('button', { name: /run preview/i }), 'Run preview');
     await page.waitForURL(/\/app\/(traces|executions)/, { timeout: 60_000 });
     if (previewBody.includes('Summarize this customer support request') && inputBoxes === 0) {

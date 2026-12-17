@@ -375,6 +375,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed run decides its pass as an unbroken one would.
 
 ### Fixed
+- Onboarding, navigation, the project page and the welcome panel say what each first step creates and lead with describing an agent; Settings and the Traces cost tile speak plainly. Run preview takes the person's input and opens the trace of the run it made.
 - A run without its own ceiling holds at most a share of each daily quota (`runCapPercent`, default 25%) and its hold is settled when it ends, so one run no longer blocks the rest of the day.
 - A run of a manifest with no nodes fails saying nothing ran, instead of completing with an empty answer.
 - A release's Approvals and Audit tabs name voters and actions and list each vote; the Roll back dialog names the release that takes over and records a reason. Repository files offer Edit this file. Traces name runs by capability and version, sort by cost, and show each span's share of the run's cost.

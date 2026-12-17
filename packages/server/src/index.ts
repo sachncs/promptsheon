@@ -454,6 +454,7 @@ async function main() {
   const manifestRuns = new ManifestRunService({
     jobs: durableExecution,
     events: { read: (organizationId, jobId) => repos.runEvent.listAfter(organizationId, jobId, 0).map((event) => event.data) },
+    traces: { latestOfJob: (organizationId, jobId, since) => repos.trace.findLatestOfJobInOrg(jobId, organizationId, since)?.id ?? null },
   });
   // A replay is a durable run of the original's manifest; as it ends, its lineage and diff are recorded here.
   const replayService = new ExecutionReplayService(repos.execution, repos.manifest, durableExecution, manifestRuns, preconditionGate);

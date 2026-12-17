@@ -130,7 +130,7 @@ function TracesView() {
         <SummaryTile
           label="Cost (7d)"
           value={formatUsd(sumCost)}
-          hint="per execution, raw-string SHA256 cost"
+          hint={sumRuns > 0 ? `${formatUsd(sumCost / sumRuns)} average per run` : 'model spend across all runs'}
           Icon={Coins}
         />
       </div>

@@ -24,7 +24,6 @@ export default function WorkspacesPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [name, setName] = useState('');
-  const [organization, setOrganization] = useState('');
 
   const ws = useQuery({
     queryKey: ['workspaces'],
@@ -34,15 +33,11 @@ export default function WorkspacesPage() {
   const rows = ws.data ?? [];
 
   const create = useMutation({
-    mutationFn: () => {
-      const payload: { name: string; organization?: string } = { name: name.trim() };
-      if (organization.trim()) payload.organization = organization.trim();
-      return workspaceApi.create(payload);
-    },
+    // A workspace belongs to the signed-in organisation; the server needs only its name.
+    mutationFn: () => workspaceApi.create({ name: name.trim() }),
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ['workspaces'] });
       setName('');
-      setOrganization('');
       const created = data.data;
       if (created?.id) {
         toast({ title: 'Workspace created', variant: 'success', description: 'Open it to start adding projects.' });
@@ -69,7 +64,7 @@ export default function WorkspacesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Admin"
+        eyebrow="Overview"
         title="Workspaces"
         subtitle="Workspaces group projects, capabilities, and release environments for one team."
       />
@@ -79,27 +74,15 @@ export default function WorkspacesPage() {
           title="New workspace"
           description="Workspaces are containers for projects and the capabilities they ship."
         />
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="sm:col-span-2">
-            <label htmlFor="workspace-name" className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
-            <Input
-              id="workspace-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="refund-triage"
-              className="mt-2"
-            />
-          </div>
-          <div>
-            <label htmlFor="workspace-organization" className="text-xs uppercase tracking-wider text-text-subtle">Organisation label</label>
-            <Input
-              id="workspace-organization"
-              value={organization}
-              onChange={(e) => setOrganization(e.target.value)}
-              placeholder="Acme AI"
-              className="mt-2"
-            />
-          </div>
+        <div>
+          <label htmlFor="workspace-name" className="text-xs uppercase tracking-wider text-text-subtle">Name</label>
+          <Input
+            id="workspace-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="refund-triage"
+            className="mt-2"
+          />
         </div>
         <div className="mt-4 flex items-center justify-end">
           <Button onClick={() => create.mutate()} disabled={!name.trim() || create.isPending}>
@@ -136,14 +119,6 @@ export default function WorkspacesPage() {
                     {r.name || '—'}
                   </Link>
                 ),
-              },
-              {
-                key: 'org',
-                header: 'Organisation',
-                render: (r) => {
-                  const org = r.organization;
-                  return org ? <span className="text-text-muted">{org}</span> : <span className="text-text-subtle">—</span>;
-                },
               },
               {
                 key: 'id',

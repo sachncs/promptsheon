@@ -402,6 +402,23 @@ export class TraceRepo {
   }
 
   /**
+   * The newest trace run a durable execution job recorded (each attempt
+   * starts its own), only when it belongs to the requested organization.
+   * `since` is when the job was created: no run of it starts earlier, so only
+   * the organization's runs from then on are read.
+   */
+  findLatestOfJobInOrg(jobId: string, organizationId: string, since: string): TraceRun | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM trace_runs
+         WHERE organization_id = ? AND start_time >= ? AND json_extract(attributes, '$.executionJobId') = ?
+         ORDER BY start_time DESC, rowid DESC LIMIT 1`,
+      )
+      .get(organizationId, since, jobId) as TraceRunRow | undefined;
+    return row ? rowToRun(row) : null;
+  }
+
+  /**
    * Paginated list of trace runs for an organization, each with the capability it ran; newest
    * first, or most expensive first when `sort` is `cost`. Supports filtering by environment,
    * status, actor, start time and a free-text match against the run name.

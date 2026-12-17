@@ -283,6 +283,7 @@ test.describe('tier 24: durable compiles, curations, replays and editor runs', (
     await page.route(apiPath(`/api/executions/${PREVIEW_ID}/cancel`), cancel.handler);
 
     await page.goto(`/app/editor/${HASH}`);
+    await page.getByRole('textbox', { name: 'Preview input' }).fill('My parcel arrived damaged.');
     await page.getByRole('button', { name: 'Run preview' }).click();
     const preview = page.getByRole('region', { name: 'Preview run' });
     await expect(preview).toContainText('1 of 2 nodes reached done');
@@ -315,6 +316,7 @@ test.describe('tier 24: durable compiles, curations, replays and editor runs', (
 
     // Started here.
     await page.goto(`/app/editor/${HASH}`);
+    await page.getByRole('textbox', { name: 'Preview input' }).fill('My parcel arrived damaged.');
     await page.getByRole('button', { name: 'Run preview' }).click();
     await expect(page.getByRole('region', { name: 'Preview run' })).toContainText('0 of 1 nodes reached done');
     current = manifestRun(PREVIEW_ID, 'completed', admin.userId, [{ nodeId: 'n1', status: 'completed' }, { nodeId: 'n2', status: 'completed' }]);

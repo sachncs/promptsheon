@@ -11,6 +11,7 @@ import {
   projectApi,
   capabilityApi,
   versionApi,
+  datasetApi,
 } from '@/lib/api';
 import { useRequireSession } from '@/hooks/use-session';
 import { Button } from '@/components/ui/button';
@@ -37,6 +38,8 @@ import { Input } from '@/components/ui/input';
 import type { Manifest, SubCapabilityManifest } from '@promptsheon/shared';
 import type { Edge } from '@xyflow/react';
 import { blankManifest, leafManifest } from '@promptsheon/shared/manifest-draft';
+import { PreviewInputForm, type PreviewExampleSource } from '@/components/dag/preview-input-form';
+import { exampleInputsOf, prefilledFields, previewFieldsOf, previewInputsOf } from '@/lib/preview-inputs';
 
 /** What a running preview is doing: the nodes it reached so far. */
 function previewActivity(run: ManifestRun): string {
@@ -264,12 +267,38 @@ export default function ManifestEditorPage() {
     refetchInterval: (query) => (isJobActive(query.state.data) ? JOB_POLL_MS : false),
   });
   const previewRun = latestPreview.data ?? null;
+
+  // What the preview sends: the inputs the saved manifest declares, starting from an example when it has one.
+  const previewFields = React.useMemo(() => previewFieldsOf(loaded?.context.inputsSchema ?? {}), [loaded]);
+  const exampleDatasetId = loaded?.evaluation.datasets[0];
+  const exampleCase = useQuery({
+    queryKey: ['editor', 'preview-example', exampleDatasetId ?? ''],
+    queryFn: () => datasetApi.getCases(exampleDatasetId ?? '', 1, 1).then((r) => r.data[0] ?? null),
+    enabled: Boolean(session && exampleDatasetId),
+    // Only a prefill: a sealed or missing dataset leaves the field empty with a hint, and the preview still runs.
+    retry: false,
+  });
+  const plannedCases = loaded?.metadata['syntheticCases'];
+  const firstPlanned: unknown = Array.isArray(plannedCases) ? plannedCases[0] : undefined;
+  const plannedExample = typeof firstPlanned === 'object' && firstPlanned !== null && 'input' in firstPlanned ? firstPlanned.input : undefined;
+  const datasetExample = exampleInputsOf(exampleCase.data?.inputs);
+  const example = datasetExample ?? exampleInputsOf(plannedExample);
+  const exampleSource: PreviewExampleSource = datasetExample ? 'dataset' : example ? 'plan' : null;
+  /** What the person typed, for the manifest it was typed for; another manifest starts from its own example. */
+  const [typedInput, setTypedInput] = React.useState<{ hash: string | undefined; values: Record<string, string> }>({ hash, values: {} });
+  const previewValues = {
+    ...prefilledFields(previewFields, example),
+    ...(typedInput.hash === hash ? typedInput.values : {}),
+  };
+  const previewInputMissing = previewFields.every((field) => (previewValues[field.name] ?? '').trim() === '');
+  const typePreviewInput = (name: string, value: string): void => {
+    setTypedInput((previous) => ({ hash, values: { ...(previous.hash === hash ? previous.values : {}), [name]: value } }));
+  };
   const previewActive = isJobActive(previewRun);
   /** The run this editor follows to its end: one it started, or one it saw going. */
   const previewFollowed = React.useRef<string | null>(null);
   const runPreviewMutation = useMutation({
-    mutationFn: () =>
-      manifestRunApi.start({ manifestHash: hash ?? '', inputs: { input: 'Summarize this customer support request and identify its urgency.', preview: true }, preview: true }),
+    mutationFn: (inputs: Record<string, unknown>) => manifestRunApi.start({ manifestHash: hash ?? '', inputs, preview: true }),
     onSuccess: (started: ManifestRun) => {
       previewFollowed.current = started.executionId;
       queryClient.setQueryData(previewKey, started);
@@ -283,7 +312,7 @@ export default function ManifestEditorPage() {
     onSuccess: (cancelled: ManifestRun) => queryClient.setQueryData(previewKey, cancelled),
     onSettled: () => queryClient.invalidateQueries({ queryKey: previewKey }),
   });
-  // A run started in this editor, or seen going in it (one picked up after a reload), opens its trace when it ends, as the preview always has.
+  // A run started in this editor, or seen going in it (one picked up after a reload), opens the run's own trace when it ends.
   React.useEffect(() => {
     if (!previewRun) return;
     if (isJobActive(previewRun)) {
@@ -292,23 +321,26 @@ export default function ManifestEditorPage() {
     }
     if (previewFollowed.current !== previewRun.executionId) return;
     previewFollowed.current = null;
+    if (previewRun.state === 'cancelled') return;
     const result = previewRun.result;
-    if (previewRun.state !== 'completed' || !result) {
-      if (previewRun.state !== 'cancelled') toast({ title: 'Preview failed', description: previewRun.error ?? `The run ended ${previewRun.state}.`, variant: 'destructive' });
-      return;
-    }
-    if (result.preview) {
+    const completed = previewRun.state === 'completed' && result !== null;
+    if (completed) {
       toast({ title: 'Preview completed', description: `${result.status} · ${Object.keys(result.nodeResults).length} nodes recorded in traces.`, variant: 'success' });
-      router.push('/app/traces');
-      return;
+    } else {
+      toast({ title: 'Preview failed', description: previewRun.error ?? `The run ended ${previewRun.state}.`, variant: 'destructive' });
     }
-    router.push(`/app/executions/${previewRun.executionId}`);
+    // The run's trace holds its answer, or why it failed; a server that does not name it leaves the traces list.
+    if (previewRun.traceRunId) {
+      router.push(`/app/traces/${previewRun.traceRunId}`);
+    } else if (completed) {
+      router.push('/app/traces');
+    }
   }, [previewRun, router, toast]);
 
-  const runPreview = React.useCallback(() => {
-    if (!hash) return;
-    runPreviewMutation.mutate();
-  }, [hash, runPreviewMutation]);
+  const runPreview = (): void => {
+    if (!hash || previewInputMissing) return;
+    runPreviewMutation.mutate(previewInputsOf(previewFields, previewValues));
+  };
 
   const isValid = validationErrors.length === 0;
   const [fullscreen, setFullscreen] = React.useState(false);
@@ -464,8 +496,8 @@ export default function ManifestEditorPage() {
               </Button>
             </ThemedTooltip>
             {hash && (
-              <ThemedTooltip content="Run this manifest with a sample input. Opens the execution inspector.">
-                <Button variant="outline" size="sm" onClick={runPreview} disabled={runPreviewMutation.isPending || previewActive}>
+              <ThemedTooltip content={previewInputMissing ? 'Type a preview input first.' : 'Run this manifest on the preview input. Opens the run when it ends.'}>
+                <Button variant="outline" size="sm" onClick={runPreview} disabled={runPreviewMutation.isPending || previewActive || previewInputMissing}>
                   <Play className="mr-1.5 h-3.5 w-3.5" />Run preview
                 </Button>
               </ThemedTooltip>
@@ -483,6 +515,9 @@ export default function ManifestEditorPage() {
           </div>
         </div>
 
+        {hash ? (
+          <PreviewInputForm fields={previewFields} values={previewValues} source={exampleSource} onChange={typePreviewInput} />
+        ) : null}
         {previewRun && previewRun.state !== 'completed' ? (
           <section aria-label="Preview run" className="border-b border-border-subtle px-4 py-2.5">
             <BackgroundJobStatus

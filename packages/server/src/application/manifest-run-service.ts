@@ -15,6 +15,12 @@ export interface ManifestRunEvents {
   read(organizationId: string, jobId: string): unknown[];
 }
 
+/** Where the trace a run recorded is found. */
+export interface ManifestRunTraces {
+  /** The id of the newest trace run the job recorded, started at or after `since`; null when it recorded none. */
+  latestOfJob(organizationId: string, jobId: string, since: string): string | null;
+}
+
 /** Only the person who started a run, or an admin, may cancel it. */
 export class ManifestRunCancelForbiddenError extends Error {
   constructor() {
@@ -57,6 +63,12 @@ export interface ManifestRunView {
   result: Record<string, unknown> | null;
   /** Why a run that failed or timed out ended, in words; null otherwise. */
   error: string | null;
+  /**
+   * The trace the run recorded, its newest attempt's, once the run ended:
+   * where a person opens the run's answer, spans and cost. Null while it is
+   * going, and for a run that ended before it recorded one.
+   */
+  traceRunId: string | null;
 }
 
 const NodeEventSchema = z.object({
@@ -88,7 +100,7 @@ export function manifestRunProgressOf(stored: readonly unknown[]): ManifestRunPr
  * cancelling a run, which only its starter or an admin may do.
  */
 export class ManifestRunService {
-  constructor(private readonly deps: { jobs: ManifestRunJobs; events: ManifestRunEvents }) {}
+  constructor(private readonly deps: { jobs: ManifestRunJobs; events: ManifestRunEvents; traces: ManifestRunTraces }) {}
 
   /**
    * One run of the organization.
@@ -138,6 +150,8 @@ export class ManifestRunService {
       progress: manifestRunProgressOf(this.deps.events.read(job.organizationId, job.id)),
       result: trace?.success ? { ...trace.data, pickedReleaseId: releaseId, preview: preview && releaseId === null } : null,
       error: job.state === 'failed' || job.state === 'timed-out' ? job.error : null,
+      // Looked up only once the run ended: a page polls a going run, and its trace is not final until then.
+      traceRunId: isTerminalExecutionState(job.state) ? this.deps.traces.latestOfJob(job.organizationId, job.id, job.createdAt) : null,
     };
   }
 

@@ -115,12 +115,12 @@ function Dashboard() {
         <PageHeader
           eyebrow="Control plane"
           title="Welcome"
-          subtitle="Set up your workspace to start authoring capabilities."
+          subtitle="Your organisation and model provider are set up. One step remains before you build an agent."
         />
         <EmptyState
           icon={Layers}
           title="No workspace yet"
-          description="Create your first workspace. Workspaces group projects, capabilities, releases, and eval suites for one team."
+          description="Create your first workspace, then a project inside it. Workspaces group projects, capabilities, releases, and eval suites for one team."
           action={
             <Link href="/app/workspaces">
               <Button><Plus className="mr-1.5 h-3.5 w-3.5" />Create workspace</Button>
@@ -168,13 +168,13 @@ function Dashboard() {
                   Welcome to {wsName}
                 </div>
                 <p className="mt-1 text-sm text-text-muted">
-                  A quick three-step setup: author a capability in the DAG editor, compile it into an immutable manifest, and run your first release.
+                  Describe the agent you want in plain words as an intent. Promptsheon plans it, builds it and checks it against your acceptance criteria; then you release it. Prefer to wire agents by hand? Use the DAG editor.
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Link href="/app/editor"><Button size="sm"><Plus className="mr-1.5 h-3.5 w-3.5" />Author capability</Button></Link>
-              <Link href="/app/capabilities"><Button size="sm" variant="outline">Browse registry</Button></Link>
+              <Link href="/app/intents"><Button size="sm"><Sparkles className="mr-1.5 h-3.5 w-3.5" />Describe the agent you want</Button></Link>
+              <Link href="/app/editor"><Button size="sm" variant="outline">Open the DAG editor</Button></Link>
               <Link href="/docs/quickstart"><Button size="sm" variant="ghost">Read the quickstart</Button></Link>
             </div>
           </div>
