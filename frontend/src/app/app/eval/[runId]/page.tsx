@@ -279,6 +279,13 @@ function ResumeRun({ run, scoredText }: { run: EvalRun; scoredText: string | nul
     body = <p className="text-text-muted">This run cannot be resumed: retention deleted the results it had scored. Start a new run instead.</p>;
   } else if (run.source === 'release') {
     body = <p className="text-text-muted">Evaluate the release again to continue this run from the cases it had scored.</p>;
+  } else if (run.source === 'suite') {
+    body = (
+      <p className="text-text-muted">
+        A suite&apos;s dataset run starts again rather than resuming.{' '}
+        {run.suiteId ? <Link href={`/app/eval/suites/${run.suiteId}`} className="text-text-default underline">Run the suite again</Link> : 'Run the suite again'} to score every case.
+      </p>
+    );
   } else {
     const urlId = `resume-endpoint-${run.id}`;
     body = (

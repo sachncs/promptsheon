@@ -54,3 +54,26 @@ describe('PromptsheonClient agent specification contracts', () => {
     ]);
   });
 });
+
+describe('PromptsheonClient eval suite dataset runs', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sets a suite\'s datasets and runs them through the agent', async () => {
+    const calls: Array<{ method: string; url: string; body: unknown }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ method: init?.method ?? 'GET', url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify({}), { status: 200 });
+    }));
+    const client = new PromptsheonClient({ baseUrl: 'https://example.test' });
+
+    await client.setSuiteDatasets('suite-1', ['d-1', 'd-2']);
+    await client.runSuiteDatasets('suite-1');
+    await client.runSuiteDatasets('suite-1', 'release-1');
+
+    expect(calls).toEqual([
+      { method: 'PUT', url: 'https://example.test/api/eval-suites/suite-1/datasets', body: { datasetIds: ['d-1', 'd-2'] } },
+      { method: 'POST', url: 'https://example.test/api/eval-suites/suite-1/evaluate', body: {} },
+      { method: 'POST', url: 'https://example.test/api/eval-suites/suite-1/evaluate', body: { releaseId: 'release-1' } },
+    ]);
+  });
+});

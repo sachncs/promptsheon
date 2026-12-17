@@ -273,6 +273,12 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     reason: 'endRun is called from grade()/stopped() on owned runs and from cancel() after findRunInOrg (eval-suite-service.ts:530-535)',
   },
   {
+    at: 'src/repos/eval-suite.ts:373',
+    sql: 'SELECT d.id AS id, d.name AS name, d.sealed AS sealed, (SELECT COUNT(*) FROM dataset_cases dc WHERE dc.dataset_id = d.id) AS case_count FROM eval_suite_datasets sd JOIN datasets d ON d.id = sd.dataset_id JOIN eval_suites s ON s.id = sd.suite_id ${this.capabilityScope()} AND s.id = ? ORDER BY sd.position',
+    basis: 'caller-scoped',
+    reason: 'listDatasetsInOrg joins eval_suites and the interpolated capabilityScope() binds w.org_id = ?; a suite\'s datasets are of its own capability (setDatasetsInOrg)',
+  },
+  {
     at: 'src/repos/eval-suite.ts:639',
     sql: 'SELECT * FROM human_review_queue WHERE id = ?',
     basis: 'caller-scoped',
@@ -289,6 +295,12 @@ export const UNSCOPED_ALLOWLIST: readonly AllowedUnscopedStatement[] = [
     sql: 'DELETE FROM capability_versions WHERE id = ?',
     basis: 'caller-scoped',
     reason: 'VersionRepo.deleteInOrg runs it in the same transaction, after findByIdInOrg found the version in the organization and no release uses it',
+  },
+  {
+    at: 'src/repos/eval.ts:326',
+    sql: 'SELECT 1 FROM eval_runs WHERE suite_id = ? AND source = \'suite\' AND status = \'running\' AND heartbeat_at IS NOT NULL AND heartbeat_at >= ? LIMIT 1',
+    basis: 'caller-scoped',
+    reason: 'startSuiteRuns busy check on a suite id SuiteEvaluationService.start found with findByIdInOrg; it reads only whether the suite is running, and each run it then records is org-checked (releaseAndDatasetInOrg)',
   },
   {
     at: 'src/repos/eval.ts:92',

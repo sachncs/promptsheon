@@ -58,7 +58,7 @@ export interface EvalSuiteRunInput {
 
 /** Minimal grader result required by the suite use cases. */
 export interface GraderResult {
-  results: ReadonlyArray<{ evaluated?: boolean }>;
+  results: ReadonlyArray<{ evaluated?: boolean; reason?: string }>;
   weightedScore: number;
   passed: boolean;
   /** Hard graders whose failure vetoed the trial. */

@@ -161,7 +161,7 @@ test('task 3: dataset with a sealed case, eval suite, failing case, sealed detai
     await page.waitForURL(/\/app\/eval\/suites\/[^/]+$/);
     await page.getByLabel('Trials JSON').waitFor();
     await fill(walk, page.getByLabel('Trials JSON'), JSON.stringify([{ caseId: 'france', output: 'Paris' }, { caseId: 'germany', output: 'Berlin' }], null, 2), 'Trials JSON');
-    await click(walk, page.getByRole('button', { name: 'Run', exact: true }), 'Run');
+    await click(walk, page.getByRole('button', { name: 'Grade pasted outputs' }), 'Grade pasted outputs');
     await appears(page.getByRole('region', { name: 'Selected run progress' }).getByText('completed'), 20_000);
     const failedTrial = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Failed' });
     walk.note((await appears(failedTrial, 10_000))

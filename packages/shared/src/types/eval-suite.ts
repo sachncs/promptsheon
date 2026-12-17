@@ -176,6 +176,30 @@ export interface EvalSuiteRun {
   resultsPurgedAt?: string;
 }
 
+/**
+ * A dataset an eval suite runs: running the suite executes the capability's
+ * current release on each of its cases. `caseCount` is null for a sealed
+ * dataset read by a member who is not an admin: its cases are theirs to
+ * neither run nor count.
+ */
+export interface SuiteDataset {
+  id: string;
+  name: string;
+  sealed: boolean;
+  caseCount: number | null;
+}
+
+/**
+ * The release a suite's dataset run executes: the capability's current
+ * version, its newest release that was not rolled back.
+ */
+export interface SuiteRunRelease {
+  id: string;
+  capabilityVersion: number;
+  environment: string;
+  status: string;
+}
+
 /** The manifest a suite run's trials came from, and the dataset whose cases it ran. */
 export interface SuiteRunSubject {
   hash: string;

@@ -27,7 +27,7 @@ import {
   stoppedByShutdown,
 } from '../application/background-eval-runs.js';
 import { continuedTally, remainderOf, RESULTS_PURGED_REASON, type EvalRunRemainder } from '../application/eval-run-resume.js';
-import { releaseEvaluationKey } from '../application/release-evaluation-runner.js';
+import { releaseEvaluationKey, suiteEvaluationKey } from '../application/release-evaluation-runner.js';
 import { prefersRespondAsync } from './prefer.js';
 import { SEALED_RESULTS, sendEvalRunError } from './eval-run-errors.js';
 
@@ -36,6 +36,7 @@ export const EVAL_JUDGE_CAPABILITY = 'eval-judge';
 
 const ListQuerySchema = PaginationSchema.extend({
   releaseId: z.string().uuid().optional(),
+  suiteId: z.string().uuid().optional(),
 });
 
 const RunEvalSchema = z.object({
@@ -201,13 +202,23 @@ export function registerEvalRoutes(
     return reply.code(502).send({ error: { code: 'EVAL_ENDPOINT_FAILED', message: 'evaluation endpoint failed' } });
   };
 
+  /** The running runs a cancel of `run` ends, and the key of the work it stops: its whole evaluation, or itself. */
+  const cancelScopeOf = (run: EvalRun, organizationId: string): { ids: string[]; key: string } => {
+    if (run.source === 'release') return { ids: repo.runningReleaseRunIdsInOrg(run.releaseId, organizationId), key: releaseEvaluationKey(run.releaseId) };
+    if (run.source === 'suite' && run.suiteId !== undefined) {
+      return { ids: repo.runningSuiteRunIdsInOrg(run.suiteId, organizationId), key: suiteEvaluationKey(run.suiteId) };
+    }
+    return { ids: [run.id], key: externalRunKey(run.id) };
+  };
+
   app.get('/api/eval-runs', async (request, reply) => {
     const organizationId = organizationIdOf(request);
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const parsed = parseQuery(reply, ListQuerySchema, request.query);
     if (!parsed.ok) return;
-    const { releaseId, page, pageSize } = parsed.data;
+    const { releaseId, suiteId, page, pageSize } = parsed.data;
     if (releaseId) return reply.send(repo.listForReleaseInOrg(releaseId, organizationId));
+    if (suiteId) return reply.send(repo.listForSuiteInOrg(suiteId, organizationId));
     return reply.send(repo.listInOrg(organizationId, { page, pageSize }));
   });
 
@@ -309,6 +320,9 @@ export function registerEvalRoutes(
     if (!organizationId) return reply.code(401).send({ error: { code: 'NO_ORG_CONTEXT', message: 'missing organization context' } });
     const run = repo.findRunByIdInOrg(parsedParams.data.id, organizationId);
     if (!run) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Eval run not found' } });
+    if (run.source === 'suite') {
+      return reply.code(409).send({ error: { code: 'EVAL_RUN_NOT_EXTERNAL', message: 'a suite\'s dataset run is not continued; run the suite again (POST /api/eval-suites/:id/evaluate)' } });
+    }
     if (run.source !== 'external') {
       return reply.code(409).send({ error: { code: 'EVAL_RUN_NOT_EXTERNAL', message: 'a release run continues when its release is evaluated again (POST /api/releases/:id/evaluate)' } });
     }
@@ -372,16 +386,16 @@ export function registerEvalRoutes(
     if (run.status !== 'running') return reply.send({ run });
     const canceller = { userId: actingMemberId(request), admin: request.orgContext?.role === 'admin' };
     if (!mayCancel(canceller, run.startedBy)) return sendEvalRunError(reply, new EvalRunCancelForbiddenError(run.id));
-    // A release's datasets are evaluated as one: cancelling one of its runs cancels the rest.
-    const release = run.source === 'release';
-    repo.endRuns(release ? repo.runningReleaseRunIdsInOrg(run.releaseId, organizationId) : [run.id], 'cancelled', cancelReason(canceller));
-    background.abort(release ? releaseEvaluationKey(run.releaseId) : externalRunKey(run.id));
+    // A release's datasets, or a suite's, are run as one: cancelling one of its runs cancels the rest.
+    const { ids, key } = cancelScopeOf(run, organizationId);
+    repo.endRuns(ids, 'cancelled', cancelReason(canceller));
+    background.abort(key);
     return reply.send({ run: repo.findRunByIdInOrg(run.id, organizationId) });
   });
   registerRouteDoc({
     method: 'post',
     path: '/api/eval-runs/:id/cancel',
-    summary: 'Cancel an eval run that has not ended, stopping its spending; a release run cancels the rest of its release evaluation. For the member who started it or an admin; a run already ended is returned as it is',
+    summary: 'Cancel an eval run that has not ended, stopping its spending; a release run cancels the rest of its release evaluation, and a suite run the rest of its suite\'s dataset run. For the member who started it or an admin; a run already ended is returned as it is',
     tags: ['evals'],
     params: EvalRunParamsSchema,
   });

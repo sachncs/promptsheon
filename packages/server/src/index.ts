@@ -677,7 +677,7 @@ async function main() {
     endRuns: (ids, status, error) => repos.eval.endRuns(ids, status, error),
     heartbeatRuns: (ids) => repos.eval.heartbeatRuns(ids),
     anyRunRunning: (ids) => repos.eval.anyRunRunning(ids),
-  }, (organizationId, onSpent, signal) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, onSpent, signal), executor, backgroundEvalRuns, repos.eval, preconditionGate);
+  }, (organizationId, onSpent, signal) => evalAgent.billedTo(spendGate, { orgId: organizationId, capabilityId: EVAL_JUDGE_CAPABILITY }, onSpent, signal), executor, backgroundEvalRuns, repos.eval, preconditionGate, repos.eval);
   const intentService = new IntentService({
     repo: repos.intent,
     elicitor: new IntentElicitationAgent(config, { spend: spendGate }),
@@ -940,6 +940,8 @@ async function main() {
     durableExecutionService: durableExecution,
     canaryRollbackService,
     releaseEvaluations,
+    // A suite's dataset runs are release evaluations graded by the suite.
+    suiteEvaluationRunner: releaseEvaluations,
     gateway,
     budgetDeps: {
       budgetRepo: repos.budget,

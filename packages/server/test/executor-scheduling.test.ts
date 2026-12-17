@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelAdapter, ModelRequest } from '../src/application/execution-ports.js';
-import { buildManifest } from './helpers/manifest.js';
+import { buildLeafManifest, buildManifest } from './helpers/manifest.js';
 import { HARNESS_ORG, MemoryCheckpoints, buildExecutorHarness, claudeNode } from './helpers/executor-harness.js';
-import type { NodeReview } from '../src/agents/executor/executor.js';
+import { NO_NODES_ERROR, type NodeReview } from '../src/agents/executor/executor.js';
 import type { AppendEvidenceInput } from '../src/repos/evidence.js';
 
 /** A model adapter that answers instantly, slower for `slow`, and records the order calls finish in. */
@@ -925,5 +925,22 @@ describe('ManifestGraphExecutor resume review that objects while an independent 
 
     expect(resumed.status).toBe('completed');
     expect(calls).toEqual(['b', 'a2']);
+  });
+});
+
+describe('ManifestGraphExecutor with nothing to run', () => {
+  it.each([
+    ['the provider-neutral adapter', true],
+    ['the Strands path', false],
+  ])('fails a manifest with no nodes on %s, saying why, rather than completing it with no answer', async (_path, withAdapter) => {
+    const { adapter } = recordingAdapter('none');
+    const { executor, events } = buildExecutorHarness(withAdapter ? { modelAdapter: adapter } : {});
+
+    const trace = await executor.execute('hash', buildLeafManifest(), { executionId: 'e1', organizationId: HARNESS_ORG, inputs: { input: 'Hello' } });
+
+    expect(trace).toMatchObject({ status: 'failed', error: NO_NODES_ERROR, nodeResults: {}, totalCost: 0 });
+    expect(trace.retryable).toBeUndefined();
+    const ends = events.filter((event) => (event.data as { kind?: string }).kind === 'execution_complete');
+    expect(ends.map((event) => (event.data as { status?: string }).status)).toEqual(['failed']);
   });
 });

@@ -45,7 +45,7 @@ test.describe('tier 21: suite runs graded on the server', () => {
 
     // The real server grades the page's sample trial in the background; the page follows the run to its end.
     const started = page.waitForResponse((response) => response.url().endsWith(`/api/eval-suites/${suiteId}/run`) && response.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.getByRole('button', { name: 'Grade pasted outputs' }).click();
     expect((await started).status()).toBe(202);
     const progress = page.getByRole('region', { name: 'Selected run progress' });
     await expect(progress).toContainText('1 of 1 trials graded');
@@ -106,7 +106,7 @@ test.describe('tier 21: suite runs graded on the server', () => {
     await seedSession(page, admin);
     await page.goto(`/app/eval/suites/${suiteId}`);
     const started = page.waitForResponse((response) => response.url().endsWith(`/api/eval-suites/${suiteId}/run`) && response.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.getByRole('button', { name: 'Grade pasted outputs' }).click();
     expect((await started).status()).toBe(202);
     await expect(page.getByRole('region', { name: 'Selected run progress' })).toContainText('completed', { timeout: POLLED_TIMEOUT_MS });
 

@@ -423,6 +423,29 @@ export const CreateEvalRunSchema = z.object({
   scorer: z.string().min(1),
 });
 
+/** Most datasets one eval suite runs. */
+export const MAX_SUITE_DATASETS = 20;
+
+/**
+ * Zod schema validating the request body that sets the datasets an eval suite
+ * runs (`PUT /api/eval-suites/:id/datasets`), in the order given; an empty
+ * list leaves the suite grading only pasted outputs.
+ */
+export const SuiteDatasetsSchema = z.object({
+  datasetIds: z.array(z.string().trim().min(1).max(255))
+    .max(MAX_SUITE_DATASETS, `a suite runs at most ${MAX_SUITE_DATASETS} datasets`)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'each dataset may be picked once' }),
+}).strict();
+
+/**
+ * Zod schema validating the request body that runs an eval suite's datasets
+ * through the agent (`POST /api/eval-suites/:id/evaluate`). Without
+ * `releaseId` the capability's current release is executed.
+ */
+export const EvaluateSuiteSchema = z.object({
+  releaseId: z.string().trim().min(1).max(255).optional(),
+}).strict();
+
 /* Default-free alert rule fields; the update schema is built from them so a field left out keeps its stored value. */
 const AlertRuleFields = {
   name: z.string().min(1).max(255),

@@ -157,6 +157,21 @@ function toVersion(row: VersionRow): EvalSuiteVersion {
   };
 }
 
+/** A dataset a suite runs, as stored: with its case count, which callers withhold where a reader may not see it. */
+export interface SuiteDatasetRecord {
+  id: string;
+  name: string;
+  sealed: boolean;
+  caseCount: number;
+}
+
+/** How setting a suite's datasets went: set, or which dataset it refused and why. */
+export type SuiteDatasetsChange =
+  | { kind: 'set' }
+  | { kind: 'suite-not-found' }
+  | { kind: 'dataset-not-found'; datasetId: string }
+  | { kind: 'dataset-mismatch'; datasetId: string };
+
 /**
  * SQLite repository for evaluation suites, their immutable versions and runs, scoped to an
  * organization through the capability chain.
@@ -346,6 +361,53 @@ export class EvalSuiteRepo {
       )
       .get(organizationId, suiteId, version) as VersionRow | undefined;
     return row ? toVersion(row) : null;
+  }
+
+  /**
+   * The datasets the organization's suite runs, in the order they were
+   * picked, each with how many cases it has; empty for another
+   * organization's suite.
+   */
+  listDatasetsInOrg(suiteId: string, organizationId: string): SuiteDatasetRecord[] {
+    return (this.db.prepare(
+      `SELECT d.id AS id, d.name AS name, d.sealed AS sealed,
+         (SELECT COUNT(*) FROM dataset_cases dc WHERE dc.dataset_id = d.id) AS case_count
+       FROM eval_suite_datasets sd
+       JOIN datasets d ON d.id = sd.dataset_id
+       JOIN eval_suites s ON s.id = sd.suite_id
+       ${this.capabilityScope()} AND s.id = ?
+       ORDER BY sd.position`,
+    ).all(organizationId, suiteId) as Array<{ id: string; name: string; sealed: number; case_count: number }>)
+      .map((row) => ({ id: row.id, name: row.name, sealed: row.sealed === 1, caseCount: row.case_count }));
+  }
+
+  /**
+   * Replaces the datasets the organization's suite runs with `datasetIds`,
+   * in that order. Each must be a dataset of the suite's own capability, so
+   * a suite only ever runs cases written for the agent it grades; nothing
+   * changes when one is not.
+   */
+  setDatasetsInOrg(suiteId: string, datasetIds: readonly string[], organizationId: string): SuiteDatasetsChange {
+    return this.db.transaction((): SuiteDatasetsChange => {
+      const suite = this.findByIdInOrg(suiteId, organizationId);
+      if (!suite) return { kind: 'suite-not-found' };
+      const capabilityOf = this.db.prepare(
+        `SELECT d.capability_id AS capability_id FROM datasets d
+         JOIN capabilities c ON c.id = d.capability_id
+         JOIN projects p ON p.id = c.project_id
+         JOIN workspaces w ON w.id = p.workspace_id
+         WHERE d.id = ? AND w.org_id = ?`,
+      );
+      for (const datasetId of datasetIds) {
+        const row = capabilityOf.get(datasetId, organizationId) as { capability_id: string } | undefined;
+        if (!row) return { kind: 'dataset-not-found', datasetId };
+        if (row.capability_id !== suite.capabilityId) return { kind: 'dataset-mismatch', datasetId };
+      }
+      this.db.prepare('DELETE FROM eval_suite_datasets WHERE suite_id = ?').run(suiteId);
+      const insert = this.db.prepare('INSERT INTO eval_suite_datasets (suite_id, dataset_id, position) VALUES (?, ?, ?)');
+      datasetIds.forEach((datasetId, position) => insert.run(suiteId, datasetId, position));
+      return { kind: 'set' };
+    }).immediate();
   }
 
   /**

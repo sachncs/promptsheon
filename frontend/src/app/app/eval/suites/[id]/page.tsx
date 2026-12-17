@@ -12,6 +12,7 @@ import { Surface, SurfaceHeader } from '@/components/brand/surface';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
 import { JudgeCalibrationPanel } from '@/components/eval/judge-calibration-panel';
+import { SuiteDatasetRuns } from '@/components/eval/suite-dataset-runs';
 import { SUITE_RUN_POLL_MS, SuiteRunProgress, useSuiteRun } from '@/components/eval/suite-run-progress';
 
 export default function EvalSuiteDetailPage() {
@@ -81,6 +82,8 @@ export default function EvalSuiteDetailPage() {
         />
       </div>
 
+      <SuiteDatasetRuns detail={out} />
+
       <div className="grid gap-5 lg:grid-cols-2">
         <Surface>
           <SurfaceHeader title="Versions" />
@@ -101,7 +104,10 @@ export default function EvalSuiteDetailPage() {
         </Surface>
 
         <Surface>
-          <SurfaceHeader title="Run" description="Paste trial JSON; the server grades it with the suite's current version, and the run keeps going if you leave." />
+          <SurfaceHeader
+            title="Grade pasted outputs"
+            description="A second mode that runs no agent: paste outputs you produced elsewhere as trial JSON, and the server grades them with the suite's current version. The run keeps going if you leave."
+          />
           <textarea
             aria-label="Trials JSON"
             value={trialsJson}
@@ -110,7 +116,7 @@ export default function EvalSuiteDetailPage() {
           />
           <div className="mt-3 flex items-center gap-2">
             <Button onClick={() => run.mutate()} disabled={run.isPending}>
-              <Play className="mr-1.5 h-3.5 w-3.5" />{run.isPending ? 'Starting…' : 'Run'}
+              <Play className="mr-1.5 h-3.5 w-3.5" />{run.isPending ? 'Starting…' : 'Grade pasted outputs'}
             </Button>
           </div>
           {run.isError ? (
@@ -129,9 +135,9 @@ export default function EvalSuiteDetailPage() {
       <JudgeCalibrationPanel suiteId={id} runId={shownRunId} />
 
       <Surface>
-        <SurfaceHeader title="Run history" description="Durable runs survive refreshes and can be inspected by trial." />
+        <SurfaceHeader title="Pasted-output run history" description="Runs that graded pasted outputs (or a proposal's executed cases), inspected by trial. Dataset runs are listed above." />
         {runs.isError ? <p className="text-sm text-destructive">Run history could not be loaded.</p> : null}
-        {!runs.isError && (runs.data?.length ?? 0) === 0 ? <p className="text-sm text-text-muted">No runs yet. Run the suite above to create the first record.</p> : null}
+        {!runs.isError && (runs.data?.length ?? 0) === 0 ? <p className="text-sm text-text-muted">No runs yet. Grade pasted outputs above to create the first record.</p> : null}
         <div className="space-y-2">
           {(runs.data ?? []).map((item) => (
             <button

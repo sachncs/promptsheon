@@ -5,13 +5,13 @@
     "evidenced": 66,
     "partial": 0,
     "surfaces": 181,
-    "endpoints": 371,
-    "endpointsEvidenced": 371,
+    "endpoints": 373,
+    "endpointsEvidenced": 373,
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 396,
-    "journeyFiles": 40,
+    "testFiles": 398,
+    "journeyFiles": 41,
     "evalReports": 8
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 4,
-        "journeys": 39,
+        "journeys": 40,
         "evals": 0,
         "gaps": 0
       },
@@ -93,6 +93,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-40-provider-status.spec.ts",
@@ -162,6 +163,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-40-provider-status.spec.ts",
@@ -183,7 +185,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 2,
         "tests": 1,
-        "journeys": 37,
+        "journeys": 38,
         "evals": 0,
         "gaps": 0
       },
@@ -237,6 +239,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-40-provider-status.spec.ts",
@@ -281,6 +284,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-40-provider-status.spec.ts",
@@ -301,7 +305,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 5,
-        "journeys": 6,
+        "journeys": 7,
         "evals": 0,
         "gaps": 0
       },
@@ -343,6 +347,7 @@
           ],
           "journeys": [
             "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
         },
@@ -372,6 +377,7 @@
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
         "frontend/tests/e2e/tier-31-admin-pages.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
@@ -476,7 +482,7 @@
         "endpoints": 11,
         "endpointsEvidenced": 11,
         "tests": 8,
-        "journeys": 2,
+        "journeys": 3,
         "evals": 0,
         "gaps": 0
       },
@@ -535,6 +541,7 @@
           ],
           "journeys": [
             "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
         },
@@ -572,6 +579,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
       ],
       "evals": []
@@ -585,7 +593,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 3,
-        "journeys": 23,
+        "journeys": 24,
         "evals": 0,
         "gaps": 0
       },
@@ -640,6 +648,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -696,6 +705,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -713,7 +723,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 1,
-        "journeys": 19,
+        "journeys": 20,
         "evals": 0,
         "gaps": 0
       },
@@ -764,6 +774,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts"
@@ -813,6 +824,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
@@ -2683,7 +2695,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 1,
-        "journeys": 13,
+        "journeys": 14,
         "evals": 0,
         "gaps": 0
       },
@@ -2729,6 +2741,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts"
           ]
@@ -2772,6 +2785,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
@@ -2921,7 +2935,7 @@
         "surfaces": 6,
         "endpoints": 11,
         "endpointsEvidenced": 11,
-        "tests": 57,
+        "tests": 58,
         "journeys": 7,
         "evals": 1,
         "gaps": 0
@@ -3098,6 +3112,7 @@
             "packages/server/test/secret-markers.test.ts",
             "packages/server/test/self-evolve-governance.test.ts",
             "packages/server/test/steward.test.ts",
+            "packages/server/test/suite-dataset-runs.test.ts",
             "packages/server/test/suite-pass-rule.test.ts",
             "packages/server/test/suite-subject-runner.test.ts",
             "packages/server/test/tenancy-execution-events.test.ts",
@@ -3159,6 +3174,7 @@
         "packages/server/test/secret-markers.test.ts",
         "packages/server/test/self-evolve-governance.test.ts",
         "packages/server/test/steward.test.ts",
+        "packages/server/test/suite-dataset-runs.test.ts",
         "packages/server/test/suite-pass-rule.test.ts",
         "packages/server/test/suite-subject-runner.test.ts",
         "packages/server/test/tenancy-execution-cancel.test.ts",
@@ -3357,7 +3373,7 @@
         "surfaces": 2,
         "endpoints": 2,
         "endpointsEvidenced": 2,
-        "tests": 105,
+        "tests": 106,
         "journeys": 1,
         "evals": 0,
         "gaps": 0
@@ -3498,6 +3514,7 @@
             "packages/server/test/run-spend.test.ts",
             "packages/server/test/sdk-gateway-fixtures.test.ts",
             "packages/server/test/self-evolve-governance.test.ts",
+            "packages/server/test/suite-dataset-runs.test.ts",
             "packages/server/test/suite-runner.test.ts",
             "packages/server/test/tenancy-execution-events.test.ts",
             "packages/server/test/tenancy-live-agents.test.ts",
@@ -3606,6 +3623,7 @@
         "packages/server/test/run-spend.test.ts",
         "packages/server/test/sdk-gateway-fixtures.test.ts",
         "packages/server/test/self-evolve-governance.test.ts",
+        "packages/server/test/suite-dataset-runs.test.ts",
         "packages/server/test/suite-runner.test.ts",
         "packages/server/test/tenancy-execution-events.test.ts",
         "packages/server/test/tenancy-identity.test.ts",
@@ -3628,7 +3646,7 @@
         "surfaces": 1,
         "endpoints": 0,
         "endpointsEvidenced": 0,
-        "tests": 78,
+        "tests": 79,
         "journeys": 0,
         "evals": 0,
         "gaps": 0
@@ -3713,6 +3731,7 @@
             "packages/server/test/run-spend.test.ts",
             "packages/server/test/sdk-gateway-fixtures.test.ts",
             "packages/server/test/self-evolve-governance.test.ts",
+            "packages/server/test/suite-dataset-runs.test.ts",
             "packages/server/test/suite-runner.test.ts",
             "packages/server/test/tenancy-execution-events.test.ts",
             "packages/server/test/tenancy-live-agents.test.ts",
@@ -3796,6 +3815,7 @@
         "packages/server/test/run-spend.test.ts",
         "packages/server/test/sdk-gateway-fixtures.test.ts",
         "packages/server/test/self-evolve-governance.test.ts",
+        "packages/server/test/suite-dataset-runs.test.ts",
         "packages/server/test/suite-runner.test.ts",
         "packages/server/test/tenancy-execution-events.test.ts",
         "packages/server/test/tenancy-live-agents.test.ts",
@@ -3815,7 +3835,7 @@
         "endpoints": 10,
         "endpointsEvidenced": 10,
         "tests": 5,
-        "journeys": 6,
+        "journeys": 7,
         "evals": 0,
         "gaps": 0
       },
@@ -3870,7 +3890,8 @@
             "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
             "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
-            "frontend/tests/e2e/tier-36-dataset-cases.spec.ts"
+            "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
           ]
         },
         {
@@ -3921,7 +3942,8 @@
         "frontend/tests/e2e/tier-17-dataset-proposals.spec.ts",
         "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
-        "frontend/tests/e2e/tier-36-dataset-cases.spec.ts"
+        "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
       ],
       "evals": []
     },
@@ -3931,10 +3953,10 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 4,
-        "endpoints": 15,
-        "endpointsEvidenced": 15,
-        "tests": 25,
-        "journeys": 3,
+        "endpoints": 17,
+        "endpointsEvidenced": 17,
+        "tests": 26,
+        "journeys": 4,
         "evals": 1,
         "gaps": 0
       },
@@ -3963,6 +3985,14 @@
             },
             {
               "endpoint": "GET /api/eval-suites/:id",
+              "evidenced": true
+            },
+            {
+              "endpoint": "PUT /api/eval-suites/:id/datasets",
+              "evidenced": true
+            },
+            {
+              "endpoint": "POST /api/eval-suites/:id/evaluate",
               "evidenced": true
             },
             {
@@ -4014,10 +4044,12 @@
             "packages/server/test/eval-suite-routes.test.ts",
             "packages/server/test/judge-calibration-routes.test.ts",
             "packages/server/test/security/access-matrix.test.ts",
+            "packages/server/test/suite-dataset-runs.test.ts",
             "packages/server/test/suite-subject-runner.test.ts"
           ],
           "journeys": [
-            "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts"
+            "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
           ]
         },
         {
@@ -4038,7 +4070,8 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts"
+            "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
           ]
         },
         {
@@ -4068,6 +4101,7 @@
             "packages/server/test/intent-fidelity.test.ts",
             "packages/server/test/release-schedules.test.ts",
             "packages/server/test/rubric-judge.test.ts",
+            "packages/server/test/suite-dataset-runs.test.ts",
             "packages/server/test/suite-runner.test.ts",
             "packages/server/test/suite-subject-runner.test.ts"
           ],
@@ -4098,13 +4132,15 @@
         "packages/server/test/release-schedules.test.ts",
         "packages/server/test/rubric-judge.test.ts",
         "packages/server/test/security/access-matrix.test.ts",
+        "packages/server/test/suite-dataset-runs.test.ts",
         "packages/server/test/suite-runner.test.ts",
         "packages/server/test/suite-subject-runner.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",
-        "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts"
+        "frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
       ],
       "evals": [
         "packages/server/evals/results/judge-detection.md"
@@ -4118,8 +4154,8 @@
         "surfaces": 4,
         "endpoints": 9,
         "endpointsEvidenced": 9,
-        "tests": 5,
-        "journeys": 7,
+        "tests": 6,
+        "journeys": 8,
         "evals": 1,
         "gaps": 0
       },
@@ -4173,13 +4209,15 @@
             "packages/server/test/eval-evaluators-route.test.ts",
             "packages/server/test/eval-run-lifecycle.test.ts",
             "packages/server/test/eval-run-resume.test.ts",
-            "packages/server/test/eval-sealed-dataset.test.ts"
+            "packages/server/test/eval-sealed-dataset.test.ts",
+            "packages/server/test/suite-dataset-runs.test.ts"
           ],
           "journeys": [
             "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
-            "frontend/tests/e2e/tier-36-dataset-cases.spec.ts"
+            "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
           ]
         },
         {
@@ -4193,7 +4231,8 @@
             "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-3-shell.spec.ts",
-            "frontend/tests/e2e/tier-32-named-subjects.spec.ts"
+            "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
           ]
         },
         {
@@ -4206,7 +4245,8 @@
             "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
-            "frontend/tests/e2e/tier-36-dataset-cases.spec.ts"
+            "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
           ]
         },
         {
@@ -4227,7 +4267,8 @@
         "packages/server/test/eval-evaluators-route.test.ts",
         "packages/server/test/eval-run-lifecycle.test.ts",
         "packages/server/test/eval-run-resume.test.ts",
-        "packages/server/test/eval-sealed-dataset.test.ts"
+        "packages/server/test/eval-sealed-dataset.test.ts",
+        "packages/server/test/suite-dataset-runs.test.ts"
       ],
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
@@ -4236,7 +4277,8 @@
         "frontend/tests/e2e/tier-27-real-server-states.spec.ts",
         "frontend/tests/e2e/tier-3-shell.spec.ts",
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
-        "frontend/tests/e2e/tier-36-dataset-cases.spec.ts"
+        "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
       ],
       "evals": [
         "packages/server/evals/results/2026-12-10.md"
@@ -4421,7 +4463,7 @@
         "endpoints": 16,
         "endpointsEvidenced": 16,
         "tests": 13,
-        "journeys": 10,
+        "journeys": 11,
         "evals": 0,
         "gaps": 0
       },
@@ -4514,6 +4556,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts"
           ]
         },
@@ -4541,7 +4584,8 @@
             "frontend/tests/e2e/tier-26-eval-and-busy.spec.ts",
             "frontend/tests/e2e/tier-29-capability-pages.spec.ts",
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
-            "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts"
+            "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts"
           ]
         },
         {
@@ -4602,6 +4646,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-6-audit.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
@@ -6266,7 +6311,7 @@
         "endpoints": 1,
         "endpointsEvidenced": 1,
         "tests": 2,
-        "journeys": 35,
+        "journeys": 36,
         "evals": 0,
         "gaps": 0
       },
@@ -6324,6 +6369,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-40-provider-status.spec.ts",
@@ -6491,6 +6537,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-40-provider-status.spec.ts",

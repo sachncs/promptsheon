@@ -4,6 +4,9 @@ import type {
   EvalSuite,
   EvalSuiteVersion,
   EvalSuiteRunInput,
+  EvalRun,
+  SuiteDataset,
+  SuiteRunRelease,
   SigningKey,
   AgentSpecification,
 } from '@promptsheon/shared';
@@ -265,6 +268,24 @@ export class PromptsheonClient {
     }>;
   }): Promise<unknown> {
     return this.call({ method: 'POST', path: `/eval-suites/${suiteId}/run`, body: input });
+  }
+
+  /**
+   * Set the datasets of the suite's capability that the suite runs, in order;
+   * an empty list leaves it grading only pasted outputs.
+   */
+  setSuiteDatasets(suiteId: string, datasetIds: string[]): Promise<{ datasets: SuiteDataset[]; release: SuiteRunRelease | null }> {
+    return this.call({ method: 'PUT', path: `/eval-suites/${suiteId}/datasets`, body: { datasetIds } });
+  }
+
+  /**
+   * Run the suite's datasets through the agent, in the background: the
+   * capability's current release (or `releaseId`) executes every case and
+   * the suite grades the answers. Each dataset's run is an eval run, read
+   * and cancelled under `/eval-runs`.
+   */
+  runSuiteDatasets(suiteId: string, releaseId?: string): Promise<{ suiteId: string; release: SuiteRunRelease; runs: EvalRun[] }> {
+    return this.call({ method: 'POST', path: `/eval-suites/${suiteId}/evaluate`, body: releaseId === undefined ? {} : { releaseId } });
   }
 
   evalGate(repoId: string, trials: Array<{ caseId: string; output: string; finalState?: Record<string, unknown> }>): Promise<unknown> {

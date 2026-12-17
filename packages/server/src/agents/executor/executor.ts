@@ -241,6 +241,12 @@ export const DEFAULT_MAX_TURNS = 10;
 /** Output-token ceiling assumed when neither the model nor the node sets one. */
 const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 
+/**
+ * Why a run of a manifest with no nodes fails: nothing in it calls a model,
+ * so "completed" with an empty answer would pass off work never done as done.
+ */
+export const NO_NODES_ERROR = 'the manifest has no nodes, so nothing ran: add at least one node';
+
 function numberOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
@@ -568,7 +574,8 @@ export class ManifestGraphExecutor {
     // metrics/SSE-event semantics can be applied between Strands
     // calls — a single Strands Graph.invoke() would drop all of
     // these observability + safety surfaces.
-    if (!this.deps.modelAdapter) {
+    const nothingToRun = manifest.nodes.length === 0;
+    if (!this.deps.modelAdapter && !nothingToRun) {
       buildGraph(manifest, this.deps.config, metricsHookCtx ? { metricsHookCtx } : {});
     }
     const startedAt = new Date().toISOString();
@@ -580,7 +587,8 @@ export class ManifestGraphExecutor {
     const trace: ExecutionTrace = {
       executionId: options.executionId,
       manifestHash,
-      status: 'completed',
+      status: nothingToRun ? 'failed' : 'completed',
+      ...(nothingToRun ? { error: NO_NODES_ERROR } : {}),
       startedAt,
       endedAt: '',
       nodeResults: {},

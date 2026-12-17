@@ -7,10 +7,12 @@ export type EvalRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'cancell
 
 /**
  * Where an eval run's outputs came from: `release` when the product executed
- * the release's own manifest, `external` when a caller supplied them. Only
+ * the release's own manifest and scored it with the release's scorer,
+ * `suite` when it executed the release and graded it with an eval suite's
+ * graders and threshold, `external` when a caller supplied the outputs. Only
  * `release` runs can promote or keep a release.
  */
-export type EvalRunSource = 'release' | 'external';
+export type EvalRunSource = 'release' | 'external' | 'suite';
 
 /** One evaluation of a release against a dataset, with its score and pass and fail counts. */
 export interface EvalRun {
@@ -49,6 +51,10 @@ export interface EvalRun {
    * continued (so every case was executed, and charged, again).
    */
   freshStartReason?: string;
+  /** On a `suite` run, the suite whose graders scored it; absent once the suite is deleted. */
+  suiteId?: string;
+  /** On a `suite` run, the suite version whose graders and threshold it used. */
+  suiteVersionId?: string;
 }
 
 /** The outcome of one case within an eval run. */
@@ -77,6 +83,8 @@ export interface EvalRunListItem extends EvalRun {
   datasetName: string | null;
   /** Whether the dataset's cases and results are for admins only. */
   datasetSealed: boolean;
+  /** On a `suite` run whose suite still exists, the suite's name. */
+  suiteName?: string;
 }
 
 /** The dataset case a result scored, as it reads now. */

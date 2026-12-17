@@ -104,6 +104,7 @@ export const TABLE_CLASSES: Readonly<Record<string, TableClass>> = {
   eval_suite_runs: via('suite_id', 'eval_suites'),
   eval_suite_trial_results: via('run_id', 'eval_suite_runs'),
   eval_suite_run_supplied_trials: via('run_id', 'eval_suite_runs'),
+  eval_suite_datasets: via('suite_id', 'eval_suites'),
   eval_incident_proposals: via('suite_id', 'eval_suites'),
   human_review_queue: via('suite_id', 'eval_suites'),
   // capability_version_id is ON DELETE SET NULL, so an execution whose version is deleted no

@@ -441,6 +441,16 @@
     },
     {
       "file": "packages/server/src/routes/eval-suite.ts",
+      "method": "PUT",
+      "path": "/api/eval-suites/:id/datasets"
+    },
+    {
+      "file": "packages/server/src/routes/eval-suite.ts",
+      "method": "POST",
+      "path": "/api/eval-suites/:id/evaluate"
+    },
+    {
+      "file": "packages/server/src/routes/eval-suite.ts",
       "method": "POST",
       "path": "/api/eval-suites/:id/run"
     },
@@ -1931,6 +1941,7 @@
     "packages/server/src/application/specification-guardrails.ts",
     "packages/server/src/application/steward-checkpoints.ts",
     "packages/server/src/application/steward.ts",
+    "packages/server/src/application/suite-evaluation.ts",
     "packages/server/src/application/suite-subject-runner.ts",
     "packages/server/src/application/trace-service.ts",
     "packages/server/src/application/workspace-service.ts"
@@ -2140,6 +2151,7 @@
     "packages/shared/db/migrations/133_precondition_argv.up.sql",
     "packages/shared/db/migrations/134_merge_request_base_tree.up.sql",
     "packages/shared/db/migrations/135_cost_rollups_from_ledger.up.sql",
+    "packages/shared/db/migrations/137_suite_dataset_runs.up.sql",
     "packages/shared/db/migrations/138_capability_repo_bindings.up.sql"
   ],
   "frontendRoutes": [
@@ -2518,6 +2530,8 @@
     "signCommit",
     "verifyCommit",
     "listSuites",
+    "setSuiteDatasets",
+    "runSuiteDatasets",
     "evalGate",
     "validateAgentSpecification",
     "createAgentSpecification",

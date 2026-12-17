@@ -26,6 +26,13 @@ interface RunRow {
   resumed_as: string | null;
   results_purged_at: string | null;
   fresh_start_reason: string | null;
+  suite_id: string | null;
+  suite_version_id: string | null;
+}
+
+/** A stored source as a run's; rows of unknown origin are treated as external, so they can never promote a release. */
+function sourceOf(stored: EvalRunSource | null): EvalRunSource {
+  return stored === 'release' || stored === 'suite' ? stored : 'external';
 }
 
 function toRun(row: RunRow): EvalRun {
@@ -33,8 +40,7 @@ function toRun(row: RunRow): EvalRun {
     id: row.id,
     releaseId: row.release_id,
     datasetId: row.dataset_id,
-    // Rows of unknown origin are treated as external, so they can never promote a release.
-    source: row.source === 'release' ? 'release' : 'external',
+    source: sourceOf(row.source),
     scorer: row.scorer,
     score: row.score,
     passed: row.passed,
@@ -49,6 +55,8 @@ function toRun(row: RunRow): EvalRun {
     ...(row.resumed_as ? { resumedAs: row.resumed_as } : {}),
     ...(row.results_purged_at ? { resultsPurgedAt: row.results_purged_at } : {}),
     ...(row.fresh_start_reason ? { freshStartReason: row.fresh_start_reason } : {}),
+    ...(row.suite_id ? { suiteId: row.suite_id } : {}),
+    ...(row.suite_version_id ? { suiteVersionId: row.suite_version_id } : {}),
   };
 }
 
@@ -65,6 +73,8 @@ interface RunRecord {
   plannedCaseIds?: readonly string[] | null;
   evaluationId?: string | null;
   resumedFrom?: string | null;
+  suiteId?: string | null;
+  suiteVersionId?: string | null;
 }
 
 /** Thrown inside a transaction to roll it back when a continuation cannot be claimed. */
@@ -82,7 +92,11 @@ const ORG_SCOPE = `JOIN releases r ON r.id = er.release_id
 /** Columns a listed run carries besides its own: what it evaluated, by name. */
 const LISTING_COLUMNS = `er.*, c.id AS listed_capability_id, c.name AS listed_capability_name,
        r.capability_version AS listed_release_version, r.environment AS listed_release_environment,
-       d.name AS listed_dataset_name, d.sealed AS listed_dataset_sealed`;
+       d.name AS listed_dataset_name, d.sealed AS listed_dataset_sealed, es.name AS listed_suite_name`;
+
+/** Joins a listed run's dataset and suite, both of which may be gone; follows {@link ORG_SCOPE}. */
+const LISTING_JOINS = `LEFT JOIN datasets d ON d.id = er.dataset_id
+       LEFT JOIN eval_suites es ON es.id = er.suite_id`;
 
 interface ListedRunRow extends RunRow {
   listed_capability_id: string;
@@ -91,6 +105,7 @@ interface ListedRunRow extends RunRow {
   listed_release_environment: string;
   listed_dataset_name: string | null;
   listed_dataset_sealed: number | null;
+  listed_suite_name: string | null;
 }
 
 function toListedRun(row: ListedRunRow): EvalRunListItem {
@@ -102,6 +117,7 @@ function toListedRun(row: ListedRunRow): EvalRunListItem {
     releaseEnvironment: row.listed_release_environment,
     datasetName: row.listed_dataset_name,
     datasetSealed: row.listed_dataset_sealed === 1,
+    ...(row.listed_suite_name !== null ? { suiteName: row.listed_suite_name } : {}),
   };
 }
 
@@ -148,7 +164,7 @@ export class EvalRepo {
 
   /** The organization's runs, newest first, each with the names of what it evaluated. */
   listInOrg(organizationId: string, opts: { page: number; pageSize: number }): { items: EvalRunListItem[]; total: number } {
-    const scope = `FROM eval_runs er ${ORG_SCOPE} LEFT JOIN datasets d ON d.id = er.dataset_id WHERE w.org_id = ?`;
+    const scope = `FROM eval_runs er ${ORG_SCOPE} ${LISTING_JOINS} WHERE w.org_id = ?`;
     const total = (this.db.prepare(`SELECT COUNT(*) AS count ${scope}`).get(organizationId) as { count: number }).count;
     const items = this.db.prepare(`SELECT ${LISTING_COLUMNS} ${scope} ORDER BY er.started_at DESC LIMIT ? OFFSET ?`)
       .all(organizationId, opts.pageSize, (opts.page - 1) * opts.pageSize)
@@ -159,10 +175,19 @@ export class EvalRepo {
   /** Every run of the organization's release `releaseId`, newest first, each with the names of what it evaluated. */
   listForReleaseInOrg(releaseId: string, organizationId: string): EvalRunListItem[] {
     return this.db.prepare(
-      `SELECT ${LISTING_COLUMNS} FROM eval_runs er ${ORG_SCOPE} LEFT JOIN datasets d ON d.id = er.dataset_id
+      `SELECT ${LISTING_COLUMNS} FROM eval_runs er ${ORG_SCOPE} ${LISTING_JOINS}
        WHERE er.release_id = ? AND w.org_id = ?
        ORDER BY er.started_at DESC`,
     ).all(releaseId, organizationId).map((row) => toListedRun(row as ListedRunRow));
+  }
+
+  /** Every run the organization's suite `suiteId` graded, newest first, each with the names of what it evaluated. */
+  listForSuiteInOrg(suiteId: string, organizationId: string): EvalRunListItem[] {
+    return this.db.prepare(
+      `SELECT ${LISTING_COLUMNS} FROM eval_runs er ${ORG_SCOPE} ${LISTING_JOINS}
+       WHERE er.suite_id = ? AND w.org_id = ?
+       ORDER BY er.started_at DESC, er.rowid DESC`,
+    ).all(suiteId, organizationId).map((row) => toListedRun(row as ListedRunRow));
   }
 
   /**
@@ -198,34 +223,37 @@ export class EvalRepo {
    * heartbeat starts fresh; an external run waits for {@link claimRun}.
    */
   createRun(data: { releaseId: string; datasetId: string; scorer: string; source?: EvalRunSource; startedBy?: string | null }, organizationId?: string): EvalRun | null {
-    if (organizationId) {
-      const valid = this.db.prepare(
-        `SELECT 1 FROM releases r
-         JOIN capabilities rc ON rc.id = r.capability_id
-         JOIN projects rp ON rp.id = rc.project_id
-         JOIN workspaces rw ON rw.id = rp.workspace_id
-         JOIN datasets d ON d.id = ?
-         JOIN capabilities dc ON dc.id = d.capability_id
-         JOIN projects dp ON dp.id = dc.project_id
-         JOIN workspaces dw ON dw.id = dp.workspace_id
-         WHERE r.id = ? AND rw.org_id = ? AND dw.org_id = ?`,
-      ).get(data.datasetId, data.releaseId, organizationId, organizationId);
-      if (!valid) return null;
-    }
+    if (organizationId && !this.releaseAndDatasetInOrg(data.releaseId, data.datasetId, organizationId)) return null;
     const source = data.source ?? 'external';
     return this.insertRun(crypto.randomUUID(), {
-      releaseId: data.releaseId, datasetId: data.datasetId, scorer: data.scorer, source, startedBy: data.startedBy ?? null, working: source === 'release',
+      releaseId: data.releaseId, datasetId: data.datasetId, scorer: data.scorer, source, startedBy: data.startedBy ?? null, working: source !== 'external',
     });
+  }
+
+  /** Whether the release and the dataset both belong to the organization. */
+  private releaseAndDatasetInOrg(releaseId: string, datasetId: string, organizationId: string): boolean {
+    return this.db.prepare(
+      `SELECT 1 FROM releases r
+       JOIN capabilities rc ON rc.id = r.capability_id
+       JOIN projects rp ON rp.id = rc.project_id
+       JOIN workspaces rw ON rw.id = rp.workspace_id
+       JOIN datasets d ON d.id = ?
+       JOIN capabilities dc ON dc.id = d.capability_id
+       JOIN projects dp ON dp.id = dc.project_id
+       JOIN workspaces dw ON dw.id = dp.workspace_id
+       WHERE r.id = ? AND rw.org_id = ? AND dw.org_id = ?`,
+    ).get(datasetId, releaseId, organizationId, organizationId) !== undefined;
   }
 
   private insertRun(id: string, record: RunRecord): EvalRun {
     const now = new Date().toISOString();
     this.db.prepare(`INSERT INTO eval_runs (id, release_id, dataset_id, source, scorer, score, passed, failed, total, status, started_at, finished_at,
-        started_by, heartbeat_at, planned_case_ids, evaluation_id, resumed_from)
-      VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, 'running', ?, NULL, ?, ?, ?, ?, ?)`)
+        started_by, heartbeat_at, planned_case_ids, evaluation_id, resumed_from, suite_id, suite_version_id)
+      VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, 'running', ?, NULL, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         id, record.releaseId, record.datasetId, record.source, record.scorer, record.total ?? 0, now, record.startedBy, record.working ? now : null,
         record.plannedCaseIds ? JSON.stringify(record.plannedCaseIds) : null, record.evaluationId ?? null, record.resumedFrom ?? null,
+        record.suiteId ?? null, record.suiteVersionId ?? null,
       );
     const run = this.findRunById(id);
     if (!run) throw new Error(`eval run ${id} was not recorded`);
@@ -269,6 +297,55 @@ export class EvalRepo {
       }
       return runs;
     }).immediate();
+  }
+
+  /**
+   * Records one suite-sourced run per dataset of a suite's dataset run, all
+   * running and planning their cases (`plannedCaseIds`), as one evaluation of
+   * release `releaseId` graded by suite version `suiteVersionId`, unless the
+   * suite already has a suite run whose server is still beating (newer than
+   * `staleBefore`): then nothing is recorded and null is returned. One
+   * immediate transaction, so two servers cannot both run a suite at once.
+   *
+   * @throws Error when the release or a dataset is not the organization's.
+   */
+  startSuiteRuns(
+    data: {
+      releaseId: string;
+      suiteId: string;
+      suiteVersionId: string;
+      datasetIds: readonly string[];
+      scorer: string;
+      startedBy: string | null;
+      staleBefore: string;
+      plannedCaseIds: Readonly<Record<string, readonly string[]>>;
+    },
+    organizationId: string,
+  ): EvalRun[] | null {
+    return this.db.transaction((): EvalRun[] | null => {
+      const busy = this.db.prepare(`SELECT 1 FROM eval_runs
+        WHERE suite_id = ? AND source = 'suite' AND status = 'running' AND heartbeat_at IS NOT NULL AND heartbeat_at >= ? LIMIT 1`)
+        .get(data.suiteId, data.staleBefore) !== undefined;
+      if (busy) return null;
+      const evaluationId = crypto.randomUUID();
+      return data.datasetIds.map((datasetId) => {
+        if (!this.releaseAndDatasetInOrg(data.releaseId, datasetId, organizationId)) {
+          throw new Error(`release ${data.releaseId} or dataset ${datasetId} is not in organization ${organizationId}`);
+        }
+        const planned = data.plannedCaseIds[datasetId] ?? [];
+        return this.insertRun(crypto.randomUUID(), {
+          releaseId: data.releaseId, datasetId, scorer: data.scorer, source: 'suite', startedBy: data.startedBy, working: true,
+          total: planned.length, plannedCaseIds: planned, evaluationId, suiteId: data.suiteId, suiteVersionId: data.suiteVersionId,
+        });
+      });
+    }).immediate();
+  }
+
+  /** The running runs of the organization's suite: the datasets of its run still in progress. */
+  runningSuiteRunIdsInOrg(suiteId: string, organizationId: string): string[] {
+    return (this.db.prepare(`SELECT er.id AS id FROM eval_runs er ${ORG_SCOPE}
+       WHERE er.suite_id = ? AND w.org_id = ? AND er.source = 'suite' AND er.status = 'running'`)
+      .all(suiteId, organizationId) as Array<{ id: string }>).map((row) => row.id);
   }
 
   /**
@@ -371,7 +448,7 @@ export class EvalRepo {
     if (!claimed) return null;
     const row = this.db.prepare('SELECT * FROM eval_runs WHERE id = ?').get(id) as RunRow;
     const continuation = this.insertRun(continuationId, {
-      releaseId: row.release_id, datasetId: row.dataset_id, scorer: row.scorer, source: row.source === 'release' ? 'release' : 'external',
+      releaseId: row.release_id, datasetId: row.dataset_id, scorer: row.scorer, source: sourceOf(row.source),
       startedBy, working: true, total: plannedCaseIds ? plannedCaseIds.length : row.total, plannedCaseIds: plannedCaseIds ?? this.plannedCaseIds(id),
       evaluationId: row.evaluation_id, resumedFrom: id,
     });

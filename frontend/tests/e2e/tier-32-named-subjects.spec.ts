@@ -20,6 +20,8 @@ const CAPABILITY = 'Greeter';
 const DATASET = 'first';
 const CASE_INPUTS = JSON.stringify({ input: 'Hello' });
 const CASE_EXPECTED = 'Hi there';
+/** How each case ends: its node's model call is refused before it is sent, as the organization has no Anthropic key. */
+const CASE_ERROR = 'evaluation error: node greeter failed: Anthropic API key missing';
 
 interface Seeded {
   admin: SessionInfo;
@@ -46,13 +48,13 @@ async function postJson<T>(seeded: Seeded, path: string, data: unknown): Promise
   return (await response.json()) as T;
 }
 
-/** A release manifest the server parses; its one model call fails at once, as the organization has no key. */
+/** A release manifest of one node that answers with Claude; its model call fails at once, as the organization has no key. */
 function releaseManifest(): string {
-  return JSON.stringify({
+  const leaf = {
     id: 'tier-32-manifest',
     version: 1,
     prompt: { systemPrompt: 'Answer in one word.', userTemplate: '{{input}}' },
-    model: { provider: 'anthropic', modelId: 'claude-haiku-4-5', temperature: 0, maxTokens: 16 },
+    model: { provider: 'anthropic', modelId: 'claude-haiku-5-5', temperature: 0, maxTokens: 16 },
     runtime: { timeoutMs: 5_000, nodeTimeoutMs: 2_000, totalTimeoutMs: 10_000, maxRetries: 0, canaryPercent: 0, concurrencyLimit: 1 },
     context: { inputsSchema: {}, outputsSchema: {}, requiredContextVars: [] },
     memory: { enabled: false, type: 'stateless' },
@@ -65,6 +67,19 @@ function releaseManifest(): string {
     metadata: {},
     createdAt: '',
     updatedAt: '',
+  };
+  return JSON.stringify({
+    ...leaf,
+    nodes: [{
+      id: 'greeter', name: 'Greeter', description: 'Greets back', goal: 'Greet back', manifest: leaf, dependsOn: [],
+      preGuardrails: [], postGuardrails: [],
+      observability: { logInputs: true, logOutputs: true, trackLatency: true, trackCost: true },
+      hooks: { beforeInvocation: false, afterInvocation: false, beforeModelCall: false, afterModelCall: false, beforeToolCall: false, afterToolCall: false },
+      retry: { kind: 'constant', maxAttempts: 1, baseDelayMs: 100, maxDelayMs: 1_000 },
+      conversationManager: { kind: 'sliding-window', windowSize: 20 },
+      state: { enabled: false, type: 'stateless' },
+      limits: { inputTokens: 1_000, outputTokens: 16, totalTokens: 1_016 },
+    }],
   });
 }
 
@@ -140,6 +155,8 @@ test.describe('tier 32: named subjects and next steps', () => {
     const caseRow = page.getByRole('row').filter({ hasText: 'greets back' });
     await expect(caseRow).toContainText(CASE_INPUTS);
     await expect(caseRow).toContainText(CASE_EXPECTED);
+    // The case is recorded as an error that names why, never as an empty answer graded as a miss.
+    await expect(caseRow).toContainText(CASE_ERROR);
     await expectNoWcagViolations(page, 'the eval run page with case inputs and expected answers');
     await seeded.api.dispose();
   });

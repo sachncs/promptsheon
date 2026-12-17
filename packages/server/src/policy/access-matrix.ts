@@ -167,6 +167,9 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'GET /api/eval-suites/:id': READERS,
   'POST /api/eval-suites/:id/run': CONTRIBUTORS,
   'POST /api/eval-suites/:id/execute': AUTHORS,
+  'PUT /api/eval-suites/:id/datasets': CONTRIBUTORS,
+  // Executes the capability's release on the suite's datasets, spending as a release evaluation does.
+  'POST /api/eval-suites/:id/evaluate': AUTHORS,
   'POST /api/eval-suites/:id/runs/:runId/cancel': CONTRIBUTORS,
   'POST /api/eval-suites/:id/runs/:runId/resume': AUTHORS,
   'POST /api/repos/:id/eval-gate': CONTRIBUTORS,

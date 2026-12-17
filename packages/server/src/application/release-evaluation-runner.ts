@@ -98,7 +98,7 @@ export interface ReleaseEvaluationResumeStore {
   ): EvalRun[] | null;
 }
 
-/** Scores dataset cases; satisfied by `EvaluationAgent`. */
+/** Scores dataset cases; satisfied by `EvaluationAgent`, and by `SuiteCaseGrader` for a suite's dataset runs. */
 export interface ReleaseCaseScorer {
   listEvaluators(): string[];
   runEval(
@@ -168,6 +168,54 @@ export function releaseEvaluationKey(releaseId: string): string {
   return `release-evaluation:${releaseId}`;
 }
 
+/** The key a suite's dataset run works under in {@link BackgroundEvalRuns}; one per suite at a time. */
+export function suiteEvaluationKey(suiteId: string): string {
+  return `suite-evaluation:${suiteId}`;
+}
+
+/** Records a suite's dataset runs; satisfied by `EvalRepo`. */
+export interface SuiteEvaluationStore {
+  /**
+   * Records a running suite run per dataset, as one evaluation, or returns
+   * null when the suite has a suite run a live server is still working on.
+   */
+  startSuiteRuns(
+    data: {
+      releaseId: string;
+      suiteId: string;
+      suiteVersionId: string;
+      datasetIds: readonly string[];
+      scorer: string;
+      startedBy: string | null;
+      staleBefore: string;
+      plannedCaseIds: Readonly<Record<string, readonly string[]>>;
+    },
+    organizationId: string,
+  ): EvalRun[] | null;
+}
+
+/** Grades one dataset's cases as they execute; the part of {@link ReleaseCaseScorer} an evaluation uses. */
+export type DatasetCaseScorer = Pick<ReleaseCaseScorer, 'runEval'>;
+
+/** A suite's dataset run: the release to execute, the datasets to run it on, and the suite's graders. */
+export interface SuiteEvaluationRequest {
+  releaseId: string;
+  suiteId: string;
+  suiteVersionId: string;
+  /** Recorded as each run's scorer, naming the suite version that graded it. */
+  scorer: string;
+  datasetIds: readonly string[];
+  /** The suite's graders for one run; their judge calls stop when `signal` aborts. */
+  gradersFor: (signal: AbortSignal) => DatasetCaseScorer;
+  /** The member who starts it; only they or an admin may cancel it. */
+  startedBy?: string;
+}
+
+/** A started suite dataset run, with the run recorded for each dataset; or `already_running` while the suite runs. */
+export type SuiteEvaluationStart =
+  | { kind: 'started'; runs: EvalRun[]; done: Promise<ReleaseEvaluationOutcome> }
+  | { kind: 'already_running' };
+
 /** A dataset of the release's capability to evaluate, with its cases. */
 interface PlannedDataset {
   dataset: Dataset;
@@ -230,6 +278,8 @@ export class ReleaseEvaluationRunner {
     private readonly resumes?: ReleaseEvaluationResumeStore,
     /** Runs the preconditions of the release's capability before any case executes; without it none are checked. */
     private readonly preconditions?: PreconditionCheck,
+    /** Records a suite's dataset runs; without it {@link startSuite} refuses. */
+    private readonly suiteRuns?: SuiteEvaluationStore,
   ) {}
 
   /**
@@ -316,6 +366,78 @@ export class ReleaseEvaluationRunner {
       work: (signal) => this.evaluate(release, organizationId, manifest, this.scorerFor(organizationId, onSpent, signal), steps, spend, signal),
     });
     return { kind: 'started', runs: claimed, done, ...(continuation.kind === 'fresh' && continuation.reason ? { freshStartReason: continuation.reason } : {}) };
+  }
+
+  /**
+   * Starts a suite's dataset run: executes the release's own manifest on
+   * every case of the given datasets of its capability, exactly as a release
+   * evaluation does (in-process, under the organization's cost caps, after
+   * the capability's preconditions, in the background, cancellable), and
+   * grades each answer with the suite's graders. A run is recorded per
+   * dataset with source `suite`, so it shows in the eval lists but never
+   * promotes or keeps the release. At most one dataset run per suite works at
+   * a time, across every server.
+   *
+   * An interrupted dataset run is not continued: running the suite again
+   * starts afresh.
+   *
+   * @throws ReleaseEvaluationMisconfiguredError when suite runs are not
+   *   configured, or the release, its manifest or a dataset (missing, not of
+   *   the release's capability, or empty) cannot be run.
+   * @throws PreconditionFailedError when a precondition of the release's capability did not pass; nothing was recorded.
+   * @throws EvalRunCapacityError or EvalRunsStoppingError when the server cannot take the run now.
+   */
+  async startSuite(request: SuiteEvaluationRequest, organizationId: string): Promise<SuiteEvaluationStart> {
+    const suiteRuns = this.suiteRuns;
+    if (!suiteRuns) throw new ReleaseEvaluationMisconfiguredError('suite dataset runs are not configured');
+    const release = this.store.findReleaseInOrg(request.releaseId, organizationId);
+    if (!release) throw new ReleaseEvaluationMisconfiguredError(`release ${request.releaseId} no longer exists`);
+    const manifest = parseManifest(release);
+    const ofCapability = new Map(this.store.findDatasetsForCapabilityInOrg(release.capabilityId, organizationId).map((dataset) => [dataset.id, dataset]));
+    const plan = request.datasetIds.map((datasetId): PlannedDataset => {
+      const dataset = ofCapability.get(datasetId);
+      if (!dataset) throw new ReleaseEvaluationMisconfiguredError(`dataset ${datasetId} is not a dataset of release ${release.id}'s capability`);
+      return { dataset, cases: this.casesOf(dataset) };
+    });
+    if (plan.length === 0) throw new ReleaseEvaluationMisconfiguredError('the suite runs no datasets');
+    await this.preconditions?.assertSatisfied({
+      organizationId,
+      actorId: request.startedBy ?? null,
+      ...(release.capabilityVersionId ? { capabilityVersionId: release.capabilityVersionId } : { capabilityId: release.capabilityId }),
+    });
+
+    const key = suiteEvaluationKey(request.suiteId);
+    const staleBefore = new Date(Date.now() - EVAL_RUN_STALE_AFTER_MS).toISOString();
+    let runs: EvalRun[] | null;
+    try {
+      runs = this.background.claim(key, organizationId, () => suiteRuns.startSuiteRuns({
+        releaseId: release.id,
+        suiteId: request.suiteId,
+        suiteVersionId: request.suiteVersionId,
+        datasetIds: plan.map(({ dataset }) => dataset.id),
+        scorer: request.scorer,
+        startedBy: request.startedBy ?? null,
+        staleBefore,
+        plannedCaseIds: Object.fromEntries(plan.map(({ dataset, cases }) => [dataset.id, cases.map((testCase) => testCase.id)])),
+      }, organizationId));
+    } catch (error) {
+      if (error instanceof EvalRunAlreadyActiveError) return { kind: 'already_running' };
+      throw error;
+    }
+    if (!runs) return { kind: 'already_running' };
+    const claimed = runs;
+    const steps = plan.map((step, index): DatasetStep => ({ ...step, run: claimed[index]! }));
+    const ids = claimed.map((run) => run.id);
+    // Its executions add to it as they finish; the suite's judges are billed through their own gate.
+    const spend = { usd: 0 };
+    const done = this.background.launch({
+      key,
+      organizationId,
+      heartbeat: () => this.store.heartbeatRuns(ids),
+      ...(this.store.anyRunRunning ? { running: () => this.store.anyRunRunning?.(ids) ?? true } : {}),
+      work: (signal) => this.evaluate(release, organizationId, manifest, request.gradersFor(signal), steps, spend, signal),
+    });
+    return { kind: 'started', runs: claimed, done };
   }
 
   /**
@@ -437,7 +559,7 @@ export class ReleaseEvaluationRunner {
     release: Release,
     organizationId: string,
     manifest: Manifest,
-    caseScorer: ReleaseCaseScorer,
+    caseScorer: DatasetCaseScorer,
     plan: readonly DatasetStep[],
     spend: { usd: number },
     signal: AbortSignal,
@@ -472,11 +594,14 @@ export class ReleaseEvaluationRunner {
     if (datasets.length === 0) {
       throw new ReleaseEvaluationMisconfiguredError(`release ${release.id} has no evaluation datasets for its capability`);
     }
-    return datasets.map((dataset) => {
-      const cases = this.store.findCases(dataset.id);
-      if (cases.length === 0) throw new ReleaseEvaluationMisconfiguredError(`evaluation dataset ${dataset.id} has no cases`);
-      return { dataset, cases };
-    });
+    return datasets.map((dataset) => ({ dataset, cases: this.casesOf(dataset) }));
+  }
+
+  /** The dataset's cases. @throws ReleaseEvaluationMisconfiguredError when it has none. */
+  private casesOf(dataset: Dataset): DatasetCase[] {
+    const cases = this.store.findCases(dataset.id);
+    if (cases.length === 0) throw new ReleaseEvaluationMisconfiguredError(`evaluation dataset ${dataset.id} has no cases`);
+    return cases;
   }
 
   private async evaluateDataset(
@@ -484,7 +609,7 @@ export class ReleaseEvaluationRunner {
     organizationId: string,
     manifest: Manifest,
     hash: string,
-    caseScorer: ReleaseCaseScorer,
+    caseScorer: DatasetCaseScorer,
     step: DatasetStep,
     spend: { usd: number },
     signal: AbortSignal,

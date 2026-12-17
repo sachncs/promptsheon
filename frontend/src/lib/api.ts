@@ -347,8 +347,12 @@ export interface EvalRun {
   id: string;
   releaseId: string;
   datasetId: string;
-  /** `release` when the product ran the release itself; only those runs can promote it. */
-  source: 'release' | 'external';
+  /**
+   * `release` when the product ran the release itself and scored it with the release's scorer, the
+   * only runs that can promote it; `suite` when it ran the release and an eval suite graded it;
+   * `external` when a caller supplied the outputs.
+   */
+  source: 'release' | 'external' | 'suite';
   scorer: string;
   score: number;
   passed: number;
@@ -369,6 +373,10 @@ export interface EvalRun {
   resultsPurgedAt?: string | undefined;
   /** On a run of a release evaluation that started afresh, why the interrupted evaluation before it could not be continued. */
   freshStartReason?: string | undefined;
+  /** On a `suite` run, the suite that graded it; absent once the suite is deleted. */
+  suiteId?: string | undefined;
+  /** On a `suite` run, the suite version whose graders and threshold it used. */
+  suiteVersionId?: string | undefined;
 }
 
 /**
@@ -383,6 +391,32 @@ export interface EvalRunListItem extends EvalRun {
   /** Null when the dataset is gone. */
   datasetName: string | null;
   datasetSealed: boolean;
+  /** On a `suite` run whose suite still exists, the suite's name. */
+  suiteName?: string | undefined;
+}
+
+/** A dataset an eval suite runs through the agent; `caseCount` is null for a sealed one read by a member who is not an admin. */
+export interface SuiteDataset {
+  id: string;
+  name: string;
+  sealed: boolean;
+  caseCount: number | null;
+}
+
+/** The release running a suite's datasets executes: the capability's current version. */
+export interface SuiteRunRelease {
+  id: string;
+  capabilityVersion: number;
+  environment: string;
+  status: string;
+}
+
+/** A suite with its versions, the datasets it runs, and the release running them would execute (null when there is none). */
+export interface EvalSuiteDetail {
+  suite: EvalSuite;
+  versions: EvalSuiteVersion[];
+  datasets: SuiteDataset[];
+  release: SuiteRunRelease | null;
 }
 
 /** The dataset case a result scored, as it reads now. */
@@ -849,7 +883,7 @@ const EvalRunSchema = z.object({
   id: z.string(),
   releaseId: z.string(),
   datasetId: z.string(),
-  source: z.enum(['release', 'external']),
+  source: z.enum(['release', 'external', 'suite']),
   scorer: z.string(),
   score: z.number().min(0).max(1),
   passed: z.number().int().nonnegative(),
@@ -864,6 +898,8 @@ const EvalRunSchema = z.object({
   resumedAs: z.string().optional(),
   resultsPurgedAt: z.string().optional(),
   freshStartReason: z.string().optional(),
+  suiteId: z.string().optional(),
+  suiteVersionId: z.string().optional(),
 });
 
 const EvalRunListItemSchema = EvalRunSchema.extend({
@@ -873,7 +909,25 @@ const EvalRunListItemSchema = EvalRunSchema.extend({
   releaseEnvironment: z.string(),
   datasetName: z.string().nullable(),
   datasetSealed: z.boolean(),
+  suiteName: z.string().optional(),
 });
+
+const SuiteDatasetSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  sealed: z.boolean(),
+  caseCount: z.number().int().nonnegative().nullable(),
+});
+
+const SuiteRunReleaseSchema = z.object({
+  id: z.string(),
+  capabilityVersion: z.number().int(),
+  environment: z.string(),
+  status: z.string(),
+});
+
+/** What setting a suite's datasets answers: the datasets it now runs and the release they would run on. */
+const SuiteRunTargetSchema = z.object({ datasets: z.array(SuiteDatasetSchema), release: SuiteRunReleaseSchema.nullable() });
 
 /** An eval run as the start and cancel routes answer it. */
 const EvalRunEnvelopeSchema = z.object({ run: EvalRunSchema });
@@ -1407,17 +1461,19 @@ function parseEvalSuites(raw: unknown): EvalSuite[] {
   });
 }
 
-function parseEvalSuiteDetail(raw: unknown): { suite: EvalSuite; versions: EvalSuiteVersion[] } {
+function parseEvalSuiteDetail(raw: unknown): EvalSuiteDetail {
   if (!raw || typeof raw !== 'object') {
     throw new ApiError('The server returned invalid eval suite details.', { code: 'INVALID_RESPONSE' });
   }
   const value = raw as Record<string, unknown>;
   const suite = EvalSuiteSchema.safeParse(value['suite']);
   const versions = z.array(EvalSuiteVersionSchema).safeParse(value['versions']);
-  if (!suite.success || !versions.success) {
+  // A server that cannot run datasets names none, and no release.
+  const target = SuiteRunTargetSchema.safeParse({ datasets: value['datasets'] ?? [], release: value['release'] ?? null });
+  if (!suite.success || !versions.success || !target.success) {
     throw new ApiError('The server returned invalid eval suite details.', { code: 'INVALID_RESPONSE' });
   }
-  return { suite: suite.data, versions: versions.data };
+  return { suite: suite.data, versions: versions.data, ...target.data };
 }
 
 function parseEvalSuiteRuns(raw: unknown): EvalSuiteRun[] {
@@ -2297,6 +2353,11 @@ export const evalApi = {
   list: async (releaseId?: string): Promise<{ data: EvalRunListItem[] }> => {
     const r = await client.get<unknown>('/eval-runs', { params: { releaseId } });
     return { data: parseEvalRunList(r.data) };
+  },
+  /** The runs an eval suite graded on its datasets, newest first. */
+  listForSuite: async (suiteId: string): Promise<EvalRunListItem[]> => {
+    const r = await client.get<unknown>('/eval-runs', { params: { suiteId } });
+    return parseEvalRunList(r.data);
   },
   get: async (id: string): Promise<{ data: EvalRun }> => {
     const r = await client.get<unknown>(`/eval-runs/${id}`);
@@ -3291,9 +3352,26 @@ export const evalSuiteApi = {
     const r = await client.get<unknown>(`/eval-suites${capabilityId ? `?capabilityId=${capabilityId}` : ''}`);
     return parseEvalSuites(r.data);
   },
-  get: async (id: string): Promise<{ data: { suite: EvalSuite; versions: EvalSuiteVersion[] } }> => {
+  get: async (id: string): Promise<{ data: EvalSuiteDetail }> => {
     const r = await client.get<unknown>(`/eval-suites/${id}`);
     return { data: parseEvalSuiteDetail(r.data) };
+  },
+  /** Sets the datasets of the suite's capability that the suite runs; only admins may add or remove a sealed one. */
+  setDatasets: async (suiteId: string, datasetIds: string[]): Promise<{ datasets: SuiteDataset[]; release: SuiteRunRelease | null }> => {
+    const r = await client.put<unknown>(`/eval-suites/${suiteId}/datasets`, { datasetIds });
+    const parsed = SuiteRunTargetSchema.safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid suite datasets.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
+  },
+  /**
+   * Runs the suite's datasets through the agent in the background: the capability's current release
+   * executes every case and the suite grades the answers, one eval run per dataset.
+   */
+  evaluate: async (suiteId: string): Promise<{ release: SuiteRunRelease; runs: EvalRun[] }> => {
+    const r = await client.post<unknown>(`/eval-suites/${suiteId}/evaluate`, {});
+    const parsed = z.object({ release: SuiteRunReleaseSchema, runs: z.array(EvalRunSchema) }).safeParse(r.data);
+    if (!parsed.success) throw new ApiError('The server returned invalid suite run data.', { code: 'INVALID_RESPONSE' });
+    return parsed.data;
   },
   runs: async (id: string): Promise<EvalSuiteRun[]> => {
     const r = await client.get<unknown>(`/eval-suites/${id}/runs`);

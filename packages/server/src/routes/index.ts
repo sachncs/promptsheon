@@ -103,7 +103,7 @@ import type { IdentityService } from '../application/identity-service.js';
 import { createTraceService } from '../application/trace-service.js';
 import { EvalSuiteService } from '../application/eval-suite-service.js';
 import { SuiteSubjectRunner, type SubjectExecutor, type SuiteSubjectStore } from '../application/suite-subject-runner.js';
-import { GraderRunner } from '../agents/evaluation/grader-runner.js';
+import { SuiteEvaluationService, suiteGraderFactory, type SuiteEvaluationRunner } from '../application/suite-evaluation.js';
 import type { ExecutionReplayService } from '../application/execution-replay-service.js';
 import type { ManifestRunService } from '../application/manifest-run-service.js';
 import type { ModelTaskService } from '../application/model-task-service.js';
@@ -283,6 +283,8 @@ export interface AppDeps {
   canaryRollbackService: CanaryRollbackService;
   /** Evaluates a release by executing its own manifest, on request. */
   releaseEvaluations?: ReleaseEvaluationStarter;
+  /** Executes a release on a suite's datasets for the suite to grade; without it a suite only grades pasted outputs. */
+  suiteEvaluationRunner?: SuiteEvaluationRunner;
 }
 
 /**
@@ -452,16 +454,10 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   registerSigningRoutes(app, deps.signingDeps);
   registerKnowledgeRoutes(app, deps.knowledgeDeps);
   registerIntentRoutes(app, deps.intentService, deps.intentBuildService, deps.intentOutcomeService, deps.architectService);
+  const suiteGraders = suiteGraderFactory(deps.evalSuiteDeps.rubricGraderFor);
   const suiteExecution = deps.evalSuiteDeps.suiteExecution ?? new EvalSuiteService(
     deps.evalSuiteDeps.suiteRepo,
-    {
-      create: (specs, organizationId, signal) => {
-        const runner = new GraderRunner(specs, deps.evalSuiteDeps.rubricGraderFor?.(organizationId, signal));
-        return {
-          run: (input) => runner.run(input),
-        };
-      },
-    },
+    suiteGraders,
     deps.evalSuiteDeps.humanReviewRepo,
     deps.evalSuiteDeps.runStore ?? deps.evalSuiteDeps.suiteRepo,
     deps.evalSuiteDeps.humanReviewRepo,
@@ -469,7 +465,13 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
   );
   const subjectRunner = deps.evalSuiteDeps.subjectRunner
     ?? (deps.suiteSubjectDeps ? new SuiteSubjectRunner(deps.suiteSubjectDeps.store, deps.suiteSubjectDeps.executor, suiteExecution, deps.suiteSubjectDeps.preconditions) : undefined);
-  registerEvalSuiteRoutes(app, { ...deps.evalSuiteDeps, suiteExecution, ...(subjectRunner ? { subjectRunner } : {}) });
+  const suiteEvaluations = deps.evalSuiteDeps.suiteEvaluations
+    ?? (deps.suiteEvaluationRunner
+      ? new SuiteEvaluationService({ suites: deps.evalSuiteDeps.suiteRepo, releases: deps.releaseRepo, runner: deps.suiteEvaluationRunner, graders: suiteGraders })
+      : undefined);
+  registerEvalSuiteRoutes(app, {
+    ...deps.evalSuiteDeps, suiteExecution, ...(subjectRunner ? { subjectRunner } : {}), ...(suiteEvaluations ? { suiteEvaluations } : {}),
+  });
   registerVaultRoutes(app, deps.vaultDeps);
   registerOpenApiRoutes(app);
   registerRetentionRoutes(app, deps.retentionDeps);

@@ -76,6 +76,8 @@ export type {
   EvalSuiteRunStatus,
   EvalSuiteTrialResult,
   SuiteRunSubject,
+  SuiteDataset,
+  SuiteRunRelease,
 } from './eval-suite.js';
 export type { AlertRule, Alert, AlertStatus, AlertSeverity, AlertRuleType } from './alert.js';
 export { ALERT_RULE_TYPES } from './alert.js';

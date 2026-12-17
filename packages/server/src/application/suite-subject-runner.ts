@@ -220,7 +220,7 @@ export class SuiteSubjectRunner {
 }
 
 /** A case's expected answer as a reference transcript, when it is plain text. */
-function referenceOf(expected: string): string | undefined {
+export function referenceOf(expected: string): string | undefined {
   const decoded = decodeExpected(expected);
   return typeof decoded === 'string' ? decoded : undefined;
 }

@@ -65,7 +65,14 @@ export default function EvalListPage() {
               },
               { key: 'release', header: 'Release', render: (r) => <EvalRunRelease run={r} /> },
               { key: 'dataset', header: 'Dataset', render: (r) => <EvalRunDataset run={r} /> },
-              { key: 'scorer', header: 'Scorer', render: (r) => r.scorer },
+              {
+                key: 'scorer',
+                header: 'Scorer',
+                // A suite's dataset run was graded by the suite, so it names and links it.
+                render: (r) => r.source === 'suite' && r.suiteId && r.suiteName ? (
+                  <Link href={`/app/eval/suites/${r.suiteId}`} className="text-sm text-brand-highlight hover:underline">Suite {r.suiteName}</Link>
+                ) : r.scorer,
+              },
               { key: 'score', header: 'Score', render: (r) => `${(r.score * 100).toFixed(0)}%` },
               {
                 key: 'state',

@@ -9,6 +9,8 @@ import {
   MIN_CALIBRATION_LABELS,
   usesModelJudge,
   validateRegexPattern,
+  EvaluateSuiteSchema,
+  SuiteDatasetsSchema,
   type GraderSpec,
 } from '@promptsheon/shared';
 import {
@@ -23,6 +25,8 @@ import { actingMemberId, requireOrganizationId, requireRole } from '../middlewar
 import { MAX_EXECUTED_CASES, type SubjectRunStart, type SuiteSubjectRunner } from '../application/suite-subject-runner.js';
 import { prefersRespondAsync } from './prefer.js';
 import { sendEvalRunError } from './eval-run-errors.js';
+import type { SuiteEvaluationRefusal, SuiteEvaluationService } from '../application/suite-evaluation.js';
+import { ReleaseEvaluationMisconfiguredError } from '../application/release-evaluation-runner.js';
 
 
 /** Body of `POST /api/eval-suites`; exported for its input tests. */
@@ -210,6 +214,8 @@ export interface EvalSuiteRouteDeps {
   rubricGraderFor?: (organizationId: string, signal?: AbortSignal) => RubricGrader;
   /** Executes a proposal's candidate or source on a dataset and grades it; without it executed runs are unavailable. */
   subjectRunner?: SuiteSubjectRunner;
+  /** Runs a suite's datasets through the capability's current release; without it a suite only grades pasted outputs. */
+  suiteEvaluations?: Pick<SuiteEvaluationService, 'targetOf' | 'start'>;
 }
 
 /** Zod schema for the body that executes one side of a mutation proposal and grades it with a suite. */
@@ -242,9 +248,19 @@ const SUBJECT_RUN_ERRORS: Record<Exclude<SubjectRunStart['kind'], 'started'>, { 
   'too-many-cases': { status: 422, code: 'TOO_MANY_CASES', message: `an executed run may run at most ${MAX_EXECUTED_CASES} cases` },
 };
 
+const SUITE_EVALUATION_ERRORS: Record<Exclude<SuiteEvaluationRefusal['kind'], 'sealed'>, { status: number; code: string; message: string }> = {
+  'suite-not-found': { status: 404, code: 'NOT_FOUND', message: 'suite not found' },
+  'version-not-found': { status: 404, code: 'NOT_VERSION', message: 'suite has no versioned graders' },
+  'no-datasets': { status: 422, code: 'NO_DATASETS', message: 'the suite runs no datasets; pick at least one dataset of its capability' },
+  'no-release': { status: 422, code: 'NO_RELEASE', message: 'the capability has no release to run; create a release of it first' },
+  'release-not-found': { status: 404, code: 'RELEASE_NOT_FOUND', message: 'release not found' },
+  'release-mismatch': { status: 422, code: 'RELEASE_MISMATCH', message: 'the release belongs to a different capability than the suite' },
+  'already-running': { status: 409, code: 'EVALUATION_RUNNING', message: 'the suite is already running its datasets' },
+};
+
 /**
  * Registers the eval suite HTTP routes on the Fastify app. Serves `GET /api/eval-suites`, `POST
- * /api/eval-suites`, `GET /api/eval-suites/:id/runs`, `GET /api/eval-suites/:id/runs/:runId` and 7
+ * /api/eval-suites`, `GET /api/eval-suites/:id/runs`, `GET /api/eval-suites/:id/runs/:runId` and 9
  * more.
  */
 export function registerEvalSuiteRoutes(
@@ -349,13 +365,100 @@ export function registerEvalSuiteRoutes(
     if (!organizationId) return;
     const suite = deps.suiteRepo.findByIdInOrg(id, organizationId);
     if (!suite) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
-    return reply.send({ suite, versions: deps.suiteRepo.listVersions(id) });
+    const target = deps.suiteEvaluations?.targetOf(suite, organizationId, { admin: request.orgContext?.role === 'admin' });
+    return reply.send({ suite, versions: deps.suiteRepo.listVersions(id), ...(target ?? {}) });
   });
   registerRouteDoc({
     method: 'get',
     path: '/api/eval-suites/:id',
-    summary: 'Fetch a suite and its version history',
+    summary: 'Fetch a suite, its version history, the datasets it runs (a sealed one\'s case count only for admins) and the release running it would execute (null when the capability has none)',
     tags: ['evals'],
+  });
+
+  app.put('/api/eval-suites/:id/datasets', async (request, reply) => {
+    const parsedParams = parseParams(reply, SuiteIdParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const parsed = parseBody(reply, SuiteDatasetsSchema, request.body ?? {});
+    if (!parsed.ok) return;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    const suite = deps.suiteRepo.findByIdInOrg(parsedParams.data.id, organizationId);
+    if (!suite || !deps.suiteEvaluations) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
+    const { datasetIds } = parsed.data;
+    // A sealed dataset is the held-out test: only admins decide whether a suite runs it.
+    if (request.orgContext?.role !== 'admin') {
+      const current = deps.suiteRepo.listDatasetsInOrg(suite.id, organizationId);
+      const kept = new Set(datasetIds);
+      const before = new Set(current.map((dataset) => dataset.id));
+      const sealedChange = current.some((dataset) => dataset.sealed && !kept.has(dataset.id))
+        || datasetIds.some((datasetId) => !before.has(datasetId) && deps.datasets.findByIdInOrg(datasetId, organizationId)?.sealed === true);
+      if (sealedChange) {
+        return reply.code(403).send({ error: { code: 'DATASET_SEALED', message: 'only admins may add a sealed dataset to a suite or remove one from it' } });
+      }
+    }
+    const change = deps.suiteRepo.setDatasetsInOrg(suite.id, datasetIds, organizationId);
+    if (change.kind === 'suite-not-found') return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'suite not found' } });
+    if (change.kind === 'dataset-not-found') {
+      return reply.code(404).send({ error: { code: 'DATASET_NOT_FOUND', message: `dataset ${change.datasetId} not found` } });
+    }
+    if (change.kind === 'dataset-mismatch') {
+      return reply.code(422).send({ error: { code: 'DATASET_MISMATCH', message: `dataset ${change.datasetId} belongs to a different capability than the suite` } });
+    }
+    return reply.send(deps.suiteEvaluations.targetOf(suite, organizationId, { admin: request.orgContext?.role === 'admin' }));
+  });
+  registerRouteDoc({
+    method: 'put',
+    path: '/api/eval-suites/:id/datasets',
+    summary: 'Set the datasets of the suite\'s capability that the suite runs, in order; answers { datasets, release }. Only admins may add or remove a sealed dataset',
+    tags: ['evals'],
+    params: SuiteIdParamsSchema,
+    body: SuiteDatasetsSchema,
+  });
+
+  app.post('/api/eval-suites/:id/evaluate', { preHandler: EXECUTORS }, async (request, reply) => {
+    const parsedParams = parseParams(reply, SuiteIdParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const parsed = parseBody(reply, EvaluateSuiteSchema, request.body ?? {});
+    if (!parsed.ok) return;
+    const organizationId = requireOrganizationId(request, reply);
+    if (!organizationId) return;
+    if (!deps.suiteEvaluations) {
+      return reply.code(503).send({ error: { code: 'EXECUTION_UNAVAILABLE', message: 'suite dataset runs are not configured' } });
+    }
+    const caller = { userId: actingMemberId(request), admin: request.orgContext?.role === 'admin' };
+    let started;
+    try {
+      started = await deps.suiteEvaluations.start(parsedParams.data.id, organizationId, caller, parsed.data.releaseId);
+    } catch (error) {
+      if (error instanceof ReleaseEvaluationMisconfiguredError) {
+        return reply.code(422).send({ error: { code: 'EVALUATION_MISCONFIGURED', message: error.message } });
+      }
+      const sent = sendEvalRunError(reply, error);
+      if (sent) return sent;
+      throw error;
+    }
+    if (started.kind === 'sealed') {
+      return reply.code(403).send({ error: { code: 'DATASET_SEALED', message: `dataset ${started.datasetName} is sealed: only admins may run it` } });
+    }
+    if (started.kind !== 'started') {
+      const error = SUITE_EVALUATION_ERRORS[started.kind];
+      return reply.code(error.status).send({ error: { code: error.code, message: error.message } });
+    }
+    const log = request.log;
+    const suiteId = parsedParams.data.id;
+    void started.done.then(
+      (outcome) => log.info({ suiteId, outcome: outcome.kind }, 'suite dataset run finished'),
+      (error: unknown) => log.error({ suiteId, err: error }, 'suite dataset run failed'),
+    );
+    return reply.code(202).send({ suiteId, release: started.release, runs: started.runs });
+  });
+  registerRouteDoc({
+    method: 'post',
+    path: '/api/eval-suites/:id/evaluate',
+    summary: 'Run the suite\'s datasets through the agent, in the background: the capability\'s current release (or releaseId, a release of it) executes every case, and the suite\'s current version grades the answers. Answers 202 with an eval run per dataset (source suite), read and cancelled under /api/eval-runs. Only admins may run a suite with a sealed dataset (403 DATASET_SEALED); 409 EVALUATION_RUNNING while the suite runs',
+    tags: ['evals'],
+    params: SuiteIdParamsSchema,
+    body: EvaluateSuiteSchema,
   });
 
   /**
