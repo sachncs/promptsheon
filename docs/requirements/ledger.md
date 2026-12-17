@@ -21,9 +21,9 @@ and must exist.
 |---|---|---|---|---|---|---|
 | [REQ-BOOTSTRAP](#req-bootstrap) | evidenced | 5/5 | 4 | 43 | 0 | 0 |
 | [REQ-AUTH-SESSION](#req-auth-session) | evidenced | 2/2 | 1 | 41 | 0 | 0 |
-| [REQ-USERS](#req-users) | evidenced | 5/5 | 5 | 7 | 0 | 0 |
+| [REQ-USERS](#req-users) | evidenced | 5/5 | 5 | 8 | 0 | 0 |
 | [REQ-TEAMS-AND-SSO](#req-teams-and-sso) | evidenced | 10/10 | 3 | 1 | 0 | 0 |
-| [REQ-ORGANIZATIONS](#req-organizations) | evidenced | 11/11 | 8 | 3 | 0 | 0 |
+| [REQ-ORGANIZATIONS](#req-organizations) | evidenced | 11/11 | 8 | 4 | 0 | 0 |
 | [REQ-WORKSPACES](#req-workspaces) | evidenced | 5/5 | 3 | 27 | 0 | 0 |
 | [REQ-PROJECTS](#req-projects) | evidenced | 5/5 | 1 | 23 | 0 | 0 |
 | [REQ-API-KEYS](#req-api-keys) | evidenced | 3/3 | 2 | 4 | 0 | 0 |
@@ -117,12 +117,12 @@ Administrators list, create and change the role of users, and a signed-in user c
 
 Status: **evidenced**
 
-- `api:users` in `packages/server/src/routes/users.ts`: 5 tests, 3 journeys
+- `api:users` in `packages/server/src/routes/users.ts`: 5 tests, 4 journeys
 - `page:/app/users` in `frontend/src/app/app/users/page.tsx`: 0 tests, 4 journeys
 
 Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/auth-logout-route.test.ts`, `packages/server/test/busy-atomic-writes.test.ts`, `packages/server/test/users-lookup-routes.test.ts`, `packages/server/test/users-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-33-first-steps.spec.ts`, `frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
 ## REQ-TEAMS-AND-SSO
 
@@ -143,12 +143,12 @@ Organizations, their members, teams and settings are managed, and every request 
 
 Status: **evidenced**
 
-- `api:org-team` in `packages/server/src/routes/org-team.ts`: 6 tests, 3 journeys
+- `api:org-team` in `packages/server/src/routes/org-team.ts`: 6 tests, 4 journeys
 - `api:org-settings` in `packages/server/src/routes/org-settings.ts`: 2 tests, 0 journeys
 
 Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/effective-role.test.ts`, `packages/server/test/org-settings-read-route.test.ts`, `packages/server/test/org-settings-routes.test.ts`, `packages/server/test/org-team-route.test.ts`, `packages/server/test/policy/gate.test.ts`, `packages/server/test/team-routes.test.ts`, `packages/server/test/tenancy-identity.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`
+Journeys: `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-33-first-steps.spec.ts`, `frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`
 
 ## REQ-WORKSPACES
 

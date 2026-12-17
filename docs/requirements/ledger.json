@@ -318,7 +318,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 5,
-        "journeys": 7,
+        "journeys": 8,
         "evals": 0,
         "gaps": 0
       },
@@ -360,6 +360,7 @@
           ],
           "journeys": [
             "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+            "frontend/tests/e2e/tier-33-first-steps.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
@@ -390,6 +391,7 @@
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
         "frontend/tests/e2e/tier-31-admin-pages.spec.ts",
+        "frontend/tests/e2e/tier-33-first-steps.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
@@ -495,7 +497,7 @@
         "endpoints": 11,
         "endpointsEvidenced": 11,
         "tests": 8,
-        "journeys": 3,
+        "journeys": 4,
         "evals": 0,
         "gaps": 0
       },
@@ -554,6 +556,7 @@
           ],
           "journeys": [
             "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+            "frontend/tests/e2e/tier-33-first-steps.spec.ts",
             "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
             "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
@@ -592,6 +595,7 @@
       ],
       "journeys": [
         "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+        "frontend/tests/e2e/tier-33-first-steps.spec.ts",
         "frontend/tests/e2e/tier-38-suite-dataset-runs.spec.ts",
         "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
       ],
