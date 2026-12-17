@@ -20,8 +20,12 @@ const CAPABILITY = 'Greeter';
 const DATASET = 'first';
 const CASE_INPUTS = JSON.stringify({ input: 'Hello' });
 const CASE_EXPECTED = 'Hi there';
-/** How each case ends: its node's model call is refused before it is sent, as the organization has no Anthropic key. */
-const CASE_ERROR = 'evaluation error: node greeter failed: Anthropic API key missing';
+/**
+ * How each case ends: its node's model call cannot be made. Alone, the organization has no Anthropic
+ * key; after a spec that saved the placeholder key, the replay endpoint has no recording and answers
+ * 501. Either way the case is an error naming the node, never an empty answer graded as a miss.
+ */
+const CASE_ERROR = /evaluation error: node greeter failed: Anthropic (API key missing|responded 501)/;
 
 interface Seeded {
   admin: SessionInfo;

@@ -20,8 +20,12 @@ const CAPABILITY = 'Greeter';
 const DATASET = 'greetings';
 const SEALED_DATASET = 'held-out greetings';
 const SUITE = 'Greets';
-/** How each case ends: its node's model call is refused before it is sent, as the organization has no Anthropic key. */
-const CASE_ERROR = 'evaluation error: node greeter failed: Anthropic API key missing';
+/**
+ * How each case ends: its node's model call cannot be made. Alone, the organization has no Anthropic
+ * key; after a spec that saved the placeholder key, the replay endpoint has no recording and answers
+ * 501. Either way the case is an error naming the node, never an empty answer graded as a miss.
+ */
+const CASE_ERROR = /evaluation error: node greeter failed: Anthropic (API key missing|responded 501)/;
 
 interface Seeded {
   admin: SessionInfo;
@@ -141,7 +145,7 @@ test.describe('tier 38: suites run datasets through the agent', () => {
     expect(evalRun).toMatchObject({ source: 'suite', datasetId: seeded.datasetId, releaseId: seeded.releaseId, status: 'failed', total: 1 });
     // The case is recorded as an error that names why, never as an empty answer that merely failed to match.
     const results = await seeded.api.get(`/api/eval-runs/${evalRun!.id}/results`, { headers: { Authorization: `Bearer ${seeded.admin.apiKey}` } });
-    expect((await results.json()) as Array<{ passed: boolean; error: string | null }>).toMatchObject([{ passed: false, error: CASE_ERROR }]);
+    expect((await results.json()) as Array<{ passed: boolean; error: string | null }>).toMatchObject([{ passed: false, error: expect.stringMatching(CASE_ERROR) }]);
 
     // The eval list shows it, graded by the suite, and opens it.
     await page.goto('/app/eval');
