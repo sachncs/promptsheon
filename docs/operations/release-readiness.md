@@ -5,6 +5,29 @@ file, a test or a command anyone can rerun. Anything not backed that way is
 listed as open, not claimed. This is not a certification and not a
 production-capacity claim for any particular deployment.
 
+## State on 2026-12-17: not fully green
+
+CI run `50024492618` on commit `9e2a7b84` passed every job except the three Browser Tests jobs. Each of those failed the same two journeys and passed the other 282. Feature briefs 1 to 9 are built since the 2026-12-16 record.
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Type checks, lint, dead-code check, doc links, inventory drift | Pass | CI `50024492618`, TypeScript Type-Check job |
+| Requirements ledger | Pass: 66 requirements, all 66 fully evidenced, 0 known gaps; 374/374 endpoints and 83/83 pages evidenced | [ledger](../requirements/ledger.md), `pnpm ledger:check` |
+| Server and shared tests, recorded Claude replays included | Pass: 4,982 server tests in 357 files, plus 263 shared, 63 CLI and 38 SDK tests | CI `50024492618`, Server Tests job |
+| Mutation testing (cost and safety core; access control) | Pass: 91.31% and 96.97% (gate 85%) | CI `50024492618`, both Mutation Testing jobs |
+| Browser journeys with WCAG 2.2 AA scans (axe) | **Fail**: 282 passed and 2 failed on each of Chromium, Firefox and WebKit | CI `50024492618`, three Browser Tests jobs |
+| Visual comparison of key screens | Pass: 22 | CI `50024492618`, Visual Baselines job |
+| Build, built-server smoke, reliability baselines (prompt security benchmark 53/53) | Pass | CI `50024492618` |
+
+The two failing journeys need their Claude exchanges recorded again; replay refuses a request it has no recording for.
+
+- **Tier 11** (a Claude preview from the editor): Run preview now sends the input the person types, not a fixed sentence (`fae19075`).
+- **Tier 20** (an intent-built agent's outcome runs): a built agent now passes its declared settings to every run (feature brief 1, `0808f107`).
+
+Walk task 2 needs a new recording for the same reason as tier 20. Recording needs a working Anthropic key, and the local key is refused (401). Until these are recorded again, the 2026-12-16 record below is the last fully green state.
+
+Playwright moved to 1.66 (Firefox 162). The Firefox build shipped with 1.65 crashed its content process (signal 11) during axe scans of the editor's preview input and the blocked merge request page.
+
 ## Verified on 2026-12-16
 
 CI run `49856573079` on commit `9908c5cb` passed every job. Since 2026-12-13, endpoints with no evidence were deleted or tested, and the UX task walks were re-run after their findings were fixed.
