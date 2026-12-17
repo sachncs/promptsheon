@@ -298,7 +298,12 @@ Task 2 still stops at Run task with "Anthropic responded 501: no recorded Claude
   - **m15:** span costs are precise, with each span's share of the run, and the most expensive span is marked.
   - **m16:** the Roll back dialog names the release that takes over and records a reason.
   - **Feature brief 9:** dataset cases can be edited, and the eval run page names its dataset.
-- **Still open:** M4, M8, M12 and N6. They wait on the decisions in [the feature briefs](../roadmap/feature-briefs-2026-12-16.md) (3, 2, 5 and 1).
+- **Fixed with the feature briefs** ([outcomes](../roadmap/feature-briefs-2026-12-16.md)):
+  - **M4 (brief 3):** a capability can be bound to a repository file, and a merge that changes it makes the capability's next version.
+  - **M8 (brief 2):** a suite runs the agent on its datasets; pasting outputs stays as "Grade pasted outputs".
+  - **M12 (brief 5):** Settings has a Model provider card with status and Test connection.
+  - **N6 (brief 1):** building an agent asks for the settings its plan declares, and every run carries them.
+- **Not yet re-walked:** task 2's walk needs a new Claude recording, because the run now carries the go-live cutoff.
 
 ### Files changed for the re-walk
 

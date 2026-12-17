@@ -1,6 +1,7 @@
 import { test, type Page } from '@playwright/test';
 import { appears, capabilitySection, click, fill, sidebar, Walk } from './helpers/walk';
 import { signIn, walkOrg } from './helpers/org';
+import { GO_LIVE_CUTOFF } from '../e2e/helpers/intents';
 
 // Task 2: build a first agent from an intent and run it once. Done when the
 // output, its cost and its trace are visible. Starts at /app as the admin of
@@ -85,6 +86,15 @@ test('task 2: build a first agent from an intent and run it once', async ({ page
       walk.note('"Build version N" is disabled until the optional-looking "New capability name" is filled; nothing says the name is required.');
     }
     await fill(walk, page.getByLabel('New capability name'), 'Review tagger', 'New capability name');
+    // The plan declares the settings its agent reads; building asks for them, and the go-live cutoff is one.
+    const settings = page.getByRole('group', { name: 'Settings for this version' });
+    if (await settings.count()) {
+      const cutoff = settings.getByLabel(/cutoff/i);
+      if (await cutoff.count()) await fill(walk, cutoff.first(), GO_LIVE_CUTOFF, 'go-live cutoff setting');
+      else walk.note('the plan declares settings, but none is the go-live cutoff');
+    } else {
+      walk.note('building asked for no settings, so the go-live cutoff the intent declares will be missing from every run');
+    }
     await click(walk, buildButton, 'Build version');
     const built = page.getByRole('listitem', { name: /^Build of version \d+$/ });
     await built.waitFor({ timeout: 60_000 });
