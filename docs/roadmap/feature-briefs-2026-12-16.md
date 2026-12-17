@@ -38,7 +38,7 @@ grades with the suite's scorers, writing a normal eval run.
 
 **Decision.** Keep pasted-output grading as a second mode, or remove it?
 
-## 3. One version system for prompts (M4) — L
+## 3. One version system for prompts (M4) — L (done 2026-12-17)
 
 **Problem.** Capabilities version manifests; repositories version files with
 branches, merge requests and review. They are not linked: a prompt merged to
@@ -51,6 +51,15 @@ same validation and security scan as `POST /api/manifests`), and the version
 links back to its commit. Both pages show the link.
 
 **Decision.** Bind (both systems stay) or retire one of them?
+
+**Outcome.** Bound. An approver or admin binds a capability to one file of a
+repository branch (`PUT /api/capabilities/:id/repo-binding`, audited; one
+binding per capability, one capability per file). A `.json` file holds the
+whole manifest; any other file holds the system prompt, applied to the newest
+version. A merge (or direct commit) that changes the file makes the next
+version, recording its commit and path. A change whose file fails validation
+or the security scan is refused before the branch moves (422
+`CAPABILITY_SYNC_FAILED`), and the merge request page says why beforehand.
 
 ## 4. Run preview with input (M11) — S
 

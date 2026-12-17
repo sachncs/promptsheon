@@ -29,6 +29,7 @@ import { IncidentRepo } from './incident.js';
 import { OrgSettingsRepo } from './org-settings.js';
 import { FeatureFlagRepo } from './feature-flag.js';
 import { CapabilityRepo } from './capability.js';
+import { CapabilityBindingRepo } from './capability-binding.js';
 import { VersionRepo } from './version.js';
 import { ReleaseRepo } from './release.js';
 import { ExecutionRepo } from './execution.js';
@@ -100,6 +101,8 @@ export interface Repos {
   orgSettings: OrgSettingsRepo;
   featureFlag: FeatureFlagRepo;
   capability: CapabilityRepo;
+  /** Which repository file drives which capability. */
+  capabilityBinding: CapabilityBindingRepo;
   version: VersionRepo;
   release: ReleaseRepo;
   execution: ExecutionRepo;
@@ -182,6 +185,7 @@ export function buildRepos(db: Database.Database, vaultMasterKey?: VaultMasterKe
     orgSettings: new OrgSettingsRepo(db),
     featureFlag: new FeatureFlagRepo(db),
     capability: new CapabilityRepo(db),
+    capabilityBinding: new CapabilityBindingRepo(db),
     version: new VersionRepo(db),
     release: new ReleaseRepo(db),
     execution: new ExecutionRepo(db),

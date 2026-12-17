@@ -11,9 +11,12 @@ import { EMPTY_TREE_OID, RepoStore } from '../../src/repos/repo-store.js';
 import { SigningKeyRepo } from '../../src/repos/signing-key.js';
 import { TagRepo } from '../../src/repos/tag.js';
 import { registerCommitRoutes } from '../../src/routes/commits.js';
+import { registerContentsRoutes } from '../../src/routes/contents.js';
 import { registerMergeRequestRoutes } from '../../src/routes/mr.js';
 import { registerRepoRoutes } from '../../src/routes/repo.js';
 import { buildTestDb } from './db.js';
+import { capabilityBindingService } from './capability-binding.js';
+import { registerCapabilityBindingRoutes } from '../../src/routes/capability-binding.js';
 import { gatedRouteApp, type TestCaller } from './gated-route-app.js';
 
 const STAMP = '2026-01-01T00:00:00Z';
@@ -88,8 +91,8 @@ function seed(db: Database.Database): void {
 }
 
 /**
- * Builds a seeded database and an app serving the repository, commit and
- * merge request routes behind the production access matrix. Requests act as
+ * Builds a seeded database and an app serving the repository, contents, commit,
+ * merge request and capability binding routes behind the production access matrix. Requests act as
  * the organization's editor unless {@link RepositoryApp.inject} names someone else.
  */
 export async function buildRepositoryApp(): Promise<RepositoryApp> {
@@ -102,12 +105,14 @@ export async function buildRepositoryApp(): Promise<RepositoryApp> {
   const mergeRequests = new MergeRequestRepo(db);
   const signingKeys = new SigningKeyRepo(db);
   const repoStore = new RepoStore(db);
+  const capabilitySync = capabilityBindingService(db, repositoryService);
 
   const editor: TestCaller = { orgId: REPOSITORY_FIXTURE.org, userId: REPOSITORY_FIXTURE.users.editor, role: 'editor' };
   let caller = editor;
   const app = await gatedRouteApp(() => caller, (instance) => {
     registerRepoRoutes(instance, { repositoryService, branchRepo, tagRepo: tags, commitRepo: commits, signingKeyRepo: signingKeys, repoStore, auditChain: new AuditChain(db) });
-    registerCommitRoutes(instance, { repositoryService, branchRepo, repoStore, commitRepo: commits });
+    registerContentsRoutes(instance, { repositoryService, branchRepo, repoStore });
+    registerCommitRoutes(instance, { repositoryService, branchRepo, repoStore, commitRepo: commits, capabilitySync });
     registerMergeRequestRoutes(instance, {
       repositoryService,
       branchRepo,
@@ -116,7 +121,9 @@ export async function buildRepositoryApp(): Promise<RepositoryApp> {
       signingKeyRepo: signingKeys,
       voterRole: (organizationId, userId) => (organizationId === REPOSITORY_FIXTURE.org ? ROLES.get(userId) ?? null : null),
       repoStore,
+      capabilitySync,
     });
+    registerCapabilityBindingRoutes(instance, capabilitySync);
   });
   return {
     app, db, tags, commits, mergeRequests, signingKeys,

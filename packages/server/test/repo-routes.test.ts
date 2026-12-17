@@ -18,6 +18,7 @@ import { AuditChain } from '../src/audit/chain.js';
 import { registerContentsRoutes } from '../src/routes/contents.js';
 import { registerCommitRoutes } from '../src/routes/commits.js';
 import { RepositoryService } from '../src/application/repository-service.js';
+import { capabilityBindingService } from './helpers/capability-binding.js';
 import { registerErrorHandler } from '../src/routes/error-handler.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -104,6 +105,7 @@ describe('repository / branch / file / commit round-trip', () => {
         branchRepo,
         repoStore,
         commitRepo,
+        capabilitySync: capabilityBindingService(db, new RepositoryService(repoRepo)),
       });
       await registerMergeRequestRoutes(instance, {
         repositoryService: new RepositoryService(repoRepo),
@@ -114,6 +116,7 @@ describe('repository / branch / file / commit round-trip', () => {
         // The test's requests author as 'system'; 'reviewer' is the organization's approver.
         voterRole: (_organizationId, userId) => (userId === 'reviewer' ? 'approver' : null),
         repoStore,
+        capabilitySync: capabilityBindingService(db, new RepositoryService(repoRepo)),
       });
     });
     await app.ready();

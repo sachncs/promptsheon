@@ -23,6 +23,7 @@ export type { SigningKey, SigningKeyCreateInput } from './signing-key.js';
 export { commitInputPayload } from './commit.js';
 export type { Capability } from './capability.js';
 export type { CapabilityVersion } from './capability-version.js';
+export type { CapabilityRepoBinding, RepositoryPathBinding } from './capability-binding.js';
 export type {
   Manifest,
   SubCapabilityManifest,

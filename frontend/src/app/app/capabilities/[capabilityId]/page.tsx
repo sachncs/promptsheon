@@ -21,6 +21,7 @@ import { EmptyState } from '@/components/brand/empty-state';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/brand/tabs';
 import { Button } from '@/components/ui/button';
 import { QueryError } from '@/components/brand/query-error';
+import { RepoBindingPanel } from '@/components/capabilities/repo-binding-panel';
 
 type Tab = 'overview' | 'versions' | 'graph' | 'releases';
 
@@ -133,7 +134,7 @@ export default function CapabilityDetailPage() {
                   entries={versionList.slice(0, 6).map((v) => ({
                     id: v.id,
                     title: `v${v.version}`,
-                    description: 'Compiled',
+                    description: v.sourceCommitOid ? `From ${v.sourcePath ?? 'a repository file'} at ${v.sourceCommitOid.slice(0, 12)}` : 'Compiled',
                     timestamp: new Date(v.createdAt).toLocaleString(),
                     icon: GitBranch,
                     tone: 'info',
@@ -141,6 +142,8 @@ export default function CapabilityDetailPage() {
                 />
               )}
             </Surface>
+
+            <RepoBindingPanel capabilityId={cap.data.id} projectId={cap.data.projectId} />
           </div>
         </TabsContent>
 
@@ -155,6 +158,16 @@ export default function CapabilityDetailPage() {
                 { key: 'v', header: 'Version', render: (r) => <span className="font-mono text-xs">v{r.version}</span> },
                 { key: 'hash', header: 'Hash', render: (r) => <HashChip hash={r.manifestHash || r.id} /> },
                 { key: 'author', header: 'Author', render: (r) => r.createdBy || 'system' },
+                {
+                  key: 'source',
+                  header: 'Source',
+                  // A version a repository binding made links back to the commit it came from.
+                  render: (r) => (r.sourceRepositoryId && r.sourceCommitOid ? (
+                    <Link href={`/app/repos/${r.sourceRepositoryId}`} className="inline-flex items-center gap-1.5 text-xs text-brand-highlight hover:underline">
+                      <span className="font-mono">{r.sourcePath}</span> @ <span className="font-mono">{r.sourceCommitOid.slice(0, 12)}</span>
+                    </Link>
+                  ) : <span className="text-xs text-text-subtle">—</span>),
+                },
                 { key: 'created', header: 'Created', render: (r) => new Date(r.createdAt).toLocaleString() },
                 {
                   key: 'actions',

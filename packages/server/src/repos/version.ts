@@ -9,6 +9,13 @@ function toVersion(row: Record<string, unknown>): CapabilityVersion {
   return camelize(row) as unknown as CapabilityVersion;
 }
 
+/** The repository commit and path a version was made from. */
+export interface VersionSource {
+  repositoryId: string;
+  commitOid: string;
+  path: string;
+}
+
 /** SQLite repository for the `capability_versions` table, using prepared statements. */
 export class VersionRepo {
   constructor(private readonly db: Database.Database) {}
@@ -54,19 +61,28 @@ export class VersionRepo {
     return row ? toVersion(row) : null;
   }
 
-  createInOrg(data: { capabilityId: string; version: number; manifest: string; manifestHash: string; createdBy?: string }, organizationId: string): CapabilityVersion | null {
+  /**
+   * Creates a version of the organization's capability, or returns null when the organization has
+   * no such capability. `source` names the repository commit and path the version was made from,
+   * for a version a capability's repository binding made.
+   */
+  createInOrg(data: { capabilityId: string; version: number; manifest: string; manifestHash: string; createdBy?: string; source?: VersionSource }, organizationId: string): CapabilityVersion | null {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const result = this.db.prepare(`
-      INSERT INTO capability_versions (id, capability_id, version, manifest, manifest_hash, created_by, created_at)
-      SELECT ?, ?, ?, ?, ?, ?, ?
+      INSERT INTO capability_versions (id, capability_id, version, manifest, manifest_hash, created_by, created_at, source_repository_id, source_commit_oid, source_path)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE EXISTS (
         SELECT 1 FROM capabilities c
         JOIN projects p ON p.id = c.project_id
         JOIN workspaces w ON w.id = p.workspace_id
         WHERE c.id = ? AND w.org_id = ?
       )
-    `).run(id, data.capabilityId, data.version, data.manifest, data.manifestHash, data.createdBy ?? '', now, data.capabilityId, organizationId);
+    `).run(
+      id, data.capabilityId, data.version, data.manifest, data.manifestHash, data.createdBy ?? '', now,
+      data.source?.repositoryId ?? null, data.source?.commitOid ?? null, data.source?.path ?? null,
+      data.capabilityId, organizationId,
+    );
     if (result.changes === 0) return null;
     return this.findByIdInOrg(id, organizationId);
   }

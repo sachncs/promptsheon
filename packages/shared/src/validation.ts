@@ -69,6 +69,20 @@ export const UpdateCapabilitySchema = z.object(DescribedFields).partial().extend
   selfEvolveDatasetId: z.union([z.string().uuid(), z.literal('')]).optional(),
 });
 
+/** The longest repository path a capability may be bound to (the migration's CHECK). */
+export const MAX_BOUND_PATH_LENGTH = 500;
+
+/**
+ * Zod schema validating the request body that binds a capability to one file
+ * of a repository branch. A `.json` path holds a whole manifest; any other
+ * path holds the system prompt, applied to the capability's newest version.
+ */
+export const BindCapabilitySchema = z.object({
+  repositoryId: z.string().trim().min(1).max(255),
+  branch: z.string().trim().min(1).max(120),
+  path: z.string().trim().min(1).max(MAX_BOUND_PATH_LENGTH),
+});
+
 /** Zod schema validating a prompt config. */
 export const PromptConfigSchema = z.object({
   systemPrompt: z.string().min(1),

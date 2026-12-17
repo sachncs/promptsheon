@@ -48,6 +48,8 @@ import { registerRepoRoutes, type RepoDeps } from './repo.js';
 import { registerContentsRoutes, type ContentsDeps } from './contents.js';
 import { registerCommitRoutes, type CommitDeps } from './commits.js';
 import { registerMergeRequestRoutes, type MRDeps } from './mr.js';
+import { registerCapabilityBindingRoutes } from './capability-binding.js';
+import type { CapabilityBindingService } from '../application/capability-binding-service.js';
 import { registerSigningRoutes, type SigningDeps } from './signing.js';
 import { registerKnowledgeRoutes, type KnowledgeDeps } from './knowledge.js';
 import { registerIntentRoutes } from './intent.js';
@@ -219,6 +221,8 @@ export interface AppDeps {
   contentsDeps: Omit<ContentsDeps, 'repositoryService'>;
   commitDeps: Omit<CommitDeps, 'repositoryService'>;
   mrDeps: Omit<MRDeps, 'repositoryService' | 'commitRepo' | 'signingKeyRepo' | 'voterRole'>;
+  /** Binds capabilities to repository files and serves those bindings. */
+  capabilityBindings: CapabilityBindingService;
   signingDeps: SigningDeps;
   knowledgeDeps: KnowledgeDeps;
   /** Drafting, answering, reviewing, confirming and planning intents. */
@@ -444,6 +448,7 @@ export async function registerRoutes(app: FastifyInstance, deps: AppDeps): Promi
     signingKeyRepo: deps.signingDeps.signingKeyRepo,
     voterRole,
   });
+  registerCapabilityBindingRoutes(app, deps.capabilityBindings);
   registerSigningRoutes(app, deps.signingDeps);
   registerKnowledgeRoutes(app, deps.knowledgeDeps);
   registerIntentRoutes(app, deps.intentService, deps.intentBuildService, deps.intentOutcomeService, deps.architectService);

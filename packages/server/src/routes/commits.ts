@@ -1,13 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { RepoStore } from '../repos/repo-store.js';
+import { EMPTY_TREE_OID, type RepoStore } from '../repos/repo-store.js';
 import type { BranchRepo } from '../repos/branch.js';
 import { CommitRepo } from '../repos/commit.js';
 import { branchMovesOnlyByMerge, protectedBranchRefusal, type RepositoryService } from '../application/repository-service.js';
+import type { CapabilityBindingService } from '../application/capability-binding-service.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
-import { organizationIdOf } from '../middleware/org-context.js';
+import { actingMemberId, organizationIdOf } from '../middleware/org-context.js';
+import { capabilitySyncRefusal } from './capability-binding.js';
 
 const CreateCommitSchema = z.object({
   ref: z.string().min(1),
@@ -27,6 +29,8 @@ export interface CommitDeps {
   branchRepo: BranchRepo;
   repoStore: RepoStore;
   commitRepo: CommitRepo;
+  /** Checks a commit against the capabilities bound to the branch's files, and makes their versions with it. */
+  capabilitySync: Pick<CapabilityBindingService, 'planSync' | 'commitWithSync'>;
 }
 
 
@@ -56,9 +60,8 @@ export function registerCommitRoutes(app: FastifyInstance, deps: CommitDeps): vo
       return reply.code(409).send(protectedBranchRefusal(branch.name));
     }
 
-    const { treeOid } = deps.repoStore.pinTree(id, parsed.data.ref);
-    const authorId =
-      request.userId ?? 'system';
+    const organizationId = organizationIdOf(request);
+    if (!organizationId) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'repository not found' } });
 
     // Oids are global: a parent from another repository would graft a foreign (possibly another
     // organization's) commit into this repository's history.
@@ -66,22 +69,37 @@ export function registerCommitRoutes(app: FastifyInstance, deps: CommitDeps): vo
       return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'parent commit not found' } });
     }
 
+    // A bound file the capability could not take refuses the commit, so the branch never holds it.
+    const head = branch.headCommitOid ? deps.commitRepo.findInRepository(id, branch.headCommitOid) : null;
+    const syncPlan = deps.capabilitySync.planSync({
+      organizationId,
+      repositoryId: id,
+      branch: branch.name,
+      before: deps.repoStore.committedTree({ repositoryId: id, ref: branch.name, treeOid: head?.treeOid ?? EMPTY_TREE_OID }),
+      after: deps.repoStore.workingTree(id, parsed.data.ref),
+    });
+    if (syncPlan.refusals.length > 0) return reply.code(422).send(capabilitySyncRefusal(syncPlan));
+
+    const authorId = request.userId ?? 'system';
     const parents = parsed.data.parents && parsed.data.parents.length > 0
       ? parsed.data.parents
       : branch.headCommitOid
         ? [branch.headCommitOid]
         : [];
 
-    const commit = deps.commitRepo.create({
-      repositoryId: id,
-      ref: parsed.data.ref,
-      treeOid,
-      parents,
-      authorId,
-      message: parsed.data.message,
+    const commit = deps.capabilitySync.commitWithSync(syncPlan, actingMemberId(request), () => {
+      const { treeOid } = deps.repoStore.pinTree(id, parsed.data.ref);
+      const created = deps.commitRepo.create({
+        repositoryId: id,
+        ref: parsed.data.ref,
+        treeOid,
+        parents,
+        authorId,
+        message: parsed.data.message,
+      });
+      deps.branchRepo.setHead(id, parsed.data.ref, created.oid);
+      return created;
     });
-
-    deps.branchRepo.setHead(id, parsed.data.ref, commit.oid);
 
     return reply.code(201).send(commit);
   });

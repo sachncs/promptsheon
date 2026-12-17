@@ -271,6 +271,7 @@ const MERGE_REQUEST_ERRORS: Readonly<Record<string, string>> = {
   MERGE_CONFLICT: 'The merge request or its target branch changed while merging. Reload the page and try again.',
   INVALID_STATUS: 'This merge request is no longer open.',
   SELF_DECISION: 'You opened this merge request, so you cannot review it. Ask an approver to review it.',
+  CAPABILITY_SYNC_FAILED: 'This merge changes a file that drives a capability, and the capability cannot take it, so nothing was merged.',
 };
 
 /**

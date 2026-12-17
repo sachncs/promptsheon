@@ -196,7 +196,8 @@ export class RepoStore {
     })();
   }
 
-  private workingTree(repositoryId: string, ref: string): TreeEntries {
+  /** `ref`'s staged files: what a commit of it now would hold. */
+  workingTree(repositoryId: string, ref: string): TreeEntries {
     return Object.fromEntries(this.list(repositoryId, ref).map((entry) => [entry.path, entry.blobOid]));
   }
 

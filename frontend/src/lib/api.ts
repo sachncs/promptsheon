@@ -451,6 +451,10 @@ export interface CapabilityVersion {
   manifestHash: string;
   createdAt: string;
   createdBy: string;
+  /** The repository, commit and path a capability's repository binding made this version from. */
+  sourceRepositoryId?: string | null | undefined;
+  sourceCommitOid?: string | null | undefined;
+  sourcePath?: string | null | undefined;
 }
 
 export interface CapabilityManifestResponse {
@@ -930,6 +934,10 @@ const CapabilityVersionSchema = z.object({
   manifestHash: z.string(),
   createdAt: z.string(),
   createdBy: z.string(),
+  /** The repository commit and path a version was made from, when a capability's repository binding made it. */
+  sourceRepositoryId: z.string().nullish(),
+  sourceCommitOid: z.string().nullish(),
+  sourcePath: z.string().nullish(),
 });
 
 const CapabilityManifestResponseSchema = z.object({

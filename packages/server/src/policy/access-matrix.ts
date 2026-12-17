@@ -126,6 +126,11 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'POST /api/capabilities': CONTRIBUTORS,
   'PUT /api/capabilities/:id': CONTRIBUTORS,
   'DELETE /api/capabilities/:id': CONTRIBUTORS,
+  // capability-binding.ts: binding decides which reviewed file drives an agent, so only checkers change it.
+  'GET /api/capabilities/:id/repo-binding': READERS,
+  'PUT /api/capabilities/:id/repo-binding': APPROVERS,
+  'DELETE /api/capabilities/:id/repo-binding': APPROVERS,
+  'GET /api/repos/:id/capability-bindings': READERS,
   // case-proposals.ts
   'GET /api/datasets/:datasetId/proposals': READERS,
   'POST /api/datasets/:datasetId/proposals/:proposalId/decision': AUTHORS,
@@ -293,6 +298,7 @@ export const ACCESS_MATRIX: Readonly<Record<string, RouteAccess>> = {
   'GET /api/repos/:id/merge-requests': READERS,
   'GET /api/merge-requests/:id': READERS,
   'GET /api/merge-requests/:id/diff': READERS,
+  'GET /api/merge-requests/:id/capability-sync': READERS,
   'POST /api/repos/:id/merge-requests': CONTRIBUTORS,
   'POST /api/merge-requests/:id/decisions': CONTRIBUTORS,
   'POST /api/merge-requests/:id/comments': CONTRIBUTORS,

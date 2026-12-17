@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Pencil, Plus, History, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Pencil, Plus, History, ShieldCheck, Link2 } from 'lucide-react';
 import { useRequireSession } from '@/hooks/use-session';
 import { repoApi, type BranchItem } from '@/lib/api';
 import { PageHeader } from '@/components/brand/page-header';
@@ -20,6 +20,8 @@ import { QueryError } from '@/components/brand/query-error';
 import { COMMIT_CONTENT_FIELD_ID, CommitForm, type CommitFormPrefill } from '@/components/repos/commit-form';
 import { NewBranchDialog } from '@/components/repos/new-branch-dialog';
 import { branchProtection, protectionExplanation } from '@/lib/repo-workflow';
+import { capabilityBindingApi } from '@/lib/capability-binding-api';
+import { capabilityDrivenBy, drivesText, type RepositoryPathBinding } from '@/lib/capability-binding';
 
 type Tab = 'tree' | 'branches' | 'merge-requests' | 'commits';
 
@@ -60,6 +62,13 @@ export default function RepositoryDetail() {
     enabled: Boolean(session && id),
   });
 
+  // Paths that drive a capability: merging a change to one makes that capability's next version.
+  const bindings = useQuery({
+    queryKey: ['repo-capability-bindings', id],
+    queryFn: () => capabilityBindingApi.listForRepository(id),
+    enabled: Boolean(session && id),
+  });
+
   const [viewed, setViewed] = useState<{ path: string; blobOid: string } | null>(null);
   const viewedFile = useQuery({
     queryKey: ['contents', id, ref, 'file', viewed?.path],
@@ -95,6 +104,8 @@ export default function RepositoryDetail() {
   );
 
   const r = repo.data;
+  const drivenBy = (path: string) => capabilityDrivenBy(bindings.data ?? [], ref, path);
+  const viewedDrives = viewed ? drivenBy(viewed.path) : null;
   const protection = branchProtection(r, ref, branches.data ?? []);
 
   return (
@@ -147,6 +158,7 @@ export default function RepositoryDetail() {
           <div className="space-y-5">
             <Surface>
               <SurfaceHeader title={`Tree at ${ref}`} description={`${(contents.data ?? []).length} entries staged on this ref`} />
+              {bindings.isError ? <QueryError message={bindings.error} onRetry={() => void bindings.refetch()} /> : null}
               {contents.isError ? (
                 <QueryError message={contents.error} onRetry={() => void contents.refetch()} />
               ) : (contents.data ?? []).length === 0 ? (
@@ -168,6 +180,14 @@ export default function RepositoryDetail() {
                       render: (r) => <HashChip hash={r.blobOid} length={16} />,
                     },
                     { key: 'size', header: 'Size', render: (r) => `${r.size} b` },
+                    {
+                      key: 'drives',
+                      header: 'Capability',
+                      render: (row) => {
+                        const bound = drivenBy(row.path);
+                        return bound ? <DrivesLink binding={bound} /> : <span className="text-xs text-text-subtle">—</span>;
+                      },
+                    },
                   ]}
                 />
               )}
@@ -190,6 +210,11 @@ export default function RepositoryDetail() {
                     content?.scrollIntoView({ block: 'center' });
                   }}
                 >
+                  {viewedDrives ? (
+                    <p className="mb-3 text-xs text-text-muted" data-testid="file-drives-capability">
+                      <DrivesLink binding={viewedDrives} />. Merging a change to this file into {ref} makes its next version.
+                    </p>
+                  ) : null}
                   {viewedFile.isError ? (
                     <QueryError message={viewedFile.error} onRetry={() => void viewedFile.refetch()} />
                   ) : (
@@ -340,5 +365,19 @@ export default function RepositoryDetail() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/** "Drives capability <name>", linking to the capability a bound path makes versions of. */
+function DrivesLink({ binding }: { binding: RepositoryPathBinding }) {
+  return (
+    <Link
+      href={`/app/capabilities/${binding.capabilityId}`}
+      onClick={(event) => event.stopPropagation()}
+      className="inline-flex items-center gap-1 text-xs font-medium text-brand-highlight hover:underline"
+    >
+      <Link2 aria-hidden="true" className="h-3 w-3" />
+      {drivesText(binding)}
+    </Link>
   );
 }

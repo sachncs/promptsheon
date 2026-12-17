@@ -17,6 +17,8 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { QueryError } from '@/components/brand/query-error';
 import { MergeRequestDiff } from '@/components/repos/merge-request-diff';
+import { capabilityBindingApi } from '@/lib/capability-binding-api';
+import { syncPreviewLines } from '@/lib/capability-binding';
 
 /** Why the merge button is disabled, in words; null when the reviews allow the merge. */
 function blockerText(readiness: MergeReadiness): string | null {
@@ -57,6 +59,12 @@ export default function MergeRequestDetail() {
     enabled: Boolean(session?.orgId),
   });
   const authorName = useMemberName(mr.data?.mr.authorId);
+  // What merging does to capabilities bound to files of the target: new versions, or why it cannot merge.
+  const capabilitySync = useQuery({
+    queryKey: ['mr-capability-sync', id],
+    queryFn: () => capabilityBindingApi.previewMerge(id),
+    enabled: Boolean(session && id && mr.data?.mr.status === 'open'),
+  });
 
   const refresh = () =>
     Promise.all([
@@ -64,6 +72,7 @@ export default function MergeRequestDetail() {
       qc.invalidateQueries({ queryKey: ['mr', repositoryId] }),
       qc.invalidateQueries({ queryKey: ['branches', repositoryId] }),
       qc.invalidateQueries({ queryKey: ['mr-diff', id] }),
+      qc.invalidateQueries({ queryKey: ['mr-capability-sync', id] }),
     ]);
 
   const decide = useMutation({
@@ -89,7 +98,9 @@ export default function MergeRequestDetail() {
     ? mergeReadiness(m, detail.approvals, repository.data.minApprovers, (userId) => roles.get(userId) ?? null)
     : null;
   const blocked = readiness ? blockerText(readiness) : null;
-  const canMerge = Boolean(readiness && members.data && readiness.blocker === null);
+  const syncLines = capabilitySync.data ? syncPreviewLines(capabilitySync.data) : [];
+  const syncBlocked = syncLines.some((line) => line.tone === 'blocked');
+  const canMerge = Boolean(readiness && members.data && readiness.blocker === null && !syncBlocked);
 
   return (
     <div className="space-y-6">
@@ -155,6 +166,17 @@ export default function MergeRequestDetail() {
                 <p className="text-xs text-text-muted">This repository requires the source commit to be signed.</p>
               ) : null}
               {blocked ? <p className="text-xs text-text-muted">{blocked}</p> : null}
+              {capabilitySync.isError ? (
+                <QueryError message={capabilitySync.error} onRetry={() => void capabilitySync.refetch()} />
+              ) : syncLines.length > 0 ? (
+                <ul className="space-y-1" aria-label="Capabilities this merge changes" data-testid="capability-sync">
+                  {syncLines.map((line) => (
+                    <li key={line.text} className={line.tone === 'blocked' ? 'text-xs text-destructive' : 'text-xs text-text-default'}>
+                      {line.text}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
           ) : (
             <p className="text-text-muted text-sm">Loading review rules…</p>

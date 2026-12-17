@@ -7,4 +7,10 @@ export interface CapabilityVersion {
   manifestHash: string;
   createdAt: string;
   createdBy: string;
+  /** The repository whose commit this version was made from; null for a version made any other way. */
+  sourceRepositoryId?: string | null;
+  /** The commit whose bound file this version was made from. */
+  sourceCommitOid?: string | null;
+  /** The repository path of that bound file. */
+  sourcePath?: string | null;
 }

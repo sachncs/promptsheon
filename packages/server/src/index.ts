@@ -83,6 +83,7 @@ import { Gateway, ResponseCache, FallbackChain, RateLimiter } from './llm/gatewa
 import { LlmSettingsService } from './application/llm-settings-service.js';
 import { IdentityService } from './application/identity-service.js';
 import { RepositoryService } from './application/repository-service.js';
+import { CapabilityBindingService } from './application/capability-binding-service.js';
 import { AgentIdentityRepo } from './repos/agent-identity.js';
 import { AgentSpecificationRepo } from './repos/agent-specification.js';
 import { DurableExecutionService } from './application/durable-execution-service.js';
@@ -198,6 +199,20 @@ async function main() {
   const identityService = new IdentityService(agentIdentities);
 
   const auditChain = new AuditChain(db, config.server.fipsMode);
+  // A capability bound to a repository file takes its next version from each merge that changes the file.
+  const capabilityBindings = new CapabilityBindingService({
+    bindings: repos.capabilityBinding,
+    capabilities: repos.capability,
+    versions: repos.version,
+    manifests: repos.manifest,
+    promptScans: repos.promptScan,
+    repositories: repositoryService,
+    branches: repos.branch,
+    commits: repos.commit,
+    repoStore: repos.repoStore,
+    audit: auditChain,
+    atomically: (work) => db.transaction(work)(),
+  });
   // Decides what the platform may do on its own per organization, and records every decision about agents.
   const autonomy = new AutonomyGovernor({ store: repos.decisions, audit: auditChain, atomically: (work) => db.transaction(work).immediate() });
   // Red teaming starts on every release candidate; the service is built below, once the executor's parts exist.
@@ -834,12 +849,15 @@ async function main() {
       branchRepo: repos.branch,
       repoStore: repos.repoStore,
       commitRepo: repos.commit,
+      capabilitySync: capabilityBindings,
     },
     mrDeps: {
       branchRepo: repos.branch,
       mrRepo: repos.mergeRequest,
       repoStore: repos.repoStore,
+      capabilitySync: capabilityBindings,
     },
+    capabilityBindings,
     intentService,
     intentBuildService,
     intentOutcomeService,

@@ -4,14 +4,14 @@
     "requirements": 66,
     "evidenced": 66,
     "partial": 0,
-    "surfaces": 180,
-    "endpoints": 366,
-    "endpointsEvidenced": 366,
+    "surfaces": 181,
+    "endpoints": 371,
+    "endpointsEvidenced": 371,
     "pages": 83,
     "pagesEvidenced": 83,
     "gaps": 0,
-    "testFiles": 394,
-    "journeyFiles": 39,
+    "testFiles": 396,
+    "journeyFiles": 40,
     "evalReports": 8
   },
   "requirements": [
@@ -24,7 +24,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 4,
-        "journeys": 38,
+        "journeys": 39,
         "evals": 0,
         "gaps": 0
       },
@@ -93,6 +93,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-40-provider-status.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -161,6 +162,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-40-provider-status.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -181,7 +183,7 @@
         "endpoints": 2,
         "endpointsEvidenced": 2,
         "tests": 1,
-        "journeys": 36,
+        "journeys": 37,
         "evals": 0,
         "gaps": 0
       },
@@ -235,6 +237,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-40-provider-status.spec.ts",
             "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -278,6 +281,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-40-provider-status.spec.ts",
         "frontend/tests/e2e/tier-5-editor.spec.ts",
@@ -297,7 +301,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 5,
-        "journeys": 5,
+        "journeys": 6,
         "evals": 0,
         "gaps": 0
       },
@@ -338,7 +342,8 @@
             "packages/server/test/users-routes.test.ts"
           ],
           "journeys": [
-            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
         },
         {
@@ -367,6 +372,7 @@
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
         "frontend/tests/e2e/tier-31-admin-pages.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-9-admin-gating.spec.ts"
       ],
       "evals": []
@@ -470,7 +476,7 @@
         "endpoints": 11,
         "endpointsEvidenced": 11,
         "tests": 8,
-        "journeys": 1,
+        "journeys": 2,
         "evals": 0,
         "gaps": 0
       },
@@ -528,7 +534,8 @@
             "packages/server/test/tenancy-identity.test.ts"
           ],
           "journeys": [
-            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
         },
         {
@@ -564,7 +571,8 @@
         "packages/server/test/tenancy-identity.test.ts"
       ],
       "journeys": [
-        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
       ],
       "evals": []
     },
@@ -577,7 +585,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 3,
-        "journeys": 22,
+        "journeys": 23,
         "evals": 0,
         "gaps": 0
       },
@@ -632,6 +640,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts",
@@ -687,6 +696,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts",
@@ -703,7 +713,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 1,
-        "journeys": 18,
+        "journeys": 19,
         "evals": 0,
         "gaps": 0
       },
@@ -754,6 +764,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts"
           ]
@@ -802,6 +813,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
@@ -2671,7 +2683,7 @@
         "endpoints": 5,
         "endpointsEvidenced": 5,
         "tests": 1,
-        "journeys": 12,
+        "journeys": 13,
         "evals": 0,
         "gaps": 0
       },
@@ -2717,6 +2729,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-8-approvals.spec.ts"
           ]
         },
@@ -2739,7 +2752,8 @@
           "tests": [],
           "journeys": [
             "frontend/tests/e2e/tier-29-capability-pages.spec.ts",
-            "frontend/tests/e2e/tier-32-named-subjects.spec.ts"
+            "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
         }
       ],
@@ -2758,6 +2772,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-8-approvals.spec.ts"
       ],
       "evals": []
@@ -5316,14 +5331,14 @@
     },
     {
       "id": "REQ-REPOSITORIES",
-      "statement": "Prompt repositories hold branches, tags, commits and file contents.",
+      "statement": "Prompt repositories hold branches, tags, commits and file contents, and a capability bound to a repository file takes its versions from merges that change it.",
       "status": "evidenced",
       "counts": {
-        "surfaces": 5,
-        "endpoints": 17,
-        "endpointsEvidenced": 17,
-        "tests": 4,
-        "journeys": 4,
+        "surfaces": 6,
+        "endpoints": 21,
+        "endpointsEvidenced": 21,
+        "tests": 5,
+        "journeys": 5,
         "evals": 0,
         "gaps": 0
       },
@@ -5383,7 +5398,8 @@
             "packages/server/test/repo-tag-routes.test.ts"
           ],
           "journeys": [
-            "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts"
+            "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
         },
         {
@@ -5406,11 +5422,14 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/capability-repo-binding.test.ts",
             "packages/server/test/mr-diff-route.test.ts",
             "packages/server/test/repo-routes.test.ts",
             "packages/server/test/repo-tag-routes.test.ts"
           ],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
+          ]
         },
         {
           "id": "api:contents",
@@ -5436,10 +5455,12 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/capability-repo-binding.test.ts",
             "packages/server/test/repo-routes.test.ts"
           ],
           "journeys": [
-            "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts"
+            "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
         },
         {
@@ -5464,12 +5485,42 @@
             "frontend/tests/e2e/tier-1-routes.spec.ts",
             "frontend/tests/e2e/tier-16-axe.spec.ts",
             "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
-            "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts"
+            "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
+        },
+        {
+          "id": "api:capability-binding",
+          "kind": "api",
+          "location": "packages/server/src/routes/capability-binding.ts",
+          "endpoints": [
+            {
+              "endpoint": "GET /api/capabilities/:id/repo-binding",
+              "evidenced": true
+            },
+            {
+              "endpoint": "PUT /api/capabilities/:id/repo-binding",
+              "evidenced": true
+            },
+            {
+              "endpoint": "DELETE /api/capabilities/:id/repo-binding",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/repos/:id/capability-bindings",
+              "evidenced": true
+            }
+          ],
+          "gaps": [],
+          "tests": [
+            "packages/server/test/capability-repo-binding.test.ts"
+          ],
+          "journeys": []
         }
       ],
       "tests": [
         "packages/server/test/admin-change-audit.test.ts",
+        "packages/server/test/capability-repo-binding.test.ts",
         "packages/server/test/mr-diff-route.test.ts",
         "packages/server/test/repo-routes.test.ts",
         "packages/server/test/repo-tag-routes.test.ts"
@@ -5478,7 +5529,8 @@
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",
         "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
-        "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts"
+        "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
       ],
       "evals": []
     },
@@ -5488,10 +5540,10 @@
       "status": "evidenced",
       "counts": {
         "surfaces": 3,
-        "endpoints": 8,
-        "endpointsEvidenced": 8,
-        "tests": 4,
-        "journeys": 3,
+        "endpoints": 9,
+        "endpointsEvidenced": 9,
+        "tests": 5,
+        "journeys": 4,
         "evals": 0,
         "gaps": 0
       },
@@ -5512,6 +5564,10 @@
             },
             {
               "endpoint": "GET /api/merge-requests/:id/diff",
+              "evidenced": true
+            },
+            {
+              "endpoint": "GET /api/merge-requests/:id/capability-sync",
               "evidenced": true
             },
             {
@@ -5537,12 +5593,15 @@
           ],
           "gaps": [],
           "tests": [
+            "packages/server/test/capability-repo-binding.test.ts",
             "packages/server/test/mr-diff-route.test.ts",
             "packages/server/test/mr-maker-checker.test.ts",
             "packages/server/test/mr-read-routes.test.ts",
             "packages/server/test/repo-routes.test.ts"
           ],
-          "journeys": []
+          "journeys": [
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
+          ]
         },
         {
           "id": "page:/app/merge-requests",
@@ -5562,11 +5621,13 @@
           "gaps": [],
           "tests": [],
           "journeys": [
-            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
+            "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
           ]
         }
       ],
       "tests": [
+        "packages/server/test/capability-repo-binding.test.ts",
         "packages/server/test/mr-diff-route.test.ts",
         "packages/server/test/mr-maker-checker.test.ts",
         "packages/server/test/mr-read-routes.test.ts",
@@ -5575,7 +5636,8 @@
       "journeys": [
         "frontend/tests/e2e/tier-1-routes.spec.ts",
         "frontend/tests/e2e/tier-16-axe.spec.ts",
-        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts"
+        "frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts"
       ],
       "evals": []
     },
@@ -6204,7 +6266,7 @@
         "endpoints": 1,
         "endpointsEvidenced": 1,
         "tests": 2,
-        "journeys": 34,
+        "journeys": 35,
         "evals": 0,
         "gaps": 0
       },
@@ -6262,6 +6324,7 @@
             "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
             "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
             "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+            "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
             "frontend/tests/e2e/tier-4-forms.spec.ts",
             "frontend/tests/e2e/tier-40-provider-status.spec.ts",
             "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",
@@ -6428,6 +6491,7 @@
         "frontend/tests/e2e/tier-32-named-subjects.spec.ts",
         "frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts",
         "frontend/tests/e2e/tier-36-dataset-cases.spec.ts",
+        "frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts",
         "frontend/tests/e2e/tier-4-forms.spec.ts",
         "frontend/tests/e2e/tier-40-provider-status.spec.ts",
         "frontend/tests/e2e/tier-7-manifest-detail.spec.ts",

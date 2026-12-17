@@ -83,6 +83,7 @@ export const TABLE_CLASSES: Readonly<Record<string, TableClass>> = {
   projects: via('workspace_id', 'workspaces'),
   capabilities: via('project_id', 'projects'),
   capability_versions: via('capability_id', 'capabilities'),
+  capability_repo_bindings: via('capability_id', 'capabilities'),
   capability_contracts: via('capability_id', 'capabilities'),
   capability_cost_rollups: tenant('org_id'),
   preconditions: via('capability_id', 'capabilities'),

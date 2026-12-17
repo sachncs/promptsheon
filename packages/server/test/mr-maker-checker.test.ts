@@ -16,6 +16,7 @@ import { registerErrorHandler } from '../src/routes/error-handler.js';
 import { registerSigningRoutes, signedMessage } from '../src/routes/signing.js';
 import { SigningKeyRepo, generateEd25519KeyPair } from '../src/repos/signing-key.js';
 import { createPrivateKey, sign } from 'node:crypto';
+import { capabilityBindingService } from './helpers/capability-binding.js';
 import type { OrgRole } from '@promptsheon/shared';
 
 function loadMigrations() {
@@ -135,6 +136,7 @@ describe('merge request maker-checker', () => {
         signingKeyRepo,
         voterRole: (organizationId, userId) => (organizationId === ORG ? roles.get(userId) ?? null : null),
         repoStore: new RepoStore(db),
+        capabilitySync: capabilityBindingService(db, repositoryService),
       });
       registerSigningRoutes(i, { repositoryService, commitRepo, signingKeyRepo, adminOnly: () => false });
     });

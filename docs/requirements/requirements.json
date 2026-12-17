@@ -548,13 +548,14 @@
     },
     {
       "id": "REQ-REPOSITORIES",
-      "statement": "Prompt repositories hold branches, tags, commits and file contents.",
+      "statement": "Prompt repositories hold branches, tags, commits and file contents, and a capability bound to a repository file takes its versions from merges that change it.",
       "surfaces": [
         "api:repo",
         "api:commits",
         "api:contents",
         "page:/app/repos",
-        "page:/app/repos/:id"
+        "page:/app/repos/:id",
+        "api:capability-binding"
       ],
       "evals": [],
       "unevidenced": []

@@ -12,20 +12,20 @@ to its URL or waits for it; a module when a test imports it. Eval reports are ci
 and must exist.
 
 - Requirements: 66 (66 fully evidenced, 0 with known gaps)
-- Endpoints exercised: 366 of 366
+- Endpoints exercised: 371 of 371
 - Pages with a journey: 83 of 83
 - Known gaps: 0
-- Test files: 394; journey files: 39; eval reports cited: 8
+- Test files: 396; journey files: 40; eval reports cited: 8
 
 | Requirement | Status | Endpoints | Tests | Journeys | Evals | Gaps |
 |---|---|---|---|---|---|---|
-| [REQ-BOOTSTRAP](#req-bootstrap) | evidenced | 5/5 | 4 | 38 | 0 | 0 |
-| [REQ-AUTH-SESSION](#req-auth-session) | evidenced | 2/2 | 1 | 36 | 0 | 0 |
-| [REQ-USERS](#req-users) | evidenced | 5/5 | 5 | 5 | 0 | 0 |
+| [REQ-BOOTSTRAP](#req-bootstrap) | evidenced | 5/5 | 4 | 39 | 0 | 0 |
+| [REQ-AUTH-SESSION](#req-auth-session) | evidenced | 2/2 | 1 | 37 | 0 | 0 |
+| [REQ-USERS](#req-users) | evidenced | 5/5 | 5 | 6 | 0 | 0 |
 | [REQ-TEAMS-AND-SSO](#req-teams-and-sso) | evidenced | 10/10 | 3 | 1 | 0 | 0 |
-| [REQ-ORGANIZATIONS](#req-organizations) | evidenced | 11/11 | 8 | 1 | 0 | 0 |
-| [REQ-WORKSPACES](#req-workspaces) | evidenced | 5/5 | 3 | 22 | 0 | 0 |
-| [REQ-PROJECTS](#req-projects) | evidenced | 5/5 | 1 | 18 | 0 | 0 |
+| [REQ-ORGANIZATIONS](#req-organizations) | evidenced | 11/11 | 8 | 2 | 0 | 0 |
+| [REQ-WORKSPACES](#req-workspaces) | evidenced | 5/5 | 3 | 23 | 0 | 0 |
+| [REQ-PROJECTS](#req-projects) | evidenced | 5/5 | 1 | 19 | 0 | 0 |
 | [REQ-API-KEYS](#req-api-keys) | evidenced | 3/3 | 2 | 4 | 0 | 0 |
 | [REQ-SETTINGS](#req-settings) | evidenced | 5/5 | 3 | 5 | 0 | 0 |
 | [REQ-PERMISSIONS](#req-permissions) | evidenced | 2/2 | 2 | 3 | 0 | 0 |
@@ -48,7 +48,7 @@ and must exist.
 | [REQ-COMPILER](#req-compiler) | evidenced | 5/5 | 6 | 3 | 1 | 0 |
 | [REQ-MANIFESTS](#req-manifests) | evidenced | 3/3 | 1 | 10 | 0 | 0 |
 | [REQ-MANIFEST-AND-RELEASE-APPROVALS](#req-manifest-and-release-approvals) | evidenced | 6/6 | 5 | 4 | 0 | 0 |
-| [REQ-CAPABILITIES](#req-capabilities) | evidenced | 5/5 | 1 | 12 | 0 | 0 |
+| [REQ-CAPABILITIES](#req-capabilities) | evidenced | 5/5 | 1 | 13 | 0 | 0 |
 | [REQ-CAPABILITY-VERSIONS](#req-capability-versions) | evidenced | 5/5 | 2 | 4 | 0 | 0 |
 | [REQ-PRECONDITIONS](#req-preconditions) | evidenced | 5/5 | 1 | 3 | 0 | 0 |
 | [REQ-EXECUTIONS](#req-executions) | evidenced | 11/11 | 57 | 7 | 1 | 0 |
@@ -71,8 +71,8 @@ and must exist.
 | [REQ-KNOWLEDGE](#req-knowledge) | evidenced | 16/16 | 7 | 2 | 2 | 0 |
 | [REQ-RED-TEAM-CAMPAIGNS](#req-red-team-campaigns) | evidenced | 7/7 | 3 | 4 | 2 | 0 |
 | [REQ-RED-TEAM-PACKS](#req-red-team-packs) | evidenced | 5/5 | 1 | 0 | 0 | 0 |
-| [REQ-REPOSITORIES](#req-repositories) | evidenced | 17/17 | 4 | 4 | 0 | 0 |
-| [REQ-MERGE-REQUESTS](#req-merge-requests) | evidenced | 8/8 | 4 | 3 | 0 | 0 |
+| [REQ-REPOSITORIES](#req-repositories) | evidenced | 21/21 | 5 | 5 | 0 | 0 |
+| [REQ-MERGE-REQUESTS](#req-merge-requests) | evidenced | 9/9 | 5 | 4 | 0 | 0 |
 | [REQ-SNAPSHOTS](#req-snapshots) | evidenced | 3/3 | 2 | 0 | 0 | 0 |
 | [REQ-SCHEDULES](#req-schedules) | evidenced | 5/5 | 4 | 3 | 0 | 0 |
 | [REQ-ALERTS](#req-alerts) | evidenced | 7/7 | 3 | 3 | 0 | 0 |
@@ -82,7 +82,7 @@ and must exist.
 | [REQ-WEBHOOKS](#req-webhooks) | evidenced | 4/4 | 3 | 5 | 0 | 0 |
 | [REQ-INCOMING-WEBHOOKS](#req-incoming-webhooks) | evidenced | 7/7 | 2 | 0 | 0 | 0 |
 | [REQ-CONSOLE-HOME](#req-console-home) | evidenced | - | 0 | 11 | 0 | 0 |
-| [REQ-PUBLIC-SITE-AND-DOCS](#req-public-site-and-docs) | evidenced | 1/1 | 2 | 34 | 0 | 0 |
+| [REQ-PUBLIC-SITE-AND-DOCS](#req-public-site-and-docs) | evidenced | 1/1 | 2 | 35 | 0 | 0 |
 | [REQ-CLI](#req-cli) | evidenced | - | 3 | 0 | 0 | 0 |
 | [REQ-SDK](#req-sdk) | evidenced | - | 3 | 0 | 0 | 0 |
 
@@ -92,12 +92,12 @@ A fresh install is set up through first-run onboarding: create the first adminis
 
 Status: **evidenced**
 
-- `api:bootstrap` in `packages/server/src/routes/bootstrap.ts`: 4 tests, 37 journeys
+- `api:bootstrap` in `packages/server/src/routes/bootstrap.ts`: 4 tests, 38 journeys
 - `page:/onboarding` in `frontend/src/app/onboarding/page.tsx`: 0 tests, 11 journeys
 
 Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/bootstrap-routes.test.ts`, `packages/server/test/busy-atomic-writes.test.ts`, `packages/server/test/security/access-middleware.test.ts`
 
-Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-22-openai-gateway.spec.ts`, `frontend/tests/e2e/tier-23-cancel-cycles.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-40-provider-status.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
+Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-22-openai-gateway.spec.ts`, `frontend/tests/e2e/tier-23-cancel-cycles.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-40-provider-status.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-AUTH-SESSION
 
@@ -105,11 +105,11 @@ A user signs in to an HTTP-only session and signs out, and the session is the on
 
 Status: **evidenced**
 
-- `api:auth-session` in `packages/server/src/routes/auth-session.ts`: 1 tests, 36 journeys
+- `api:auth-session` in `packages/server/src/routes/auth-session.ts`: 1 tests, 37 journeys
 
 Tests: `packages/server/test/auth-logout-route.test.ts`
 
-Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-22-openai-gateway.spec.ts`, `frontend/tests/e2e/tier-23-cancel-cycles.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-40-provider-status.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
+Journeys: `frontend/tests/e2e/smoke.spec.ts`, `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-12-knowledge.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-22-openai-gateway.spec.ts`, `frontend/tests/e2e/tier-23-cancel-cycles.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-40-provider-status.spec.ts`, `frontend/tests/e2e/tier-5-editor.spec.ts`, `frontend/tests/e2e/tier-6-audit.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-USERS
 
@@ -117,12 +117,12 @@ Administrators list, create and change the role of users, and a signed-in user c
 
 Status: **evidenced**
 
-- `api:users` in `packages/server/src/routes/users.ts`: 5 tests, 1 journeys
+- `api:users` in `packages/server/src/routes/users.ts`: 5 tests, 2 journeys
 - `page:/app/users` in `frontend/src/app/app/users/page.tsx`: 0 tests, 4 journeys
 
 Tests: `packages/server/test/admin-gating.test.ts`, `packages/server/test/auth-logout-route.test.ts`, `packages/server/test/busy-atomic-writes.test.ts`, `packages/server/test/users-lookup-routes.test.ts`, `packages/server/test/users-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`
 
 ## REQ-TEAMS-AND-SSO
 
@@ -143,12 +143,12 @@ Organizations, their members, teams and settings are managed, and every request 
 
 Status: **evidenced**
 
-- `api:org-team` in `packages/server/src/routes/org-team.ts`: 6 tests, 1 journeys
+- `api:org-team` in `packages/server/src/routes/org-team.ts`: 6 tests, 2 journeys
 - `api:org-settings` in `packages/server/src/routes/org-settings.ts`: 2 tests, 0 journeys
 
 Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/effective-role.test.ts`, `packages/server/test/org-settings-read-route.test.ts`, `packages/server/test/org-settings-routes.test.ts`, `packages/server/test/org-team-route.test.ts`, `packages/server/test/policy/gate.test.ts`, `packages/server/test/team-routes.test.ts`, `packages/server/test/tenancy-identity.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`
+Journeys: `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`
 
 ## REQ-WORKSPACES
 
@@ -156,13 +156,13 @@ Workspaces are created, listed, renamed and deleted within an organization and c
 
 Status: **evidenced**
 
-- `api:workspace` in `packages/server/src/routes/workspace.ts`: 3 tests, 20 journeys
+- `api:workspace` in `packages/server/src/routes/workspace.ts`: 3 tests, 21 journeys
 - `page:/app/workspaces` in `frontend/src/app/app/workspaces/page.tsx`: 0 tests, 4 journeys
 - `page:/app/workspaces/:workspaceId/projects` in `frontend/src/app/app/workspaces/[workspaceId]/projects/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/routes.test.ts`, `packages/server/test/workspaces-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-PROJECTS
 
@@ -170,13 +170,13 @@ Projects are created, read, updated and deleted inside a workspace and group cap
 
 Status: **evidenced**
 
-- `api:project` in `packages/server/src/routes/project.ts`: 1 tests, 16 journeys
+- `api:project` in `packages/server/src/routes/project.ts`: 1 tests, 17 journeys
 - `page:/app/projects` in `frontend/src/app/app/projects/page.tsx`: 0 tests, 3 journeys
 - `page:/app/projects/:projectId/capabilities` in `frontend/src/app/app/projects/[projectId]/capabilities/page.tsx`: 0 tests, 2 journeys
 
 Tests: `packages/server/test/projects-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 
 ## REQ-API-KEYS
 
@@ -483,13 +483,13 @@ Capabilities are created, read, updated and deleted, with an overview page per c
 
 Status: **evidenced**
 
-- `api:capability` in `packages/server/src/routes/capability.ts`: 1 tests, 10 journeys
+- `api:capability` in `packages/server/src/routes/capability.ts`: 1 tests, 11 journeys
 - `page:/app/capabilities` in `frontend/src/app/app/capabilities/page.tsx`: 0 tests, 2 journeys
-- `page:/app/capabilities/:capabilityId` in `frontend/src/app/app/capabilities/[capabilityId]/page.tsx`: 0 tests, 2 journeys
+- `page:/app/capabilities/:capabilityId` in `frontend/src/app/app/capabilities/[capabilityId]/page.tsx`: 0 tests, 3 journeys
 
 Tests: `packages/server/test/capability-route.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`, `frontend/tests/e2e/tier-8-approvals.spec.ts`
 
 ## REQ-CAPABILITY-VERSIONS
 
@@ -794,19 +794,20 @@ Tests: `packages/server/test/redteam-packs-route.test.ts`
 
 ## REQ-REPOSITORIES
 
-Prompt repositories hold branches, tags, commits and file contents.
+Prompt repositories hold branches, tags, commits and file contents, and a capability bound to a repository file takes its versions from merges that change it.
 
 Status: **evidenced**
 
-- `api:repo` in `packages/server/src/routes/repo.ts`: 4 tests, 1 journeys
-- `api:commits` in `packages/server/src/routes/commits.ts`: 3 tests, 0 journeys
-- `api:contents` in `packages/server/src/routes/contents.ts`: 1 tests, 1 journeys
+- `api:repo` in `packages/server/src/routes/repo.ts`: 4 tests, 2 journeys
+- `api:commits` in `packages/server/src/routes/commits.ts`: 4 tests, 1 journeys
+- `api:contents` in `packages/server/src/routes/contents.ts`: 2 tests, 2 journeys
 - `page:/app/repos` in `frontend/src/app/app/repos/page.tsx`: 0 tests, 3 journeys
-- `page:/app/repos/:id` in `frontend/src/app/app/repos/[id]/page.tsx`: 0 tests, 4 journeys
+- `page:/app/repos/:id` in `frontend/src/app/app/repos/[id]/page.tsx`: 0 tests, 5 journeys
+- `api:capability-binding` in `packages/server/src/routes/capability-binding.ts`: 1 tests, 0 journeys
 
-Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/mr-diff-route.test.ts`, `packages/server/test/repo-routes.test.ts`, `packages/server/test/repo-tag-routes.test.ts`
+Tests: `packages/server/test/admin-change-audit.test.ts`, `packages/server/test/capability-repo-binding.test.ts`, `packages/server/test/mr-diff-route.test.ts`, `packages/server/test/repo-routes.test.ts`, `packages/server/test/repo-tag-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`
 
 ## REQ-MERGE-REQUESTS
 
@@ -814,13 +815,13 @@ Merge requests are opened, commented on, decided by a checker other than the mak
 
 Status: **evidenced**
 
-- `api:mr` in `packages/server/src/routes/mr.ts`: 4 tests, 0 journeys
+- `api:mr` in `packages/server/src/routes/mr.ts`: 5 tests, 1 journeys
 - `page:/app/merge-requests` in `frontend/src/app/app/merge-requests/page.tsx`: 0 tests, 2 journeys
-- `page:/app/merge-requests/:id` in `frontend/src/app/app/merge-requests/[id]/page.tsx`: 0 tests, 1 journeys
+- `page:/app/merge-requests/:id` in `frontend/src/app/app/merge-requests/[id]/page.tsx`: 0 tests, 2 journeys
 
-Tests: `packages/server/test/mr-diff-route.test.ts`, `packages/server/test/mr-maker-checker.test.ts`, `packages/server/test/mr-read-routes.test.ts`, `packages/server/test/repo-routes.test.ts`
+Tests: `packages/server/test/capability-repo-binding.test.ts`, `packages/server/test/mr-diff-route.test.ts`, `packages/server/test/mr-maker-checker.test.ts`, `packages/server/test/mr-read-routes.test.ts`, `packages/server/test/repo-routes.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`
 
 ## REQ-SNAPSHOTS
 
@@ -938,7 +939,7 @@ The public landing page and the in-product documentation explain agents, the API
 Status: **evidenced**
 
 - `api:openapi` in `packages/server/src/openapi.ts`: 2 tests, 0 journeys
-- `page:/` in `frontend/src/app/page.tsx`: 0 tests, 33 journeys
+- `page:/` in `frontend/src/app/page.tsx`: 0 tests, 34 journeys
 - `page:/docs` in `frontend/src/app/docs/page.tsx`: 0 tests, 4 journeys
 - `page:/docs/quickstart` in `frontend/src/app/docs/quickstart/page.tsx`: 0 tests, 2 journeys
 - `page:/docs/agents` in `frontend/src/app/docs/agents/page.tsx`: 0 tests, 1 journeys
@@ -954,7 +955,7 @@ Status: **evidenced**
 
 Tests: `packages/server/test/auth-middleware.test.ts`, `packages/server/test/openapi.test.ts`
 
-Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-22-openai-gateway.spec.ts`, `frontend/tests/e2e/tier-23-cancel-cycles.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-30-docs-pages.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-40-provider-status.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
+Journeys: `frontend/tests/e2e/tier-1-routes.spec.ts`, `frontend/tests/e2e/tier-10-claude-execution.spec.ts`, `frontend/tests/e2e/tier-10-responsive.spec.ts`, `frontend/tests/e2e/tier-11-ui-execution.spec.ts`, `frontend/tests/e2e/tier-12-accessibility.spec.ts`, `frontend/tests/e2e/tier-13-incoming-webhooks.spec.ts`, `frontend/tests/e2e/tier-14-intents.spec.ts`, `frontend/tests/e2e/tier-15-autonomy.spec.ts`, `frontend/tests/e2e/tier-16-axe.spec.ts`, `frontend/tests/e2e/tier-17-dataset-proposals.spec.ts`, `frontend/tests/e2e/tier-18-journey-inspectors.spec.ts`, `frontend/tests/e2e/tier-19-architect-runs.spec.ts`, `frontend/tests/e2e/tier-2-marketing.spec.ts`, `frontend/tests/e2e/tier-20-outcome-runs.spec.ts`, `frontend/tests/e2e/tier-21-eval-suite-runs.spec.ts`, `frontend/tests/e2e/tier-22-openai-gateway.spec.ts`, `frontend/tests/e2e/tier-23-cancel-cycles.spec.ts`, `frontend/tests/e2e/tier-24-durable-jobs.spec.ts`, `frontend/tests/e2e/tier-25-signed-exports.spec.ts`, `frontend/tests/e2e/tier-26-eval-and-busy.spec.ts`, `frontend/tests/e2e/tier-27-real-server-states.spec.ts`, `frontend/tests/e2e/tier-28-protected-branch-merge.spec.ts`, `frontend/tests/e2e/tier-29-capability-pages.spec.ts`, `frontend/tests/e2e/tier-3-shell.spec.ts`, `frontend/tests/e2e/tier-30-docs-pages.spec.ts`, `frontend/tests/e2e/tier-31-admin-pages.spec.ts`, `frontend/tests/e2e/tier-32-named-subjects.spec.ts`, `frontend/tests/e2e/tier-35-release-trace-clarity.spec.ts`, `frontend/tests/e2e/tier-36-dataset-cases.spec.ts`, `frontend/tests/e2e/tier-39-capability-repo-binding.spec.ts`, `frontend/tests/e2e/tier-4-forms.spec.ts`, `frontend/tests/e2e/tier-40-provider-status.spec.ts`, `frontend/tests/e2e/tier-7-manifest-detail.spec.ts`, `frontend/tests/e2e/tier-9-admin-gating.spec.ts`, `frontend/tests/visual/key-screens.spec.ts`
 
 ## REQ-CLI
 

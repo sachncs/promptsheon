@@ -55,6 +55,9 @@ const ACTION_LABELS: Readonly<Record<string, string>> = {
   'release.rollback': 'Release rolled back',
   'release.auto_rollback': 'Release rolled back automatically',
   'release.sign': 'Release signed',
+  'capability.repo_bind': 'Bound to a repository file',
+  'capability.repo_unbind': 'Unbound from its repository file',
+  'capability.repo_sync': 'Version made from a merged file',
 };
 
 /** An action code in words: `release.rolled_back` reads "Release rolled back", `release.vote.approve` "Voted to approve". */

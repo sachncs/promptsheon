@@ -9,12 +9,14 @@ import { branchMovesOnlyByMerge, type RepositoryService } from '../application/r
 import { EMPTY_TREE_OID, type RepoStore } from '../repos/repo-store.js';
 import { countingApprovers } from '../application/release-service.js';
 import { diffTrees } from '../application/merge-request-diff.js';
+import type { CapabilityBindingService, CapabilitySyncPlan } from '../application/capability-binding-service.js';
+import { capabilitySyncRefusal } from './capability-binding.js';
 import type { MemberRoleLookup } from '../middleware/effective-role.js';
 import type { SigningKeyRepo } from '../repos/signing-key.js';
 import { unsignedCommitError, verifyCommitSignature } from './signing.js';
 import { parseBody, parseParams, parseQuery } from './validate.js';
 import { registerRouteDoc } from '../openapi.js';
-import { organizationIdOf } from '../middleware/org-context.js';
+import { actingMemberId, organizationIdOf } from '../middleware/org-context.js';
 
 const OpenMRSchema = z.object({
   title: z.string().min(1).max(200),
@@ -69,6 +71,16 @@ export interface MRDeps {
   signingKeyRepo: Pick<SigningKeyRepo, 'findByIdInOrg'>;
   /** Reads the merged commit's files and lands them on the target branch; reads blobs for diffs. */
   repoStore: Pick<RepoStore, 'committedTree' | 'workingTreeOid' | 'checkoutTree' | 'readBlob'>;
+  /** Checks a merge against the capabilities bound to the target's files, and makes their versions as it lands. */
+  capabilitySync: Pick<CapabilityBindingService, 'planSync' | 'applySync'>;
+}
+
+/** What a capability sync plan tells a reader: per changed bound file, the capability and outcome. */
+function syncPreview(plan: CapabilitySyncPlan) {
+  return {
+    changes: plan.changes.map(({ capabilityId, capabilityName, path, unchanged }) => ({ capabilityId, capabilityName, path, outcome: unchanged ? 'unchanged' : 'new-version' })),
+    refusals: plan.refusals,
+  };
 }
 
 /** Thrown inside a merge transaction when an unprotected target has uncommitted files a merge would drop. */
@@ -124,6 +136,12 @@ function reviewGate(
 }
 
 const COMMIT_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'commit not found' } } as const;
+
+/** The files of `branch` at its head commit `headOid` ({} with no head), or null when they cannot be read. */
+function committedFilesOf(deps: Pick<MRDeps, 'commitRepo' | 'repoStore'>, repositoryId: string, branch: string, headOid: string | null) {
+  const head = headOid ? deps.commitRepo.findInRepository(repositoryId, headOid) : null;
+  return deps.repoStore.committedTree({ repositoryId, ref: branch, treeOid: head?.treeOid ?? EMPTY_TREE_OID });
+}
 
 function repositoryForRequest(repositoryService: RepositoryService, request: FastifyRequest, id: string) {
   return repositoryService.get(id, organizationIdOf(request));
@@ -234,6 +252,36 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
     method: 'get',
     path: '/api/merge-requests/:id/diff',
     summary: "Diff a merge request's source commit against the target it merges onto (file list and unified hunks)",
+    tags: ['merge-requests'],
+  });
+
+  app.get('/api/merge-requests/:id/capability-sync', async (request, reply) => {
+    const parsedParams = parseParams(reply, MergeRequestParamsSchema, request.params);
+    if (!parsedParams.ok) return;
+    const mr = deps.mrRepo.findById(parsedParams.data.id);
+    const organizationId = organizationIdOf(request);
+    if (!mr || !organizationId || !deps.repositoryService.get(mr.repositoryId, organizationId)) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'merge request not found' } });
+    }
+    // A merged or closed request moves nothing any more.
+    if (mr.status !== 'open') return reply.send({ changes: [], refusals: [] });
+    const source = deps.commitRepo.findInRepository(mr.repositoryId, mr.sourceCommitOid);
+    const sourceFiles = source ? deps.repoStore.committedTree(source) : null;
+    if (!sourceFiles) return reply.code(409).send({ error: { code: 'COMMIT_TREE_UNAVAILABLE', message: 'the files of the source commit were not recorded' } });
+    const target = deps.branchRepo.findByName(mr.repositoryId, mr.targetBranch);
+    const plan = deps.capabilitySync.planSync({
+      organizationId,
+      repositoryId: mr.repositoryId,
+      branch: mr.targetBranch,
+      before: target ? committedFilesOf(deps, mr.repositoryId, mr.targetBranch, target.headCommitOid) : {},
+      after: sourceFiles,
+    });
+    return reply.send(syncPreview(plan));
+  });
+  registerRouteDoc({
+    method: 'get',
+    path: '/api/merge-requests/:id/capability-sync',
+    summary: 'What merging would do to the capabilities bound to files of the target branch: new versions, and refusals that block the merge',
     tags: ['merge-requests'],
   });
 
@@ -396,6 +444,15 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
     const targetHead = target.headCommitOid ? deps.commitRepo.findInRepository(mr.repositoryId, target.headCommitOid) : null;
     const targetCommittedTree = targetHead?.treeOid ?? EMPTY_TREE_OID;
     const keepsStagedFiles = !branchMovesOnlyByMerge(repo, target);
+    // A bound file the capability could not take blocks the merge, so the target never holds it.
+    const syncPlan = deps.capabilitySync.planSync({
+      organizationId,
+      repositoryId: mr.repositoryId,
+      branch: mr.targetBranch,
+      before: deps.repoStore.committedTree({ repositoryId: mr.repositoryId, ref: mr.targetBranch, treeOid: targetCommittedTree }),
+      after: sourceFiles,
+    });
+    if (syncPlan.refusals.length > 0) return reply.code(422).send(capabilitySyncRefusal(syncPlan));
     let merged: MergeRequest | null;
     try {
       merged = deps.mrRepo.completeMerge(
@@ -412,6 +469,7 @@ export function registerMergeRequestRoutes(app: FastifyInstance, deps: MRDeps): 
             throw new TargetHasUncommittedChangesError();
           }
           deps.repoStore.checkoutTree(mr.repositoryId, mr.targetBranch, sourceFiles);
+          deps.capabilitySync.applySync(syncPlan, { commitOid: source.oid, actorId: actingMemberId(request), mergeRequestId: mr.id });
         },
       );
     } catch (err) {
